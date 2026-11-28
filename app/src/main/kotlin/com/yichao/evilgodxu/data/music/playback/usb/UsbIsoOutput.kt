@@ -163,9 +163,10 @@ internal class UsbIsoOutput private constructor(
         fun create(deviceFd: Int, format: UsbAudioOutputFormat, sampleRate: Int): UsbIsoOutput? {
             if (format.formatTag != PCM_FORMAT_TAG) return null
             val frameBytes = format.frameBytes
-            // 环长与直出同口径，不短于在飞段
+            // 环按 500ms 建满：这是「被饿住时还能熬多久」的那段余量。
+            // 环长建流后改不了（改它只能拆流重建，会让设备重锁时钟），故一次定下，不做自适应水位
             val ringFrames = maxOf(
-                PlaybackBufferPolicy.targetBufferFrames(sampleRate),
+                PlaybackBufferPolicy.maxBufferFrames(sampleRate),
                 sampleRate * IN_FLIGHT_TARGET_MS / 1000,
             )
             val ringBytes = frameBytes * ringFrames

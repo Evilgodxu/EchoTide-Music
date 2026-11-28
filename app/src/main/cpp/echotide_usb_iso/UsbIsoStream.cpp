@@ -301,7 +301,8 @@ long UsbIsoStream::write(const uint8_t* data, size_t bytes) {
             return written > 0 ? long(written) : -1;
         }
         // 环容量在整个流的生命周期内不变，故空出的量就是容量减存量。写位置只由本线程推进，
-        // 因此直接读-改-写即可，不必用比较交换
+        // 因此直接读-改-写即可，不必用比较交换。整条环都可写：
+        // 容量就是按「要熬多久调度空窗」定的，再按水位限制写入等于把那份余量白留着
         const size_t write = ringWrite_.load(std::memory_order_relaxed);
         const size_t free = ring_.size() - (write - ringRead_.load(std::memory_order_acquire));
         if (free == 0) {

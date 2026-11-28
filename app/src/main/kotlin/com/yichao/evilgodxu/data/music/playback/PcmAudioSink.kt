@@ -449,10 +449,13 @@ internal class PcmAudioSink(
                 /* cause= */ null,
             )
         }
-        // 起播阈值取实得缓冲一半，失败沿用平台初值
+        // 起播阈值按固定时长折算，不跟随容量比例：容量放大时恢复出声不该跟着变慢
         runCatching {
             created.setStartThresholdInFrames(
-                PlaybackBufferPolicy.startThresholdFrames(created.bufferSizeInFrames)
+                PlaybackBufferPolicy.startThresholdFrames(
+                    created.bufferSizeInFrames,
+                    created.sampleRate,
+                )
             )
         }.onFailure {
             CrashLogManager.logException(LOG_TAG, "设置起播阈值失败，沿用平台初值", it)
