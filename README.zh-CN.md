@@ -10,11 +10,11 @@
 
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Android-brightgreen)
-![Version](https://img.shields.io/badge/version-6.3.8-informational)
+![Version](https://img.shields.io/badge/version-6.4.4-informational)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-purple)
-![AGP](https://img.shields.io/badge/AGP-9.5.2-blue)
+![AGP](https://img.shields.io/badge/AGP-9.5.3-blue)
 ![Gradle](https://img.shields.io/badge/Gradle-9.9.2-blue)
-![Compose BOM](https://img.shields.io/badge/Compose%20BOM-2026.09.00-blue)
+![Compose BOM](https://img.shields.io/badge/Compose%20BOM-2026.11.01-blue)
 ![minSdk](https://img.shields.io/badge/minSdk-34-orange)
 ![targetSdk](https://img.shields.io/badge/targetSdk-37-orange)
 
@@ -37,7 +37,7 @@
 | 层次 | 技术 |
 | --- | --- |
 | 语言 | Kotlin 2.4.21 |
-| UI | Jetpack Compose(BOM 2026.09.00)+ Material 3 |
+| UI | Jetpack Compose(BOM 2026.11.01)+ Material 3 |
 | 播放 | Media3 ExoPlayer 1.11.1 + MediaSessionService（USB 独占另走原生等时层） |
 | 导航 | 自建分层覆盖层（播放页常驻 + 覆盖层，无导航库） |
 | 依赖注入 | 手动 DI（单例挂在 Application） |
@@ -49,8 +49,8 @@
 | 图标 | 本地 Material Symbols 路径内联为 ImageVector，不引 material-icons-extended |
 | 自适应布局 | 自研窗口尺寸类（`windowsize/`），不引第三方自适应库 |
 | 生命周期 | androidx.lifecycle 2.11.1、activity-compose 1.13.0 |
-| 原生层 | NDK 28.2.13676358、CMake 3.22.1（USB 独占的 usbfs 等时传输） |
-| 构建 | AGP 9.5.2、Gradle 9.9.2、refreshVersions |
+| 原生层 | NDK 30.0.16248370、CMake 3.22.1（USB 独占的 usbfs 等时传输） |
+| 构建 | AGP 9.5.3、Gradle 9.9.2、refreshVersions |
 
 ## 项目结构
 
@@ -136,7 +136,7 @@ APK 体积、对齐与签名的体检工具改用[模板仓库](https://github.c
 | 音乐访问(`READ_MEDIA_AUDIO`) | 读取设备曲库并播放 |
 | 图片(`READ_MEDIA_IMAGES`、`READ_MEDIA_VISUAL_USER_SELECTED`) | 内嵌封面与本地封面候选；Android 14「选中的照片」部分授权同样视为已授权 |
 | 蓝牙(`BLUETOOTH_CONNECT`) | 读取当前蓝牙输出设备的名称、地址与协商出的编解码器（音频信息） |
-| 前台服务(`mediaPlayback`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK`) | 后台播放 + 通知栏 / 锁屏控制 |
+| 前台服务(`mediaPlayback`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK`) | 后台播放 + 通知栏 / 锁屏控制，并让进程在熄屏与退到后台时仍处于可感知级别 |
 | 通知(`POST_NOTIFICATIONS`) | 版本更新下载完成通知(Android 13+) |
 | 网络(`INTERNET`、`ACCESS_NETWORK_STATE`) | 在线搜索、歌词与封面获取、检查更新 |
 | 音频设置(`MODIFY_AUDIO_SETTINGS`) | 播放引擎的音频配置，含 USB 直出按设备声明申请动态混音器属性所需 |
@@ -146,6 +146,14 @@ APK 体积、对齐与签名的体检工具改用[模板仓库](https://github.c
 | 修改系统设置(`WRITE_SETTINGS`) | 将曲目设为默认来电铃声 / 闹钟铃声 |
 
 启动链按「音乐访问 → 通知 → 全部文件访问」推进，每项每轮最多询问一次，拒绝后同一轮不再追问，下次启动重新走一遍。全部文件访问排在末段——它只影响写回标签与封面，不该挡在能听歌之前；用户当场拒绝后，长按菜单里的重命名、改歌词、换封面、删除，以及打开元数据编辑页时，都会就地再申请一次。其余权限都在用得到它的那一刻申请：图片在元数据编辑页与选择本地封面时，蓝牙在音频信息面板打开时，免打扰在打开 USB 直出时，修改系统设置在设为默认铃声时。系统授权页与应用在同一任务内打开，返回即回到应用；用户在授权页拨开开关后不会自己回返，应用监测到授权后把界面带回前台。Android 14 的「选中的照片」部分授权与完整图片权限同等看待——查询仍能返回用户已选中的图片，足以挑选封面。
+
+## 后台播放与调度
+
+播放只在界面上退到后台，播放线程不跟着退。三条线程有毫秒级截止期，一律提到音频档（nice -19）：media3 的播放线程、USB 独占的等时送流线程，以及音频轨的异步释放。Android 的调度组按线程记，进程一旦被判成后台，线程会被挪进只许小核的组，此时 nice 再低也只在小核里排队，因此提级在前后台一视同仁，不按界面可见性开关；界面那条线程是显示档，本来就比音频低，不会被挤掉。
+
+前台服务是这一档的前提：进程失去可感知身份，系统会把所有线程一起降下去。故在两处会撤掉前台的时机上不执行 media3 的默认行为——会话暂时没有时间线时保留已有通知与前台状态，后台起播（媒体键、蓝牙键、车机、耳机插拔、外部 Intent）时若正在播放则不暂停。服务仍按「没有在播、也没在缓冲」停止。
+
+熄屏与在线播放所需的唤醒锁由播放器自持（`WAKE_MODE_NETWORK`），网络流与本地文件同时受益。
 
 ## 快速开始
 

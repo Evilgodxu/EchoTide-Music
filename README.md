@@ -10,11 +10,11 @@
 
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Android-brightgreen)
-![Version](https://img.shields.io/badge/version-6.3.8-informational)
+![Version](https://img.shields.io/badge/version-6.4.4-informational)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-purple)
-![AGP](https://img.shields.io/badge/AGP-9.5.2-blue)
+![AGP](https://img.shields.io/badge/AGP-9.5.3-blue)
 ![Gradle](https://img.shields.io/badge/Gradle-9.9.2-blue)
-![Compose BOM](https://img.shields.io/badge/Compose%20BOM-2026.09.00-blue)
+![Compose BOM](https://img.shields.io/badge/Compose%20BOM-2026.11.01-blue)
 ![minSdk](https://img.shields.io/badge/minSdk-34-orange)
 ![targetSdk](https://img.shields.io/badge/targetSdk-37-orange)
 
@@ -37,7 +37,7 @@ Portrait or landscape, immersion is the only goal.
 | Layer | Technology |
 | --- | --- |
 | Language | Kotlin 2.4.21 |
-| UI | Jetpack Compose (BOM 2026.09.00) + Material 3 |
+| UI | Jetpack Compose (BOM 2026.11.01) + Material 3 |
 | Playback | Media3 ExoPlayer 1.11.1 + MediaSessionService (USB exclusive output goes through the native isochronous layer) |
 | Navigation | In-house layered overlays (persistent player + overlay pages, no routing library) |
 | Dependency injection | Manual DI (singletons held on Application) |
@@ -49,8 +49,8 @@ Portrait or landscape, immersion is the only goal.
 | Icons | Local Material Symbols paths inlined as ImageVector, no material-icons-extended |
 | Adaptive layout | In-house window size classes (`windowsize/`), no third-party adaptive library |
 | Lifecycle | androidx.lifecycle 2.11.1, activity-compose 1.13.0 |
-| Native layer | NDK 28.2.13676358, CMake 3.22.1 (usbfs isochronous transfer for USB exclusive output) |
-| Build | AGP 9.5.2, Gradle 9.9.2, refreshVersions |
+| Native layer | NDK 30.0.16248370, CMake 3.22.1 (usbfs isochronous transfer for USB exclusive output) |
+| Build | AGP 9.5.3, Gradle 9.9.2, refreshVersions |
 
 ## Project Structure
 
@@ -136,7 +136,7 @@ APK size, alignment and signing audits use the toolkit published with the [templ
 | Music access (`READ_MEDIA_AUDIO`) | Read the device library and play from it |
 | Images (`READ_MEDIA_IMAGES`, `READ_MEDIA_VISUAL_USER_SELECTED`) | Embedded cover art and local cover candidates; Android 14's partial "selected photos" grant counts as granted |
 | Bluetooth (`BLUETOOTH_CONNECT`) | Read the name, address and negotiated codec of the current Bluetooth output device (audio info) |
-| Foreground service (`mediaPlayback`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`) | Background playback + notification / lock-screen controls |
+| Foreground service (`mediaPlayback`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`) | Background playback + notification / lock-screen controls, and keeps the process perceptible while the screen is off or the app is in the background |
 | Notifications (`POST_NOTIFICATIONS`) | Version-update download completion notification (Android 13+) |
 | Network (`INTERNET`, `ACCESS_NETWORK_STATE`) | Online search, lyric and cover retrieval, update check |
 | Audio settings (`MODIFY_AUDIO_SETTINGS`) | Audio configuration of the playback engine, including the dynamic mixer attributes USB direct output requests per the device's declaration |
@@ -146,6 +146,14 @@ APK size, alignment and signing audits use the toolkit published with the [templ
 | Write settings (`WRITE_SETTINGS`) | Sets a track as the default incoming-call ringtone / alarm ringtone |
 
 The startup chain walks music access → notifications → all-files access, each requested at most once per launch; a refusal is not asked again in the same launch and the chain runs again on the next start. All-files access comes last because it only affects writing tags and covers, and should not stand between the user and playback; after a refusal it is asked again on the spot when a long-press action needs it (rename, lyrics, cover, delete) or when the metadata editor opens. Everything else is requested at the moment it matters: images in the metadata editor and when picking a local cover, Bluetooth when the audio-info panel opens, Do Not Disturb when USB direct output is switched on, and write-settings when a track is set as the default ringtone. System authorization pages open in the same task as the app, so returning is just the normal back gesture; since a granted toggle leaves the user on the system page, the app watches the grant and brings itself back to the foreground. Android 14's partial "selected photos" grant is treated the same as the full image permission — the query still returns the images the user has selected, which is enough to pick a cover.
+
+## Background Playback & Scheduling
+
+Playback moves to the background only as far as the UI does; its threads do not follow. Three threads have millisecond-level deadlines and all run at the audio priority (nice -19): the media3 playback thread, the USB exclusive isochronous streaming thread, and the asynchronous release of the audio track. Android tracks scheduling groups per thread: once the process is classified as background, its threads are moved into a group that may only run on the little cores, where a low nice value merely queues there. Priority is therefore raised regardless of foreground or background, never switched on UI visibility — and the UI thread is on display priority, already below audio, so it is never starved.
+
+The foreground service is the prerequisite for that tier: a process that loses its perceptible state has all its threads demoted together. The app therefore does not run media3's default behaviour in the two places that drop foreground — a session that momentarily has no timeline keeps its existing notification and foreground state, and a background start (media keys, Bluetooth keys, head units, headset plug, external intents) never pauses playback that is already running. The service still stops when nothing is playing and nothing is buffering.
+
+The wake lock needed for screen-off and online playback is held by the player itself (`WAKE_MODE_NETWORK`), which covers network streams and local files alike.
 
 ## Getting Started
 
