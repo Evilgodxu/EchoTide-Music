@@ -101,6 +101,7 @@ internal class UsbIsoOutput private constructor(
     /**
      * 暂停期间改走静音填充。
      * 取走环里未播出的部分会让媒体3 判空。
+     * 解除暂停时由原生层唤醒等在环上的播放线程，调用方不必再补通知。
      */
     fun setPaused(paused: Boolean) {
         if (!closed) UsbIsoNative.setPaused(handle, paused)

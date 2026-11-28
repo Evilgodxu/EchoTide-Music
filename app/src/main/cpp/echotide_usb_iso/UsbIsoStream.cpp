@@ -316,7 +316,9 @@ long UsbIsoStream::write(const uint8_t* data, size_t bytes) {
                 return written > 0 ? long(written) : -1;
             }
             // 等回收线程腾出空间。等待设施只有本线程会用（回收线程取数据时并不进锁），故不存在
-            // "高位线程卡在低位线程持锁的临界区里"那种倒挂；超时只是无通知时的兜底
+            // "高位线程卡在低位线程持锁的临界区里"那种倒挂。
+            // 超时是兜底，不是主路径：腾出空间的一方（回收线程取数据、flushRing、解除暂停）都发通知，
+            // 见 readRing / flushRing / setPaused
             std::unique_lock<std::mutex> lock(ringWaitMutex_);
             ringCv_.wait_for(lock, std::chrono::milliseconds(20));
             continue;
@@ -365,10 +367,22 @@ void UsbIsoStream::flushRing() {
     ringCv_.notify_all();
 }
 
+/**
+ * 恢复送流，并唤醒正在等环空间的播放线程。
+ *
+ * 唤醒必须在这里做，不能只靠回收线程的漏通知兜底。播放线程等环的写法是「先看有没有空间，
+ * 没空间再等一次通知」；环满时它等的是「回收线程腾出空间」，而**暂停期间环只进不出，永远腾不出来**。
+ * 旧实现在这种情况下只置一遍 paused_ 就交回，下一轮起播把暂停解除时又不通知任何人，播放线程只能
+ * 熬满 20ms 的重查超时——而且一旦这 20ms 恰好错开，它还看不到已经腾出的空间，一直熬到写满 1 秒被
+ * 判成设备不再消费、整条流按断开终止，退回平台路径。
+ *
+ * 真正卡住的不只暂停恢复这一处：跳转（flushRing）、切歌、解除暂停都会让环瞬间腾出空间，而它们与
+ * 等环的不是同一条线程。故任何腾出空间的一方都要负责唤醒。
+ */
 void UsbIsoStream::setPaused(bool paused) {
-    // 不加通知：等在环上的只有播放线程，而暂停与恢复也走它那一条线——同一时刻不可能既在等又被调用。
-    // 故写满阻塞与暂停恢复不会互相卡住；write 那边另按 paused_ 就地交回已接纳的部分，不依赖任何唤醒
+    const bool resumed = !paused && paused_.load();
     paused_.store(paused);
+    if (resumed) ringCv_.notify_all();
 }
 
 void UsbIsoStream::stop() {
