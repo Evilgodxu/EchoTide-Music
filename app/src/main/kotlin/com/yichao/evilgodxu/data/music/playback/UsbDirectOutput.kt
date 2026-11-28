@@ -180,6 +180,18 @@ internal class UsbDirectOutput(
         refreshOutputRouting()
     }
 
+    /**
+     * 把当前直出设备再钉定一次。
+     *
+     * 音频轨只在建轨时读一次偏好设备，此后平台改选输出也不会把它挪回去。故偏好设备一旦丢失
+     * （连接断开、音频服务重启、设备被系统收回之后重建的轨会落回扬声器），直出属性仍被受理、
+     * 面板仍显示「源格式直出」，声音却不在解码器上。每次路由成色变化都补钉定一次，正是盖住这类重建。
+     */
+    fun ensurePinned() {
+        val device = targetDevice ?: return
+        pinPreferredDevice(device)
+    }
+
     fun release() {
         enabled = false
         releaseConfiguration()

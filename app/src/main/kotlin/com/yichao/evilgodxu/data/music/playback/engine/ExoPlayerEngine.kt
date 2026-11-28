@@ -17,6 +17,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import com.yichao.evilgodxu.data.music.playback.AudioExtractorsFactory
 import com.yichao.evilgodxu.data.music.playback.AudioMediaSourceFactory
 import com.yichao.evilgodxu.data.music.playback.AudioOnlyRenderersFactory
+import com.yichao.evilgodxu.data.music.playback.ThreadPriority
 
 /**
  * media3 引擎：ExoPlayer 依赖收在此。
@@ -54,6 +55,9 @@ internal class ExoPlayerEngine(
             // 熄屏保活：在线流同时需要 CPU 与 WLAN 锁；
             // 仅 LOCAL 时 WLAN 锁不启用，熄屏后会被回收
             setWakeMode(C.WAKE_MODE_NETWORK)
+            // 播放线程一并提到音频档：它在 media3 自建线程里，拿不到 Thread 对象，
+            // 只能在建线之后按线程名提（见 ThreadPriority）；提不上去照常运行，不影响播放
+            ThreadPriority.ensurePlaybackThreadRaisedEventually()
             // 纯音频：禁用视频轨，否则含内嵌视频的文件会选它解码，
             // 既耗线程又让轨道信息读到视频格式
             trackSelectionParameters = trackSelectionParameters.buildUpon()

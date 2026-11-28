@@ -3,14 +3,18 @@
 #include <errno.h>
 #include <linux/usb/ch9.h>
 #include <linux/usbdevice_fs.h>
+#include <pthread.h>
 #include <poll.h>
+#include <stdio.h>
 #include <sys/ioctl.h>
 #include <sys/resource.h>
+#include <sys/types.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <string>
 
 namespace {
 
@@ -67,6 +71,88 @@ constexpr int kMaxSubmitRetries = 8;
  * 一并吃掉，提升等于没做。
  */
 constexpr int kReapThreadPriority = -19;
+
+/** 实时策略下的优先级取值：AOSP 音频线程用的也是 2，低于混音线程（3） */
+constexpr int kReapThreadRtPriority = 2;
+
+/** 线程调度策略：SCHED_FIFO，0x00000001（与 AOSP libcutils 的 SetSchedFifo 同源） */
+constexpr int kSchedFifo = 0x00000001;
+
+/**
+ * 本线程所在 cpuset 组的组名；读不到返回空串。
+ *
+ * cpuset 子系统挂在 /dev/cpuset 下（Android 一向如此，版本差别只在是否按 uid 再分层）。低版本每层是
+ * 普通目录、接口叫 `tasks`，高版本是符号链接、接口叫 `cgroup.threads`，故两种都试一次。
+ */
+std::string CurrentCpusetGroup() {
+    const char* entries[] = {"/dev/cpuset/cgroup.threads", "/dev/cpuset/tasks"};
+    char link[256];
+    for (const char* entry : entries) {
+        const ssize_t length = readlink(entry, link, sizeof(link) - 1);
+        if (length <= 0) continue;
+        link[length] = '\0';
+        std::string path = link;
+        while (!path.empty() && path.back() == '/') path.pop_back();
+        const size_t slash = path.rfind('/');
+        return slash == std::string::npos ? path : path.substr(slash + 1);
+    }
+    return {};
+}
+
+/** 所在组是否为后台组：是则线程被限制在小核与后台配额上 */
+bool IsBackgroundCpuset() {
+    const std::string group = CurrentCpusetGroup();
+    if (group.empty()) return false;
+    // Android 的白名单组：前台、可见、顶部应用（厂商常在名字里再带 rt、reserved 之类的后缀）
+    return group.find("top-app") == std::string::npos &&
+           group.find("foreground") == std::string::npos &&
+           group.find("visible") == std::string::npos;
+}
+
+/**
+ * 把本线程挪到 [group] 组；组不存在或不可写时返回 false。
+ *
+ * 接口文件随 cgroup 版本而变，口径与平台 task profile 一致：v1 下组是 cpuset 控制器自己的目录，
+ * 线程接口为 `tasks`；v2 下 cpuset 是统一层级的一棵子树，线程接口为 `cgroup.threads`。
+ * 写的是线程号，故只动本线程，进程其余线程留在原组。
+ */
+bool MoveSelfToCpuset(const char* group) {
+    const std::string dir = std::string("/dev/cpuset/") + group;
+    const char* threadFiles[] = {"/cgroup.threads", "/tasks"};
+    for (const char* name : threadFiles) {
+        FILE* file = fopen((dir + name).c_str(), "we");
+        if (file == nullptr) continue;
+        const bool written = fprintf(file, "%d", gettid()) > 0;
+        if (written && fclose(file) == 0) return true;
+        if (!written) fclose(file);
+    }
+    return false;
+}
+
+/**
+ * 把送流线程提到音乐播放能拿到的最高档。
+ *
+ * **只调 nice 不够**：Android 另有一套按进程状态分的调度组，进程被判为后台时（退到后台、熄屏）线程会被
+ * 放进后台 cpuset，只在小核上跑并受后台 CPU 配额限制。进了那个组，nice 再负也只在小核队列里排队，
+ * 而本线程的截止期是一个服务间隔——错过的服务间隔不补送，听感就是断续。
+ *
+ * 故三步，逐级退让，任一步被拒都不致命：
+ * 1. nice 提到音频档（-19），平台的 uclamp 线程钩子会据 nice 重新判组，常能顺带把线程带出后台组；
+ * 2. 复核所在组，若仍在后台组就显式改到 top-app（退一步 foreground）；
+ * 3. 最后尝试 SCHED_FIFO：需要调度能力，平台只给音频类应用与进程处于可感知状态时的那类线程，
+ *    拿不到就停在 nice 档。
+ *
+ * 三步对前后台一视同仁：调度组按线程记，进程在不在前台并不改变「线程该在哪一档」的判断。
+ */
+void ApplyAudioScheduling() {
+    setpriority(PRIO_PROCESS, 0, kReapThreadPriority);
+    if (IsBackgroundCpuset()) {
+        if (!MoveSelfToCpuset("top-app")) (void) MoveSelfToCpuset("foreground");
+    }
+    sched_param param{};
+    param.sched_priority = kReapThreadRtPriority;
+    (void) pthread_setschedparam(pthread_self(), kSchedFifo, &param);
+}
 
 uint32_t readU24(const uint8_t* p) {
     return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16);
@@ -311,9 +397,9 @@ UsbIsoStream::Stats UsbIsoStream::stats() const {
 
 void UsbIsoStream::reapLoop() {
     using SteadyClock = std::chrono::steady_clock;
-    // 本线程按音频线程的优先级运行（见 kReapThreadPriority）：提交与回收都在这条线上，误期即断流。
-    // 提升失败（进程的 nice 下限不允许）不是致命错误——照常送流，只是回到了默认优先级下的脆弱状态
-    setpriority(PRIO_PROCESS, 0, kReapThreadPriority);
+    // 本线程按音频档运行（见 ApplyAudioScheduling）：提交与回收都在这条线上，误期即断流。
+    // 被拒不是致命错误——照常送流，只是回到了默认档位下更脆弱的状态
+    ApplyAudioScheduling();
     SteadyClock::time_point drainDeadline{};
     while (true) {
         const bool running = running_.load();

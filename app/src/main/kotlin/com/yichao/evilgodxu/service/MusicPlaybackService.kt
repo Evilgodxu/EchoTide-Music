@@ -297,6 +297,8 @@ class MusicPlaybackService : MediaSessionService() {
         // 成色由直出自行判定，不以开关代替
         usbDirectOutput.onRoutingChanged = { mode ->
             playbackState.directOutputMode = mode
+            // 混音器属性一被受理，直出就成立：此刻必须再钉定一次设备（重新建立起的音频轨才落在这条路上）
+            usbDirectOutput.ensurePinned()
             // 成色曲中变化时补一次重配，未变自行跳过
             perDeviceSink.syncRouting()
             // 回调跨线程，投递主线程统一状态
@@ -494,24 +496,48 @@ class MusicPlaybackService : MediaSessionService() {
         return mediaSession
     }
 
+    /**
+     * 后台起播（媒体键、蓝牙键、车机、耳机插拔、外部 Intent）时，前台服务的建立要等播放器进入可播状态；
+     * 在那之前这条线程会一直拿着播放器的锁。
+     *
+     * 而媒体3 在这里调的是 pauseAllPlayersAndStopSelf：只要当时「未处于前台」，就把正在播的曲目暂停并
+     * 结束服务。调度优先级再高也救不回一条被暂停的播放，故本服务**不执行**默认实现，改按「服务还要不要
+     * 存在」处理——前台状态由 [onUpdateNotification] 的补发兜住。
+     */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // 在播或缓冲中：进程仍有存在意义，播放不动
+        if (isPlaybackInProgress()) return
+        // 未在推进：前台是否还在决定服务是否还要等下一次起播
+        if (!isPlaybackOngoing) stopPlayback()
+    }
+
+    /**
+     * 通知与前台状态的唯一出口：停止时机、无时间线时的保留、丢失前台后的补发都在这里。
+     *
+     * media3 在会话没有时间线时不出通知，还会顺手 stopForeground；那一下会把进程从可感知降成后台，
+     * 播放线程与送流线程随之被移进后台调度组（只许小核、受后台配额）。恢复中、队列刚要重建时都会
+     * 短暂没有时间线，故这种情形在本服务里**不执行**默认实现：已有通知与前台状态原样留着，
+     * 等时间线回来再按新内容刷新。
+     */
     override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
-        super.onUpdateNotification(session, startInForegroundRequired)
-        // 会话推进中不停止服务，网络抖动会短暂回落 IDLE
-        if (!isPlaybackOngoing && !isPlaybackInProgress()) {
+        val timelineReady = !engine.sessionPlayer.currentTimeline.isEmpty
+        if (timelineReady) super.onUpdateNotification(session, startInForegroundRequired)
+        if (!isPlaybackInProgress() && !timelineReady) {
+            // 没有可播内容又不推进：服务没有存在的理由
             stopSelf()
+            return
+        }
+        // 已在放而前台没建立起来（后台起播被延后、或刚被降级）：补一次，让进程回到可感知。
+        // 延后投递：媒体3 是在播放器线程上回调进来的，此时它还持着播放器的事件锁，
+        // 当场触发刷新会去拿同一把锁
+        if (isPlaybackInProgress() && !isPlaybackOngoing) {
+            serviceScope.launch { triggerNotificationUpdate() }
         }
     }
 
     // playWhenReady 或缓冲中即会话推进
     private fun isPlaybackInProgress(): Boolean =
         engine.playWhenReady || engine.playbackState == EnginePlaybackState.BUFFERING
-
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        // 同通知路径：缓冲中仍算推进，不误停后台播放
-        if (!isPlaybackOngoing || !isPlaybackInProgress()) {
-            stopPlayback()
-        }
-    }
 
     fun stopPlayback() {
         abandonAudioFocus()
