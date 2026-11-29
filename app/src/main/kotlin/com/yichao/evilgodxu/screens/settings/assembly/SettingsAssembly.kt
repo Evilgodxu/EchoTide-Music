@@ -47,6 +47,7 @@ internal fun SettingsAssembly(
     onUsbDirectOutputChange: (Boolean) -> Unit,
     onUsbExclusiveOutputChange: (Boolean) -> Unit,
     onVolumeGainChange: (Boolean) -> Unit,
+    onFadeTransitionChange: (Boolean) -> Unit,
     onVersionClick: () -> Unit,
     onProxySourceImport: (String) -> Unit,
     onProxySourceToggle: (String, Boolean) -> Unit,
@@ -124,12 +125,14 @@ internal fun SettingsAssembly(
                             usbDirectOutput = uiState.playback.usbDirectOutput,
                             usbExclusiveOutput = uiState.playback.usbExclusiveOutput,
                             volumeGain = uiState.playback.volumeGain,
+                            fadeTransition = uiState.playback.fadeTransition,
                             innerPadding = innerPadding,
                             onMiniPlayerEnabledChange = onMiniPlayerEnabledChange,
                             onSwipeToChangeTrackChange = onSwipeToChangeTrackChange,
                             onUsbDirectOutputChange = onUsbDirectOutputChange,
                             onUsbExclusiveOutputChange = onUsbExclusiveOutputChange,
                             onVolumeGainChange = onVolumeGainChange,
+                            onFadeTransitionChange = onFadeTransitionChange,
                         )
 
                         // 排版与存储自带状态，只放进内容区

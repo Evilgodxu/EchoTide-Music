@@ -305,6 +305,8 @@
     <string name="settings_section_output">Output</string>
     <string name="settings_volume_gain_title">Volume gain</string>
     <string name="settings_volume_gain_desc">Balances loudness with each track\'s gain tag</string>
+    <string name="settings_fade_transition_title">Fade in/out</string>
+    <string name="settings_fade_transition_desc">Fade to silence at track end, then fade in on the next</string>
     <string name="settings_section_typography">Layout</string>
     <string name="settings_typography_title">Lyric layout</string>
     <string name="settings_typography_desc">Font size, line spacing, alignment and edge fade for lyrics</string>

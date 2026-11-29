@@ -6,7 +6,7 @@ import java.nio.ByteBuffer
 /**
  * 打包成设备子槽：样本左对齐 32 位。
  * 音量按 15 位定点，满幅时逐位原样。
- * 增益不同则按整块均分从起点走到终点。
+ * 增益不同则从起点走到终点：默认按整块均分，给定样本数则只走该数。
  * 返回末尾不足一个样本的字节数。
  */
 internal fun packToSubslot(
@@ -16,6 +16,7 @@ internal fun packToSubslot(
     subslotBytes: Int,
     gainFromQ15: Int = UNITY_GAIN_Q15,
     gainToQ15: Int = gainFromQ15,
+    rampSamples: Int = RAMP_WHOLE_BLOCK,
 ): Int {
     require(subslotBytes in 1..4) { "子槽宽度只能是 1..4 字节，收到 $subslotBytes" }
     val bytesPerSourceSample = PcmConversion.frameSize(pcmEncoding, 1)
@@ -25,7 +26,7 @@ internal fun packToSubslot(
             val value = PcmConversion.readAs32BitIntPcm(source, pcmEncoding)
             writeSubslot(output, if (applyGain) scaleByGain(value, gainFromQ15) else value, subslotBytes)
         }
-    } else {
+    } else if (rampSamples == RAMP_WHOLE_BLOCK) {
         // 按本块均分：末样本落在目标，下一块续走
         val samples = source.remaining() / bytesPerSourceSample
         val span = (samples - 1).coerceAtLeast(1)
@@ -33,6 +34,22 @@ internal fun packToSubslot(
         while (source.remaining() >= bytesPerSourceSample) {
             val value = PcmConversion.readAs32BitIntPcm(source, pcmEncoding)
             val gain = gainFromQ15 + ((gainToQ15 - gainFromQ15).toLong() * index / span).toInt()
+            writeSubslot(output, scaleByGain(value, gain), subslotBytes)
+            index++
+        }
+    } else {
+        // 定长斜坡：走满给定样本数即达目标，用于曲首淡入
+        val span = minOf(rampSamples, source.remaining() / bytesPerSourceSample).coerceAtLeast(0)
+        val last = (span - 1).coerceAtLeast(0)
+        var index = 0
+        while (source.remaining() >= bytesPerSourceSample) {
+            val value = PcmConversion.readAs32BitIntPcm(source, pcmEncoding)
+            val gain = when {
+                index >= span -> gainToQ15
+                // 只有一个样本时无从插值，取起点值
+                span <= 1 -> gainFromQ15
+                else -> gainFromQ15 + ((gainToQ15 - gainFromQ15).toLong() * index / last).toInt()
+            }
             writeSubslot(output, scaleByGain(value, gain), subslotBytes)
             index++
         }
@@ -68,6 +85,20 @@ internal fun writeSubslot(output: ByteBuffer, value: Int, subslotBytes: Int) {
 /** 15 位定点的满幅增益：等于不缩放 */
 internal const val UNITY_GAIN_Q15 = 32768
 
+/** 斜坡按整块均分，给定样本数则只走该数 */
+internal const val RAMP_WHOLE_BLOCK = -1
+
+/** 读一个子槽样本为左对齐 32 位，与 [writeSubslot] 互逆 */
+internal fun readSubslot(source: ByteBuffer, subslotBytes: Int): Int {
+    require(subslotBytes in 1..4) { "子槽宽度只能是 1..4 字节，收到 $subslotBytes" }
+    val skip = 4 - subslotBytes
+    var value = 0
+    for (index in 0 until subslotBytes) {
+        value = value or ((source.get().toInt() and 0xFF) shl (8 * (skip + index)))
+    }
+    return value
+}
+
 /**
  * 音量换算成 15 位定点，满幅及以上取满幅。
  */
@@ -77,5 +108,5 @@ internal fun volumeToGainQ15(volume: Float): Int {
 }
 
 /** 按定点增益缩放，带半步进位，长期均值不偏负 */
-private fun scaleByGain(value: Int, gainQ15: Int): Int =
+internal fun scaleByGain(value: Int, gainQ15: Int): Int =
     ((value.toLong() * gainQ15 + UNITY_GAIN_Q15 / 2) shr 15).toInt()

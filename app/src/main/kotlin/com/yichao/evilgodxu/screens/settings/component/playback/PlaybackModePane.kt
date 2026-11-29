@@ -17,12 +17,14 @@ internal fun PlaybackModePane(
     usbDirectOutput: Boolean,
     usbExclusiveOutput: Boolean,
     volumeGain: Boolean,
+    fadeTransition: Boolean,
     innerPadding: PaddingValues,
     onMiniPlayerEnabledChange: (Boolean) -> Unit,
     onSwipeToChangeTrackChange: (Boolean) -> Unit,
     onUsbDirectOutputChange: (Boolean) -> Unit,
     onUsbExclusiveOutputChange: (Boolean) -> Unit,
     onVolumeGainChange: (Boolean) -> Unit,
+    onFadeTransitionChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     SettingsScrollColumn(innerPadding = innerPadding, modifier = modifier) {
@@ -46,6 +48,12 @@ internal fun PlaybackModePane(
                 description = stringResource(R.string.settings_volume_gain_desc),
                 checked = volumeGain,
                 onCheckedChange = onVolumeGainChange,
+            )
+            SettingsSwitchRow(
+                title = stringResource(R.string.settings_fade_transition_title),
+                description = stringResource(R.string.settings_fade_transition_desc),
+                checked = fadeTransition,
+                onCheckedChange = onFadeTransitionChange,
             )
             SettingsSwitchRow(
                 title = stringResource(R.string.settings_usb_direct_output_title),

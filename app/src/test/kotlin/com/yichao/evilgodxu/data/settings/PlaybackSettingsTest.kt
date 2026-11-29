@@ -17,6 +17,7 @@ class PlaybackSettingsTest {
         assertEquals(false, settings.usbDirectOutput)
         assertEquals(false, settings.usbExclusiveOutput)
         assertEquals(false, settings.volumeGain)
+        assertEquals(true, settings.fadeTransition)
     }
 
     @Test
@@ -29,6 +30,7 @@ class PlaybackSettingsTest {
             usbDirectOutput = null,
             usbExclusiveOutput = null,
             volumeGain = null,
+            fadeTransition = null,
         )
 
         assertEquals(PlaybackSettings(), settings)
@@ -44,6 +46,7 @@ class PlaybackSettingsTest {
             usbDirectOutput = true,
             usbExclusiveOutput = false,
             volumeGain = true,
+            fadeTransition = false,
         )
 
         assertEquals(true, settings.miniPlayerEnabled)
@@ -53,6 +56,7 @@ class PlaybackSettingsTest {
         assertEquals(true, settings.usbDirectOutput)
         assertEquals(false, settings.usbExclusiveOutput)
         assertEquals(true, settings.volumeGain)
+        assertEquals(false, settings.fadeTransition)
     }
 
     @Test
@@ -65,6 +69,7 @@ class PlaybackSettingsTest {
             usbDirectOutput = null,
             usbExclusiveOutput = true,
             volumeGain = null,
+            fadeTransition = null,
         )
 
         assertEquals(true, settings.miniPlayerEnabled)

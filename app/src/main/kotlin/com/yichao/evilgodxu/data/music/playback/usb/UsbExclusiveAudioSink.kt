@@ -48,6 +48,11 @@ internal class UsbExclusiveAudioSink(
      */
     private val trackBitDepth: (Long?) -> Int? = { null },
     /**
+     * 淡入淡出开关。
+     * 开启时曲末滞留一段并在收尾处斜降到零，下一曲从零斜升到当前增益。
+     */
+    private val fadeEnabled: () -> Boolean = { false },
+    /**
      * 写出编码上报：建流时报设备实际位深，释放时报空。
      * 面板"输出编码"一行取它，漏报会显示"输出未建立"。
      */
@@ -65,6 +70,18 @@ internal class UsbExclusiveAudioSink(
 
     /** 下一块直接从目标增益起步，跳转重配后为真 */
     private var rampJumpNext = false
+
+    /** 曲首淡入剩余样本数，大于零即按包络渐入；配置时按开关挂上 */
+    private var fadeInLeft = 0
+
+    /** 曲首淡入总样本数，决定包络斜率 */
+    private var fadeInTotal = 0
+
+    /**
+     * 曲末滞留区：最后一段留在这里，收尾时才淡出交给设备。
+     * 开关关闭时 holdBytes 为 0，写入立刻交出，与未加淡出时一致。
+     */
+    private var tail: UsbTailHold? = null
 
     /** 是否暂停，暂停期间待播量必须保留 */
     private var paused = false
@@ -198,6 +215,12 @@ internal class UsbExclusiveAudioSink(
         checkpointPending = true
         // 新曲重新起算，旧锚点会推偏
         checkpoints.clear()
+        // 曲首从静音淡入、曲末留一段做淡出；关掉开关则两者都不成立，行为与未加淡出时一致
+        val fade = fadeEnabled()
+        fadeInTotal = if (fade) fadeInSampleCount(format.sampleRate, format.channelCount) else 0
+        fadeInLeft = fadeInTotal
+        prepareTail(if (fade) fadeOutHoldBytes(format.sampleRate, selected.frameBytes) else 0)
+        pendingOutput = null
 
         if (canReuseStream(active, selected, format, channelMask)) {
             // 流与端点保留，只更新记账
@@ -229,6 +252,19 @@ internal class UsbExclusiveAudioSink(
         subslotBytes = selected.subslotBytes
         outputFrameBytes = selected.frameBytes
         outputChannelMask = channelMask
+    }
+
+    /**
+     * 滞留区按本次格式备好。
+     * 时长不变就沿用同一块缓冲，免得每曲分配一次直接内存。
+     */
+    private fun prepareTail(holdBytes: Int) {
+        val current = tail
+        if (current != null && current.holdBytes == holdBytes) {
+            current.clear()
+            return
+        }
+        tail = UsbTailHold(holdBytes)
     }
 
     /**
@@ -304,9 +340,10 @@ internal class UsbExclusiveAudioSink(
             )
         }
         val output = ensureOutput()
-        val converted = pendingOutput ?: convert(buffer, format)
-        val frames = converted.remaining() / outputFrameBytes
-        val accepted = output.write(converted, frames)
+        // 本块转好先进滞留区，再把超出留存量的一段交给设备
+        val hold = checkNotNull(tail) { "handleBuffer 前必须先 configure" }
+        hold.append(convert(buffer, format))
+        val accepted = writeReady(output, hold)
         if (accepted < 0) {
             // 流已终止，交可恢复错误退回平台
             releaseOutput()
@@ -318,10 +355,23 @@ internal class UsbExclusiveAudioSink(
         }
         writtenFrames += accepted
         if (accepted > 0) lastFedMs = clock.elapsedRealtime()
-        pendingOutput = converted.takeIf { it.hasRemaining() }
         reportUnderruns(output)
-        // 未写完即 false，让媒体3 带余量再来
-        return pendingOutput == null
+        // 滞留区还有可写出的量即 false，让媒体3 带余量再来
+        return hold.readyBytes == 0
+    }
+
+    /**
+     * 把滞留区可写出的前缀交给设备，返回接纳帧数；负值表示流已终止。
+     * 设备只接纳一部分时余量留在滞留区，下次接着写。
+     */
+    private fun writeReady(output: UsbIsoOutput, hold: UsbTailHold): Int {
+        val ready = hold.readyBytes
+        if (ready <= 0) return 0
+        val frames = ready / outputFrameBytes
+        val accepted = output.write(hold.readyView(), frames)
+        if (accepted < 0) return -1
+        hold.consume(accepted * outputFrameBytes)
+        return accepted
     }
 
     /**
@@ -357,6 +407,10 @@ internal class UsbExclusiveAudioSink(
         silentHold = false
         output?.setPaused(paused)
         pendingOutput = null
+        // 滞留的是上一段内容，跳转后一律作废；淡入由下一次 configure 重新挂
+        tail?.clear()
+        fadeInLeft = 0
+        fadeInTotal = 0
         writtenFrames = 0
         cachedSentFrames = 0
         cachedPlayedFrames = 0
@@ -378,6 +432,7 @@ internal class UsbExclusiveAudioSink(
 
     override fun release() {
         closeStream()
+        tail = null
         dac = null
         plan = null
         inputFormat = null
@@ -396,7 +451,8 @@ internal class UsbExclusiveAudioSink(
             drained = true
             return
         }
-        val remaining = pendingOutput
+        // 曲末最后一段还在滞留区里：这一段才有机会淡出，先写它再排空
+        val remaining = pendingOutput ?: takeTailForEnd()?.also { pendingOutput = it }
         if (remaining != null) {
             val frames = remaining.remaining() / outputFrameBytes
             val accepted = output.write(remaining, frames)
@@ -424,11 +480,12 @@ internal class UsbExclusiveAudioSink(
 
     /**
      * 是否仍有已写出而未送出的数据。
-     * 取原生层真实帧数，不取提交量。
+     * 取原生层真实帧数，不取提交量；滞留在手里的那一段也算待播。
      */
     override fun hasPendingData(): Boolean {
         val output = output ?: return false
         if (pendingOutput != null) return true
+        if ((tail?.heldBytes ?: 0) > 0) return true
         if (drained) return false
         // 先刷进度再判暂停，读真实存量
         val played = progressFrames(output)
@@ -600,16 +657,55 @@ internal class UsbExclusiveAudioSink(
     }
 
     /**
+     * 曲末取出滞留区，按当前增益斜降到零。
+     *
+     * 已进环与在飞 URB 的数据改不了，故曲末唯一能淡出的就是这一段。
+     * 返回 null 表示没有滞留（开关关闭或本曲没积下数据）。
+     */
+    private fun takeTailForEnd(): ByteBuffer? {
+        val held = tail?.takeAll() ?: return null
+        val samples = held.remaining() / subslotBytes
+        if (samples <= 0) return null
+        val target = targetGainQ15()
+        val out = scratchBuffer(held.remaining())
+        if (fadeEnabled()) {
+            val last = (samples - 1).coerceAtLeast(1)
+            var index = 0
+            while (held.remaining() >= subslotBytes) {
+                val value = readSubslot(held, subslotBytes)
+                val gain = target - (target.toLong() * index / last).toInt()
+                writeSubslot(out, scaleByGain(value, gain), subslotBytes)
+                index++
+            }
+            appliedGainQ15 = 0
+        } else {
+            out.put(held)
+        }
+        out.flip()
+        return out
+    }
+
+    /**
      * 按设备子槽打包整块，末尾余字节跳过。
-     * 增益只有一种过渡：从上一块末的增益斜到目标。
+     * 增益优先级：曲首淡入、硬起、音量斜坡。
      */
     private fun convert(source: ByteBuffer, format: Format): ByteBuffer {
         val bytesPerSample = PcmConversion.frameSize(format.pcmEncoding, 1)
         val output = scratchBuffer(source.remaining() / bytesPerSample * subslotBytes)
         val target = targetGainQ15()
+        val samples = source.remaining() / bytesPerSample
         val from: Int
         val to: Int
-        if (rampJumpNext) {
+        var rampSamples = RAMP_WHOLE_BLOCK
+        if (fadeInLeft > 0 && samples > 0) {
+            // 曲首从零斜到目标：只有这一段按指定样本数收敛，不按整块均分
+            val span = minOf(samples, fadeInLeft)
+            from = fadeGainQ15(fadeInTotal - fadeInLeft, fadeInTotal, target)
+            to = fadeGainQ15(fadeInTotal - fadeInLeft + span, fadeInTotal, target)
+            fadeInLeft -= span
+            rampSamples = span
+            rampJumpNext = false
+        } else if (rampJumpNext) {
             // 跳转重配后从目标值硬起，旧增益属于上一段声音
             from = target
             to = target
@@ -618,8 +714,8 @@ internal class UsbExclusiveAudioSink(
             from = appliedGainQ15
             to = target
         }
-        appliedGainQ15 = target
-        packToSubslot(source, output, format.pcmEncoding, subslotBytes, from, to)
+        appliedGainQ15 = to
+        packToSubslot(source, output, format.pcmEncoding, subslotBytes, from, to, rampSamples)
         output.flip()
         return output
     }
@@ -700,6 +796,36 @@ internal class UsbExclusiveAudioSink(
  */
 internal fun ringResidentFrames(writtenFrames: Long, sentFrames: Long, bufferFrames: Int): Long =
     (writtenFrames - sentFrames).coerceIn(0L, bufferFrames.toLong())
+
+/**
+ * 曲首淡入与曲末淡出的时长。
+ *
+ * 两侧都从静音起落，换档重建因此落在静音里：本曲尾巴已降到零，下一曲首段从零升起，
+ * 端点重开与重锁时钟的那一下没有可闻的载体。取 200ms 是听感与"别削掉曲首瞬态"之间的折中。
+ */
+private const val FADE_MS = 200
+
+/** 淡入样本数 = 帧数 × 声道数，参数不成立为 0 */
+internal fun fadeInSampleCount(sampleRate: Int, channels: Int): Int {
+    if (sampleRate <= 0 || channels <= 0) return 0
+    return (sampleRate.toLong() * FADE_MS / 1000L * channels).toInt().coerceAtLeast(0)
+}
+
+/**
+ * 淡入包络走过 consumedSamples 时的定点增益。
+ * 按已消耗量取值，跨块不累积取整误差。
+ */
+internal fun fadeGainQ15(consumedSamples: Int, totalSamples: Int, targetQ15: Int): Int {
+    if (totalSamples <= 0) return targetQ15
+    val consumed = consumedSamples.coerceIn(0, totalSamples)
+    return (targetQ15.toLong() * consumed / totalSamples).toInt()
+}
+
+/** 曲末滞留字节数：按整帧折算，滞留与写出都落在帧边界上 */
+internal fun fadeOutHoldBytes(sampleRate: Int, frameBytes: Int): Int {
+    if (sampleRate <= 0 || frameBytes <= 0) return 0
+    return (sampleRate.toLong() * FADE_MS / 1000L * frameBytes).toInt().coerceAtLeast(0)
+}
 
 /**
  * 解码输出位深，仅在源位深未知时兜底。
