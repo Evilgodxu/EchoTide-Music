@@ -66,17 +66,6 @@ internal class UsbExclusiveAudioSink(
     /** 下一块直接从目标增益起步，跳转重配后为真 */
     private var rampJumpNext = false
 
-    /**
-     * 重建流后要渐入的样本数，配置时算定。
-     */
-    private var rebuildFadeSamples = 0
-
-    /** 渐入剩余样本数，大于零即按包络渐入 */
-    private var fadeInSamplesLeft = 0
-
-    /** 渐入总样本数，决定包络斜率 */
-    private var fadeInSamplesTotal = 0
-
     /** 是否暂停，暂停期间待播量必须保留 */
     private var paused = false
 
@@ -202,9 +191,6 @@ internal class UsbExclusiveAudioSink(
 
         inputFormat = format
         rampJumpNext = true
-        // 新的一段声音，上次配置遗留的渐入到此为止
-        clearFadeIn()
-        rebuildFadeSamples = fadeInSampleCount(format.sampleRate, format.channelCount)
         handledEndOfStream = false
         drained = false
         // 新数据即将写入，曲末静音到此为止，环回到正常取数
@@ -261,10 +247,16 @@ internal class UsbExclusiveAudioSink(
             sampleRate == format.sampleRate &&
             outputChannelMask == channelMask
 
-    /** 源格式给了声道掩码就用，否则按声道数折算 */
+    /**
+     * 声道布局一律按声道数折算，不取源格式的掩码。
+     *
+     * 源掩码可能来自 `KEY_CHANNEL_MASK`，那是位置位口径（立体声 0x3），与本层上报的
+     * `CHANNEL_OUT_*`（立体声 0xC）不是一套编码，且有没有取决于解码器报不报这个键。
+     * 拿它进复用判据，同一对曲目会假失败、多拆一次流；本层打包按声道顺序逐样本走，
+     * 掩码只在面板展示。
+     */
     private fun channelMaskOf(format: Format): Int =
-        format.channelMask.takeIf { it != Format.NO_VALUE }
-            ?: PcmConversion.audioTrackChannelConfig(format.channelCount)
+        PcmConversion.audioTrackChannelConfig(format.channelCount)
 
     /**
      * 按源位深挑设备格式，挑不出即不成立。
@@ -352,8 +344,6 @@ internal class UsbExclusiveAudioSink(
     override fun handleDiscontinuity() {
         checkpointPending = true
         rampJumpNext = true
-        // 跳转后属另一段内容，硬起不加淡入
-        clearFadeIn()
     }
 
     /**
@@ -375,7 +365,6 @@ internal class UsbExclusiveAudioSink(
         checkpointPending = true
         checkpoints.clear()
         rampJumpNext = true
-        clearFadeIn()
     }
 
     /**
@@ -561,8 +550,6 @@ internal class UsbExclusiveAudioSink(
         output = created
         // 首次写入可能早于渲染器下发 play，故同步启停
         created.setPaused(paused || silentHold)
-        // 新流首个样本是电平阶跃，起播渐入数毫秒
-        armFadeIn()
         listener.onAudioTrackInitialized(trackConfigOf(created))
         // 面板的输出编码取自这里，报子槽宽度对应的编码
         onOutputEncodingChanged(encodingForSubslot(created.subslotBytes))
@@ -614,51 +601,27 @@ internal class UsbExclusiveAudioSink(
 
     /**
      * 按设备子槽打包整块，末尾余字节跳过。
-     * 增益优先级：重建渐入、硬起、音量斜坡。
+     * 增益只有一种过渡：从上一块末的增益斜到目标。
      */
     private fun convert(source: ByteBuffer, format: Format): ByteBuffer {
         val bytesPerSample = PcmConversion.frameSize(format.pcmEncoding, 1)
         val output = scratchBuffer(source.remaining() / bytesPerSample * subslotBytes)
         val target = targetGainQ15()
-        val samples = source.remaining() / bytesPerSample
         val from: Int
         val to: Int
-        var rampSamples = RAMP_WHOLE_BLOCK
-        if (fadeInSamplesLeft > 0 && samples > 0) {
-            // 起播渐入只有几毫秒，通常一块内走完
-            val span = minOf(samples, fadeInSamplesLeft)
-            val consumed = fadeInSamplesTotal - fadeInSamplesLeft
-            from = fadeGainQ15(consumed, fadeInSamplesTotal, target)
-            to = fadeGainQ15(consumed + span, fadeInSamplesTotal, target)
-            fadeInSamplesLeft -= span
-            rampSamples = span
-            appliedGainQ15 = to
-            rampJumpNext = false
-        } else if (rampJumpNext) {
+        if (rampJumpNext) {
             // 跳转重配后从目标值硬起，旧增益属于上一段声音
             from = target
             to = target
             rampJumpNext = false
-            appliedGainQ15 = target
         } else {
             from = appliedGainQ15
             to = target
-            appliedGainQ15 = target
         }
-        packToSubslot(source, output, format.pcmEncoding, subslotBytes, from, to, rampSamples)
+        appliedGainQ15 = target
+        packToSubslot(source, output, format.pcmEncoding, subslotBytes, from, to)
         output.flip()
         return output
-    }
-
-    /** 挂上渐入，样本数按本次配置算定 */
-    private fun armFadeIn() {
-        fadeInSamplesTotal = rebuildFadeSamples
-        fadeInSamplesLeft = rebuildFadeSamples
-    }
-
-    private fun clearFadeIn() {
-        fadeInSamplesLeft = 0
-        fadeInSamplesTotal = 0
     }
 
     /**
@@ -737,28 +700,6 @@ internal class UsbExclusiveAudioSink(
  */
 internal fun ringResidentFrames(writtenFrames: Long, sentFrames: Long, bufferFrames: Int): Long =
     (writtenFrames - sentFrames).coerceIn(0L, bufferFrames.toLong())
-
-/**
- * 重建流后起播渐入 5ms，掩蔽换档电平阶跃。
- * 再长会削掉曲首瞬态，跳转不渐入。
- */
-private const val REBUILD_FADE_IN_MS = 5
-
-/** 渐入样本数 = 帧数 × 声道数，参数不成立为 0 */
-internal fun fadeInSampleCount(sampleRate: Int, channels: Int): Int {
-    if (sampleRate <= 0 || channels <= 0) return 0
-    return (sampleRate.toLong() * REBUILD_FADE_IN_MS / 1000L * channels).toInt().coerceAtLeast(0)
-}
-
-/**
- * 渐入包络走过 consumedSamples 时的定点增益。
- * 按已消耗量取值，跨块不累积取整误差。
- */
-internal fun fadeGainQ15(consumedSamples: Int, totalSamples: Int, targetQ15: Int): Int {
-    if (totalSamples <= 0) return targetQ15
-    val consumed = consumedSamples.coerceIn(0, totalSamples)
-    return (targetQ15.toLong() * consumed / totalSamples).toInt()
-}
 
 /**
  * 解码输出位深，仅在源位深未知时兜底。

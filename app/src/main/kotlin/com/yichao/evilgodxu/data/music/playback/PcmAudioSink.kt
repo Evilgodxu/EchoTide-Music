@@ -146,8 +146,9 @@ internal class PcmAudioSink(
     override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) {
         val format = audioSinkConfig.format
         inputFormat = format
-        outputChannelMask = format.channelMask.takeIf { it != Format.NO_VALUE }
-            ?: PcmConversion.audioTrackChannelConfig(format.channelCount)
+        // 轨道掩码按声道数折算：源格式的 channelMask 可能是位置位口径（立体声 0x3），
+        // 直接交给 AudioFormat.Builder 会建不起轨
+        outputChannelMask = PcmConversion.audioTrackChannelConfig(format.channelCount)
         inputFrameSize = PcmConversion.frameSize(format.pcmEncoding, format.channelCount)
         outputFrameSize = PcmConversion.frameSize(outputEncoding, format.channelCount)
         setupTrimming(format)

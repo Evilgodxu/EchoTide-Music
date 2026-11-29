@@ -265,51 +265,6 @@ class UsbSubslotPackerTest {
         assertTrue((0 until samples).all { shortAt(output, it) < 0 })
     }
 
-    // 定长斜坡只在前 N 个样本走完
-    @Test
-    fun `定长斜坡在指定样本数内走完`() {
-        val samples = 8
-        val source = ByteBuffer.allocate(samples * 2).order(ByteOrder.nativeOrder())
-        repeat(samples) { source.putShort(0x7FFF) }
-        source.flip()
-
-        val output = packRamped(
-            source,
-            C.ENCODING_PCM_16BIT,
-            subslotBytes = 2,
-            gainFromQ15 = 0,
-            gainToQ15 = UNITY_GAIN_Q15,
-            rampSamples = 3,
-        )
-
-        val values = (0 until samples).map { shortAt(output, it) }
-        assertEquals(0, values[0])
-        // 乘 0.5 得 16383.5 进位
-        assertEquals(16384, values[1])
-        // 下标 2 即到目标
-        assertTrue(values.drop(2).all { it == 32767 })
-    }
-
-    // 给 0 即不渐变
-    @Test
-    fun `定长斜坡为零时直接取目标增益`() {
-        val samples = 4
-        val source = ByteBuffer.allocate(samples * 2).order(ByteOrder.nativeOrder())
-        repeat(samples) { source.putShort(0x7FFF) }
-        source.flip()
-
-        val output = packRamped(
-            source,
-            C.ENCODING_PCM_16BIT,
-            subslotBytes = 2,
-            gainFromQ15 = 0,
-            gainToQ15 = UNITY_GAIN_Q15,
-            rampSamples = 0,
-        )
-
-        assertArrayEquals(bytes(0xFF, 0x7F, 0xFF, 0x7F, 0xFF, 0x7F, 0xFF, 0x7F), output)
-    }
-
     private fun shortAt(bytes: ByteArray, index: Int): Int =
         (bytes[index * 2].toInt() and 0xFF) or (bytes[index * 2 + 1].toInt() shl 8)
 
@@ -332,11 +287,10 @@ class UsbSubslotPackerTest {
         subslotBytes: Int,
         gainFromQ15: Int,
         gainToQ15: Int = gainFromQ15,
-        rampSamples: Int = RAMP_WHOLE_BLOCK,
     ): ByteArray {
         // 按最坏情况每个源字节一字节
         val output = ByteBuffer.allocate(source.remaining() * subslotBytes).order(ByteOrder.nativeOrder())
-        packToSubslot(source, output, encoding, subslotBytes, gainFromQ15, gainToQ15, rampSamples)
+        packToSubslot(source, output, encoding, subslotBytes, gainFromQ15, gainToQ15)
         val written = ByteArray(output.position())
         output.flip()
         output.get(written)
