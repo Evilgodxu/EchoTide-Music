@@ -10,10 +10,10 @@
 
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Android-brightgreen)
-![Version](https://img.shields.io/badge/version-6.4.4-informational)
+![Version](https://img.shields.io/badge/version-6.4.5-informational)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-purple)
 ![AGP](https://img.shields.io/badge/AGP-9.5.3-blue)
-![Gradle](https://img.shields.io/badge/Gradle-9.9.2-blue)
+![Gradle](https://img.shields.io/badge/Gradle-9.9.3-blue)
 ![Compose BOM](https://img.shields.io/badge/Compose%20BOM-2026.11.01-blue)
 ![minSdk](https://img.shields.io/badge/minSdk-34-orange)
 ![targetSdk](https://img.shields.io/badge/targetSdk-37-orange)
@@ -50,7 +50,7 @@
 | 自适应布局 | 自研窗口尺寸类（`windowsize/`），不引第三方自适应库 |
 | 生命周期 | androidx.lifecycle 2.11.1、activity-compose 1.13.0 |
 | 原生层 | NDK 30.0.16248370、CMake 3.22.1（USB 独占的 usbfs 等时传输） |
-| 构建 | AGP 9.5.3、Gradle 9.9.2、refreshVersions |
+| 构建 | AGP 9.5.3、Gradle 9.9.3、refreshVersions |
 
 ## 项目结构
 
