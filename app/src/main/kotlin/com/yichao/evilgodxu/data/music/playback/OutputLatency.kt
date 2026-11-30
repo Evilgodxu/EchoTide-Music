@@ -14,6 +14,14 @@ private const val MAX_PLAUSIBLE_LATENCY_MS = 5_000f
 // 写入帧位可读的最低 API 级别，低于则不出全链路延迟
 private const val API_WRITTEN_FRAMES = 37
 
+/** 起播阈值读数：帧数与时长同源换算，不留给两处各算一遍 */
+data class StartThresholdReading(
+    /** 平台当前生效的起播阈值（帧） */
+    val frames: Int,
+    /** 起播阈值对应的时长（毫秒） */
+    val millis: Float,
+)
+
 /** 输出链路实测延迟：轨后一段加轨道驻留，容量另列 */
 data class OutputLatencyReading(
     /** 音频轨授予容量（帧）；平台按粒度对齐，读数须留容差 */
@@ -24,6 +32,8 @@ data class OutputLatencyReading(
     val afterTrackMs: Float?,
     /** 轨道驻留（毫秒），取不到写入帧位为 null */
     val trackResidentMs: Float?,
+    /** 起播阈值；独占路径无此概念为 null */
+    val startThreshold: StartThresholdReading? = null,
 )
 
 /**
@@ -44,7 +54,20 @@ internal object OutputLatency {
             trackBufferMs = framesToMs(bufferFrames, sampleRate),
             afterTrackMs = advanced?.afterTrackMs,
             trackResidentMs = advanced?.trackResidentMs,
+            startThreshold = startThresholdReading(track, sampleRate),
         )
+    }
+
+    /**
+     * 起播阈值的实际生效值。
+     *
+     * 建轨时请求的只是"想要多少"：平台会按当时的分段粒度钳制，输出 sink 换了之后还会再变，
+     * 故每次取当前值，而不是记下建轨那一次的请求。
+     */
+    private fun startThresholdReading(track: AudioTrack, sampleRate: Int): StartThresholdReading? {
+        val frames = runCatching { track.startThresholdInFrames }.getOrNull() ?: return null
+        if (frames <= 0) return null
+        return StartThresholdReading(frames, framesToMs(frames, sampleRate))
     }
 
     private data class AdvancedLatency(

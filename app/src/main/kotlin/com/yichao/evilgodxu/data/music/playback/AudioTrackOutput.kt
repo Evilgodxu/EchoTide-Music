@@ -2,11 +2,15 @@ package com.yichao.evilgodxu.data.music.playback
 
 import android.media.AudioDeviceInfo
 import android.media.AudioTrack
+import android.media.VolumeShaper
+import com.yichao.evilgodxu.log.CrashLogManager
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.min
+
+private const val LOG_TAG = "AudioTrackOutput"
 
 /** AudioTrack 封装：写入、位置、欠载与异步释放 */
 internal class AudioTrackOutput(
@@ -37,6 +41,9 @@ internal class AudioTrackOutput(
     private var endOfStreamUs = Long.MAX_VALUE
 
     private var released = false
+
+    /** 音量失败只报一次：这条路径按播放进度成百上千次调用 */
+    private var volumeErrorReported = false
 
     /** 轨道是否可用，状态须为 INITIALIZED */
     val isUsable: Boolean
@@ -117,7 +124,16 @@ internal class AudioTrackOutput(
 
     fun setVolume(volume: Float) {
         if (released) return
-        runCatching { audioTrack.setVolume(volume) }
+        // setVolume 以错误码回报失败、不抛异常，runCatching 抓不到；失败即轨道状态已不可用
+        val result = runCatching { audioTrack.setVolume(volume) }
+            .getOrDefault(AudioTrack.ERROR_INVALID_OPERATION)
+        if (result == AudioTrack.SUCCESS || volumeErrorReported) return
+        volumeErrorReported = true
+        CrashLogManager.logException(
+            LOG_TAG,
+            "音量未下发（错误码 $result），本次输出保持原增益",
+            null,
+        )
     }
 
     fun setPreferredDevice(device: AudioDeviceInfo?) {
@@ -126,19 +142,29 @@ internal class AudioTrackOutput(
     }
 
     /**
-     * 异步释放：先把音量收到零再延迟关闭。
+     * 异步释放：先走一段线性淡出，再关轨。
      *
-     * 直接 flush 等于在某个非零电平上切断波形，混音器来不及收尾就是一声"啪"。
-     * 降到零后平台自身的音量斜坡会在这一段内走完，切断因此落在静音上。
+     * 线性增益的阶跃会在任意相位切断波形，混音器来不及收尾就是一声"啪"；
+     * 平台唯一能给出斜坡的接口是 VolumeShaper，建不出来时退回阶跃并等一个混音周期。
      */
     fun release() {
         if (released) return
         released = true
-        runCatching { audioTrack.setVolume(0f) }
         val track = audioTrack
+        val shaper = runCatching { track.createVolumeShaper(FADE_OUT_CONFIGURATION) }.getOrNull()
+        val fading = shaper != null && runCatching { shaper.apply(VolumeShaper.Operation.PLAY) }.isSuccess
+        if (!fading) {
+            // 斜坡没起来就当场回收，免得把 shaper 留在关闭路径外面
+            shaper?.let { runCatching { it.close() } }
+            runCatching { track.setVolume(0f) }
+        }
+        val activeShaper = shaper.takeIf { fading }
         releaseExecutor.schedule(
             {
+                // flush 只在暂停或停止态生效，不先 pause 就是空操作
+                runCatching { track.pause() }
                 runCatching { track.flush() }
+                runCatching { activeShaper?.close() }
                 runCatching { track.release() }
             },
             RELEASE_DELAY_MS,
@@ -161,8 +187,19 @@ internal class AudioTrackOutput(
         PcmConversion.sampleCountToDurationUs(frames, actualSampleRate)
 
     private companion object {
-        /** 留出音量斜坡时间再释放 */
-        const val RELEASE_DELAY_MS = 20L
+        /** 淡出斜坡时长：一段可闻的过渡，又不至于拖慢切轨 */
+        const val FADE_OUT_MS = 20L
+
+        /** 斜坡走完再关轨，多留一点调度余量 */
+        const val RELEASE_DELAY_MS = FADE_OUT_MS + 10L
+
+        /** 满幅线性收到静音；斜坡只做淡出，不动其它环节 */
+        val FADE_OUT_CONFIGURATION: VolumeShaper.Configuration =
+            VolumeShaper.Configuration.Builder()
+                .setInterpolatorType(VolumeShaper.Configuration.INTERPOLATOR_TYPE_LINEAR)
+                .setCurve(floatArrayOf(0f, 1f), floatArrayOf(1f, 0f))
+                .setDuration(FADE_OUT_MS)
+                .build()
 
         val releaseExecutor = Executors.newSingleThreadScheduledExecutor { runnable ->
             Thread(runnable, "EchoTide:AudioTrackRelease").apply { isDaemon = true }

@@ -180,6 +180,8 @@
     <string name="audio_info_track_buffer">Current buffer</string>
     <!-- 越接近容量余量越小、延迟越大 -->
     <string name="audio_info_track_resident">Buffer residency</string>
+    <!-- 起播与欠载恢复要灌回的水位，平台按 sink 现状钳制 -->
+    <string name="audio_info_start_threshold">Start threshold</string>
     <string name="audio_info_transport_state">Transfer state</string>
     <string name="audio_info_device_usb">USB device</string>
     <string name="audio_info_device_bluetooth">Bluetooth device</string>

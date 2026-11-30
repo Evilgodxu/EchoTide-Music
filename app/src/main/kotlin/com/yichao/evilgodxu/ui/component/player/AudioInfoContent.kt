@@ -287,6 +287,12 @@ internal fun audioInfoGroups(
                     bufferSizeLabel(it.trackBufferFrames, it.trackBufferMs),
                 )
             },
+            latency?.startThreshold?.let {
+                AudioInfoRow(
+                    stringResource(R.string.audio_info_start_threshold),
+                    bufferSizeLabel(it.frames, it.millis),
+                )
+            },
             latency?.trackResidentMs?.let {
                 AudioInfoRow(
                     stringResource(R.string.audio_info_track_resident),
