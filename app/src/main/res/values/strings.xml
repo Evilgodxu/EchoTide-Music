@@ -149,33 +149,20 @@
     <string name="audio_info_image_saved">已保存到相册</string>
     <string name="audio_info_image_save_failed">保存失败，请重试</string>
     <string name="audio_info_empty">当前播放链路暂无可展示的音频信息</string>
-    <string name="audio_info_group_source">音频源</string>
-    <string name="audio_info_group_parameters">音频参数</string>
+    <string name="audio_info_group_source">文件信息</string>
     <string name="audio_info_group_chain">播放链路</string>
     <string name="audio_info_group_devices">当前输出设备</string>
     <string name="audio_info_file_path">文件路径</string>
     <string name="audio_info_file_size">文件大小</string>
-    <string name="audio_info_format">音频格式</string>
-    <string name="audio_info_decoder">解码器</string>
+    <string name="audio_info_decoder">编解码器</string>
+    <string name="audio_info_stream_source">原文件</string>
+    <string name="audio_info_stream_decoded">解码流</string>
+    <string name="audio_info_stream_output">输出流</string>
     <!-- 解码器缺失时说明原因 -->
     <string name="audio_info_decoder_unavailable">不可用（本设备不支持 %1$s）</string>
-    <string name="audio_info_source_sample_rate">原始采样率</string>
-    <string name="audio_info_output_sample_rate">输出采样率</string>
     <string name="audio_info_bitrate">比特率</string>
-    <string name="audio_info_channel_layout">声道</string>
-    <string name="audio_info_channel_count">通道数</string>
-    <string name="audio_info_resampled">重采样</string>
-    <!-- 同族倍率应用内插值，原样本保留 -->
-    <string name="audio_info_resample_same_family">同族插值</string>
-    <string name="audio_info_quality">品质</string>
-    <string name="audio_info_output_mode">音频输出模式</string>
+    <string name="audio_info_output_mode">输出模式</string>
     <string name="audio_info_session_id">音频会话 ID</string>
-    <!-- 解码头实际输出格式，可能与源不同 -->
-    <string name="audio_info_decoded_output">解码输出</string>
-    <string name="audio_info_float_output">浮点输出</string>
-    <string name="audio_info_output_encoding">输出编码</string>
-    <!-- 从缓冲出口起算，不含驻留 -->
-    <string name="audio_info_latency">输出延迟</string>
     <!-- 容量为实授上限，驻留为当前占用 -->
     <!-- 平台下限更高时高于申请值 -->
     <string name="audio_info_track_buffer">当前缓冲</string>
@@ -226,8 +213,6 @@
     <string name="audio_info_value_bit" tools:ignore="PluralsCandidate">%d 位</string>
     <string name="audio_info_value_kbps">%d kbps</string>
     <string name="audio_info_value_file_size">%1$s / %2$s</string>
-    <!-- 采样率 / 声道 / 位深，均已本地化 -->
-    <string name="audio_info_value_decoded_output">%1$s / %2$s / %3$s</string>
     <string name="audio_info_value_ms">%.1f ms</string>
     <plurals name="audio_info_value_channels">
         <item quantity="other">%d 声道</item>
@@ -235,26 +220,23 @@
     <plurals name="audio_info_value_frames_ms">
         <item quantity="other">%1$d 帧 / %2$.1f ms</item>
     </plurals>
-    <string name="audio_info_value_channel_count">%d</string>
     <string name="audio_info_value_mono">单声道</string>
     <string name="audio_info_value_stereo">立体声</string>
-    <string name="audio_info_value_yes">是</string>
-    <string name="audio_info_value_no">否</string>
-    <string name="audio_info_value_enabled">已启用</string>
-    <string name="audio_info_value_disabled">未启用</string>
     <string name="audio_info_value_not_established">未建立</string>
     <string name="audio_info_value_pcm_8bit">8 位整型</string>
     <string name="audio_info_value_pcm_16bit">16 位整型</string>
     <string name="audio_info_value_pcm_24bit">24 位整型</string>
     <string name="audio_info_value_pcm_32bit">32 位整型</string>
     <string name="audio_info_value_pcm_float">32 位浮点</string>
-    <string name="audio_info_output_mode_format_locked">源格式直出</string>
+    <!-- 流规格四项：编码格式 · 声道 · 位深 · 采样率 -->
+    <string name="audio_info_value_codec_pcm">PCM</string>
+    <string name="audio_info_value_codec_pcm_float">PCM Float</string>
+    <string name="audio_info_value_bit_compact" tools:ignore="PluralsCandidate">%dbit</string>
+    <string name="audio_info_value_channels_compact" tools:ignore="PluralsCandidate">%dch</string>
+    <string name="audio_info_value_khz_compact" tools:ignore="PluralsCandidate">%skHz</string>
+    <string name="audio_info_output_mode_format_locked">原生直出</string>
     <string name="audio_info_output_mode_mixer">系统混音</string>
-    <string name="audio_info_output_mode_exclusive">USB 独占</string>
-    <!-- 位深单位写法，不用复数 -->
-    <string name="audio_info_quality_lossless_bit_depth" tools:ignore="PluralsCandidate">%dbit 无损</string>
-    <string name="audio_info_quality_lossless">无损</string>
-    <string name="audio_info_quality_lossy">有损</string>
+    <string name="audio_info_output_mode_exclusive">独占直出</string>
     <string name="audio_info_transport_playing">播放中</string>
     <string name="audio_info_transport_buffering">缓冲中</string>
     <string name="audio_info_transport_paused">已暂停</string>

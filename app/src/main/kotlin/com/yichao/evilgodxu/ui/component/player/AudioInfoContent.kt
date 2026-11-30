@@ -54,11 +54,8 @@ import com.yichao.evilgodxu.data.music.playback.AudioOutputMode
 import com.yichao.evilgodxu.data.music.playback.AudioTransportState
 import com.yichao.evilgodxu.data.music.playback.BluetoothChannelMode
 import com.yichao.evilgodxu.data.music.playback.BluetoothLinkType
-import com.yichao.evilgodxu.data.music.playback.DecodedOutputFormat
-import com.yichao.evilgodxu.data.music.playback.FloatOutputState
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.playback.OutputDeviceInfo
-import com.yichao.evilgodxu.data.music.playback.ResampleState
 import com.yichao.evilgodxu.data.music.playback.SampleRateSource
 import com.yichao.evilgodxu.data.music.playback.OutputDeviceKind
 import com.yichao.evilgodxu.data.music.playback.OutputEncoding
@@ -76,6 +73,15 @@ import com.yichao.evilgodxu.R
 
 // 取值最多 3 行，超出省略
 private const val VALUE_MAX_LINES = 3
+
+/** 流规格各段之间的间隔号；与速率里的小数点区分开 */
+private const val STREAM_SPEC_SEPARATOR = "·"
+
+/** 主存储根对用户无意义，展示时剥掉 */
+private const val PRIMARY_STORAGE_PREFIX = "/storage/emulated/0/"
+
+// 只留相对位置；其它卷保持原样
+private fun relativeAudioPath(path: String): String = path.removePrefix(PRIMARY_STORAGE_PREFIX)
 
 /**
  * 音频信息内容：按分组渲染可获取的字段；滚动容器由宿主提供
@@ -164,133 +170,45 @@ internal data class AudioInfoRow(val label: String, val value: String)
 
 internal data class AudioInfoGroup(val title: String, val rows: List<AudioInfoRow>)
 
-// 组装四个分组，缺失字段不产出行
+/**
+ * 组装三个分组：播放链路 → 当前输出设备 → 文件信息，缺失字段不产出行。
+ *
+ * 三条流（原文件、解码流、输出流）各占一行，四要素（编码格式·声道·位深·采样率）并排——
+ * 同一条值放在同一行才看得出链路在哪一环变了，拆成单项列表反而要来回对读。
+ */
 @Composable
 internal fun audioInfoGroups(
     snapshot: AudioInfoSnapshot,
     latency: OutputLatencyReading?,
 ): List<AudioInfoGroup> = listOf(
     AudioInfoGroup(
-        title = stringResource(R.string.audio_info_group_source),
-        rows = listOfNotNull(
-            snapshot.sourcePath?.let {
-                AudioInfoRow(stringResource(R.string.audio_info_file_path), it)
-            },
-            snapshot.fileSizeBytes?.let {
-                AudioInfoRow(
-                    stringResource(R.string.audio_info_file_size),
-                    stringResource(
-                        R.string.audio_info_value_file_size,
-                        formatMegabytes(it),
-                        formatMebibytes(it),
-                    ),
-                )
-            },
-            snapshot.format?.let {
-                AudioInfoRow(stringResource(R.string.audio_info_format), it)
-            },
-            snapshot.decoder?.let {
-                AudioInfoRow(stringResource(R.string.audio_info_decoder), it)
-            },
-            // 无解码器时此行代理解释缺失原因
-            snapshot.decoderUnavailableFormat?.let {
-                AudioInfoRow(
-                    stringResource(R.string.audio_info_decoder),
-                    stringResource(R.string.audio_info_decoder_unavailable, it),
-                )
-            },
-        ),
-    ),
-    AudioInfoGroup(
-        title = stringResource(R.string.audio_info_group_parameters),
-        rows = listOfNotNull(
-            snapshot.sourceSampleRate?.let {
-                AudioInfoRow(
-                    stringResource(R.string.audio_info_source_sample_rate),
-                    stringResource(R.string.audio_info_value_hz, it),
-                )
-            },
-            snapshot.outputSampleRate?.let {
-                AudioInfoRow(
-                    stringResource(R.string.audio_info_output_sample_rate),
-                    stringResource(R.string.audio_info_value_hz, it),
-                )
-            },
-            snapshot.bitrateKbps?.let {
-                AudioInfoRow(
-                    stringResource(R.string.audio_info_bitrate),
-                    stringResource(R.string.audio_info_value_kbps, it),
-                )
-            },
-            snapshot.channelCount?.let {
-                AudioInfoRow(
-                    stringResource(R.string.audio_info_channel_layout),
-                    channelLayoutLabel(it),
-                )
-            },
-            snapshot.channelCount?.let {
-                AudioInfoRow(
-                    stringResource(R.string.audio_info_channel_count),
-                    stringResource(R.string.audio_info_value_channel_count, it),
-                )
-            },
-            snapshot.resampleState?.let { state ->
-                AudioInfoRow(
-                    stringResource(R.string.audio_info_resampled),
-                    when (state) {
-                        ResampleState.NONE -> booleanLabel(false)
-                        ResampleState.SYSTEM -> booleanLabel(true)
-                        // 同族插值不算重采样，原样本逐位保留
-                        ResampleState.SAME_FAMILY -> stringResource(R.string.audio_info_resample_same_family)
-                    },
-                )
-            },
-            qualityLabel(snapshot)?.let {
-                AudioInfoRow(stringResource(R.string.audio_info_quality), it)
-            },
-        ),
-    ),
-    AudioInfoGroup(
         title = stringResource(R.string.audio_info_group_chain),
         rows = listOfNotNull(
             snapshot.outputMode?.let {
                 AudioInfoRow(
                     stringResource(R.string.audio_info_output_mode),
-                    stringResource(
-                        when (it) {
-                            AudioOutputMode.FORMAT_LOCKED -> R.string.audio_info_output_mode_format_locked
-                            AudioOutputMode.EXCLUSIVE -> R.string.audio_info_output_mode_exclusive
-                            AudioOutputMode.MIXER -> R.string.audio_info_output_mode_mixer
-                        }
-                    ),
+                    outputModeLabel(it),
+                )
+            },
+            // 无解码器时此行代理解释缺失原因
+            snapshot.decoder?.let {
+                AudioInfoRow(stringResource(R.string.audio_info_decoder), it)
+            } ?: snapshot.decoderUnavailableFormat?.let {
+                AudioInfoRow(
+                    stringResource(R.string.audio_info_decoder),
+                    stringResource(R.string.audio_info_decoder_unavailable, it),
                 )
             },
             snapshot.audioSessionId?.let {
                 AudioInfoRow(stringResource(R.string.audio_info_session_id), it.toString())
             },
-            decodedOutputRow(snapshot.decodedOutput),
-            snapshot.floatOutput?.let {
-                AudioInfoRow(
-                    stringResource(R.string.audio_info_float_output),
-                    floatOutputLabel(it),
-                )
-            },
-            snapshot.outputEncoding?.let {
-                AudioInfoRow(
-                    stringResource(R.string.audio_info_output_encoding),
-                    outputEncodingLabel(it),
-                )
-            },
+            sourceStreamRow(snapshot),
+            decodedStreamRow(snapshot),
+            outputStreamRow(snapshot),
             latency?.let {
                 AudioInfoRow(
                     stringResource(R.string.audio_info_track_buffer),
                     bufferSizeLabel(it.trackBufferFrames, it.trackBufferMs),
-                )
-            },
-            latency?.startThreshold?.let {
-                AudioInfoRow(
-                    stringResource(R.string.audio_info_start_threshold),
-                    bufferSizeLabel(it.frames, it.millis),
                 )
             },
             latency?.trackResidentMs?.let {
@@ -299,10 +217,10 @@ internal fun audioInfoGroups(
                     stringResource(R.string.audio_info_value_ms, it),
                 )
             },
-            latency?.afterTrackMs?.let {
+            latency?.startThreshold?.let {
                 AudioInfoRow(
-                    stringResource(R.string.audio_info_latency),
-                    stringResource(R.string.audio_info_value_ms, it),
+                    stringResource(R.string.audio_info_start_threshold),
+                    bufferSizeLabel(it.frames, it.millis),
                 )
             },
             snapshot.transportState?.let {
@@ -324,6 +242,24 @@ internal fun audioInfoGroups(
     AudioInfoGroup(
         title = stringResource(R.string.audio_info_group_devices),
         rows = outputDeviceRows(snapshot.outputDevice),
+    ),
+    AudioInfoGroup(
+        title = stringResource(R.string.audio_info_group_source),
+        rows = listOfNotNull(
+            snapshot.sourcePath?.let {
+                AudioInfoRow(stringResource(R.string.audio_info_file_path), relativeAudioPath(it))
+            },
+            snapshot.fileSizeBytes?.let {
+                AudioInfoRow(
+                    stringResource(R.string.audio_info_file_size),
+                    stringResource(
+                        R.string.audio_info_value_file_size,
+                        formatMegabytes(it),
+                        formatMebibytes(it),
+                    ),
+                )
+            },
+        ),
     ),
 ).filter { it.rows.isNotEmpty() }
 
@@ -462,60 +398,112 @@ private fun bluetoothDeviceClassLabel(deviceClass: Int): String? {
     return stringResource(labelRes)
 }
 
-// 按格式判有无损失，位深可得时一并展示
+// 输出模式：三条路径的口径名
 @Composable
-private fun qualityLabel(snapshot: AudioInfoSnapshot): String? = when {
-    snapshot.lossless == null -> null
-    snapshot.lossless && snapshot.bitDepth != null ->
-        stringResource(R.string.audio_info_quality_lossless_bit_depth, snapshot.bitDepth)
-    snapshot.lossless -> stringResource(R.string.audio_info_quality_lossless)
-    else -> stringResource(R.string.audio_info_quality_lossy)
-}
-
-// 单声道、立体声按名，其余按通道数
-@Composable
-private fun channelLayoutLabel(channelCount: Int): String = when (channelCount) {
-    1 -> stringResource(R.string.audio_info_value_mono)
-    2 -> stringResource(R.string.audio_info_value_stereo)
-    else -> pluralStringResource(R.plurals.audio_info_value_channels, channelCount, channelCount)
-}
-
-@Composable
-private fun booleanLabel(value: Boolean): String = stringResource(
-    if (value) R.string.audio_info_value_yes else R.string.audio_info_value_no
+private fun outputModeLabel(mode: AudioOutputMode): String = stringResource(
+    when (mode) {
+        AudioOutputMode.FORMAT_LOCKED -> R.string.audio_info_output_mode_format_locked
+        AudioOutputMode.EXCLUSIVE -> R.string.audio_info_output_mode_exclusive
+        AudioOutputMode.MIXER -> R.string.audio_info_output_mode_mixer
+    }
 )
+
+/** 一条流的四要素，缺项省略（段间用间隔号，与时间格式的点号区分开） */
+@Composable
+private fun streamSpec(
+    codec: String?,
+    channels: Int?,
+    bitDepth: Int?,
+    sampleRate: Int?,
+): String? {
+    val parts = listOfNotNull(
+        codec?.takeIf { it.isNotBlank() },
+        channels?.let { stringResource(R.string.audio_info_value_channels_compact, it) },
+        bitDepth?.let { stringResource(R.string.audio_info_value_bit_compact, it) },
+        sampleRate?.let {
+            stringResource(R.string.audio_info_value_khz_compact, formatSampleRateKHz(it))
+        },
+    )
+    return parts.takeIf { it.isNotEmpty() }?.joinToString(STREAM_SPEC_SEPARATOR)
+}
+
+@Composable
+private fun streamRow(
+    labelRes: Int,
+    codec: String?,
+    channels: Int?,
+    bitDepth: Int?,
+    sampleRate: Int?,
+): AudioInfoRow? = streamSpec(codec, channels, bitDepth, sampleRate)
+    ?.let { AudioInfoRow(stringResource(labelRes), it) }
+
+// 源文件：容器名取自音频路径，位深与采样率按源格式
+@Composable
+private fun sourceStreamRow(snapshot: AudioInfoSnapshot): AudioInfoRow? = streamRow(
+    R.string.audio_info_stream_source,
+    codec = snapshot.format?.let(::codecDisplayName),
+    channels = snapshot.channelCount,
+    bitDepth = snapshot.bitDepth,
+    sampleRate = snapshot.sourceSampleRate,
+)
+
+// 解码流：解码器交给 sink 的格式，直出能否挂流取决于它
+@Composable
+private fun decodedStreamRow(snapshot: AudioInfoSnapshot): AudioInfoRow? {
+    val decoded = snapshot.decodedOutput ?: return null
+    val encoding = outputEncodingOf(decoded.pcmEncoding) ?: return null
+    return streamRow(
+        R.string.audio_info_stream_decoded,
+        codec = pcmCodecLabel(encoding),
+        channels = decoded.channelCount,
+        bitDepth = bitDepthOf(encoding),
+        sampleRate = decoded.sampleRate,
+    )
+}
+
+// 输出流：按实际写出编码，未建立则整行不出现
+@Composable
+private fun outputStreamRow(snapshot: AudioInfoSnapshot): AudioInfoRow? {
+    val encoding = snapshot.outputEncoding
+        ?.takeIf { it != OutputEncoding.NOT_ESTABLISHED }
+        ?: return null
+    return streamRow(
+        R.string.audio_info_stream_output,
+        codec = pcmCodecLabel(encoding),
+        // 输出声道数没有单独上报，直出与独占都沿用解码流
+        channels = snapshot.decodedOutput?.channelCount ?: snapshot.channelCount,
+        bitDepth = bitDepthOf(encoding),
+        sampleRate = snapshot.outputSampleRate,
+    )
+}
+
+// PCM 家族只分整型与浮点，位深另列
+@Composable
+private fun pcmCodecLabel(encoding: OutputEncoding): String = stringResource(
+    if (encoding == OutputEncoding.PCM_FLOAT) {
+        R.string.audio_info_value_codec_pcm_float
+    } else {
+        R.string.audio_info_value_codec_pcm
+    }
+)
+
+// 位深由写出编码反推；浮点按 32 位计
+private fun bitDepthOf(encoding: OutputEncoding): Int? = when (encoding) {
+    OutputEncoding.PCM_8BIT -> 8
+    OutputEncoding.PCM_16BIT -> 16
+    OutputEncoding.PCM_24BIT -> 24
+    OutputEncoding.PCM_32BIT, OutputEncoding.PCM_FLOAT -> 32
+    OutputEncoding.NOT_ESTABLISHED -> null
+}
+
+// mime 子类型转展示名：去掉 x- 前缀，其余大写（flac → FLAC、x-wav → WAV）
+private fun codecDisplayName(mimeSubtype: String): String =
+    mimeSubtype.removePrefix("x-").uppercase()
 
 // 帧数与时长并列，便于对照
 @Composable
 private fun bufferSizeLabel(frames: Int, millis: Float): String =
     pluralStringResource(R.plurals.audio_info_value_frames_ms, frames, frames, millis)
-
-// 浮点写出状态；未建立与未启用分开表述
-@Composable
-private fun floatOutputLabel(state: FloatOutputState): String = stringResource(
-    when (state) {
-        FloatOutputState.ENABLED -> R.string.audio_info_value_enabled
-        FloatOutputState.DISABLED -> R.string.audio_info_value_disabled
-        FloatOutputState.NOT_ESTABLISHED -> R.string.audio_info_value_not_established
-    }
-)
-
-/**
- * 解码输出三合一：采样率、声道、位深；直通时无位深不产出
- */
-@Composable
-private fun decodedOutputRow(format: DecodedOutputFormat?): AudioInfoRow? {
-    val encoding = format?.let { outputEncodingOf(it.pcmEncoding) } ?: return null
-    return AudioInfoRow(
-        stringResource(R.string.audio_info_decoded_output),
-        stringResource(
-            R.string.audio_info_value_decoded_output,
-            stringResource(R.string.audio_info_value_hz, format.sampleRate),
-            channelLayoutLabel(format.channelCount),
-            outputEncodingLabel(encoding),
-        ),
-    )
-}
 
 // 实际写出的 PCM 编码，含位深与整型/浮点
 @Composable
