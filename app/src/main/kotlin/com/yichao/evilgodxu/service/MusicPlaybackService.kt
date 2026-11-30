@@ -37,7 +37,6 @@ import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveOutput
 import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveState
 import com.yichao.evilgodxu.data.music.playback.usb.UsbOutputSink
 import com.yichao.evilgodxu.data.settings.exclusiveVolumeStepFlow
-import com.yichao.evilgodxu.data.settings.fadeTransitionEnabledFlow
 import com.yichao.evilgodxu.data.settings.saveExclusiveVolumeStep
 import com.yichao.evilgodxu.data.settings.usbDirectOutputModeFlow
 import com.yichao.evilgodxu.data.settings.usbExclusiveOutputModeFlow
@@ -71,10 +70,6 @@ class MusicPlaybackService : MediaSessionService() {
     private lateinit var outputSink: UsbOutputSink
     /** 独占路径的自持音量：绕开混音器，音量键经会话落到此处 */
     private val exclusiveVolume = ExclusiveVolume()
-
-    /** 淡入淡出开关：写出侧在配置与收尾时读，故跨线程可见 */
-    @Volatile
-    private var fadeTransitionEnabled = true
 
     /** 把自持音量接到会话，独占期间音量键归应用 */
     private lateinit var exclusiveVolumePlayer: ExclusiveVolumePlayer
@@ -192,8 +187,6 @@ class MusicPlaybackService : MediaSessionService() {
             sourceBitDepth = { playbackState.currentSourceBitDepth },
             // 换曲时界面仍是上一曲，位深按配置里的曲目 id 取
             trackBitDepth = { trackId -> trackId?.let(playbackState::bitDepthOfTrack) },
-            // 淡入淡出只作用于本层：曲末与曲首都由它自己打包
-            fadeEnabled = { fadeTransitionEnabled },
             // 独占无音轨，编码由写出侧直报；不走直出那条出口
             onOutputEncodingChanged = { encoding ->
                 playbackState.audioSinkOutputEncoding = encoding
@@ -346,10 +339,6 @@ class MusicPlaybackService : MediaSessionService() {
         // 增益开关落到运行时，施加只在此处
         serviceScope.launch {
             volumeGainEnabledFlow().collect { playbackState.setVolumeGainEnabled(it) }
-        }
-        // 淡入淡出开关由写出侧每次配置时读取
-        serviceScope.launch {
-            fadeTransitionEnabledFlow().collect { fadeTransitionEnabled = it }
         }
         // 起播前恢复上次音量档位
         serviceScope.launch {

@@ -215,8 +215,6 @@ internal class UsbDirectOutput(
         if (device != null && supported.isEmpty()) {
             keepAlive.hold(device)
             supported = declaredFormatsFor(device)
-            if (supported.isNotEmpty()) {
-            }
         }
         // 保活格式被声明覆盖时放弃保活，避免多出一条音轨
         if (keepAlive.format != null && supported.any { it.format == keepAlive.format }) {

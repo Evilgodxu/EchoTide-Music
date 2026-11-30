@@ -268,6 +268,20 @@ class UsbSubslotPackerTest {
     private fun shortAt(bytes: ByteArray, index: Int): Int =
         (bytes[index * 2].toInt() and 0xFF) or (bytes[index * 2 + 1].toInt() shl 8)
 
+    // 打通读写：左对齐的值在 2/3/4 字节子槽上都原样读回
+    @Test
+    fun `子槽读出与写入互逆`() {
+        listOf(Int.MIN_VALUE, 0x12340000, -0x04000000).forEach { value ->
+            listOf(2, 3, 4).forEach { width ->
+                val packed = ByteBuffer.allocate(width).order(ByteOrder.nativeOrder())
+                writeSubslot(packed, value, width)
+                packed.flip()
+
+                assertEquals("值 $value / 子槽 $width 字节", value, readSubslot(packed, width))
+            }
+        }
+    }
+
     private fun subslot(value: Int, subslotBytes: Int): ByteArray {
         val buffer = ByteBuffer.allocate(subslotBytes).order(ByteOrder.nativeOrder())
         writeSubslot(buffer, value, subslotBytes)

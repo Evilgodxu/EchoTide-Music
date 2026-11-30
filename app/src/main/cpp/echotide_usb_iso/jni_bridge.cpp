@@ -21,13 +21,14 @@ Java_com_yichao_evilgodxu_data_music_playback_usb_UsbIsoNative_open(
         JNIEnv* env, jclass clazz, jint fd, jint outEndpoint, jint frameBytes, jint maxPacketBytes,
         jint feedbackEndpoint, jint feedbackMaxPacketBytes, jint sampleRate, jint interval,
         jint packetsPerUrb, jint urbCount, jint inFlightTargetMs, jint ringBytes,
-        jint leadSilenceFrames) {
+        jint leadSilenceFrames, jint subslotBytes) {
     (void) env;
     (void) clazz;
     UsbIsoStream::Config config;
     config.fd = fd;
     config.outEndpoint = uint8_t(outEndpoint);
     config.frameBytes = frameBytes;
+    config.subslotBytes = subslotBytes;
     config.maxPacketBytes = maxPacketBytes;
     config.feedbackEndpoint = uint8_t(feedbackEndpoint);
     config.feedbackMaxPacketBytes = feedbackMaxPacketBytes;
@@ -70,6 +71,26 @@ Java_com_yichao_evilgodxu_data_music_playback_usb_UsbIsoNative_flushRing(
     (void) env;
     (void) clazz;
     if (UsbIsoStream* stream = fromHandle(handle)) stream->flushRing();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_usb_UsbIsoNative_setSessionVolumeScale(
+        JNIEnv* env, jclass clazz, jlong handle, jfloat target, jint rampMs) {
+    (void) env;
+    (void) clazz;
+    if (UsbIsoStream* stream = fromHandle(handle)) {
+        stream->setSessionVolumeScale(target, rampMs);
+    }
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_usb_UsbIsoNative_awaitGainSettled(
+        JNIEnv* env, jclass clazz, jlong handle, jint timeoutMs) {
+    (void) env;
+    (void) clazz;
+    UsbIsoStream* stream = fromHandle(handle);
+    if (stream == nullptr) return JNI_TRUE;
+    return stream->awaitGainSettled(timeoutMs) ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT void JNICALL

@@ -27,6 +27,8 @@ public:
         uint8_t outEndpoint = 0;
         /** 每帧字节数：声道数 × 子槽字节数 */
         int frameBytes = 0;
+        /** 单个样本的字节数，会话增益按它认样本边界 */
+        int subslotBytes = 0;
         /** 端点声明的每服务间隔最大字节数，决定单包帧数上限 */
         int maxPacketBytes = 0;
         /** 显式反馈端点；0 表示设备为同步或自适应，无需跟随 */
@@ -98,8 +100,30 @@ public:
      * 换曲与跳转要的是「丢弃待播量」而不是「拆掉这条流」：端点一关一开，设备会重新锁一次时钟并在此
      * 期间失声（见 [setPaused] 的说明），而环内作废不会让端点与备用设置发生任何变化。已进入在飞 URB
      * 的那一段撤不回，仍会送出——它最多是一个在飞段的时长。
+     *
+     * 调用前应先用 [setSessionVolumeScale] 把增益降到零并等它收敛（[awaitGainSettled]）：环内余量
+     * 直接丢掉就是一记硬切，设备停在某个非零电平上，听感是切换时的那一声"啪"。
      */
     void flushRing();
+
+    /**
+     * 设会话增益，按 [rampMs] 线性过渡。
+     *
+     * 增益落在**送出侧**（填包之后、提交之前），而不是调用方的打包阶段：暂停、切歌、重建三条路径要
+     * 淡出的都是「设备接下来会听到的那一段」，它的位置只有这一层知道。按时间而非样本数过渡，故与
+     * 环形缓冲的存量、在飞段的深浅都无关。
+     *
+     * @param target 目标增益，0 到 1
+     * @param rampMs 过渡时长；0 表示立即生效
+     */
+    void setSessionVolumeScale(float target, int rampMs);
+
+    /**
+     * 阻塞到增益到达目标值，超过 [timeoutMs] 则返回 false。
+     *
+     * 淡出之后必须等它走完再作废环或停流，否则被丢掉的正是一段还没播到的波形。
+     */
+    bool awaitGainSettled(int timeoutMs);
 
     /**
      * 暂停送流：停止从环形缓冲取数据，改用静音填充。
@@ -133,10 +157,11 @@ private:
     /** 回收线程每轮先补交上一次提交失败的槽，不重新从环形缓冲取数据 */
     void retryPendingSlots();
     void submitFeedback();
-    void discardAll();
     uint32_t nextPacketFrames();
     void onFeedback(const uint8_t* data, int length);
     size_t readRing(uint8_t* destination, size_t bytes);
+    /** 按会话增益缩放一段已填好的包；回收线程专用，按帧推进过渡 */
+    void applySessionGain(uint8_t* data, size_t bytes);
     /**
      * 把读位置推进到 [target]，只增不减。
      *
@@ -214,6 +239,16 @@ private:
     std::atomic<size_t> ringWrite_{0};
     /** 读位置（单调递增，取模得下标）：只由回收线程推进 */
     std::atomic<size_t> ringRead_{0};
+
+    /**
+     * 会话增益：送出侧的最后一级缩放，用于暂停、切歌、重建两侧的防爆音过渡。
+     *
+     * 三个量都由播放线程写、回收线程读并推进 [gain_]；偶发交错至多让斜坡错开一个包，
+     * 不影响正确性，故不设锁——回收线程的数据面不进锁。
+     */
+    std::atomic<double> gain_{0.0};
+    std::atomic<double> gainTarget_{0.0};
+    std::atomic<double> gainStep_{0.0};
 
     /**
      * 等环空间的等待设施：**只有播放线程会在它上面等**（环满时在此等回收线程腾出空间）。

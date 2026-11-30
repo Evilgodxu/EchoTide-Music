@@ -28,6 +28,7 @@ internal object UsbIsoNative {
         inFlightTargetMs: Int,
         ringBytes: Int,
         leadSilenceFrames: Int,
+        subslotBytes: Int,
     ): Long
 
     /** 阻塞写入，返回接纳字节数；为负表示输出已终止 */
@@ -37,6 +38,12 @@ internal object UsbIsoNative {
 
     /** 作废环内数据并清零帧计数，不动端点 */
     external fun flushRing(handle: Long)
+
+    /** 设会话增益（送出侧），按 rampMs 线性过渡 */
+    external fun setSessionVolumeScale(handle: Long, target: Float, rampMs: Int)
+
+    /** 等到增益到达目标值；超时返回 false */
+    external fun awaitGainSettled(handle: Long, timeoutMs: Int): Boolean
 
     /** 暂停/恢复送流，暂停期间环内数据保留 */
     external fun setPaused(handle: Long, paused: Boolean)
@@ -93,9 +100,29 @@ internal class UsbIsoOutput private constructor(
      * 作废环内未送出的数据并清零帧计数，端点不动。
      * 换曲只丢本层未交出的一段，免重开
      * 在飞 URB 仍会送出，调用方的记账清零须同时发生。
+     * 调用前先用 [fadeOutAndSettle] 把增益降到零，否则丢掉的正是还没播到的那段波形。
      */
     fun flushRing() {
         if (!closed) UsbIsoNative.flushRing(handle)
+    }
+
+    /**
+     * 设会话增益，按 [rampMs] 线性过渡；增益落在送出侧，与打包阶段无关。
+     */
+    fun setSessionVolumeScale(target: Float, rampMs: Int) {
+        if (!closed) UsbIsoNative.setSessionVolumeScale(handle, target, rampMs)
+    }
+
+    /**
+     * 淡出到零并等到它走完。
+     *
+     * 环里排着的是"已写出而未播出"的部分，直接作废等于在某个非零电平上切断波形；
+     * 先让它按斜坡播完，切点才落在静音上。等待上界 = 斜坡时长 + 一个在飞段的余量。
+     */
+    fun fadeOutAndSettle(rampMs: Int) {
+        if (closed) return
+        setSessionVolumeScale(0f, rampMs)
+        UsbIsoNative.awaitGainSettled(handle, rampMs + SETTLE_MARGIN_MS)
     }
 
     /**
@@ -156,11 +183,18 @@ internal class UsbIsoOutput private constructor(
          */
         private const val LEAD_SILENCE_MS = 10
 
+        /** 淡出等待在斜坡时长之外再留一段：最后一个斜坡包还在送出路上的时间 */
+        private const val SETTLE_MARGIN_MS = IN_FLIGHT_TARGET_MS + 20
+
         /**
          * 按格式与采样率建流，失败返回 null。
-         * 建流即送静音；投不进 URB 也算失败。
+         * 建流即送静音，增益从零起；投不进 URB 也算失败。
          */
-        fun create(deviceFd: Int, format: UsbAudioOutputFormat, sampleRate: Int): UsbIsoOutput? {
+        fun create(
+            deviceFd: Int,
+            format: UsbAudioOutputFormat,
+            sampleRate: Int,
+        ): UsbIsoOutput? {
             if (format.formatTag != PCM_FORMAT_TAG) return null
             val frameBytes = format.frameBytes
             // 环按 500ms 建满：这是「被饿住时还能熬多久」的那段余量。
@@ -184,6 +218,7 @@ internal class UsbIsoOutput private constructor(
                 inFlightTargetMs = IN_FLIGHT_TARGET_MS,
                 ringBytes = ringBytes,
                 leadSilenceFrames = sampleRate * LEAD_SILENCE_MS / 1000,
+                subslotBytes = format.subslotBytes,
             )
             if (handle == 0L) return null
             return UsbIsoOutput(

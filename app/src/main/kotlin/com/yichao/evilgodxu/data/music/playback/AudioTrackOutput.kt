@@ -125,20 +125,16 @@ internal class AudioTrackOutput(
         runCatching { audioTrack.setPreferredDevice(device) }
     }
 
-    fun attachAuxEffect(effectId: Int) {
-        if (released || effectId == 0) return
-        runCatching { audioTrack.attachAuxEffect(effectId) }
-    }
-
-    fun setAuxEffectSendLevel(level: Float) {
-        if (released) return
-        runCatching { audioTrack.setAuxEffectSendLevel(level) }
-    }
-
-    /** 异步释放：延迟在共享线程关闭轨道 */
+    /**
+     * 异步释放：先把音量收到零再延迟关闭。
+     *
+     * 直接 flush 等于在某个非零电平上切断波形，混音器来不及收尾就是一声"啪"。
+     * 降到零后平台自身的音量斜坡会在这一段内走完，切断因此落在静音上。
+     */
     fun release() {
         if (released) return
         released = true
+        runCatching { audioTrack.setVolume(0f) }
         val track = audioTrack
         releaseExecutor.schedule(
             {

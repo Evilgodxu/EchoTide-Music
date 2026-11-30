@@ -13,8 +13,10 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <string>
+#include <thread>
 
 namespace {
 
@@ -162,6 +164,26 @@ uint32_t readU32(const uint8_t* p) {
     return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
 }
 
+/** 读一个子槽样本为左值整型，小端；超出 int32 的宽子槽按 32 位截取，与写出侧同口径 */
+int32_t readSubslot(const uint8_t* p, int bytes) {
+    uint32_t raw = 0;
+    for (int index = 0; index < bytes; ++index) {
+        raw |= uint32_t(p[index]) << (8 * index);
+    }
+    // 补到 32 位有符号：上位按符号位填充，缩放后写回时只取原来的字节数
+    if (bytes < 4) {
+        const uint32_t signBit = uint32_t(1) << (8 * bytes - 1);
+        if ((raw & signBit) != 0) raw |= ~uint32_t(0) << (8 * bytes);
+    }
+    return int32_t(raw);
+}
+
+void writeSubslot(uint8_t* p, int32_t value, int bytes) {
+    for (int index = 0; index < bytes; ++index) {
+        p[index] = uint8_t((uint32_t(value) >> (8 * index)) & 0xFFu);
+    }
+}
+
 /**
  * 提交失败是否意味着这条流再无可能恢复。
  *
@@ -210,7 +232,9 @@ bool UsbIsoStream::start(const Config& config) {
     config_ = config;
     // 失败原因不分类上报：调用方只按 nullptr 判失败，把原因细分出来没有消费者
     if (config_.fd < 0 || config_.frameBytes <= 0 || config_.maxPacketBytes <= 0 ||
-        config_.sampleRate <= 0 || config_.packetsPerUrb <= 0 || config_.urbCount <= 0) {
+        config_.sampleRate <= 0 || config_.packetsPerUrb <= 0 || config_.urbCount <= 0 ||
+        config_.subslotBytes <= 0 || config_.subslotBytes > 4 ||
+        config_.frameBytes % config_.subslotBytes != 0) {
         return false;
     }
     // 自己复制一份 fd 而不是直接用它：调用方随时可能因拔插或归还设备而关掉连接，而内核会把那个编号
@@ -256,6 +280,10 @@ bool UsbIsoStream::start(const Config& config) {
     ring_.assign(size_t(config_.ringBytes), 0);
     ringWrite_.store(0);
     ringRead_.store(0);
+    // 建流从零增益起：端点刚使能的那一段没有任何音频可送，等调用方挂了淡入再抬起来
+    gain_.store(0.0);
+    gainTarget_.store(0.0);
+    gainStep_.store(0.0);
     // 前导静音按字节记账：回收线程按包扣减，不必再乘帧字节数
     leadSilenceBytes_.store(
         size_t(std::max(0, config_.leadSilenceFrames)) * size_t(config_.frameBytes));
@@ -368,6 +396,61 @@ void UsbIsoStream::flushRing() {
     ringCv_.notify_all();
 }
 
+void UsbIsoStream::setSessionVolumeScale(float target, int rampMs) {
+    const double clamped = std::min(std::max(double(target), 0.0), 1.0);
+    const double current = gain_.load(std::memory_order_acquire);
+    // 按帧数折算步进：过渡由送出侧按包推进，故时长与环内存量、在飞段深浅都无关
+    const int64_t rampFrames =
+        std::max<int64_t>(1, int64_t(config_.sampleRate) * std::max(rampMs, 0) / 1000);
+    gainStep_.store((clamped - current) / double(rampFrames), std::memory_order_release);
+    gainTarget_.store(clamped, std::memory_order_release);
+}
+
+bool UsbIsoStream::awaitGainSettled(int timeoutMs) {
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(std::max(timeoutMs, 0));
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (std::abs(gain_.load(std::memory_order_acquire) -
+                     gainTarget_.load(std::memory_order_acquire)) < 1e-6) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return std::abs(gain_.load() - gainTarget_.load()) < 1e-6;
+}
+
+/**
+ * 按会话增益缩放一包。
+ *
+ * 增益逐帧推进，静音包也走一遍：过渡是按时间给的，不能因为这一段恰好是零就少走几帧，否则
+ * 斜坡会在有数据与无数据之间跳动。
+ */
+void UsbIsoStream::applySessionGain(uint8_t* data, size_t bytes) {
+    if (bytes == 0 || config_.frameBytes <= 0) return;
+    const size_t frameBytes = size_t(config_.frameBytes);
+    const int subslot = config_.subslotBytes;
+    const int channels = config_.frameBytes / subslot;
+    const double target = gainTarget_.load(std::memory_order_acquire);
+    const double step = gainStep_.load(std::memory_order_acquire);
+    double gain = gain_.load(std::memory_order_relaxed);
+    const size_t frames = bytes / frameBytes;
+    for (size_t frame = 0; frame < frames; ++frame) {
+        if (gain != target) {
+            gain += step;
+            if ((step >= 0 && gain >= target) || (step < 0 && gain <= target) || step == 0) {
+                gain = target;
+            }
+        }
+        if (gain == 1.0) continue;
+        for (int channel = 0; channel < channels; ++channel) {
+            uint8_t* sample = data + frame * frameBytes + size_t(channel) * size_t(subslot);
+            const int32_t value = readSubslot(sample, subslot);
+            writeSubslot(sample, int32_t(double(value) * gain), subslot);
+        }
+    }
+    gain_.store(gain, std::memory_order_release);
+}
+
 /**
  * 恢复送流，并唤醒正在等环空间的播放线程。
  *
@@ -387,10 +470,10 @@ void UsbIsoStream::setPaused(bool paused) {
 }
 
 void UsbIsoStream::stop() {
-    // 先落 running_ 再撤 URB：fillAndSubmit 的入口以此为准，此后不会再投出新的 URB，
-    // 撤下的那一批因此就是最后一批
+    // 只落 running_，不撤在飞的 URB：撤（DISCARDURB）是让主机控制器当场掐掉一个等时传输，
+    // 设备那边看到的是时间轴上的一个缺口，听感正是换档时那一声"咔哒"。回收线程在 running_ 为假后
+    // 只回收不补交，在飞的那一批会按正常节奏送完、正常回收，等时时间轴因此是收干净的
     running_ = false;
-    discardAll();
     // join 返回即保证在飞 URB 已全部回收（或已标记放弃）。析构路径与关闭 fd 都以此为前提：
     // 内核持有未回收 URB 的指针，早一刻释放就是 use-after-free
     if (reapThread_.joinable()) reapThread_.join();
@@ -523,6 +606,8 @@ void UsbIsoStream::fillAndSubmit(usbdevfs_urb* urb) {
     if (!running_.load()) return;
 
     const bool paused = paused_.load();
+    // 暂停但增益尚未降到零：淡出还没走完，继续从环里取，否则被切断的正是正在播的波形
+    const bool consuming = !paused || gain_.load(std::memory_order_acquire) > 0.0;
     uint8_t* buffer = slot->buffer.data();
     size_t offset = 0;
     size_t realBytes = 0;
@@ -532,7 +617,7 @@ void UsbIsoStream::fillAndSubmit(usbdevfs_urb* urb) {
         // 建流后的前导静音：这一段的包整包补零，既不取环也不记账，理由与暂停相同——此刻本就不该
         // 有内容送出。扣减按包进行，故静音时长最多比请求值多一个服务间隔
         const size_t lead = leadSilenceBytes_.load(std::memory_order_relaxed);
-        if (!paused) {
+        if (consuming) {
             if (lead > 0) {
                 leadSilenceBytes_.store(lead > want ? lead - want : 0, std::memory_order_relaxed);
             } else {
@@ -544,11 +629,13 @@ void UsbIsoStream::fillAndSubmit(usbdevfs_urb* urb) {
         if (got < want) {
             // 补零而非缩短包长：等时端点上短包会让设备的时间轴出现缺口并产生可闻的断续
             std::fill(buffer + offset + got, buffer + offset + want, uint8_t(0));
-            // 暂停与前导静音都不是欠载：此刻本来就不该有数据送出
+            // 暂停与前导静音都不是欠载：此刻本来就不该有数据送出。暂停淡出期间仍在取环，同样不算
             if (!paused && lead == 0 && primed_.load()) {
                 ++underruns_;
             }
         }
+        // 增益在补零之后统一施加：过渡按时间推进，静音段也要跟着走
+        applySessionGain(buffer + offset, want);
         realBytes += got;
         framesSent_ += got / size_t(config_.frameBytes);
         urb->iso_frame_desc[i].length = static_cast<unsigned int>(want);
@@ -647,20 +734,6 @@ void UsbIsoStream::submitFeedback() {
     }
     feedback_->inFlight = true;
     inFlightCount_.fetch_add(1);
-}
-
-void UsbIsoStream::discardAll() {
-    // 撤下在飞的 URB：内核会把它们以失败完成，回收线程因此得以把它们收回来。
-    // 恰好在此刻刚提交、没被撤到的那一个不必特殊处理——它是等时 URB，最迟一个 URB 的时长后自行完成，
-    // 停机路径会等它回到手上再释放（见 reapLoop 的收尾与析构）
-    for (auto& urb : urbs_) {
-        if (urb->inFlight.exchange(false)) {
-            ioctl(fd_, USBDEVFS_DISCARDURB, urb->urb);
-        }
-    }
-    if (feedback_ && feedback_->inFlight.exchange(false)) {
-        ioctl(fd_, USBDEVFS_DISCARDURB, feedback_->urb);
-    }
 }
 
 uint32_t UsbIsoStream::nextPacketFrames() {

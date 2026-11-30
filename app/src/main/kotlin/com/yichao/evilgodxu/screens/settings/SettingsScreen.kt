@@ -130,7 +130,6 @@ fun SettingsScreen(
         onUsbDirectOutputChange = viewModel::setUsbDirectOutput,
         onUsbExclusiveOutputChange = viewModel::setUsbExclusiveOutput,
         onVolumeGainChange = viewModel::setVolumeGain,
-        onFadeTransitionChange = viewModel::setFadeTransition,
         onVersionClick = { updateViewModel.checkForUpdate(force = true) },
         onProxySourceImport = viewModel::importProxySource,
         onProxySourceToggle = viewModel::setProxySourceEnabled,

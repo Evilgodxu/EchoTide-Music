@@ -44,7 +44,6 @@ internal class PcmAudioSink(
     private var clock: Clock = Clock.DEFAULT
     private var audioAttributes = AudioAttributes.DEFAULT
     private var audioSessionId = C.AUDIO_SESSION_ID_UNSET
-    private var auxEffectInfo = AuxEffectInfo(AuxEffectInfo.NO_AUX_EFFECT_ID, 0f)
     private var preferredDevice: AudioDeviceInfo? = null
     private var volume = 1f
     private var skipSilenceEnabled = false
@@ -365,15 +364,8 @@ internal class PcmAudioSink(
         this.audioSessionId = audioSessionId
     }
 
-    override fun setAuxEffectInfo(auxEffectInfo: AuxEffectInfo) {
-        this.auxEffectInfo = auxEffectInfo
-        output?.let { output ->
-            if (auxEffectInfo.effectId != AuxEffectInfo.NO_AUX_EFFECT_ID) {
-                output.attachAuxEffect(auxEffectInfo.effectId)
-                output.setAuxEffectSendLevel(auxEffectInfo.sendLevel)
-            }
-        }
-    }
+    // 本输出不挂任何音效：绕开音效链，只做位深转换与写出
+    override fun setAuxEffectInfo(auxEffectInfo: AuxEffectInfo) = Unit
 
     // 首选设备须传到轨道，直出才挂得上
     override fun setPreferredDevice(audioDeviceInfo: AudioDeviceInfo?) {
@@ -464,10 +456,6 @@ internal class PcmAudioSink(
         val createdOutput = AudioTrackOutput(created, sampleRate, bufferSize)
         createdOutput.setVolume(volume)
         preferredDevice?.let(createdOutput::setPreferredDevice)
-        if (auxEffectInfo.effectId != AuxEffectInfo.NO_AUX_EFFECT_ID) {
-            createdOutput.attachAuxEffect(auxEffectInfo.effectId)
-            createdOutput.setAuxEffectSendLevel(auxEffectInfo.sendLevel)
-        }
         if (playRequested) createdOutput.start()
         output = createdOutput
         audioTrack = created

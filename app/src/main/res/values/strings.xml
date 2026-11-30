@@ -304,8 +304,6 @@
     <string name="settings_section_output">输出</string>
     <string name="settings_volume_gain_title">音量增益</string>
     <string name="settings_volume_gain_desc">按增益标签均衡曲目响度</string>
-    <string name="settings_fade_transition_title">淡入淡出</string>
-    <string name="settings_fade_transition_desc">曲末淡出至静音，下一曲从静音淡入</string>
     <string name="settings_section_typography">排版</string>
     <string name="settings_typography_title">歌词排版</string>
     <string name="settings_typography_desc">歌词字号、行距、对齐与渐隐</string>

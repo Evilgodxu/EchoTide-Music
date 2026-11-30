@@ -52,14 +52,8 @@ private val exclusiveVolumeStepKey = intPreferencesKey("usb_exclusive_volume_ste
 // 默认关闭，开启后按 ReplayGain 增益
 private val volumeGainEnabledKey = booleanPreferencesKey("volume_gain_enabled")
 
-// 默认开启，曲末淡出、曲首淡入
-private val fadeTransitionEnabledKey = booleanPreferencesKey("fade_transition_enabled")
-
 fun Context.volumeGainEnabledFlow(): Flow<Boolean> =
     settingsDataStore.data.map { it[volumeGainEnabledKey] ?: false }
-
-fun Context.fadeTransitionEnabledFlow(): Flow<Boolean> =
-    settingsDataStore.data.map { it[fadeTransitionEnabledKey] ?: true }
 
 fun Context.exclusiveVolumeStepFlow(): Flow<Int?> =
     settingsDataStore.data.map { it[exclusiveVolumeStepKey] }
@@ -107,7 +101,6 @@ data class PlaybackSettings(
     val usbDirectOutput: Boolean = false,
     val usbExclusiveOutput: Boolean = false,
     val volumeGain: Boolean = false,
-    val fadeTransition: Boolean = true,
 )
 
 // 默认值规则集中在此，界面与仓库共用
@@ -119,7 +112,6 @@ internal fun playbackSettingsOf(
     usbDirectOutput: Boolean?,
     usbExclusiveOutput: Boolean?,
     volumeGain: Boolean?,
-    fadeTransition: Boolean?,
 ): PlaybackSettings = PlaybackSettings(
     miniPlayerEnabled = miniPlayerEnabled ?: false,
     wordByWordRendering = wordByWordRendering ?: true,
@@ -128,7 +120,6 @@ internal fun playbackSettingsOf(
     usbDirectOutput = usbDirectOutput ?: false,
     usbExclusiveOutput = usbExclusiveOutput ?: false,
     volumeGain = volumeGain ?: false,
-    fadeTransition = fadeTransition ?: true,
 )
 
 internal fun Preferences.toPlaybackSettings(): PlaybackSettings = playbackSettingsOf(
@@ -139,7 +130,6 @@ internal fun Preferences.toPlaybackSettings(): PlaybackSettings = playbackSettin
     usbDirectOutput = this[usbDirectOutputModeKey],
     usbExclusiveOutput = this[usbExclusiveOutputModeKey],
     volumeGain = this[volumeGainEnabledKey],
-    fadeTransition = this[fadeTransitionEnabledKey],
 )
 
 // 整组同次落盘，未改项写回原值
@@ -152,7 +142,6 @@ internal fun MutablePreferences.applyPlaybackSettings(transform: (PlaybackSettin
     this[usbDirectOutputModeKey] = next.usbDirectOutput
     this[usbExclusiveOutputModeKey] = next.usbExclusiveOutput
     this[volumeGainEnabledKey] = next.volumeGain
-    this[fadeTransitionEnabledKey] = next.fadeTransition
 }
 
 

@@ -68,6 +68,9 @@ internal class UsbExclusiveDac private constructor(
     /** 已就绪流接口号，0 表示未就绪，停止输出时据此退零带宽 */
     private var activeStreamInterface = 0
 
+    /** 已就绪流接口的备用设置号，0 为零带宽；与接口号一起判定要不要重设 */
+    private var activeAltSetting = 0
+
     /**
      * 已读过的时钟档位，同一时钟源共享。
      * 播放线程与主线程都会读，故用并发映射。
@@ -87,54 +90,69 @@ internal class UsbExclusiveDac private constructor(
     /**
      * 让设备按格式与采样率就绪，成功即可建流。
      *
-     * 两版顺序相反：UAC2 先设时钟，UAC1 后设端点。
-     * 设完回读核对，不符即失败，避免时间轴错却无报错。
+     * 速率由包节奏跟随的端点（自适应、无反馈）不写时钟：给它写一次新采样率就是让它硬切一次
+     * 内部时钟，听感正是换采样率时那一声"咔"；档位也没变时更是连端点都不必停启。
+     * 其余端点换档一律先退回零带宽，否则设备会在运行中的时间轴上重锁一次。
+     *
+     * 两版的速率设置顺序相反且不可互换：UAC2 在时钟实体上、须在切备用设置**之前**；
+     * UAC1 在流端点上、须在**之后**。设完回读核对，不符即失败，避免时间轴错却无报错。
      */
     fun prepareStream(format: UsbAudioOutputFormat, sampleRate: Int): Boolean =
         withDevice(false) { prepareStreamLocked(format, sampleRate) }
 
     private fun prepareStreamLocked(format: UsbAudioOutputFormat, sampleRate: Int): Boolean {
-        val uacVersion = descriptors.uacVersion
-        var deviceRate = 0
-        var clockSource = 0
+        val followsPackets = format.syncType == UsbAudioSyncType.ADAPTIVE &&
+            format.feedbackEndpoint == 0
 
-        if (uacVersion == 2) {
-            clockSource = descriptors.resolveClockSource(format.clockId) { control.selectedClockPin(it) }
+        if (descriptors.uacVersion == 2) {
+            val clockSource = descriptors.resolveClockSource(format.clockId) {
+                control.selectedClockPin(it)
+            }
             if (clockSource == 0) return false
             // UAC2 档位要问时钟，再据实核对
             val supported = clockRates.getOrPut(clockSource) { control.readClockRates(clockSource) }
             if (supported.isNotEmpty() && !supported.contains(sampleRate)) return false
-            deviceRate = control.setClockRate(clockSource, sampleRate)
-        } else if (!format.supportsRate(sampleRate)) {
-            return false
+
+            // 只换采样率：档位没动、速率由包节奏决定，一次控制请求都不发，端点全程保持使能
+            if (followsPackets && activeAltSetting == format.altSetting) return true
+
+            idleLocked()
+            // 自适应端点的速率来自包节奏，时钟写与不写都不影响它，写只多一次硬切
+            if (!followsPackets) {
+                val deviceRate = control.setClockRate(clockSource, sampleRate)
+                if (deviceRate != 0 && deviceRate != sampleRate) return false
+                // 回读 0 只是没应答，不足以否掉直出
+                if (deviceRate == 0) {
+                    CrashLogManager.logException(
+                        LOG_TAG,
+                        "时钟源 #$clockSource 采样率读写均无应答（请求 $sampleRate），本次直出未经速率核验",
+                        null,
+                    )
+                }
+            }
+            return enableStream(format)
         }
 
+        if (!format.supportsRate(sampleRate)) return false
+        idleLocked()
+        if (!enableStream(format)) return false
+        // 仅多档或可设端点需设速率，单档不必
+        val rateSettable = format.rateControlOnEndpoint || format.continuousRates ||
+            format.rates.size > 1
+        val deviceRate =
+            if (rateSettable) control.setEndpointRate(format.endpointAddress, sampleRate) else 0
+        if (deviceRate != 0 && deviceRate != sampleRate) {
+            idleLocked()
+            return false
+        }
+        return true
+    }
+
+    /** 按新档使能流接口，并记下它供 [idle] 退回 */
+    private fun enableStream(format: UsbAudioOutputFormat): Boolean {
         if (!selectAlternateSetting(format.interfaceNumber, format.altSetting)) return false
         activeStreamInterface = format.interfaceNumber
-
-        if (uacVersion == 1) {
-            // 仅多档或可设端点需设速率，单档不必
-            val rateSettable = format.rateControlOnEndpoint || format.continuousRates ||
-                format.rates.size > 1
-            if (rateSettable) {
-                deviceRate = control.setEndpointRate(format.endpointAddress, sampleRate)
-            }
-        }
-
-        if (deviceRate != 0 && deviceRate != sampleRate) {
-            // 退回零带宽，免设备继续占用带宽
-            selectAlternateSetting(format.interfaceNumber, 0)
-            activeStreamInterface = 0
-            return false
-        }
-        // 回读 0 只是没应答，不足以否掉直出
-        if (deviceRate == 0 && uacVersion == 2 && format.syncType == UsbAudioSyncType.ASYNCHRONOUS) {
-            CrashLogManager.logException(
-                LOG_TAG,
-                "时钟源 #$clockSource 采样率读写均无应答（请求 $sampleRate），本次直出未经速率核验",
-                null,
-            )
-        }
+        activeAltSetting = format.altSetting
         return true
     }
 
@@ -148,6 +166,7 @@ internal class UsbExclusiveDac private constructor(
         val streamInterface = activeStreamInterface
         if (streamInterface == 0) return
         activeStreamInterface = 0
+        activeAltSetting = 0
         selectAlternateSetting(streamInterface, 0)
     }
 

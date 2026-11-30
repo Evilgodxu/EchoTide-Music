@@ -111,13 +111,6 @@ class SettingsViewModel(
     }
 
     // 只落盘，由播放服务订阅生效
-    fun setFadeTransition(enabled: Boolean) {
-        _uiState.update { it.copy(playback = it.playback.copy(fadeTransition = enabled)) }
-        viewModelScope.launch {
-            settingsRepository.updatePlaybackSettings { it.copy(fadeTransition = enabled) }
-        }
-    }
-
     fun setUsbDirectOutput(enabled: Boolean) {
         applyUsbOutputSwitch(UsbOutputKind.FORMAT_LOCKED, enabled)
         if (enabled) {
