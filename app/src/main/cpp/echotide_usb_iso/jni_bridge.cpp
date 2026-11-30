@@ -21,7 +21,7 @@ Java_com_yichao_evilgodxu_data_music_playback_usb_UsbIsoNative_open(
         JNIEnv* env, jclass clazz, jint fd, jint outEndpoint, jint frameBytes, jint maxPacketBytes,
         jint feedbackEndpoint, jint feedbackMaxPacketBytes, jint sampleRate, jint interval,
         jint packetsPerUrb, jint urbCount, jint inFlightTargetMs, jint ringBytes,
-        jint leadSilenceFrames, jint subslotBytes) {
+        jint subslotBytes) {
     (void) env;
     (void) clazz;
     UsbIsoStream::Config config;
@@ -38,7 +38,6 @@ Java_com_yichao_evilgodxu_data_music_playback_usb_UsbIsoNative_open(
     config.urbCount = urbCount;
     config.inFlightTargetMs = inFlightTargetMs;
     config.ringBytes = ringBytes;
-    config.leadSilenceFrames = leadSilenceFrames;
 
     std::unique_ptr<UsbIsoStream> stream = UsbIsoStream::create(config);
     if (stream == nullptr) return 0;
@@ -74,26 +73,6 @@ Java_com_yichao_evilgodxu_data_music_playback_usb_UsbIsoNative_flushRing(
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_yichao_evilgodxu_data_music_playback_usb_UsbIsoNative_setSessionVolumeScale(
-        JNIEnv* env, jclass clazz, jlong handle, jfloat target, jint rampMs) {
-    (void) env;
-    (void) clazz;
-    if (UsbIsoStream* stream = fromHandle(handle)) {
-        stream->setSessionVolumeScale(target, rampMs);
-    }
-}
-
-extern "C" JNIEXPORT jboolean JNICALL
-Java_com_yichao_evilgodxu_data_music_playback_usb_UsbIsoNative_awaitGainSettled(
-        JNIEnv* env, jclass clazz, jlong handle, jint timeoutMs) {
-    (void) env;
-    (void) clazz;
-    UsbIsoStream* stream = fromHandle(handle);
-    if (stream == nullptr) return JNI_TRUE;
-    return stream->awaitGainSettled(timeoutMs) ? JNI_TRUE : JNI_FALSE;
-}
-
-extern "C" JNIEXPORT void JNICALL
 Java_com_yichao_evilgodxu_data_music_playback_usb_UsbIsoNative_setPaused(
         JNIEnv* env, jclass clazz, jlong handle, jboolean paused) {
     (void) env;
@@ -122,9 +101,10 @@ extern "C" JNIEXPORT jlongArray JNICALL
 Java_com_yichao_evilgodxu_data_music_playback_usb_UsbIsoNative_stats(
         JNIEnv* env, jclass clazz, jlong handle) {
     (void) clazz;
-    // 顺序与 Kotlin 侧 Stats 的构造一一对应：装入帧数、送出帧数、欠载次数、传输错误数、是否断开
-    constexpr int kValueCount = 5;
-    jlong values[kValueCount] = {0, 0, 0, 0, 0};
+    // 顺序与 Kotlin 侧 Stats 的构造一一对应：装入帧数、送出帧数、欠载次数、传输错误数、是否断开、
+    // 最近提交失败码、原生层是否暂停
+    constexpr int kValueCount = 7;
+    jlong values[kValueCount] = {0, 0, 0, 0, 0, 0, 0};
     if (UsbIsoStream* stream = fromHandle(handle)) {
         const UsbIsoStream::Stats stats = stream->stats();
         values[0] = jlong(stats.framesSent);
@@ -132,6 +112,8 @@ Java_com_yichao_evilgodxu_data_music_playback_usb_UsbIsoNative_stats(
         values[2] = jlong(stats.underruns);
         values[3] = jlong(stats.transferErrors);
         values[4] = stats.disconnected ? 1 : 0;
+        values[5] = jlong(stats.lastSubmitErrno);
+        values[6] = stats.paused ? 1 : 0;
     }
     jlongArray result = env->NewLongArray(kValueCount);
     if (result != nullptr) env->SetLongArrayRegion(result, 0, kValueCount, values);

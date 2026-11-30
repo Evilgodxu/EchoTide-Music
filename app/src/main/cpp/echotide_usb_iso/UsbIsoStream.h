@@ -45,15 +45,6 @@ public:
         int inFlightTargetMs = 0;
         /** 环形缓冲容量（字节） */
         int ringBytes = 0;
-        /**
-         * 建流后先送出的静音帧数。
-         *
-         * 端点按新的采样率与备用设置重开之后，设备要先稳定自己的时钟与内部缓冲，这段时间里它可能丢掉
-         * 头几个包。建流时在飞段本来就排着一整段零（见 start()），本值是在那之上再补一小段：它不是
-         * 替代品，而是把「设备重开后偏离期要多久」写成显式的一档，免得那一段余量取决于在飞段折算出来的
-         * 时长。静音期间不取环、不计欠载、不计已送出。
-         */
-        int leadSilenceFrames = 0;
     };
 
     struct Stats {
@@ -70,6 +61,10 @@ public:
         uint64_t underruns = 0;
         uint64_t transferErrors = 0;
         bool disconnected = false;
+        /** 最近一次 URB 提交失败的 errno，0 表示没有失败过 */
+        int lastSubmitErrno = 0;
+        /** 原生层是否处于暂停，暂停时不从环里取数 */
+        bool paused = false;
     };
 
     /**
@@ -100,30 +95,8 @@ public:
      * 换曲与跳转要的是「丢弃待播量」而不是「拆掉这条流」：端点一关一开，设备会重新锁一次时钟并在此
      * 期间失声（见 [setPaused] 的说明），而环内作废不会让端点与备用设置发生任何变化。已进入在飞 URB
      * 的那一段撤不回，仍会送出——它最多是一个在飞段的时长。
-     *
-     * 调用前应先用 [setSessionVolumeScale] 把增益降到零并等它收敛（[awaitGainSettled]）：环内余量
-     * 直接丢掉就是一记硬切，设备停在某个非零电平上，听感是切换时的那一声"啪"。
      */
     void flushRing();
-
-    /**
-     * 设会话增益，按 [rampMs] 线性过渡。
-     *
-     * 增益落在**送出侧**（填包之后、提交之前），而不是调用方的打包阶段：暂停、切歌、重建三条路径要
-     * 淡出的都是「设备接下来会听到的那一段」，它的位置只有这一层知道。按时间而非样本数过渡，故与
-     * 环形缓冲的存量、在飞段的深浅都无关。
-     *
-     * @param target 目标增益，0 到 1
-     * @param rampMs 过渡时长；0 表示立即生效
-     */
-    void setSessionVolumeScale(float target, int rampMs);
-
-    /**
-     * 阻塞到增益到达目标值，超过 [timeoutMs] 则返回 false。
-     *
-     * 淡出之后必须等它走完再作废环或停流，否则被丢掉的正是一段还没播到的波形。
-     */
-    bool awaitGainSettled(int timeoutMs);
 
     /**
      * 暂停送流：停止从环形缓冲取数据，改用静音填充。
@@ -160,8 +133,6 @@ private:
     uint32_t nextPacketFrames();
     void onFeedback(const uint8_t* data, int length);
     size_t readRing(uint8_t* destination, size_t bytes);
-    /** 按会话增益缩放一段已填好的包；回收线程专用，按帧推进过渡 */
-    void applySessionGain(uint8_t* data, size_t bytes);
     /**
      * 把读位置推进到 [target]，只增不减。
      *
@@ -222,14 +193,6 @@ private:
     /** 在飞段的时长（微秒）：主机侧能撑住的时间上限，drain 按它等最后一段送出 */
     int64_t inFlightUs_ = 0;
 
-    /**
-     * 建流后尚未送出的前导静音字节数（见 Config::leadSilenceFrames）。
-     *
-     * 只由回收线程按包扣减，而 [flushRing] 会在播放线程上把环内数据作废——本值不随 flush 重置，
-     * 故按原子量发布，避免与 flush 的读取构成数据竞争。
-     */
-    std::atomic<size_t> leadSilenceBytes_{0};
-
     // 环形缓冲：**单生产者（播放线程写）单消费者（回收线程取）**，数据面上不设共享锁，靠下面两个原子量
     // 的获取/释放语义同步。这不是风格取舍：回收线程的截止期是一个服务间隔，而播放线程随时可能被外部
     // 应用抢走——若两者共用一把普通互斥锁，播放线程在锁内被抢占时高优先级的回收线程会干等在锁上，
@@ -239,16 +202,6 @@ private:
     std::atomic<size_t> ringWrite_{0};
     /** 读位置（单调递增，取模得下标）：只由回收线程推进 */
     std::atomic<size_t> ringRead_{0};
-
-    /**
-     * 会话增益：送出侧的最后一级缩放，用于暂停、切歌、重建两侧的防爆音过渡。
-     *
-     * 三个量都由播放线程写、回收线程读并推进 [gain_]；偶发交错至多让斜坡错开一个包，
-     * 不影响正确性，故不设锁——回收线程的数据面不进锁。
-     */
-    std::atomic<double> gain_{0.0};
-    std::atomic<double> gainTarget_{0.0};
-    std::atomic<double> gainStep_{0.0};
 
     /**
      * 等环空间的等待设施：**只有播放线程会在它上面等**（环满时在此等回收线程腾出空间）。
@@ -288,4 +241,6 @@ private:
     std::atomic<uint64_t> framesPlayed_{0};
     std::atomic<uint64_t> underruns_{0};
     std::atomic<uint64_t> transferErrors_{0};
+    /** 最近一次提交失败的 errno：端点不在当前档、设备挂起、接口被归还，三者修法完全不同 */
+    std::atomic<int> lastSubmitErrno_{0};
 };

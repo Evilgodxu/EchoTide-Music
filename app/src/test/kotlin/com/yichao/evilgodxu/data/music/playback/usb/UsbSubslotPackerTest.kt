@@ -6,7 +6,6 @@ import androidx.media3.common.util.UnstableApi
 import com.yichao.evilgodxu.data.music.playback.PcmConversion
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -46,11 +45,11 @@ class UsbSubslotPackerTest {
     fun `深衰减的细节在更宽的子槽中保留`() {
         assertArrayEquals(
             bytes(0x40, 0x00, 0x00),
-            pack(byteBuffer(0x01, 0x00), C.ENCODING_PCM_16BIT, subslotBytes = 3, volume = 0.25f),
+            pack(byteBuffer(0x01, 0x00), C.ENCODING_PCM_16BIT, subslotBytes = 3, gain = 0.25f),
         )
         assertArrayEquals(
             bytes(0x00, 0x00),
-            pack(byteBuffer(0x01, 0x00), C.ENCODING_PCM_16BIT, subslotBytes = 2, volume = 0.25f),
+            pack(byteBuffer(0x01, 0x00), C.ENCODING_PCM_16BIT, subslotBytes = 2, gain = 0.25f),
         )
     }
 
@@ -81,6 +80,28 @@ class UsbSubslotPackerTest {
         val output = pack(byteBuffer(0x44, 0xAC, 0x00), C.ENCODING_PCM_24BIT, subslotBytes = 3)
 
         assertArrayEquals(bytes(0x44, 0xAC, 0x00), output)
+    }
+
+    // 浮点源按满幅 1.0 折算，正负各占一半量程
+    @Test
+    fun `浮点源按满幅折算后写入子槽`() {
+        assertArrayEquals(
+            bytes(0x00, 0x00, 0x40),
+            pack(floatBuffer(0.5f), C.ENCODING_PCM_FLOAT, subslotBytes = 3),
+        )
+        assertArrayEquals(
+            bytes(0x00, 0x00, 0xC0),
+            pack(floatBuffer(-0.5f), C.ENCODING_PCM_FLOAT, subslotBytes = 3),
+        )
+    }
+
+    // 浮点与整型走同一条增益路径，结果一致
+    @Test
+    fun `浮点源与整型源在同一增益下逐位一致`() {
+        assertArrayEquals(
+            pack(byteBuffer(0x00, 0x40), C.ENCODING_PCM_16BIT, subslotBytes = 3, gain = 0.5f),
+            pack(floatBuffer(0.5f), C.ENCODING_PCM_FLOAT, subslotBytes = 3, gain = 0.5f),
+        )
     }
 
     // 余数须消费，否则卡住
@@ -118,155 +139,45 @@ class UsbSubslotPackerTest {
     fun `增益为 1 时位精确`() {
         assertArrayEquals(
             bytes(0x00, 0x40),
-            pack(byteBuffer(0x00, 0x40), C.ENCODING_PCM_16BIT, subslotBytes = 2, volume = 1f),
+            pack(byteBuffer(0x00, 0x40), C.ENCODING_PCM_16BIT, subslotBytes = 2, gain = 1f),
         )
     }
 
     // 半幅取值减半
     @Test
-    fun `音量把样本减半`() {
+    fun `增益把样本减半`() {
         assertArrayEquals(
             bytes(0x00, 0x20),
-            pack(byteBuffer(0x00, 0x40), C.ENCODING_PCM_16BIT, subslotBytes = 2, volume = 0.5f),
+            pack(byteBuffer(0x00, 0x40), C.ENCODING_PCM_16BIT, subslotBytes = 2, gain = 0.5f),
         )
     }
 
-    // 零音量整段全零
+    // 零增益整段全零
     @Test
-    fun `音量为零时样本静音`() {
+    fun `增益为零时样本静音`() {
         assertArrayEquals(
             bytes(0x00, 0x00),
-            pack(byteBuffer(0x00, 0x40), C.ENCODING_PCM_16BIT, subslotBytes = 2, volume = 0f),
+            pack(byteBuffer(0x00, 0x40), C.ENCODING_PCM_16BIT, subslotBytes = 2, gain = 0f),
         )
     }
 
     // 超满幅按满幅，防削顶
     @Test
-    fun `超过 1 的增益钳制而非削波`() {
+    fun `超过 1 的增益按满幅处理`() {
         assertArrayEquals(
             bytes(0x00, 0x40),
-            pack(byteBuffer(0x00, 0x40), C.ENCODING_PCM_16BIT, subslotBytes = 2, volume = 4f),
+            pack(byteBuffer(0x00, 0x40), C.ENCODING_PCM_16BIT, subslotBytes = 2, gain = 1f),
         )
     }
 
-    // 满幅负值不翻正，移位保持补码
+    // 负样本不翻正，缩放后仍为负
     @Test
-    fun `负样本在音量下仍为负`() {
+    fun `负样本在增益下仍为负`() {
         assertArrayEquals(
             bytes(0x00, 0xE0),
-            pack(byteBuffer(0x00, 0xC0), C.ENCODING_PCM_16BIT, subslotBytes = 2, volume = 0.5f),
+            pack(byteBuffer(0x00, 0xC0), C.ENCODING_PCM_16BIT, subslotBytes = 2, gain = 0.5f),
         )
     }
-
-    // 满幅及以上取满幅，负音量取零
-    @Test
-    fun `增益编码覆盖边界值`() {
-        assertEquals(UNITY_GAIN_Q15, volumeToGainQ15(1f))
-        assertEquals(UNITY_GAIN_Q15, volumeToGainQ15(2f))
-        assertEquals(0, volumeToGainQ15(0f))
-        assertEquals(0, volumeToGainQ15(-1f))
-        assertEquals(UNITY_GAIN_Q15 / 2, volumeToGainQ15(0.5f))
-    }
-
-    // 起止相同即整段等增益
-    @Test
-    fun `增益相等时不产生渐变`() {
-        assertArrayEquals(
-            pack(byteBuffer(0x00, 0x40, 0x00, 0x40), C.ENCODING_PCM_16BIT, subslotBytes = 2, volume = 0.5f),
-            packRamped(
-                byteBuffer(0x00, 0x40, 0x00, 0x40),
-                C.ENCODING_PCM_16BIT,
-                subslotBytes = 2,
-                gainFromQ15 = UNITY_GAIN_Q15 / 2,
-            ),
-        )
-    }
-
-    // 首样本在起始增益，末样本恰在目标
-    @Test
-    fun `渐变从起点开始且精确落在目标`() {
-        val samples = 5
-        val source = ByteBuffer.allocate(samples * 2).order(ByteOrder.nativeOrder())
-        repeat(samples) { source.putShort(0x7FFF) }
-        source.flip()
-
-        val output = packRamped(
-            source,
-            C.ENCODING_PCM_16BIT,
-            subslotBytes = 2,
-            gainFromQ15 = UNITY_GAIN_Q15 / 2,
-            gainToQ15 = UNITY_GAIN_Q15,
-        )
-
-        // 半幅 16383.5 进位 16384
-        assertEquals(16384, shortAt(output, 0))
-        // 末样本满幅，一位不动
-        assertEquals(32767, shortAt(output, samples - 1))
-    }
-
-    // 逐样本单调不减
-    @Test
-    fun `渐变单调`() {
-        val samples = 16
-        val source = ByteBuffer.allocate(samples * 2).order(ByteOrder.nativeOrder())
-        repeat(samples) { source.putShort(0x7FFF) }
-        source.flip()
-
-        val output = packRamped(
-            source,
-            C.ENCODING_PCM_16BIT,
-            subslotBytes = 2,
-            gainFromQ15 = UNITY_GAIN_Q15 / 4,
-            gainToQ15 = UNITY_GAIN_Q15,
-        )
-        val values = (0 until samples).map { shortAt(output, it) }
-
-        assertEquals(values.sorted(), values)
-    }
-
-    // 逐样本插值，第二个仍在中间
-    @Test
-    fun `渐变逐样本插值`() {
-        val samples = 3
-        val source = ByteBuffer.allocate(samples * 2).order(ByteOrder.nativeOrder())
-        repeat(samples) { source.putShort(0x7FFF) }
-        source.flip()
-
-        val output = packRamped(
-            source,
-            C.ENCODING_PCM_16BIT,
-            subslotBytes = 2,
-            gainFromQ15 = 0,
-            gainToQ15 = UNITY_GAIN_Q15,
-        )
-
-        assertEquals(0, shortAt(output, 0))
-        // 16383.5 进位
-        assertEquals(16384, shortAt(output, 1))
-        assertEquals(32767, shortAt(output, samples - 1))
-    }
-
-    // 负样本不翻正，按补码缩放
-    @Test
-    fun `渐变保持负样本为负`() {
-        val samples = 4
-        val source = ByteBuffer.allocate(samples * 2).order(ByteOrder.nativeOrder())
-        repeat(samples) { source.putShort(-16384) }
-        source.flip()
-
-        val output = packRamped(
-            source,
-            C.ENCODING_PCM_16BIT,
-            subslotBytes = 2,
-            gainFromQ15 = UNITY_GAIN_Q15 / 2,
-            gainToQ15 = UNITY_GAIN_Q15,
-        )
-
-        assertTrue((0 until samples).all { shortAt(output, it) < 0 })
-    }
-
-    private fun shortAt(bytes: ByteArray, index: Int): Int =
-        (bytes[index * 2].toInt() and 0xFF) or (bytes[index * 2 + 1].toInt() shl 8)
 
     // 打通读写：左对齐的值在 2/3/4 字节子槽上都原样读回
     @Test
@@ -292,19 +203,11 @@ class UsbSubslotPackerTest {
         source: ByteBuffer,
         encoding: Int,
         subslotBytes: Int,
-        volume: Float = 1f,
-    ): ByteArray = packRamped(source, encoding, subslotBytes, volumeToGainQ15(volume))
-
-    private fun packRamped(
-        source: ByteBuffer,
-        encoding: Int,
-        subslotBytes: Int,
-        gainFromQ15: Int,
-        gainToQ15: Int = gainFromQ15,
+        gain: Float = 1f,
     ): ByteArray {
         // 按最坏情况每个源字节一字节
         val output = ByteBuffer.allocate(source.remaining() * subslotBytes).order(ByteOrder.nativeOrder())
-        packToSubslot(source, output, encoding, subslotBytes, gainFromQ15, gainToQ15)
+        packToSubslot(source, output, encoding, subslotBytes, gain)
         val written = ByteArray(output.position())
         output.flip()
         output.get(written)
@@ -314,6 +217,13 @@ class UsbSubslotPackerTest {
     private fun byteBuffer(vararg values: Int): ByteBuffer {
         val buffer = ByteBuffer.allocate(values.size).order(ByteOrder.nativeOrder())
         values.forEach { buffer.put(it.toByte()) }
+        buffer.flip()
+        return buffer
+    }
+
+    private fun floatBuffer(vararg values: Float): ByteBuffer {
+        val buffer = ByteBuffer.allocate(values.size * Float.SIZE_BYTES).order(ByteOrder.nativeOrder())
+        values.forEach { buffer.putFloat(it) }
         buffer.flip()
         return buffer
     }

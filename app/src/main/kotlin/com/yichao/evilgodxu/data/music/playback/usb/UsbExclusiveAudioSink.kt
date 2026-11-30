@@ -57,17 +57,8 @@ internal class UsbExclusiveAudioSink(
     private var listener: AudioSink.Listener = SILENT_LISTENER
     private var clock: Clock = Clock.DEFAULT
     private var audioAttributes = AudioAttributes.DEFAULT
-    /** 播放器音量，平时恒为 1，心动模式淡入淡出用 */
+    /** 播放器音量，平时恒为 1 */
     private var volume = 1f
-
-    /** 上一块末的定点增益，本块由它斜到目标 */
-    private var appliedGainQ15 = UNITY_GAIN_Q15
-
-    /** 下一块直接从目标增益起步，跳转重配后为真 */
-    private var rampJumpNext = false
-
-    /** 等第一批真实数据写入时再抬送出侧增益，见 [applyPendingRampIn] */
-    private var rampInPending = false
 
     /** 是否暂停，暂停期间待播量必须保留 */
     private var paused = false
@@ -193,7 +184,6 @@ internal class UsbExclusiveAudioSink(
         val channelMask = channelMaskOf(format)
 
         inputFormat = format
-        rampJumpNext = true
         handledEndOfStream = false
         drained = false
         // 新数据即将写入，曲末静音到此为止，环回到正常取数
@@ -211,11 +201,10 @@ internal class UsbExclusiveAudioSink(
             subslotBytes = selected.subslotBytes
             outputFrameBytes = selected.frameBytes
             outputChannelMask = channelMask
-            requestRampIn()
             return
         }
 
-        // 换档或首配：先让斜坡与在飞段送尽再停，端点才在零电平上关闭
+        // 换档或首配：先在飞段送尽再停，端点才在零电平上关闭
         dropStream()
         writtenFrames = 0
         cachedSentFrames = 0
@@ -236,29 +225,6 @@ internal class UsbExclusiveAudioSink(
         // 端点一使能就得有人喂：等第一批真实数据到了再建流，中间的这段空档设备按欠载处理，
         // 输出的是一段无从预期的电平——听感就是起播或换档时那一声"啪"。建流即送静音，空档因此不存在
         ensureOutput()
-        // 新流从零增益起，必须在这里挂上淡入，否则整首都不出声：自然换曲没有 flush 这一步
-        requestRampIn()
-    }
-
-    /**
-     * 让本次配置后的第一批真实数据从静音升起。
-     *
-     * 不能在建流时就挂：建流到真实数据之间隔着解码器初始化，斜坡会被这段静音耗光，等声音真到了
-     * 已经恢复满幅，端点使能留下的瞬态就没人盖了。
-     */
-    private fun requestRampIn() {
-        rampInPending = true
-    }
-
-    private fun applyPendingRampIn() {
-        if (!rampInPending) return
-        // 暂停期间不挂：原生层按"增益未归零就继续取环"来走淡出，暂停时若把增益抬起来，环会被一路取空。
-        // 标记保留，起播或第一批数据到达时再抬
-        if (paused || silentHold) return
-        // 流还没建好就等下一次：清掉标记会让增益永远停在零
-        val stream = output ?: return
-        rampInPending = false
-        stream.setSessionVolumeScale(1f, START_RAMP_MS)
     }
 
     /**
@@ -334,8 +300,6 @@ internal class UsbExclusiveAudioSink(
             )
         }
         val output = ensureOutput()
-        // 第一批真实数据到了才挂淡入，斜坡才正好盖住端点使能留下的瞬态
-        applyPendingRampIn()
         // 余量优先：上一块没送进去的那一段先送完，再换算新数据
         val converted = pendingOutput ?: convert(buffer, format)
         val accepted = output.write(converted, converted.remaining() / outputFrameBytes)
@@ -360,36 +324,27 @@ internal class UsbExclusiveAudioSink(
      * 播放与暂停。
      * 暂停要让本层停止把环数据交给设备。
      * 否则环被投空，媒体3 卡在缓冲中。
-     *
-     * 恢复时把增益从零抬回来：暂停已经把送出侧压到静音，直接从满幅起会是一记台阶。
      */
     override fun play() {
-        val resuming = paused && output != null
         paused = false
         silentHold = false
         output?.setPaused(false)
-        if (resuming) output?.setSessionVolumeScale(1f, START_RAMP_MS)
-        // 配置期挂下的淡入可能因为暂停被推迟到这里
-        applyPendingRampIn()
     }
 
     /**
-     * 暂停，先把增益淡到零再让送流停下。
+     * 暂停：让送流停下，环里的待播量原样保留。
      *
-     * 直接停送等于在某个非零电平上切断波形——这正是暂停时那一声"咔哒"。原生层在增益未归零前仍从
-     * 环里取数，故这里不必等：淡出按设备时钟走，走完自然转静音。
+     * 恢复时从暂停点接着送，不重排、不重构，也不做任何过渡。
      */
     override fun pause() {
         if (paused) return
         paused = true
-        output?.setSessionVolumeScale(0f, PAUSE_FADE_OUT_MS)
         output?.setPaused(true)
     }
 
     // 跳转后时间不连续，须重新落锚点
     override fun handleDiscontinuity() {
         checkpointPending = true
-        rampJumpNext = true
     }
 
     /**
@@ -398,9 +353,6 @@ internal class UsbExclusiveAudioSink(
      * 在飞 URB 撤不回，记账须同时清零。
      */
     override fun flush() {
-        // 先把正在播的那一段淡出并等它走完，再作废环：直接丢掉就是硬切，切点落在非零电平上。
-        // 暂停期间环只进不出，淡出走不动，此时增益本就在零
-        if (!paused) output?.fadeOutAndSettle(FLUSH_FADE_OUT_MS)
         output?.flushRing()
         // 冲刷后环为空，须退回取环状态
         silentHold = false
@@ -413,9 +365,6 @@ internal class UsbExclusiveAudioSink(
         drained = false
         checkpointPending = true
         checkpoints.clear()
-        rampJumpNext = true
-        // 新位置的第一批数据到了再抬增益
-        requestRampIn()
     }
 
     /**
@@ -464,9 +413,7 @@ internal class UsbExclusiveAudioSink(
         // 排空前先恢复送流——暂停期间环只进不出
         output.setPaused(false)
         output.drain()
-        // 排空后转静音，不关流，免得切歌顿挫。增益同时归零：此后不再有真实音频，
-        // 留着满幅会让送流继续跑并把这些静音包记成欠载
-        output.setSessionVolumeScale(0f, 0)
+        // 排空后停送，不关流，免得切歌顿挫；此后不再有真实音频，也就没有可闻内容
         silentHold = true
         output.setPaused(true)
         handledEndOfStream = true
@@ -634,8 +581,7 @@ internal class UsbExclusiveAudioSink(
     /**
      * 拆掉当前等时流。
      *
-     * 先恢复送流并排空，再停流：淡出后的最后一段与在飞 URB 都得送到设备，端点才在零电平上关闭。
-     * 端点一关一开设备要重锁时钟，切在非零电平上就是那一声"啪"。
+     * 先恢复送流并排空，再停流：在飞那一段得送到设备，端点不会在数据半途被掐断。
      */
     private fun dropStream() {
         val current = output ?: return
@@ -652,42 +598,21 @@ internal class UsbExclusiveAudioSink(
 
     /**
      * 按设备子槽打包整块，末尾余字节跳过。
-     * 增益优先级：硬起、音量斜坡；防爆音过渡由原生层的会话增益负责。
+     * 音量在这里以浮点施加，不动其它环节；不做任何过渡。
      */
     private fun convert(source: ByteBuffer, format: Format): ByteBuffer {
         val bytesPerSample = PcmConversion.frameSize(format.pcmEncoding, 1)
         val output = scratchBuffer(source.remaining() / bytesPerSample * subslotBytes)
-        val target = targetGainQ15()
-        val from: Int
-        val to: Int
-        if (rampJumpNext) {
-            // 跳转重配后从目标值硬起，旧增益属于上一段声音
-            from = target
-            to = target
-            rampJumpNext = false
-        } else {
-            from = appliedGainQ15
-            to = target
-        }
-        appliedGainQ15 = to
-        packToSubslot(
-            source,
-            output,
-            format.pcmEncoding,
-            subslotBytes,
-            from,
-            to,
-            RAMP_WHOLE_BLOCK,
-        )
+        packToSubslot(source, output, format.pcmEncoding, subslotBytes, targetGain())
         output.flip()
         return output
     }
 
     /**
-     * 定点增益 = 播放器音量 × 应用音量。
+     * 线性增益 = 播放器音量 × 应用音量。
      * 满幅时打包器不缩放。
      */
-    private fun targetGainQ15(): Int = volumeToGainQ15((volume * appVolume()).coerceIn(0f, 1f))
+    private fun targetGain(): Float = (volume * appVolume()).coerceIn(0f, 1f)
 
     private fun scratchBuffer(size: Int): ByteBuffer {
         val current = scratch
@@ -759,17 +684,6 @@ internal class UsbExclusiveAudioSink(
  */
 internal fun ringResidentFrames(writtenFrames: Long, sentFrames: Long, bufferFrames: Int): Long =
     (writtenFrames - sentFrames).coerceIn(0L, bufferFrames.toLong())
-
-/**
- * 防爆音过渡的时长。
- *
- * 暂停、切歌跳转、换档重建三处都会在非零电平上切断波形。线性斜坡把台阶抹平：
- * 暂停淡出取 [PAUSE_FADE_OUT_MS]，够长才听不出切断；跳转淡出取 [FLUSH_FADE_OUT_MS]，
- * 拖动进度条时每次都要等它走完，取短一些；淡入取 [START_RAMP_MS]，要盖住端点使能留下的瞬态。
- */
-private const val PAUSE_FADE_OUT_MS = 120
-private const val FLUSH_FADE_OUT_MS = 40
-private const val START_RAMP_MS = 180
 
 /**
  * 解码输出位深，仅在源位深未知时兜底。
