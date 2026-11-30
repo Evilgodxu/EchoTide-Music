@@ -14,27 +14,73 @@ private const val ALIGNED_FULL_SCALE = 2147483648.0
  * 链路内部一律按归一化浮点处理（满幅 1.0），音量也在这里以浮点施加；
  * 写出仍是整型子槽，宽度由设备档位决定，优先 24 位。
  * 返回末尾不足一个样本的字节数。
+ *
+ * 增益按**帧**从 [gainFrom] 线性走到 [gainTo]：块边界的增益跳变属于幅度不连续，听感是 zipper；
+ * 改成块内斜坡后只有斜率在块边界变化，幅度连续。逐帧而非逐样本推进——同一帧内各声道必须同增益，
+ * 否则声像会在斜坡期间偏移（AAudio 的 RampLinear、media3 的 rampUpVolume 同样按帧推进）。
  */
 internal fun packToSubslot(
     source: ByteBuffer,
     output: ByteBuffer,
     pcmEncoding: Int,
     subslotBytes: Int,
-    gain: Float = 1f,
+    frameBytes: Int,
+    gainFrom: Float = 1f,
+    gainTo: Float = gainFrom,
 ): Int {
     require(subslotBytes in 1..4) { "子槽宽度只能是 1..4 字节，收到 $subslotBytes" }
+    require(frameBytes > 0) { "整帧字节数必须为正，收到 $frameBytes" }
     val bytesPerSourceSample = PcmConversion.frameSize(pcmEncoding, 1)
+    require(frameBytes % bytesPerSourceSample == 0) {
+        "整帧字节数 $frameBytes 不是单样本字节数 $bytesPerSourceSample 的整数倍"
+    }
+    if (gainFrom != gainTo) return packRamped(source, output, pcmEncoding, subslotBytes, frameBytes, gainFrom, gainTo)
     // 满幅不动样本，省掉一次无意义的往返
-    val unity = gain >= 1f
+    val unity = gainFrom >= 1f
     while (source.remaining() >= bytesPerSourceSample) {
         val sample = readNormalized(source, pcmEncoding)
-        writeSubslot(output, toAligned32(if (unity) sample else sample * gain), subslotBytes)
+        writeSubslot(output, toAligned32(if (unity) sample else sample * gainFrom), subslotBytes)
     }
     val leftover = source.remaining()
     if (leftover > 0) {
         // 余数消费掉，否则同一缓冲会反复读出同样的余数
         source.position(source.limit())
     }
+    return leftover
+}
+
+/** 块内按帧插值的写出路径；末帧精确落在 [gainTo] */
+private fun packRamped(
+    source: ByteBuffer,
+    output: ByteBuffer,
+    pcmEncoding: Int,
+    subslotBytes: Int,
+    frameBytes: Int,
+    gainFrom: Float,
+    gainTo: Float,
+): Int {
+    val bytesPerSample = PcmConversion.frameSize(pcmEncoding, 1)
+    val frames = source.remaining() / frameBytes
+    // 首帧在起点、末帧在目标，故分母是帧数减一；只有一帧时无从插值，直接落在目标
+    val lastFrame = (frames - 1).coerceAtLeast(0)
+    val delta = gainTo - gainFrom
+    var frame = 0
+    var bytesInFrame = 0
+    var gain = gainFrom
+    while (source.remaining() >= bytesPerSample) {
+        if (bytesInFrame == 0) {
+            gain = if (frame >= lastFrame) gainTo else gainFrom + delta * frame / lastFrame
+        }
+        val sample = readNormalized(source, pcmEncoding)
+        writeSubslot(output, toAligned32(sample * gain), subslotBytes)
+        bytesInFrame += bytesPerSample
+        if (bytesInFrame >= frameBytes) {
+            bytesInFrame = 0
+            frame++
+        }
+    }
+    val leftover = source.remaining()
+    if (leftover > 0) source.position(source.limit())
     return leftover
 }
 

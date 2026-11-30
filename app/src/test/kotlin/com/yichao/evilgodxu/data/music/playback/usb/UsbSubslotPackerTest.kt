@@ -110,7 +110,13 @@ class UsbSubslotPackerTest {
         val source = byteBuffer(0x00, 0x40, 0x7F)
         val output = ByteBuffer.allocate(8).order(ByteOrder.nativeOrder())
 
-        val leftover = packToSubslot(source, output, C.ENCODING_PCM_16BIT, subslotBytes = 2)
+        val leftover = packToSubslot(
+            source,
+            output,
+            C.ENCODING_PCM_16BIT,
+            subslotBytes = 2,
+            frameBytes = 2,
+        )
 
         assertEquals(1, leftover)
         assertEquals("余数须被消费到末尾", source.limit(), source.position())
@@ -193,6 +199,56 @@ class UsbSubslotPackerTest {
         }
     }
 
+    // 首帧取起点、末帧精确落在目标，中间逐帧单调，避免块边界出现幅度跳变
+    @Test
+    fun `块内增益逐帧走向目标`() {
+        val frames = 5
+        val source = ByteBuffer.allocate(frames * 2).order(ByteOrder.nativeOrder())
+        repeat(frames) { source.putShort(0x7FFF) }
+        source.flip()
+
+        val output = pack(source, C.ENCODING_PCM_16BIT, 2, gain = 0f, gainTo = 1f)
+        val values = (0 until frames).map { s16(output, it) }
+
+        assertEquals(0, values.first())
+        assertEquals(0x7FFF, values.last())
+        assertEquals(values.sorted(), values)
+    }
+
+    // 一帧内各声道必须同增益，否则斜坡期间声像会偏
+    @Test
+    fun `立体声同一帧左右声道取同一增益`() {
+        val frames = 3
+        val source = ByteBuffer.allocate(frames * 4).order(ByteOrder.nativeOrder())
+        repeat(frames) {
+            source.putShort(0x7FFF)
+            source.putShort(0x7FFF)
+        }
+        source.flip()
+
+        val output = pack(source, C.ENCODING_PCM_16BIT, 2, gain = 0f, gainTo = 1f, channels = 2)
+
+        (0 until frames).forEach { frame ->
+            assertEquals(
+                "第 $frame 帧左右声道应同增益",
+                s16(output, frame * 2),
+                s16(output, frame * 2 + 1),
+            )
+        }
+    }
+
+    // 起止相同即无过渡，与常量增益逐位一致
+    @Test
+    fun `起止增益相同时与常量增益逐位一致`() {
+        assertArrayEquals(
+            pack(byteBuffer(0x00, 0x40, 0x00, 0xC0), C.ENCODING_PCM_16BIT, 2, gain = 0.5f),
+            pack(byteBuffer(0x00, 0x40, 0x00, 0xC0), C.ENCODING_PCM_16BIT, 2, gain = 0.5f, gainTo = 0.5f),
+        )
+    }
+
+    private fun s16(bytes: ByteArray, index: Int): Int =
+        (bytes[index * 2].toInt() and 0xFF) or (bytes[index * 2 + 1].toInt() shl 8)
+
     private fun subslot(value: Int, subslotBytes: Int): ByteArray {
         val buffer = ByteBuffer.allocate(subslotBytes).order(ByteOrder.nativeOrder())
         writeSubslot(buffer, value, subslotBytes)
@@ -204,10 +260,13 @@ class UsbSubslotPackerTest {
         encoding: Int,
         subslotBytes: Int,
         gain: Float = 1f,
+        gainTo: Float = gain,
+        channels: Int = 1,
     ): ByteArray {
         // 按最坏情况每个源字节一字节
         val output = ByteBuffer.allocate(source.remaining() * subslotBytes).order(ByteOrder.nativeOrder())
-        packToSubslot(source, output, encoding, subslotBytes, gain)
+        val frameBytes = PcmConversion.frameSize(encoding, channels)
+        packToSubslot(source, output, encoding, subslotBytes, frameBytes, gain, gainTo)
         val written = ByteArray(output.position())
         output.flip()
         output.get(written)

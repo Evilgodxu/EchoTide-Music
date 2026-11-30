@@ -60,6 +60,14 @@ internal class UsbExclusiveAudioSink(
     /** 播放器音量，平时恒为 1 */
     private var volume = 1f
 
+    /**
+     * 上一块末已施加的增益，块内插值的起点。
+     *
+     * 初值取满幅：还没有可衔接的块时不该凭空渐入。新流建起来时要重新硬起到当前目标，
+     * 否则会把上一条流的旧增益爬过来，等于给曲首加了一段淡入。
+     */
+    private var appliedGain = 1f
+
     /** 是否暂停，暂停期间待播量必须保留 */
     private var paused = false
 
@@ -548,6 +556,8 @@ internal class UsbExclusiveAudioSink(
                 /* cause= */ null,
             )
         output = created
+        // 新流的第一个块直接从当前目标增益起步，不从旧流的值爬过来
+        appliedGain = targetGain()
         // 首次写入可能早于渲染器下发 play，故同步启停
         created.setPaused(paused || silentHold)
         listener.onAudioTrackInitialized(trackConfigOf(created))
@@ -598,12 +608,25 @@ internal class UsbExclusiveAudioSink(
 
     /**
      * 按设备子槽打包整块，末尾余字节跳过。
-     * 音量在这里以浮点施加，不动其它环节；不做任何过渡。
+     *
+     * 音量在这里以浮点施加，块内从 [appliedGain] 线性走到本块目标：块边界的增益跳变是 zipper 的直接成因，
+     * 摊到块内只留下斜率变化。目标按块重读，故播放器音量与应用档位的变化都会在下一块内走完。
      */
     private fun convert(source: ByteBuffer, format: Format): ByteBuffer {
         val bytesPerSample = PcmConversion.frameSize(format.pcmEncoding, 1)
         val output = scratchBuffer(source.remaining() / bytesPerSample * subslotBytes)
-        packToSubslot(source, output, format.pcmEncoding, subslotBytes, targetGain())
+        val target = targetGain()
+        val from = appliedGain
+        appliedGain = target
+        packToSubslot(
+            source = source,
+            output = output,
+            pcmEncoding = format.pcmEncoding,
+            subslotBytes = subslotBytes,
+            frameBytes = PcmConversion.frameSize(format.pcmEncoding, format.channelCount),
+            gainFrom = from,
+            gainTo = target,
+        )
         output.flip()
         return output
     }

@@ -394,45 +394,18 @@ internal class PcmAudioSink(
         val minimumBufferSize =
             AudioTrack.getMinBufferSize(sampleRate, outputChannelMask, outputEncoding)
         // 下限为负时用兜底帧数，真正下限由轨道判定
-        val bufferSize = if (minimumBufferSize > 0) {
+        val preferredBufferSize = if (minimumBufferSize > 0) {
             PlaybackBufferPolicy.trackBufferBytes(minimumBufferSize, outputFrameSize, sampleRate)
         } else {
             outputFrameSize * FALLBACK_BUFFER_FRAMES
         }
-        var trackState = AudioTrack.STATE_UNINITIALIZED
-        val created = try {
-            val track = AudioTrack.Builder()
-                .setAudioAttributes(audioAttributes.platformAudioAttributes)
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setSampleRate(sampleRate)
-                        .setChannelMask(outputChannelMask)
-                        .setEncoding(outputEncoding)
-                        .build()
-                )
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .setBufferSizeInBytes(bufferSize)
-                .apply {
-                    if (audioSessionId != C.AUDIO_SESSION_ID_UNSET) setSessionId(audioSessionId)
-                    // 低延迟只是取向，还须速率与缓冲匹配
-                    if (preferLowLatency()) {
-                        setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
-                    }
-                }
-                .build()
-            trackState = track.state
-            track
-        } catch (e: RuntimeException) {
-            throw AudioSink.InitializationException(
-                "${bitDepthLabel(outputEncoding)}轨道建立失败",
-                trackState,
-                format,
-                /* isRecoverable= */ false,
-                e,
-            )
-        }
+        val created = buildTrackWithFallback(
+            preferredBufferSize = preferredBufferSize,
+            platformBufferSize = minimumBufferSize,
+            format = format,
+        )
         if (created.state != AudioTrack.STATE_INITIALIZED) {
-            trackState = created.state
+            val trackState = created.state
             created.release()
             throw AudioSink.InitializationException(
                 "${bitDepthLabel(outputEncoding)}轨道未初始化",
@@ -453,6 +426,11 @@ internal class PcmAudioSink(
         }.onFailure {
             CrashLogManager.logException(LOG_TAG, "设置起播阈值失败，沿用平台初值", it)
         }
+        // 报出去的是平台实授容量：申请值可能被钳制，退回下限重建时更是如此
+        val bufferSize = created.bufferSizeInFrames
+            .takeIf { it > 0 }
+            ?.let { it * outputFrameSize }
+            ?: preferredBufferSize
         val createdOutput = AudioTrackOutput(created, sampleRate, bufferSize)
         createdOutput.setVolume(volume)
         preferredDevice?.let(createdOutput::setPreferredDevice)
@@ -472,6 +450,62 @@ internal class PcmAudioSink(
         // 信息面板依赖此事件
         listener.onAudioTrackInitialized(trackConfig)
         return createdOutput
+    }
+
+    /**
+     * 建轨；容量申请被平台拒了就退回它自报的下限再建一次。
+     *
+     * 500ms 买的是余量，不是必需品：某一档位在个别设备上分不到这么大的共享缓冲时，让这条输出继续可用
+     * 比保住余量更要紧。媒体3 对建轨失败同样是换配置重试，而不是直接把输出判死。
+     */
+    private fun buildTrackWithFallback(
+        preferredBufferSize: Int,
+        platformBufferSize: Int,
+        format: Format,
+    ): AudioTrack {
+        val attempts = if (platformBufferSize > 0 && platformBufferSize != preferredBufferSize) {
+            intArrayOf(preferredBufferSize, platformBufferSize)
+        } else {
+            intArrayOf(preferredBufferSize)
+        }
+        var failure: RuntimeException? = null
+        for (bufferSize in attempts) {
+            try {
+                return buildTrack(bufferSize)
+            } catch (e: RuntimeException) {
+                failure = e
+            }
+        }
+        throw AudioSink.InitializationException(
+            "${bitDepthLabel(outputEncoding)}轨道建立失败",
+            AudioTrack.STATE_UNINITIALIZED,
+            format,
+            /* isRecoverable= */ false,
+            failure,
+        )
+    }
+
+    private fun buildTrack(bufferSizeInBytes: Int): AudioTrack {
+        val format = checkNotNull(inputFormat) { "建轨前必须先 configure" }
+        return AudioTrack.Builder()
+            .setAudioAttributes(audioAttributes.platformAudioAttributes)
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setSampleRate(format.sampleRate)
+                    .setChannelMask(outputChannelMask)
+                    .setEncoding(outputEncoding)
+                    .build()
+            )
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .setBufferSizeInBytes(bufferSizeInBytes)
+            .apply {
+                if (audioSessionId != C.AUDIO_SESSION_ID_UNSET) setSessionId(audioSessionId)
+                // 低延迟只是取向，还须速率与缓冲匹配
+                if (preferLowLatency()) {
+                    setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                }
+            }
+            .build()
     }
 
     private fun releaseOutput() {
