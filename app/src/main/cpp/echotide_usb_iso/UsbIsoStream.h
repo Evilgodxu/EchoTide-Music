@@ -45,6 +45,13 @@ public:
         int inFlightTargetMs = 0;
         /** 环形缓冲容量（字节） */
         int ringBytes = 0;
+        /**
+         * 写侧水位（帧）：环只填到这里，余下的容量留给「被饿住时还能熬多久」这件事本身。
+         *
+         * 容量与水位分开是 oboe 的做法（capacity 定内存，size 定阻塞阈值）：水位越低，已写未送出的
+         * 那一段越短，音量、切歌这类只对后续数据生效的改动才越快被听到。0 表示按容量填满。
+         */
+        int highWaterFrames = 0;
     };
 
     struct Stats {
@@ -80,13 +87,24 @@ public:
     UsbIsoStream& operator=(const UsbIsoStream&) = delete;
 
     /**
-     * 阻塞写入，供播放线程调用。环形缓冲写满时阻塞，而非丢弃数据——直出链路上丢一帧就是一声爆音。
+     * 写入，供播放线程调用。
      *
-     * @return 实际接纳的字节数；流已停止或设备已拔出时返回 -1，调用方据此结束本次输出。
+     * 写不进的部分不丢弃（直出链路上丢一帧就是一声爆音），而是**只等 [waitBudgetMs]** 就交回调用方：
+     * media3 的 `AudioSink.handleBuffer` 不得阻塞，平台路径也是按 `WRITE_NON_BLOCKING` 写的。余量由
+     * 调用方下一轮再喂，那一轮的间隔本就是渲染器的既有时序。
+     *
+     * @return 实际接纳的字节数（可能为 0）；流已停止或设备已拔出时返回 -1，调用方据此结束本次输出。
      */
-    long write(const uint8_t* data, size_t bytes);
+    long write(const uint8_t* data, size_t bytes, int waitBudgetMs);
 
-    /** 等到已写入的数据全部送出设备；曲末排空用 */
+    /**
+     * 改写侧水位（帧）。水位只影响「环填到哪里为止」，不动容量，故换档不必拆流。
+     *
+     * 调用方按欠载情况自适应：欠载即抬回容量，长时间无欠载才逐档下探。
+     */
+    void setHighWaterFrames(int frames);
+
+    /** 等到已写入的数据全部被取进 URB；曲末排空用 */
     void drain();
 
     /**
@@ -190,8 +208,18 @@ private:
     uint32_t maxFramesPerPacket_ = 0;
     /** 实际使用的在飞 URB 个数：由配置下限与目标时长共同求出，见 start() */
     int urbCount_ = 0;
-    /** 在飞段的时长（微秒）：主机侧能撑住的时间上限，drain 按它等最后一段送出 */
-    int64_t inFlightUs_ = 0;
+
+    /** 写侧水位（字节）：环只填到这里，容量仍是 ring_.size() */
+    std::atomic<size_t> highWaterBytes_{0};
+
+    /**
+     * 写侧停滞判定：读位置上次推进的时刻。
+     *
+     * 环满不必阻塞等，于是「设备不再消费」这件事只能靠时间判——读位置超过上限没动过，就是设备已不再取数。
+     * 只有播放线程读写这两个字段（[write]），故不加锁。
+     */
+    size_t lastReadSeen_ = 0;
+    int64_t lastProgressMs_ = 0;
 
     // 环形缓冲：**单生产者（播放线程写）单消费者（回收线程取）**，数据面上不设共享锁，靠下面两个原子量
     // 的获取/释放语义同步。这不是风格取舍：回收线程的截止期是一个服务间隔，而播放线程随时可能被外部

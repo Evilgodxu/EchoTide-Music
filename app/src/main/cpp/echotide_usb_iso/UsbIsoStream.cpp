@@ -35,12 +35,11 @@ constexpr int kReapWaitMs = 5;
 constexpr int kDrainTimeoutMs = 200;
 
 /**
- * 环满后等空间的上限（毫秒）。
+ * 环满后判设备是否还在消费的时限（毫秒）。
  *
- * 环满且长时间一点空间都没腾出来，只可能是设备已不再消费（拔掉、被系统收回、端点静默挂死）。等下去的
- * 不是一段数据，而是**整条播放线程**：暂停、切歌、改道全排在那条线程后面，播放器随之整个不可用，连
- * 开关独占都无效。1 秒远大于任何正当的调度误期（在飞段按 64ms 标定），故超时即如实终止这条流，
- * 由上层退回平台路径——丢一段声音远好过整台设备失去响应。
+ * 环满时不再原地等一整秒：写侧只等一小段就把余量交回调用方（media3 的 handleBuffer 不得阻塞）。
+ * 于是「设备已不再消费」只能靠时间判据——读位置超过本值没推进过，就如实终止这条流，由上层退回平台
+ * 路径。丢一段声音远好过整台设备失去响应。
  */
 constexpr int kWriteStallTimeoutMs = 1000;
 
@@ -160,6 +159,12 @@ uint32_t readU24(const uint8_t* p) {
     return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16);
 }
 
+int64_t NowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
 uint32_t readU32(const uint8_t* p) {
     return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
 }
@@ -191,10 +196,11 @@ std::unique_ptr<UsbIsoStream> UsbIsoStream::create(const Config& config) {
 
 UsbIsoStream::~UsbIsoStream() {
     stop();
-    // 回收通道已断时会有 URB 落在内核手里。内核持有 usbdevfs_urb 结构与数据缓冲的指针，并在回收时把
-    // 状态与各包实际长度写回其中，此刻释放用户态内存即 use-after-free——症状是进程无声消失、不留异常。
-    // 故这种情形下**故意不释放**：把这一块留在进程里（仅在设备异常消失且回收通道已断时出现），
-    // 换取绝不误伤无关内存
+    // URB 仍在内核手里就一律放弃释放：内核持有 usbdevfs_urb 与数据缓冲的指针，并在回收时把状态与各包
+    // 实际长度写回其中，此刻释放用户态内存即 use-after-free（症状是进程无声消失、不留异常）。
+    // 停机超时与回收通道已断都由回收线程标记放弃，另有一条它根本没收到的情形——建流中途抛异常时
+    // 在飞数已经非零、却没人再回收——故这里按在飞数再兜一次
+    if (inFlightCount_.load() > 0) abandoned_ = true;
     if (abandoned_.load()) {
         for (auto& urb : urbs_) {
             (void) urb.release();
@@ -255,11 +261,18 @@ bool UsbIsoStream::start(const Config& config) {
     const int usPerUrb = std::max(1, config_.packetsPerUrb * 1000000 / packetsPerSecond_);
     const int targetUrbs = (config_.inFlightTargetMs * 1000 + usPerUrb - 1) / usPerUrb;
     urbCount_ = std::max(config_.urbCount, targetUrbs);
-    inFlightUs_ = int64_t(usPerUrb) * int64_t(urbCount_);
 
     ring_.assign(size_t(config_.ringBytes), 0);
     ringWrite_.store(0);
     ringRead_.store(0);
+    lastReadSeen_ = 0;
+    lastProgressMs_ = NowMs();
+    // 水位缺省即容量（与拆分水位之前的行径一致）；容量本身不小于一整段在飞，环绝不会比在飞还短
+    const size_t ringFrames = size_t(config_.ringBytes) / size_t(config_.frameBytes);
+    const size_t waterFrames = config_.highWaterFrames > 0
+                                   ? std::min(size_t(config_.highWaterFrames), ringFrames)
+                                   : ringFrames;
+    highWaterBytes_.store(waterFrames * size_t(config_.frameBytes));
     // 环长由调用方按延迟预算给定，且不得短于整段在飞——环比它短时播放线程写不进、回收线程也腾不出，
     // 表现为周期性停顿，该下限由 UsbIsoOutput 在调用前保证
 
@@ -292,67 +305,82 @@ bool UsbIsoStream::start(const Config& config) {
     return true;
 }
 
-long UsbIsoStream::write(const uint8_t* data, size_t bytes) {
+long UsbIsoStream::write(const uint8_t* data, size_t bytes, int waitBudgetMs) {
     using SteadyClock = std::chrono::steady_clock;
     size_t written = 0;
-    // 没有任何空间腾出来的累计时长：越过上限即判设备已不再消费（见 kWriteStallTimeoutMs）
-    auto stallDeadline = SteadyClock::now() + std::chrono::milliseconds(kWriteStallTimeoutMs);
+    const auto budgetDeadline =
+        SteadyClock::now() + std::chrono::milliseconds(std::max(0, waitBudgetMs));
     while (written < bytes) {
         if (!running_.load() || disconnected_.load()) {
             return written > 0 ? long(written) : -1;
         }
-        // 环容量在整个流的生命周期内不变，故空出的量就是容量减存量。写位置只由本线程推进，
-        // 因此直接读-改-写即可，不必用比较交换。整条环都可写：
-        // 容量就是按「要熬多久调度空窗」定的，再按水位限制写入等于把那份余量白留着
+        // 写位置只由本线程推进，故直接读-改-写即可，不必用比较交换。可写量取「水位内的空余」：
+        // 水位以下才是本层该持有的那段，水位以上属于「要熬多久调度空窗」的余量，不提前占住
         const size_t write = ringWrite_.load(std::memory_order_relaxed);
-        const size_t free = ring_.size() - (write - ringRead_.load(std::memory_order_acquire));
+        const size_t read = ringRead_.load(std::memory_order_acquire);
+        const size_t resident = write > read ? write - read : 0;
+        const size_t water = std::min(highWaterBytes_.load(std::memory_order_relaxed), ring_.size());
+        const size_t free = water > resident ? water - resident : 0;
         if (free == 0) {
-            // 暂停期间环只进不出，继续等就是永久阻塞——而暂停与恢复都走调用方那一条线程。
-            // 故就地把已接纳的部分交回去，余量由调用方按"下游已满"自行重试
-            if (paused_.load()) break;
-            if (SteadyClock::now() >= stallDeadline) {
+            // 读位置推进即说明设备仍在取数，停滞计时从这一刻重新起算
+            const int64_t now = NowMs();
+            if (read != lastReadSeen_) {
+                lastReadSeen_ = read;
+                lastProgressMs_ = now;
+            } else if (now - lastProgressMs_ >= kWriteStallTimeoutMs) {
                 // 设备不再消费：如实终止这条流，让写侧拿到失败并退回平台路径，播放线程不陪葬
                 disconnected_ = true;
                 running_ = false;
                 ringCv_.notify_all();
                 return written > 0 ? long(written) : -1;
             }
+            // 暂停期间环只进不出，继续等就是永久阻塞——而暂停与恢复都走调用方那一条线程。
+            // 故就地把已接纳的部分交回去，余量由调用方按"下游已满"自行重试
+            if (paused_.load()) break;
+            // 预算内等到空间就继续写；到点交回余量，调用方下一轮再喂（见 kWriteStallTimeoutMs）
+            if (SteadyClock::now() >= budgetDeadline) break;
             // 等回收线程腾出空间。等待设施只有本线程会用（回收线程取数据时并不进锁），故不存在
-            // "高位线程卡在低位线程持锁的临界区里"那种倒挂。
-            // 超时是兜底，不是主路径：腾出空间的一方（回收线程取数据、flushRing、解除暂停）都发通知，
-            // 见 readRing / flushRing / setPaused
+            // "高位线程卡在低位线程持锁的临界区里"那种倒挂。腾出空间的一方都会发通知，见
+            // readRing / flushRing / setPaused
             std::unique_lock<std::mutex> lock(ringWaitMutex_);
-            ringCv_.wait_for(lock, std::chrono::milliseconds(20));
+            ringCv_.wait_for(lock, std::chrono::milliseconds(2));
             continue;
         }
-        // 有空间可用即视为仍在推进：停滞计时从这一刻重新起算
-        stallDeadline = SteadyClock::now() + std::chrono::milliseconds(kWriteStallTimeoutMs);
-        const size_t chunk = std::min(free, bytes - written);
         const size_t head = write % ring_.size();
+        // 整帧才能进环：半帧进了环，回收线程按包长取数就会错位
+        const size_t frameBytes = size_t(config_.frameBytes);
+        const size_t chunk = std::min(free, bytes - written) / frameBytes * frameBytes;
+        if (chunk == 0) break;
         const size_t first = std::min(chunk, ring_.size() - head);
         std::memcpy(ring_.data() + head, data + written, first);
         if (chunk > first) std::memcpy(ring_.data(), data + written + first, chunk - first);
         // 释放语义：先把数据写完再发布写位置，回收线程据写位置取数据时才看得到这一段
         ringWrite_.store(write + chunk, std::memory_order_release);
         written += chunk;
+        lastProgressMs_ = NowMs();
         // 一有真实音频即退出「未起播」态：起播前的空环不算欠载，否则每首开头都会记一次假欠载
         primed_ = true;
     }
     return long(written);
 }
 
+void UsbIsoStream::setHighWaterFrames(int frames) {
+    const size_t ringFrames = ring_.size() / size_t(config_.frameBytes);
+    const size_t wanted = frames > 0 ? std::min(size_t(frames), ringFrames) : ringFrames;
+    highWaterBytes_.store(wanted * size_t(config_.frameBytes));
+}
+
 void UsbIsoStream::drain() {
     using SteadyClock = std::chrono::steady_clock;
     // 环空即已写入的数据全部装进了 URB。存量归零由回收线程推进读位置达成，故等它的通知；
-    // 但上限必须有：设备不再消费时，无限等下去就是拿整条播放线程换最后那几十毫秒的尾巴
+    // 但上限必须有：设备不再消费时，无限等下去就是拿整条播放线程换最后那几十毫秒的尾巴。
+    // 在飞的那一段已由内核按服务间隔送出，不必在本层再等一遍（停机走 stop 的 join 即可）
     const auto deadline = SteadyClock::now() + std::chrono::milliseconds(kDataDrainTimeoutMs);
     while (ringUsed() > 0 && running_.load() && !disconnected_.load()) {
         if (SteadyClock::now() >= deadline) break;
         std::unique_lock<std::mutex> lock(ringWaitMutex_);
         ringCv_.wait_for(lock, std::chrono::milliseconds(10));
     }
-    // 环已空，但在飞的 URB 仍按服务间隔逐个送出；等这段时间过完才算真的送尽
-    std::this_thread::sleep_for(std::chrono::microseconds(inFlightUs_));
 }
 
 void UsbIsoStream::flushRing() {
@@ -531,6 +559,7 @@ void UsbIsoStream::fillAndSubmit(usbdevfs_urb* urb) {
     uint8_t* buffer = slot->buffer.data();
     size_t offset = 0;
     size_t realBytes = 0;
+    bool famished = false;
     for (int i = 0; i < config_.packetsPerUrb; ++i) {
         const size_t want = size_t(nextPacketFrames()) * size_t(config_.frameBytes);
         size_t got = 0;
@@ -542,9 +571,7 @@ void UsbIsoStream::fillAndSubmit(usbdevfs_urb* urb) {
             // 补零而非缩短包长：等时端点上短包会让设备的时间轴出现缺口并产生可闻的断续
             std::fill(buffer + offset + got, buffer + offset + want, uint8_t(0));
             // 暂停不是欠载：此刻本来就不该有数据送出
-            if (!paused && primed_.load()) {
-                ++underruns_;
-            }
+            if (!paused && primed_.load()) famished = true;
         }
         realBytes += got;
         framesSent_ += got / size_t(config_.frameBytes);
@@ -553,6 +580,8 @@ void UsbIsoStream::fillAndSubmit(usbdevfs_urb* urb) {
         urb->iso_frame_desc[i].status = 0;
         offset += want;
     }
+    // 按批记一次：一个 URB 里连续几包补零是同一次断粮，逐包计数会让监听方读到放大的次数
+    if (famished) ++underruns_;
     slot->realBytes = realBytes;
 
     urb->type = USBDEVFS_URB_TYPE_ISO;
@@ -693,14 +722,21 @@ void UsbIsoStream::onFeedback(const uint8_t* data, int length) {
 }
 
 size_t UsbIsoStream::ringUsed() const {
-    // 写位置只由播放线程推进、读位置只由回收线程推进，两个量各自单调，差值即存量
-    return ringWrite_.load(std::memory_order_acquire) - ringRead_.load(std::memory_order_acquire);
+    // 写位置只由播放线程推进、读位置只由回收线程推进，两个量各自单调，差值即存量。
+    // 读位置可能已被 flushRing 推到写位置之前（两线程并发），故按有符号语义取零
+    const size_t write = ringWrite_.load(std::memory_order_acquire);
+    const size_t read = ringRead_.load(std::memory_order_acquire);
+    return write > read ? write - read : 0;
 }
 
 size_t UsbIsoStream::readRing(uint8_t* destination, size_t bytes) {
     // 获取语义：读到写位置即表示生产者在此之前写入的数据已可见
     const size_t write = ringWrite_.load(std::memory_order_acquire);
     const size_t read = ringRead_.load(std::memory_order_relaxed);
+    // 两条 load 之间可能被 flushRing 插入，把读位置推到本快照的写位置之前。此时差值为负，
+    // 按无符号相减会得到一个巨大的可读量，读位置随即被推到写位置之前且无法回退——环记账从此错位。
+    // 宁可这一轮不取，下一轮自然对齐
+    if (write <= read) return 0;
     const size_t take = std::min(bytes, write - read);
     if (take == 0) return 0;
     const size_t tail = read % ring_.size();

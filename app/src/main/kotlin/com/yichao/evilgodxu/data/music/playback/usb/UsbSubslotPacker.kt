@@ -3,10 +3,13 @@ package com.yichao.evilgodxu.data.music.playback.usb
 import androidx.media3.common.C
 import com.yichao.evilgodxu.data.music.playback.PcmConversion
 import java.nio.ByteBuffer
-import kotlin.math.roundToLong
+import kotlin.math.roundToInt
 
 /** 左对齐 32 位整型满幅对应的归一化刻度 */
-private const val ALIGNED_FULL_SCALE = 2147483648.0
+private const val ALIGNED_FULL_SCALE = 2147483648f
+
+/** 满幅的倒数：整型样本按它归一化，2 的幂缩放不带舍入 */
+private const val NORMALIZE_SCALE = 1f / ALIGNED_FULL_SCALE
 
 /**
  * 打包成设备子槽：样本左对齐 32 位。
@@ -89,15 +92,16 @@ private fun readNormalized(source: ByteBuffer, pcmEncoding: Int): Float =
     if (pcmEncoding == C.ENCODING_PCM_FLOAT) {
         source.float
     } else {
-        (PcmConversion.readAs32BitIntPcm(source, pcmEncoding) / ALIGNED_FULL_SCALE).toFloat()
+        PcmConversion.readAs32BitIntPcm(source, pcmEncoding) * NORMALIZE_SCALE
     }
 
-/** 归一化浮点转左对齐 32 位，越界按定标钳住 */
-private fun toAligned32(sample: Float): Int =
-    (sample.toDouble() * ALIGNED_FULL_SCALE)
-        .roundToLong()
-        .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong())
-        .toInt()
+/**
+ * 归一化浮点转左对齐 32 位，越界按定标钳住。
+ *
+ * 全程单精度：这一步每样本都要走，双精度的除法与取整是整条打包链上最贵的两条指令；而乘 2 的幂在
+ * 单精度里精确无舍入，故同宽直通与满幅增益仍然逐位一致。越界与 NaN 由 [roundToInt] 按饱和处理。
+ */
+private fun toAligned32(sample: Float): Int = (sample * ALIGNED_FULL_SCALE).roundToInt()
 
 /**
  * 写一个样本的高 subslotBytes 字节，小端。
