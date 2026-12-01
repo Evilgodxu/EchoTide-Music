@@ -117,7 +117,7 @@
 ├── gradle/
 │   ├── libs.versions.toml               # 版本目录(依赖管理)
 │   └── wrapper/
-├── docs/                                # 代理音源规范、界面截图、设计稿与归档笔记(docs/archive)
+├── docs/                                # 代理音源规范、界面截图与设计稿
 ├── LICENSE
 ├── build.gradle.kts
 ├── settings.gradle.kts

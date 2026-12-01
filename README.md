@@ -117,7 +117,7 @@ Portrait or landscape, immersion is the only goal.
 ├── gradle/
 │   ├── libs.versions.toml               # Version catalog (dependency management)
 │   └── wrapper/
-├── docs/                                # Proxy source spec, screenshots, design mockups & archived notes (docs/archive)
+├── docs/                                # Proxy source spec, screenshots & design mockups
 ├── LICENSE
 ├── build.gradle.kts
 ├── settings.gradle.kts
