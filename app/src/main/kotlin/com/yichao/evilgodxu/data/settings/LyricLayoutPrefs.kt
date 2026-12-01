@@ -18,11 +18,11 @@ enum class LyricAlignment { CENTER, START }
 object LyricLayoutDefaults {
     const val HOME_PORTRAIT_FONT_SIZE_SP = 18
     const val LANDSCAPE_FONT_SIZE_SP = 18
-    const val HOME_PORTRAIT_VISIBLE_LINES = 9
+    const val HOME_PORTRAIT_VISIBLE_LINES = 7
     const val LANDSCAPE_VISIBLE_LINES = 11
     const val LANDSCAPE_3D_INTENSITY = 1f
-    // 默认居中，视觉重心落在中线
-    val HOME_PORTRAIT_ALIGNMENT = LyricAlignment.CENTER
+    // 默认靠左，长句起笔位置稳定
+    val HOME_PORTRAIT_ALIGNMENT = LyricAlignment.START
     const val FONT_SIZE_MIN_SP = 12
     const val FONT_SIZE_MAX_SP = 24
     // 奇数行预设，当前行居中，上下各半
@@ -43,8 +43,10 @@ object LyricLayoutDefaults {
     const val FADE_LINES_DEFAULT = 1.5f
     const val FADE_LINES_MIN = 0.5f
     const val FADE_LINES_MAX = 3f
-    // 渐隐留白行数，默认 0 保持版式
+    // 渐隐留白行数，竖屏默认 0 保持版式
     const val FADE_INSET_LINES_DEFAULT = 0f
+    // 横屏默认留半行，给 3D 倾斜留出边缘空间
+    const val LANDSCAPE_FADE_INSET_LINES_DEFAULT = 0.5f
     const val FADE_INSET_LINES_MIN = 0f
     const val FADE_INSET_LINES_MAX = 2f
 
@@ -63,7 +65,7 @@ object LyricLayoutDefaults {
         lineSpacingDp = LINE_SPACING_DEFAULT_DP,
         threeDIntensity = LANDSCAPE_3D_INTENSITY,
         fadeLines = FADE_LINES_DEFAULT,
-        fadeInsetLines = FADE_INSET_LINES_DEFAULT,
+        fadeInsetLines = LANDSCAPE_FADE_INSET_LINES_DEFAULT,
     )
 }
 
@@ -133,7 +135,7 @@ fun Context.landscapeLyricLayoutFlow(): Flow<LandscapeLyricLayoutParams> =
                 LyricLayoutDefaults.FADE_LINES_MAX,
             ),
             fadeInsetLines = snapHalfLines(
-                preferences[landscapeFadeInsetKey] ?: LyricLayoutDefaults.FADE_INSET_LINES_DEFAULT,
+                preferences[landscapeFadeInsetKey] ?: LyricLayoutDefaults.LANDSCAPE_FADE_INSET_LINES_DEFAULT,
                 LyricLayoutDefaults.FADE_INSET_LINES_MIN,
                 LyricLayoutDefaults.FADE_INSET_LINES_MAX,
             ),
