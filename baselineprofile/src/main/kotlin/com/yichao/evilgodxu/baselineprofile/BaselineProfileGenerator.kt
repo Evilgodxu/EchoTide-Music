@@ -61,7 +61,7 @@ private const val GROUP_ROW_CENTER_DP = 52f
  * 生成基准与启动配置，覆盖核心场景：
  * - 冷启动到首页可交互
  * - 竖屏播放器：滑动切歌翻页、点艺术家
- * - 竖屏歌单：三类系统歌单下钻
+ * - 竖屏歌单：三类系统歌单下钻，专辑详情切双标签
  * - 播放列表面板：滚动与切换排序
  * - 横屏播放器：封面轮播与栏显隐
  * - 横屏歌单：左栏导航与分组下钻
@@ -115,10 +115,13 @@ class BaselineProfileGenerator {
         tap("playlist_smart_recent")
         scrollVertically(times = 2)
         goBack()
-        // 专辑：滚动分组列表，进分组曲目再退回
+        // 专辑：滚动分组列表，进详情页看歌曲与信息标签再退回
         tap("playlist_smart_album")
         scrollVertically(times = 2)
         tapFirstGroupRow(expanded = false)
+        scrollVertically(times = 2)
+        // 「信息」标签实时读文件，规格与标签独立于列表
+        tap("playlist_tab_info")
         scrollVertically(times = 2)
         goBack()
         goBack()
