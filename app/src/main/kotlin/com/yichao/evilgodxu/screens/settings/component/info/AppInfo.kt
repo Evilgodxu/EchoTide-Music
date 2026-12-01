@@ -32,7 +32,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.data.music.metadata.AlbumImageStore
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.report.AudioReport
 import com.yichao.evilgodxu.ui.icons.AppIcons
@@ -57,7 +56,6 @@ fun AppInfo(
     val shareReportSubject = stringResource(R.string.app_info_share_report_subject)
     val shareReportTitle = stringResource(R.string.app_info_share_report_title)
     val reportSaved = stringResource(R.string.app_info_audio_report_saved)
-    val reportSaveFailed = stringResource(R.string.app_info_audio_report_save_failed)
     val reportFailed = stringResource(R.string.app_info_audio_report_failed)
     // 报告忙时禁止重复触发
     var reportBusy by remember { mutableStateOf(false) }
@@ -104,24 +102,13 @@ fun AppInfo(
         reportBusy = true
         scope.launch {
             val report = withContext(Dispatchers.IO) { AudioReport.writeShareable(context) }
+            reportBusy = false
             if (report == null) {
-                reportBusy = false
                 Toast.makeText(context, reportFailed, Toast.LENGTH_SHORT).show()
                 return@launch
             }
-            // 先存相册，成功才分享
-            val albumUri = withContext(Dispatchers.IO) {
-                runCatching {
-                    AlbumImageStore.writeToAlbum(context, report.name, "image/png", report.readBytes())
-                }.getOrNull()
-            }
-            reportBusy = false
-            if (albumUri == null) {
-                Toast.makeText(context, reportSaveFailed, Toast.LENGTH_SHORT).show()
-                return@launch
-            }
             Toast.makeText(context, reportSaved, Toast.LENGTH_SHORT).show()
-            shareUri(albumUri, shareReportSubject, shareReportTitle, mimeType = "image/png")
+            shareFile(report, shareReportSubject, shareReportTitle)
         }
     }
 

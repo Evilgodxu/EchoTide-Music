@@ -2,8 +2,6 @@
 <paths>
     <external-files-path name="downloads" path="Download/" />
     <external-files-path name="logs" path="logs/" />
-    <!-- 分享用的一次性音频报告 -->
-    <cache-path name="reports" path="reports/" />
     <!-- 分享本地曲目，授权按单个 URI -->
     <root-path name="shared_audio" path="." />
 </paths>

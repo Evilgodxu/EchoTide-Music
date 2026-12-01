@@ -13,15 +13,14 @@ import com.yichao.evilgodxu.data.music.playback.USB_OUTPUT_TYPES
 import com.yichao.evilgodxu.data.music.playback.audioEncodingName
 import com.yichao.evilgodxu.data.music.playback.describeMixerAttributes
 import com.yichao.evilgodxu.data.music.playback.usb.UsbAudioCapabilities
+import com.yichao.evilgodxu.log.CrashLogManager
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-// 落缓存目录，随时可被系统清理
-private const val REPORT_DIR_NAME = "reports"
-
-private const val REPORT_FILE_NAME = "设备音频报告.png"
+// 与日志同目录，方便连同日志一起取出
+private const val REPORT_FILE_NAME = "设备音频报告.txt"
 
 // 写出失败只记系统日志
 private const val TAG = "AudioReport"
@@ -33,11 +32,11 @@ internal object AudioReport {
 
     /** 生成并覆盖报告文件；失败为 null */
     fun writeShareable(context: Context): File? {
-        val dir = File(context.cacheDir, REPORT_DIR_NAME)
+        val dir = CrashLogManager.logDirectory(context)
         val file = File(dir, REPORT_FILE_NAME)
         return runCatching {
             dir.mkdirs()
-            AudioReportImage.write(build(context), file)
+            file.writeText(build(context))
             file
         }.onFailure {
             Log.e(TAG, "写入设备音频报告失败", it)
