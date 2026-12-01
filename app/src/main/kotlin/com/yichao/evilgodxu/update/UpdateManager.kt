@@ -3,8 +3,6 @@ package com.yichao.evilgodxu.update
 import android.app.DownloadManager
 import android.content.Context
 import android.content.pm.PackageManager
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.net.Uri
 import androidx.core.net.toUri
 import com.yichao.evilgodxu.R
@@ -165,13 +163,6 @@ object UpdateManager {
             CrashLogManager.logException("UpdateManager", "获取当前版本号失败", e)
             "0.0.0"
         }
-    }
-
-    fun isOnWifi(context: Context): Boolean {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val network = cm.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(network) ?: return false
-        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
     }
 
     /** 下载并引导安装；已有同名包先校验；15 秒无进度判失败 */

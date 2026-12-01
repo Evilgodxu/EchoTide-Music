@@ -50,21 +50,6 @@ class FormatTest {
     }
 
     @Test
-    fun `MB 用十进制幂`() {
-        assertEquals("0.00 MB", formatMegabytes(0))
-        assertEquals("1.00 MB", formatMegabytes(1_000_000))
-        // 5242880 字节即 5.24 MB
-        assertEquals("5.24 MB", formatMegabytes(5242880))
-    }
-
-    @Test
-    fun `MiB 用二进制幂`() {
-        assertEquals("0.00 MiB", formatMebibytes(0))
-        assertEquals("1.00 MiB", formatMebibytes(1024 * 1024))
-        assertEquals("5.00 MiB", formatMebibytes(5242880))
-    }
-
-    @Test
     fun `时间截断到整秒`() {
         assertEquals("0:00", formatTime(0))
         assertEquals("0:00", formatTime(999))

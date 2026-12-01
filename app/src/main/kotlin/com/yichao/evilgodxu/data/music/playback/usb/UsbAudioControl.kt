@@ -30,7 +30,6 @@ internal object UsbAudioRequests {
     const val UAC2_RANGE = 0x02
 
     /** 控制选择子 */
-    const val CONTROL_MUTE = 0x01
     const val CONTROL_VOLUME = 0x02
     const val CONTROL_SAMPLING_FREQ = 0x01
     const val CONTROL_CLOCK_SELECTOR = 0x01

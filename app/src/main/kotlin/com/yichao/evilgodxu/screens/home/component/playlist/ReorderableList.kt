@@ -59,8 +59,6 @@ internal class ReorderableLazyListState internal constructor(
             listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
         }
 
-    internal val isAnyItemDragging by derivedStateOf { draggingItemKey != null }
-
     /** 拖拽偏移＝手指位移 − 布局位移，抵消后跟手 */
     internal val draggingItemOffset: Offset
         get() {

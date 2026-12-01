@@ -410,7 +410,7 @@ internal class PcmAudioSink(
             .takeIf { it > 0 }
             ?.let { it * outputFrameSize }
             ?: preferredBufferSize
-        val createdOutput = AudioTrackOutput(created, sampleRate, bufferSize)
+        val createdOutput = AudioTrackOutput(created, sampleRate)
         createdOutput.setVolume(volume)
         if (playRequested) createdOutput.start()
         output = createdOutput

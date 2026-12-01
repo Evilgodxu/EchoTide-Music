@@ -94,7 +94,6 @@ internal fun MiniPlayerBar(
     // 关闭后整行高亮
     val wordByWordEnabled by context.wordByWordRenderingFlow().collectAsState(initial = true)
     val current = playbackState.currentTrack
-    val coverDesc = stringResource(R.string.mini_player_cover)
     // 切歌锚点：歌名与歌词整体淡入淡出
     val trackAnchor = rememberTrackSwitchAnchor(current, playbackState.lastSwitchKind)
 

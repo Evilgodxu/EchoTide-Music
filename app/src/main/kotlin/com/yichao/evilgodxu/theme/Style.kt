@@ -15,18 +15,12 @@ object AppShape {
     /** 页面内联的输入框、标签、紧凑按钮 */
     val Control = RoundedCornerShape(10.dp)
 
-    /** 封面、缩略图等媒体块 */
-    val Media = RoundedCornerShape(8.dp)
-
     /** 极小标记，如迷你播放器里的小封面 */
     val Micro = RoundedCornerShape(6.dp)
 }
 
 // 间距以 4dp 为基准；6/10/14 仅行内微调
 object AppSpacing {
-    /** 页面左右内边距 */
-    val PageHorizontal = 16.dp
-
     /** 分区标题的上方留白 */
     val SectionTop = 20.dp
 
@@ -57,24 +51,12 @@ object AppAlpha {
     /** 选中态叠加底色（配 primary） */
     const val Selected = 0.10f
 
-    /** 极轻填充：输入框、次要按钮、错误提示 */
-    const val Subtle = 0.08f
-
     /** 浮层卡片不透明度，保对比度 */
     const val FloatingSurface = 0.96f
 }
 
-// 动效时长按四档取值
+// 动效时长
 object AppMotion {
-    /** 按压、勾选一类即时反馈 */
-    const val Micro = 120
-
-    /** 小元素淡入淡出 */
-    const val Small = 150
-
-    /** 中等区块的出现与让位 */
-    const val Medium = 200
-
     /** 标准转场：整宽位移需更长时间 */
     const val Standard = 350
 }

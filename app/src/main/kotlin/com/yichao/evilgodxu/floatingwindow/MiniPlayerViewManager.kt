@@ -77,8 +77,6 @@ class MiniPlayerViewManager(
     private val playlistExpanded = mutableStateOf(false)
     private var heightAnimator: ValueAnimator? = null
 
-    val isShowing: Boolean get() = composeView != null
-
     // 悬浮窗组合树经 Application 取单例
     private fun app(): App =
         context.applicationContext as App

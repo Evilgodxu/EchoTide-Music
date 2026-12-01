@@ -51,20 +51,6 @@ internal object PcmConversion {
         else -> false
     }
 
-    /** 是否高于 16 位的线性 PCM */
-    fun isHighResolutionPcm(pcmEncoding: Int): Boolean = when (pcmEncoding) {
-        C.ENCODING_PCM_24BIT,
-        C.ENCODING_PCM_24BIT_BIG_ENDIAN,
-        C.ENCODING_PCM_32BIT,
-        C.ENCODING_PCM_32BIT_BIG_ENDIAN,
-        C.ENCODING_PCM_FLOAT,
-        C.ENCODING_PCM_FLOAT_BIG_ENDIAN,
-        C.ENCODING_PCM_DOUBLE,
-        C.ENCODING_PCM_DOUBLE_BIG_ENDIAN -> true
-
-        else -> false
-    }
-
     /** 声道掩码；不可映射时为 CHANNEL_INVALID */
     fun audioTrackChannelConfig(channelCount: Int): Int = when (channelCount) {
         1 -> AudioFormat.CHANNEL_OUT_MONO

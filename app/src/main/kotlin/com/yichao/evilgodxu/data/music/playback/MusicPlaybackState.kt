@@ -123,7 +123,6 @@ class MusicPlaybackState(
     var isScanning by mutableStateOf(false)
     // 元数据补全进行中，曲库分析据此让路
     var isEnrichingMetadata by mutableStateOf(false)
-    var isLyricsVisible by mutableStateOf(false)
 
     // 搜索态转发 SearchPanelState
     internal val searchPanel = SearchPanelState()
@@ -442,8 +441,6 @@ class MusicPlaybackState(
     }
     // 防止手动与自动切歌并发
     val playTrackMutex = Mutex()
-
-    val hasTrack: Boolean get() = currentTrack != null
 
     suspend fun restoreSavedState(context: Context) {
         // 首个调用方恢复，其余共享同一任务
@@ -804,8 +801,6 @@ class MusicPlaybackState(
         // 表可能未扫完，后台补齐
         if (mode == PlayMode.Highlight) highlightScan.ensureScan()
     }
-    @JvmName("updateSearchMode")
-    fun setSearchMode(enabled: Boolean) { isSearchMode = enabled }
     @JvmName("updateSearchResultsVisible")
     fun setSearchResultsVisible(visible: Boolean) { showSearchResults = visible }
     @JvmName("updateSearchQuery")
@@ -817,8 +812,6 @@ class MusicPlaybackState(
         // 选择跨进程留存
         searchSourceStore.persist(source)
     }
-    @JvmName("updateLyricsVisible")
-    fun setLyricsVisible(visible: Boolean) { isLyricsVisible = visible }
     @JvmName("updateLocalCoverCandidates")
     fun setLocalCoverCandidates(candidates: List<RecentCover>) { localCoverCandidates = candidates }
     @JvmName("updateCoverCandidates")

@@ -15,7 +15,6 @@ private const val LOG_TAG = "AudioTrackOutput"
 internal class AudioTrackOutput(
     val audioTrack: AudioTrack,
     sampleRate: Int,
-    val bufferSizeBytes: Int,
 ) {
 
     class WriteException(val errorCode: Int) : Exception("AudioTrack 写入失败：$errorCode")

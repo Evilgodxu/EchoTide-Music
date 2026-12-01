@@ -13,12 +13,6 @@ internal fun formatBytes(bytes: Long): String {
     return "%.2f %s".format(value, units[index])
 }
 
-// 按 10 进制 MB 换算
-internal fun formatMegabytes(bytes: Long): String = "%.2f MB".format(bytes / 1_000_000.0)
-
-// 按 MiB（1024 进制）换算，供对照
-internal fun formatMebibytes(bytes: Long): String = "%.2f MiB".format(bytes / (1024.0 * 1024.0))
-
 // 毫秒转时间；满一小时用 h:mm:ss
 internal fun formatTime(ms: Long): String {
     val totalSeconds = ms / 1000
