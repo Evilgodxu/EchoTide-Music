@@ -1,7 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback
 
 import android.content.Context
-import android.media.AudioTrack
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -196,26 +195,7 @@ class MusicPlaybackState(
     var audioSignalPathTrackId by audioSignal::audioSignalPathTrackId
     var audioSignalPathSourceUri by audioSignal::audioSignalPathSourceUri
 
-    var audioDecoderName by audioSignal::audioDecoderName
-
-    var audioTrackMimeType by audioSignal::audioTrackMimeType
-    var audioTrackDecodable by audioSignal::audioTrackDecodable
-    var audioSinkFloatOutput by audioSignal::audioSinkFloatOutput
-    var audioSinkOutputEncoding by audioSignal::audioSinkOutputEncoding
-
-    var audioSinkOutputSampleRate by audioSignal::audioSinkOutputSampleRate
-    var audioSinkDecodedFormat by audioSignal::audioSinkDecodedFormat
-
-    // volatile 在持有方生效，此处只转发
-    var audioTrack: AudioTrack?
-        get() = audioSignal.audioTrack
-        set(value) { audioSignal.audioTrack = value }
-    var audioSinkWrittenFrames by audioSignal::audioSinkWrittenFrames
-    var usbExclusiveLatency by audioSignal::usbExclusiveLatency
-
     var usbExclusiveRoute by audioSignal::usbExclusiveRoute
-
-    var usbExclusiveDevice by audioSignal::usbExclusiveDevice
 
     var usbExclusiveClaimed by audioSignal::usbExclusiveClaimed
 

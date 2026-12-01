@@ -242,23 +242,14 @@ internal fun handleTracksChanged(
     val currentTrack = audioTrack?.currentToken?.toLongOrNull()
         ?.let { mediaId -> state.playlist.firstOrNull { it.id == mediaId } }
         ?: state.currentTrack
-    // 轨未被选中或换了编码时清掉残留解码器名；整组缺失时不动
-    if (audioTrack != null) {
-        if (selectedFormat == null ||
-            (state.audioTrackMimeType != null && state.audioTrackMimeType != audioMime)
-        ) {
-            state.audioDecoderName = null
-        }
-        state.audioTrackMimeType = audioMime
-        state.audioTrackDecodable = if (audioTrack.trackCount == 0) null else selectedFormat != null
-        if (selectedFormat == null && audioMime != null) {
-            // 无解码器时不报错，须在面板明确告知
-            val formatName = TrackAudioInfoReader.mimeToFormatName(audioMime) ?: audioMime
-            state.errorMsg = context.getString(
-                R.string.music_panel_decode_unsupported,
-                formatName,
-            )
-        }
+    // 轨未被选中时说明不出声的原因；整组缺失时不动
+    if (audioTrack != null && selectedFormat == null && audioMime != null) {
+        // 无解码器时不报错，改由错误横幅告知
+        val formatName = TrackAudioInfoReader.mimeToFormatName(audioMime) ?: audioMime
+        state.errorMsg = context.getString(
+            R.string.music_panel_decode_unsupported,
+            formatName,
+        )
     }
     val fileFormat = format?.let { f ->
         formatDisplayName(currentTrack?.path, f.mimeType)

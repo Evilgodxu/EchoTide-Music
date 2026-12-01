@@ -29,8 +29,6 @@ internal class HomePanelState(
 ) {
     // 播放列表面板显隐，显示时让出纵向手势
     var playlistVisible by mutableStateOf(false)
-    // 音频信息弹窗显隐，同样让出纵向手势
-    var audioInfoVisible by mutableStateOf(false)
     var showTimer by mutableStateOf(false)
     // 背景代表色，供搜索与歌单浮层复用
     var backgroundColor by mutableStateOf(md_theme_dark_surface)

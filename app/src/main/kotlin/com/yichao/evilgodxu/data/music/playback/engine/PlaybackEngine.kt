@@ -77,8 +77,6 @@ internal interface EngineListener {
 
     /** 音频轨组变化；null 表示已无音频组 */
     fun onTracksChanged(info: EngineAudioTrackInfo?) {}
-
-    fun onAudioDecoderInitialized(decoderName: String) {}
 }
 
 /** 起播意图变化原因：曲末暂停据此区别于用户暂停 */

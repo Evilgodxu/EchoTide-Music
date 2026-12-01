@@ -8,7 +8,6 @@ import android.content.IntentFilter
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import androidx.core.content.ContextCompat
-import com.yichao.evilgodxu.data.music.playback.UsbExclusiveDeviceInfo
 import com.yichao.evilgodxu.log.CrashLogManager
 import java.io.Closeable
 
@@ -93,13 +92,6 @@ internal class UsbExclusiveOutput(
 
     /** 供写出侧取用的会话，为空表示本次独占不成立 */
     fun currentSession(): UsbExclusiveDac? = claim
-
-    /**
-     * 当前接管的解码器，未接管时为 null。
-     * 设备已从系统消失，面板只能由此取。
-     */
-    fun deviceInfo(): UsbExclusiveDeviceInfo? =
-        claim?.let { active -> runCatching { active.declaredCapabilities() }.getOrNull() }
 
     /**
      * 开关，开启即尝试接管，关闭即归还。
@@ -216,6 +208,8 @@ internal class UsbExclusiveOutput(
             return
         }
         claim = opened
+        // 独占期间只有此处读得到设备声明，留一份给诊断报告
+        runCatching { opened.declaredCapabilities() }
         publish(UsbExclusiveState.Active(opened.deviceName))
     }
 

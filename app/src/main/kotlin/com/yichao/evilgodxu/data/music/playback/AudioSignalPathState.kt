@@ -1,7 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback
 
 import android.content.Context
-import android.media.AudioTrack
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -13,8 +12,8 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 播放链路快照：源格式到 USB 成色
- * 只服务信息面板与路由判定。
+ * 播放链路状态：源格式与独占成色。
+ * 只服务格式展示与路由判定。
  */
 internal class AudioSignalPathState(
     private val scope: () -> CoroutineScope,
@@ -28,39 +27,8 @@ internal class AudioSignalPathState(
     // 格式所属音源 URI；换源时 ID 不变，须一并判定
     var audioSignalPathSourceUri by mutableStateOf<String?>(null)
 
-    // 平台解码器名，初始化回调写入；可能残留，须校验归属
-    var audioDecoderName by mutableStateOf<String?>(null)
-
-    // 音频轨编码 mime，与是否被选中无关；停止后保持末值
-    var audioTrackMimeType by mutableStateOf<String?>(null)
-    // 是否选中，无解码器的唯一判据
-    var audioTrackDecodable by mutableStateOf<Boolean?>(null)
-    // 是否以浮点 PCM 写出，null 为输出未建立
-    var audioSinkFloatOutput by mutableStateOf<Boolean?>(null)
-
-    // 实际写出的 PCM 编码，null 为输出未建立
-    var audioSinkOutputEncoding by mutableStateOf<Int?>(null)
-
-    /** 音频轨实际采样率，null 为未建立；倍率档须取轨道自报值 */
-    var audioSinkOutputSampleRate by mutableStateOf<Int?>(null)
-
-    /** 解码头实际输出格式，null 为未取得；重配时上报 */
-    var audioSinkDecodedFormat by mutableStateOf<DecodedOutputFormat?>(null)
-
-    /** 当前音频轨，null 未建立；采集线程读故 volatile */
-    @Volatile
-    var audioTrack: AudioTrack? = null
-
-    /** 已写入帧数入口；外层 null 无，内层 null 取不到 */
-    var audioSinkWrittenFrames: (() -> Long?)? = null
-
-    /** 独占路径延迟读数入口；未建立等时输出时为 null */
-    var usbExclusiveLatency: (() -> OutputLatencyReading?)? = null
     /** 独占路径是否在承接写出 */
     var usbExclusiveRoute by mutableStateOf(false)
-
-    /** 独占接管到的设备，未接管为 null；设备已离开系统音频 */
-    var usbExclusiveDevice by mutableStateOf<UsbExclusiveDeviceInfo?>(null)
 
     /** 独占是否已接管设备；音量归属以此为准，不等路由成立 */
     var usbExclusiveClaimed by mutableStateOf(false)

@@ -12,13 +12,9 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.util.Clock
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioSink
-import com.yichao.evilgodxu.data.music.playback.OutputLatencyReading
 import com.yichao.evilgodxu.data.music.playback.PcmConversion
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-
-// 帧转毫秒系数，与 OutputLatency 同口径
-private const val MILLIS_PER_SECOND = 1_000f
 
 // 统计轮询间隔 1s，不必每块缓冲都问原生层
 private const val STATS_INTERVAL_MS = 1000L
@@ -50,11 +46,6 @@ internal class UsbExclusiveAudioSink(
      * 界面侧当前曲目会滞后，须按配置的 trackId 取。
      */
     private val trackBitDepth: (Long?) -> Int? = { null },
-    /**
-     * 写出编码上报：建流时报设备实际位深，释放时报空。
-     * 面板"输出编码"一行取它，漏报会显示"输出未建立"。
-     */
-    private val onOutputEncodingChanged: (Int?) -> Unit = {},
 ) : AudioSink {
 
     private var listener: AudioSink.Listener = SILENT_LISTENER
@@ -106,19 +97,6 @@ internal class UsbExclusiveAudioSink(
     /** 已交给等时输出的帧数，位置上限与待播判定以它为准 */
     @Volatile
     private var writtenFrames = 0L
-
-    /**
-     * 播放线程读到的已从环取走帧数。
-     */
-    @Volatile
-    private var cachedSentFrames = 0L
-
-    /**
-     * 播放线程读到的已送出帧数。
-     * 与 cachedSentFrames 同一次取回
-     */
-    @Volatile
-    private var cachedPlayedFrames = 0L
 
     /** 进度快照与其取回时刻，[statsOf] 按 5ms 复用 */
     private var snapshot: UsbIsoOutput.Stats? = null
@@ -222,8 +200,6 @@ internal class UsbExclusiveAudioSink(
         // 换档或首配：先在飞段送尽再停，端点才在零电平上关闭
         dropStream()
         writtenFrames = 0
-        cachedSentFrames = 0
-        cachedPlayedFrames = 0
         lastStatsMs = 0
         lastFedMs = 0
         lastReportedUnderruns = 0
@@ -374,8 +350,6 @@ internal class UsbExclusiveAudioSink(
         output?.setPaused(paused)
         pendingOutput = null
         writtenFrames = 0
-        cachedSentFrames = 0
-        cachedPlayedFrames = 0
         snapshot = null
         handledEndOfStream = false
         drained = false
@@ -518,26 +492,7 @@ internal class UsbExclusiveAudioSink(
     override fun setAudioOutputProvider(audioProvider: androidx.media3.exoplayer.audio.AudioOutputProvider) = Unit
 
     /**
-     * 本层输出链路的延迟读数。
-     * 只测环形缓冲驻留，设备传输无口可查。
-     */
-    fun latencyReading(): OutputLatencyReading? {
-        val output = output ?: return null
-        val sampleRate = output.sampleRate.takeIf { it > 0 } ?: return null
-        // 按环容量报：写侧填满整环，容量即是本层真正持有的那一段
-        val bufferFrames = output.bufferFrames
-        return OutputLatencyReading(
-            trackBufferFrames = bufferFrames,
-            trackBufferMs = bufferFrames * MILLIS_PER_SECOND / sampleRate,
-            afterTrackMs = null,
-            // 读播放线程快照，界面不该碰句柄
-            trackResidentMs = ringResidentFrames(writtenFrames, cachedSentFrames, bufferFrames) *
-                MILLIS_PER_SECOND / sampleRate,
-        )
-    }
-
-    /**
-     * 读一次原生进度，留下计数供界面取用。
+     * 读一次原生进度，留下计数供播放侧取用。
      * 须在播放线程调用，句柄也在该线程释放。
      */
     private fun progressFrames(output: UsbIsoOutput): Long = statsOf(output).framesPlayed
@@ -555,8 +510,6 @@ internal class UsbExclusiveAudioSink(
         val fresh = output.stats()
         snapshot = fresh
         snapshotAtMs = nowMs
-        cachedSentFrames = fresh.framesSent
-        cachedPlayedFrames = fresh.framesPlayed
         return fresh
     }
 
@@ -584,8 +537,6 @@ internal class UsbExclusiveAudioSink(
         // 首次写入可能早于渲染器下发 play，故同步启停
         created.setPaused(paused || silentHold)
         listener.onAudioTrackInitialized(trackConfigOf(created))
-        // 面板的输出编码取自这里，报子槽宽度对应的编码
-        onOutputEncodingChanged(encodingForSubslot(created.subslotBytes))
         return created
     }
 
@@ -624,10 +575,7 @@ internal class UsbExclusiveAudioSink(
         current.stop()
         current.close()
         output = null
-        cachedSentFrames = 0
-        cachedPlayedFrames = 0
         listener.onAudioTrackReleased(trackConfigOf(current))
-        onOutputEncodingChanged(null)
     }
 
     /**
@@ -697,8 +645,6 @@ internal class UsbExclusiveAudioSink(
         if (lastStatsMs != 0L && nowMs - lastStatsMs < STATS_INTERVAL_MS) return
         lastStatsMs = nowMs
         val stats = output.stats()
-        cachedSentFrames = stats.framesSent
-        cachedPlayedFrames = stats.framesPlayed
 
         if (stats.underruns != lastReportedUnderruns) {
             lastReportedUnderruns = stats.underruns
@@ -732,13 +678,6 @@ internal class UsbExclusiveAudioSink(
         }
     }
 }
-
-/**
- * 本层环形缓冲此刻的存量（帧）。
- * 上下界按容量与零封顶封底。
- */
-internal fun ringResidentFrames(writtenFrames: Long, sentFrames: Long, bufferFrames: Int): Long =
-    (writtenFrames - sentFrames).coerceIn(0L, bufferFrames.toLong())
 
 /**
  * 解码输出位深，仅在源位深未知时兜底。

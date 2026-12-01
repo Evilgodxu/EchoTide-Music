@@ -141,107 +141,14 @@
     <string name="music_scanner_unknown_artist">Unknown artist</string>
     <string name="music_scanner_unknown_song">Unknown song</string>
 
-    <!-- Audio info dialog -->
-    <string name="audio_info_title">Audio info</string>
-    <string name="audio_info_close">Close audio info</string>
-    <string name="audio_info_save">Save audio info image</string>
-    <string name="audio_info_image_saved">Saved to gallery</string>
-    <string name="audio_info_image_save_failed">Failed to save, please try again</string>
-    <string name="audio_info_empty">No audio info available for the current playback chain</string>
-    <string name="audio_info_group_source">File info</string>
-    <string name="audio_info_group_chain">Playback chain</string>
-    <string name="audio_info_group_devices">Current output device</string>
+    <!-- Audio format fields shared by album details and similar pages -->
     <string name="audio_info_file_path">File path</string>
-    <string name="audio_info_file_size">File size</string>
-    <string name="audio_info_decoder">Codec</string>
-    <string name="audio_info_stream_source">Source</string>
-    <string name="audio_info_stream_decoded">Decoded</string>
-    <string name="audio_info_stream_output">Output</string>
-    <!-- 解码器缺失时说明原因 -->
-    <string name="audio_info_decoder_unavailable">Unavailable (no %1$s decoder on this device)</string>
     <string name="audio_info_bitrate">Bitrate</string>
-    <string name="audio_info_output_mode">Output mode</string>
-    <string name="audio_info_session_id">Audio session ID</string>
-    <!-- 容量为实授上限，驻留为当前占用 -->
-    <!-- 平台下限更高时高于申请值 -->
-    <string name="audio_info_track_buffer">Current buffer</string>
-    <!-- 越接近容量余量越小、延迟越大 -->
-    <string name="audio_info_track_resident">Buffer residency</string>
-    <!-- 起播与欠载恢复要灌回的水位，平台按 sink 现状钳制 -->
-    <string name="audio_info_start_threshold">Start threshold</string>
-    <string name="audio_info_transport_state">Transfer state</string>
-    <string name="audio_info_device_usb">USB device</string>
-    <string name="audio_info_device_bluetooth">Bluetooth device</string>
-    <string name="audio_info_device_speaker">Speaker</string>
-    <string name="audio_info_device_wired">Wired device</string>
-    <string name="audio_info_device_other">Other device</string>
-    <string name="audio_info_device_kind">Device type</string>
-    <string name="audio_info_device_name">Device name</string>
-    <string name="audio_info_device_address">Device address</string>
-    <string name="audio_info_device_sample_rates">Supported sample rates</string>
     <!-- 按 kHz 呈现，尾零省略 -->
     <string name="audio_info_value_khz_list">%s kHz</string>
-    <!-- 档位来源：设备声明或平台上报 -->
-    <string name="audio_info_value_khz_list_source">%1$s kHz · %2$s</string>
-    <string name="audio_info_rate_source_device">Device</string>
-    <string name="audio_info_rate_source_platform">Platform</string>
-    <string name="audio_info_device_encodings">Supported encodings</string>
-    <string name="audio_info_device_channels">Supported channel counts</string>
-    <string name="audio_info_bluetooth_type">Bluetooth type</string>
-    <string name="audio_info_bluetooth_type_classic">Classic Bluetooth</string>
-    <string name="audio_info_bluetooth_type_le">Bluetooth LE</string>
-    <string name="audio_info_bluetooth_type_dual">Dual-mode Bluetooth</string>
-    <string name="audio_info_bluetooth_codec">Bluetooth codec</string>
-    <string name="audio_info_bluetooth_codec_sample_rate">Bluetooth sample rate</string>
-    <string name="audio_info_bluetooth_codec_bits_per_sample">Bluetooth bits per sample</string>
-    <string name="audio_info_bluetooth_codec_channel_mode">Bluetooth channel mode</string>
-    <string name="audio_info_bluetooth_category">Device category</string>
-    <string name="audio_info_bluetooth_class_wearable_headset">Wearable headset</string>
-    <string name="audio_info_bluetooth_class_handsfree">Hands-free device</string>
-    <string name="audio_info_bluetooth_class_loudspeaker">Loudspeaker</string>
-    <string name="audio_info_bluetooth_class_headphones">Headphones</string>
-    <string name="audio_info_bluetooth_class_portable_audio">Portable audio</string>
-    <string name="audio_info_bluetooth_class_car_audio">Car audio</string>
-    <string name="audio_info_bluetooth_class_hifi_audio">Hi-Fi audio</string>
-    <string name="audio_info_bluetooth_class_audio_video">Audio/video device</string>
-    <string name="audio_info_bluetooth_class_computer">Computer</string>
-    <string name="audio_info_bluetooth_class_phone">Phone</string>
-    <string name="audio_info_bluetooth_class_wearable">Wearable device</string>
-    <string name="audio_info_value_hz">%d Hz</string>
     <!-- 位深是单位，不用复数 -->
     <string name="audio_info_value_bit" tools:ignore="PluralsCandidate">%d bit</string>
     <string name="audio_info_value_kbps">%d kbps</string>
-    <string name="audio_info_value_file_size">%1$s / %2$s</string>
-    <string name="audio_info_value_ms">%.1f ms</string>
-    <plurals name="audio_info_value_channels">
-        <item quantity="one">%d channel</item>
-        <item quantity="other">%d channels</item>
-    </plurals>
-    <plurals name="audio_info_value_frames_ms">
-        <item quantity="one">%1$d frame / %2$.1f ms</item>
-        <item quantity="other">%1$d frames / %2$.1f ms</item>
-    </plurals>
-    <string name="audio_info_value_mono">Mono</string>
-    <string name="audio_info_value_stereo">Stereo</string>
-    <string name="audio_info_value_not_established">Not established</string>
-    <string name="audio_info_value_pcm_8bit">8-bit integer</string>
-    <string name="audio_info_value_pcm_16bit">16-bit integer</string>
-    <string name="audio_info_value_pcm_24bit">24-bit integer</string>
-    <string name="audio_info_value_pcm_32bit">32-bit integer</string>
-    <string name="audio_info_value_pcm_float">32-bit float</string>
-    <!-- 流规格四项：编码格式 · 声道 · 位深 · 采样率 -->
-    <string name="audio_info_value_codec_pcm">PCM</string>
-    <string name="audio_info_value_codec_pcm_float">PCM Float</string>
-    <string name="audio_info_value_bit_compact" tools:ignore="PluralsCandidate">%dbit</string>
-    <string name="audio_info_value_channels_compact" tools:ignore="PluralsCandidate">%dch</string>
-    <string name="audio_info_value_khz_compact" tools:ignore="PluralsCandidate">%skHz</string>
-    <string name="audio_info_output_mode_mixer">System mixer</string>
-    <string name="audio_info_output_mode_exclusive">Exclusive output</string>
-    <string name="audio_info_transport_playing">Playing</string>
-    <string name="audio_info_transport_buffering">Buffering</string>
-    <string name="audio_info_transport_paused">Paused</string>
-    <string name="audio_info_transport_ended">Ended</string>
-    <string name="audio_info_transport_idle">Idle</string>
 
     <!-- Mini player -->
     <string name="mini_player_cover">Album cover</string>

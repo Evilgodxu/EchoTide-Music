@@ -59,7 +59,6 @@ import com.yichao.evilgodxu.navigation.LocalIsTopLayer
 import com.yichao.evilgodxu.screens.home.component.dialog.LosslessUpgradeDialog
 import com.yichao.evilgodxu.screens.home.component.analysis.LibraryAnalysisController
 import com.yichao.evilgodxu.screens.home.component.analysis.LibraryAnalysisSheet
-import com.yichao.evilgodxu.screens.home.component.audioinfo.AudioInfoSheet
 import com.yichao.evilgodxu.screens.home.component.queue.PlaylistSheet
 import com.yichao.evilgodxu.screens.home.component.player.PlayerControls
 import com.yichao.evilgodxu.ui.component.player.currentTrackNeedsLosslessUpgrade
@@ -94,9 +93,6 @@ internal fun PortraitPlayer(
     // 播放列表显隐，显示时禁用纵向切歌
     playlistVisible: Boolean,
     onPlaylistVisibilityChange: (Boolean) -> Unit,
-    // 音频信息显隐，显示时禁用纵向切歌
-    audioInfoVisible: Boolean,
-    onAudioInfoVisibilityChange: (Boolean) -> Unit,
     onOpenOnlineSearch: (String) -> Unit = {},
     // 点击歌手信息：跳转到该歌手的歌单页
     onOpenArtistPlaylist: (String) -> Unit = {},
@@ -110,11 +106,10 @@ internal fun PortraitPlayer(
     // 弹层展开时返回键收起；被压住时让出
     BackHandler(
         enabled = LocalIsTopLayer.current &&
-            (playlistVisible || audioInfoVisible || libraryAnalysis.visible)
+            (playlistVisible || libraryAnalysis.visible)
     ) {
         when {
             libraryAnalysis.visible -> libraryAnalysis.dismiss()
-            audioInfoVisible -> onAudioInfoVisibilityChange(false)
             else -> onPlaylistVisibilityChange(false)
         }
     }
@@ -313,7 +308,6 @@ internal fun PortraitPlayer(
                         onModeSelectorExpandedChange = { playModeSelectorExpanded = it },
                         onPlaylistClick = { onPlaylistVisibilityChange(!playlistVisible) },
                         onPlaylistLongClick = { libraryAnalysis.open() },
-                        onPlayPauseSwipeUp = { onAudioInfoVisibilityChange(true) },
                         onPlaylistSwipeUp = { onPlaylistVisibilityChange(true) },
                     )
                 }
@@ -336,12 +330,6 @@ internal fun PortraitPlayer(
             onDismiss = { onPlaylistVisibilityChange(false) },
             onViewSpectrum = onOpenSpectrum,
             onEditMetadata = onOpenMetadata,
-        )
-
-        AudioInfoSheet(
-            visible = audioInfoVisible,
-            playbackState = playbackState,
-            onDismiss = { onAudioInfoVisibilityChange(false) },
         )
 
         LibraryAnalysisSheet(

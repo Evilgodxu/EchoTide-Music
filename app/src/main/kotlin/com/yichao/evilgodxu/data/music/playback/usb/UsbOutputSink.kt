@@ -37,13 +37,6 @@ internal class UsbOutputSink(
     private val onExclusiveFailed: () -> Unit = {},
     /** 报告本次配置后是否由独占路径承接 */
     private val onRouteChanged: (Boolean) -> Unit = {},
-    /**
-     * 解码输出格式，供面板展示。
-     * 平台由 PerDeviceAudioSink 自报，独占代报
-     */
-    private val onDecodedFormatChanged: (Int, Int, Int) -> Unit = { _, _, _ -> },
-    /** 写出取向：独占一律整型子槽，固定报未以浮点写出 */
-    private val onVariantChanged: (Boolean) -> Unit = {},
 ) : AudioSink {
 
     private enum class Route { PLATFORM, EXCLUSIVE }
@@ -153,10 +146,6 @@ internal class UsbOutputSink(
                 switchTo(Route.PLATFORM, audioSinkConfig, trackId)
                 return
             }
-            // 独占没有 PerDeviceAudioSink 那一环
-            val format = audioSinkConfig.format
-            onDecodedFormatChanged(format.sampleRate, format.channelCount, format.pcmEncoding)
-            onVariantChanged(false)
         }
         // 进入方可能刚复位，不补 play 会停滞超时
         if (playRequested) activeRoute.play()

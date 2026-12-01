@@ -27,24 +27,4 @@ class UsbExclusiveAudioSinkTest {
         assertEquals(0, sourceBitDepthOf(C.ENCODING_INVALID))
         assertEquals(0, sourceBitDepthOf(C.ENCODING_AAC_LC))
     }
-
-    // 只算环内，已取走不计
-    @Test
-    fun `驻留只计仍在环形缓冲中的部分`() {
-        assertEquals(3528, ringResidentFrames(writtenFrames = 3528, sentFrames = 0, bufferFrames = 3528))
-        assertEquals(705, ringResidentFrames(writtenFrames = 4233, sentFrames = 3528, bufferFrames = 3528))
-        assertEquals(0, ringResidentFrames(writtenFrames = 3528, sentFrames = 3528, bufferFrames = 3528))
-    }
-
-    // 快照滞后时按容量封顶
-    @Test
-    fun `驻留量以容量为上限`() {
-        assertEquals(3528, ringResidentFrames(writtenFrames = 5000, sentFrames = 1000, bufferFrames = 3528))
-    }
-
-    // 负值压成 0，不报给界面
-    @Test
-    fun `驻留量不会为负`() {
-        assertEquals(0, ringResidentFrames(writtenFrames = 100, sentFrames = 400, bufferFrames = 3528))
-    }
 }

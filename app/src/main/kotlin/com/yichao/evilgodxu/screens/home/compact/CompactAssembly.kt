@@ -92,12 +92,11 @@ internal fun CompactAssembly(
     // 纵切歌手势挂播放页，横向交给 Pager
     val trackSwipe = rememberHomeTrackSwipeGesture(
         playbackState = playbackState,
-        sheetVisible = panelState.playlistVisible || panelState.audioInfoVisible,
+        sheetVisible = panelState.playlistVisible,
     )
 
     // 弹层与曲库分析展开时占住面板，标题栏让位
-    val sheetOnTop = panelState.playlistVisible || panelState.audioInfoVisible ||
-        panelState.libraryAnalysis.visible
+    val sheetOnTop = panelState.playlistVisible || panelState.libraryAnalysis.visible
     // 手势协程只建一次，置顶状态须经 State 转交
     val sheetOnTopState = rememberUpdatedState(sheetOnTop)
 
@@ -206,9 +205,6 @@ internal fun CompactAssembly(
                     libraryAnalysis = panelState.libraryAnalysis,
                     playlistVisible = panelState.playlistVisible,
                     onPlaylistVisibilityChange = { panelState.playlistVisible = it },
-                    // 播放按钮上滑唤出的音频信息弹窗
-                    audioInfoVisible = panelState.audioInfoVisible,
-                    onAudioInfoVisibilityChange = { panelState.audioInfoVisible = it },
                     // 菜单「在线搜索」：切到搜索页并自动搜
                     onOpenOnlineSearch = { query ->
                         playbackState.setSearchQuery(query)

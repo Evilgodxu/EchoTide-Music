@@ -59,22 +59,9 @@ internal class PcmAudioSink(
     private var output: AudioTrackOutput? = null
     private var audioTrackConfig: AudioSink.AudioTrackConfig? = null
 
-    /** 轨道本体，排空与延迟都取它；采集线程读 */
+    /** 轨道本体，排空与位置都取它 */
     @Volatile
     private var audioTrack: AudioTrack? = null
-
-    /** 当前可读的轨道，按状态过滤 */
-    val currentAudioTrack: AudioTrack?
-        get() = audioTrack?.takeIf { it.state == AudioTrack.STATE_INITIALIZED }
-
-    /** 已交给轨道的帧数，null 为无轨道 */
-    val writtenOutputFrames: Long?
-        get() {
-            if (audioTrack == null) return null
-            val frameSize = outputFrameSize
-            if (frameSize <= 0) return null
-            return writtenPcmBytes / frameSize
-        }
 
     /** 轨道缓冲字节数，欠载按字节上报 */
     private var trackBufferBytes = 0

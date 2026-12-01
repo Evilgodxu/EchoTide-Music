@@ -9,17 +9,17 @@ import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.compose.runtime.snapshotFlow
+import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.yichao.evilgodxu.App
-import com.yichao.evilgodxu.data.music.playback.DecodedOutputFormat
 import com.yichao.evilgodxu.data.music.playback.ExclusiveVolume
 import com.yichao.evilgodxu.data.music.playback.ExclusiveVolumePlayer
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
-import com.yichao.evilgodxu.data.music.playback.PerDeviceAudioSink
+import com.yichao.evilgodxu.data.music.playback.PcmAudioSink
 import com.yichao.evilgodxu.data.music.playback.TrackSwitchKind
 import com.yichao.evilgodxu.data.music.playback.engine.EngineAudioTrackInfo
 import com.yichao.evilgodxu.data.music.playback.engine.EngineListener
@@ -116,34 +116,8 @@ class MusicPlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         audioManager = getSystemService(AudioManager::class.java)
-        // 两路上报出口合一，避免互相覆盖
-        // 回调在播放线程，回写状态无需切线程
-        val reportOutputVariant: (Boolean) -> Unit = { floatOutput ->
-            playbackState.audioSinkFloatOutput = floatOutput
-        }
-        // 音频轨回调同在播放线程
-        val reportOutputEncoding: (Int?) -> Unit = { encoding ->
-            playbackState.audioSinkOutputEncoding = encoding
-        }
-        val reportAudioTrack: (android.media.AudioTrack?) -> Unit = { track ->
-            playbackState.audioTrack = track
-        }
-        // 解码输出格式供信息面板展示，独占代报
-        val reportDecodedFormat: (Int, Int, Int) -> Unit = { sampleRate, channelCount, pcmEncoding ->
-            playbackState.audioSinkDecodedFormat =
-                DecodedOutputFormat(sampleRate, channelCount, pcmEncoding)
-        }
-        // 平台输出：非独占一律由它写出
-        val perDeviceSink = PerDeviceAudioSink(
-            onOutputVariantChanged = reportOutputVariant,
-            onOutputEncodingChanged = reportOutputEncoding,
-            // 轨道自报采样率才是真实写出速率
-            onOutputStreamRateChanged = { rate ->
-                playbackState.audioSinkOutputSampleRate = rate
-            },
-            onAudioTrackChanged = reportAudioTrack,
-            onDecodedFormatChanged = reportDecodedFormat,
-        )
+        // 平台输出：非独占一律由它写出，固定浮点并以低延迟模式申请
+        val platformSink = PcmAudioSink(C.ENCODING_PCM_FLOAT, preferLowLatency = { true })
         // 独占与平台在设备层互斥，配置时二选一
         val exclusiveSink = UsbExclusiveAudioSink(
             session = {
@@ -155,15 +129,9 @@ class MusicPlaybackService : MediaSessionService() {
             sourceBitDepth = { playbackState.currentSourceBitDepth },
             // 换曲时界面仍是上一曲，位深按配置里的曲目 id 取
             trackBitDepth = { trackId -> trackId?.let(playbackState::bitDepthOfTrack) },
-            // 独占无音轨，编码由写出侧直报
-            onOutputEncodingChanged = { encoding ->
-                playbackState.audioSinkOutputEncoding = encoding
-                // 平台轨道已不参与，清掉旧速率
-                playbackState.audioSinkOutputSampleRate = null
-            },
         )
         outputSink = UsbOutputSink(
-            platform = perDeviceSink,
+            platform = platformSink,
             exclusive = exclusiveSink,
             exclusiveReady = {
                 ::usbExclusiveOutput.isInitialized && usbExclusiveOutput.currentSession() != null
@@ -172,20 +140,10 @@ class MusicPlaybackService : MediaSessionService() {
             onExclusiveFailed = {
                 if (::usbExclusiveOutput.isInitialized) usbExclusiveOutput.onStreamFailed()
             },
-            // 独占无 PerDeviceAudioSink，由路由代报
             onRouteChanged = { exclusive ->
                 playbackState.usbExclusiveRoute = exclusive
-                if (exclusive && ::usbExclusiveOutput.isInitialized) {
-                    playbackState.usbExclusiveDevice = usbExclusiveOutput.deviceInfo()
-                }
             },
-            onDecodedFormatChanged = reportDecodedFormat,
-            onVariantChanged = reportOutputVariant,
         )
-        // 发布取值入口而非值；仅打包整型输出返回非空
-        playbackState.audioSinkWrittenFrames = perDeviceSink::writtenOutputFrames
-        // 独占无音轨，延迟由写出侧按缓冲算出
-        playbackState.usbExclusiveLatency = exclusiveSink::latencyReading
         // 播放器装配全部收在引擎实现里
         engine = ExoPlayerEngine(this, outputSink)
         // 插队队列非空时停在曲末，由队列决定下一首
@@ -226,22 +184,8 @@ class MusicPlaybackService : MediaSessionService() {
                 )
             }
 
-            override fun onPlaybackStateChanged(state: EnginePlaybackState) {
-                // 输出拆解后清空写出状态，避免信息面板残留
-                if (state == EnginePlaybackState.IDLE) {
-                    this@MusicPlaybackService.playbackState.audioSinkFloatOutput = null
-                    this@MusicPlaybackService.playbackState.audioSinkOutputEncoding = null
-                    this@MusicPlaybackService.playbackState.audioTrack = null
-                }
-            }
-
             override fun onTracksChanged(info: EngineAudioTrackInfo?) {
                 handleTracksChanged(applicationContext, info, playbackState)
-            }
-
-            // 记录解码器名；跨曲复用不重复回调
-            override fun onAudioDecoderInitialized(decoderName: String) {
-                playbackState.audioDecoderName = decoderName
             }
 
             // 起播意图由入口决定，避免 seek 或换列表自动起播
@@ -254,8 +198,6 @@ class MusicPlaybackService : MediaSessionService() {
             context = this,
             onStateChanged = { state ->
                 val claimed = state is UsbExclusiveState.Active
-                // 设备信息随接管与归还同步，交还后清空
-                playbackState.usbExclusiveDevice = usbExclusiveOutput.deviceInfo()
                 playbackState.usbExclusiveClaimed = claimed
                 // 接管即切远端音量；会话状态仅在播放器线程刷新，故投递
                 serviceScope.launch { exclusiveVolumePlayer.setRemote(claimed) }

@@ -11,7 +11,6 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import com.yichao.evilgodxu.data.music.playback.AudioExtractorsFactory
 import com.yichao.evilgodxu.data.music.playback.AudioMediaSourceFactory
@@ -87,18 +86,6 @@ internal class ExoPlayerEngine(
             override fun onTracksChanged(tracks: Tracks) {
                 val info = audioTrackInfoOf(tracks)
                 listeners.forEach { it.onTracksChanged(info) }
-            }
-        })
-        // 记录平台实际使用的解码器名，供音频信息展示；
-        // 解码器跨曲复用时不重复回调，故始终对应现役解码器
-        player.addAnalyticsListener(object : AnalyticsListener {
-            override fun onAudioDecoderInitialized(
-                eventTime: AnalyticsListener.EventTime,
-                decoderName: String,
-                initializedTimestampMs: Long,
-                initializationDurationMs: Long,
-            ) {
-                listeners.forEach { it.onAudioDecoderInitialized(decoderName) }
             }
         })
     }
