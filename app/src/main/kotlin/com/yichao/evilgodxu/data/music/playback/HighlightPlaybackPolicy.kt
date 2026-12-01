@@ -6,12 +6,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.model.PlayMode
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 
-/** 心动模式准入与跳过：进入拦截、退出缘由、无副歌回绕 */
+/** 心动模式跳过策略：无副歌回绕与退出缘由 */
 internal class HighlightPlaybackPolicy(
-    private val scope: () -> CoroutineScope,
     private val context: () -> Context?,
     private val playMode: () -> PlayMode,
     private val currentTrack: () -> MusicTrack?,
@@ -20,7 +17,6 @@ internal class HighlightPlaybackPolicy(
     private val nextIndex: () -> Int,
     private val playAt: (context: Context, index: Int) -> Unit,
     private val exitToNormal: () -> Unit,
-    private val immersiveOutputActive: () -> Boolean,
 ) {
 
     // 自行退出的一次性原因，界面消费后清空
@@ -32,21 +28,6 @@ internal class HighlightPlaybackPolicy(
     /** 模式变更：跳过计数只在本段存续期有效 */
     fun onModeChanged() {
         skipStreak = 0
-    }
-
-    /** 沉浸式输出期间拒绝心动模式，界面据此说明 */
-    fun notifyImmersiveBlocked() {
-        exitNotice = HighlightExitReason.ImmersiveOutput
-    }
-
-    /** USB 开关启用即退出；须先写好开关状态，统一切主线程改模式 */
-    fun onImmersiveOutputChanged() {
-        if (!immersiveOutputActive() || playMode() != PlayMode.Highlight) return
-        scope().launch {
-            if (playMode() != PlayMode.Highlight) return@launch
-            exitNotice = HighlightExitReason.ImmersiveOutput
-            exitToNormal()
-        }
     }
 
     /**

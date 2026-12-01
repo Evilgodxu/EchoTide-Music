@@ -37,9 +37,6 @@ internal class AudioSignalPathState(
     var exclusiveVolumeStep: (() -> Int)? = null
     var setExclusiveVolumeStep: ((Int) -> Unit)? = null
 
-    /** USB 独占开关状态；心动准入看开关而非成色 */
-    var usbExclusiveEnabled by mutableStateOf(false)
-
     /** 格式信息是否对应当前曲目与音源 */
     val isCurrentForCurrentTrack: Boolean
         get() = currentTrack()?.let(::isSourceCurrent) == true

@@ -211,8 +211,6 @@ class MusicPlaybackService : MediaSessionService() {
         serviceScope.launch {
             usbExclusiveOutputModeFlow().collect { enabled ->
                 usbExclusiveOutput.setEnabled(enabled)
-                playbackState.usbExclusiveEnabled = enabled
-                playbackState.highlightPolicy.onImmersiveOutputChanged()
             }
         }
         // 增益开关落到运行时，施加只在此处

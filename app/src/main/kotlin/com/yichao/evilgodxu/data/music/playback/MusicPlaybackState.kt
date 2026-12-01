@@ -202,8 +202,6 @@ class MusicPlaybackState(
     var exclusiveVolumeStep by audioSignal::exclusiveVolumeStep
     var setExclusiveVolumeStep by audioSignal::setExclusiveVolumeStep
 
-    var usbExclusiveEnabled by audioSignal::usbExclusiveEnabled
-
     var likedIds by mutableStateOf<Set<Long>>(emptySet())
 
     internal val recentPlayedStore = RecentPlayedStore(
@@ -271,7 +269,6 @@ class MusicPlaybackState(
         onClipsUpdated = { applyNewClipsToLoadedQueue(this@MusicPlaybackState) },
     )
     internal val highlightPolicy = HighlightPlaybackPolicy(
-        scope = { playbackScope },
         context = { appContext },
         playMode = { playMode },
         currentTrack = { currentTrack },
@@ -290,7 +287,6 @@ class MusicPlaybackState(
             }
         },
         exitToNormal = { setPlayMode(PlayMode.RepeatAll) },
-        immersiveOutputActive = { immersiveOutputActive },
     )
     // 心动模式自行退出的原因，消费后清空
     var highlightExitNotice by highlightPolicy::exitNotice
@@ -790,19 +786,10 @@ class MusicPlaybackState(
 
     fun previousIndex(): Int = calculateIndex(direction = -1, repeatOne = false)
 
-    /** USB 独占开关是否启用；与心动片段模式相斥 */
-    val immersiveOutputActive: Boolean
-        get() = usbExclusiveEnabled
-
     // UI 状态写入口，@JvmName 避开 setter
     @JvmName("updatePlayMode")
     fun setPlayMode(mode: PlayMode) {
         if (playMode == mode) return
-        // 沉浸式输出期间拒绝心动模式
-        if (mode == PlayMode.Highlight && immersiveOutputActive) {
-            highlightPolicy.notifyImmersiveBlocked()
-            return
-        }
         val previous = playMode
         playMode = mode
         highlightPolicy.onModeChanged()
@@ -867,7 +854,4 @@ class MusicPlaybackState(
 enum class HighlightExitReason {
     /** 整队列都定不到副歌，继续跳过只是空转 */
     NoChorus,
-
-    /** USB 输出启用与片段模式相斥，故退出 */
-    ImmersiveOutput,
 }
