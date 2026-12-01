@@ -80,8 +80,12 @@ private const val STREAM_SPEC_SEPARATOR = "·"
 /** 主存储根对用户无意义，展示时剥掉 */
 private const val PRIMARY_STORAGE_PREFIX = "/storage/emulated/0/"
 
-// 只留相对位置；其它卷保持原样
-private fun relativeAudioPath(path: String): String = path.removePrefix(PRIMARY_STORAGE_PREFIX)
+// 只留相对目录：文件名已在标题处出现；主存储根剥掉，其它卷保留卷前缀
+private fun relativeAudioPath(path: String): String {
+    val relative = path.removePrefix(PRIMARY_STORAGE_PREFIX)
+    val separator = relative.lastIndexOf('/')
+    return if (separator >= 0) relative.substring(0, separator + 1) else relative
+}
 
 /**
  * 音频信息内容：按分组渲染可获取的字段；滚动容器由宿主提供
