@@ -10,6 +10,18 @@ data class AudioSignalPathFormat(
     val bitrate: Int?,
 )
 
+// 输出设备类别，供信息条标注
+enum class AudioOutputDevice {
+    // 机身扬声器与其它默认输出
+    Speaker,
+
+    // 蓝牙类输出
+    Bluetooth,
+
+    // USB 音频独占
+    UsbExclusive,
+}
+
 // 过滤来源：key 标识，name 为副标题
 data class PlaylistSource(
     val key: String,

@@ -198,6 +198,10 @@ class MusicPlaybackState(
 
     var usbExclusiveClaimed by audioSignal::usbExclusiveClaimed
 
+    /** 当前输出设备，供信息条标注 */
+    val outputDevice: AudioOutputDevice
+        get() = audioSignal.outputDevice
+
     var exclusiveVolumeStep by audioSignal::exclusiveVolumeStep
     var setExclusiveVolumeStep by audioSignal::setExclusiveVolumeStep
 

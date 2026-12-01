@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.data.music.analysis.isLosslessFormat
+import com.yichao.evilgodxu.data.music.playback.AudioOutputDevice
 import com.yichao.evilgodxu.data.music.playback.AudioSignalPathFormat
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.playback.seekToAndPlay
@@ -177,7 +178,7 @@ internal fun ProgressSection(
     }
 }
 
-// 音频信息条：格式、位深/采样率、比特率，可点
+// 音频信息条：格式、位深/采样率、比特率与输出设备，可点
 @Composable
 internal fun TrackFormatInfoSection(
     playbackState: MusicPlaybackState,
@@ -188,7 +189,7 @@ internal fun TrackFormatInfoSection(
     // 仅展示当前曲目当前音源的格式
     val format = playbackState.audioSignalPathFormat
         .takeIf { playbackState.isAudioSignalPathCurrent }
-    val text = format?.let { formatDisplayLabel(it) }
+    val text = format?.let { formatDisplayLabel(it, playbackState.outputDevice) }
     // 未就绪留空，保持单行高度
     Text(
         text = text.orEmpty(),
@@ -200,14 +201,26 @@ internal fun TrackFormatInfoSection(
     )
 }
 
-// 格式 · 位深/采样率 · 比特率，缺失项跳过
-internal fun formatDisplayLabel(format: AudioSignalPathFormat): String? {
+// 格式 · 位深/采样率 · 比特率 · 输出设备，缺失项跳过
+internal fun formatDisplayLabel(
+    format: AudioSignalPathFormat,
+    outputDevice: AudioOutputDevice,
+): String? {
     val formatName = format.format?.removePrefix("audio/")?.takeIf { it.isNotBlank() }
     val spec = format.sampleRate?.let { rate ->
         format.bitDepth?.let { "${it}bit/${formatKhz(rate)}kHz" } ?: "${formatKhz(rate)}kHz"
     } ?: format.bitDepth?.let { "${it}bit" }
     val bitrate = format.bitrate?.let { "${it}kbps" }
-    return listOfNotNull(formatName, spec, bitrate).joinToString(" · ").takeIf { it.isNotBlank() }
+    return listOfNotNull(formatName, spec, bitrate, outputDeviceTag(outputDevice))
+        .joinToString(" · ")
+        .takeIf { it.isNotBlank() }
+}
+
+// 输出设备标记：默认输出不标注，与格式名同为约定缩写
+private fun outputDeviceTag(outputDevice: AudioOutputDevice): String? = when (outputDevice) {
+    AudioOutputDevice.Speaker -> null
+    AudioOutputDevice.Bluetooth -> "BT"
+    AudioOutputDevice.UsbExclusive -> "USB"
 }
 
 // 低于无损且可升级时返回 true

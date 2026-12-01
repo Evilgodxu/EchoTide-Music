@@ -1,6 +1,11 @@
 package com.yichao.evilgodxu.data.music.playback
 
 import android.content.Context
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -32,6 +37,44 @@ internal class AudioSignalPathState(
 
     /** 独占是否已接管设备；音量归属以此为准，不等路由成立 */
     var usbExclusiveClaimed by mutableStateOf(false)
+
+    /** 当前输出设备：独占优先，其次蓝牙，其余按扬声器 */
+    val outputDevice: AudioOutputDevice
+        get() = when {
+            usbExclusiveRoute -> AudioOutputDevice.UsbExclusive
+            bluetoothOutputConnected -> AudioOutputDevice.Bluetooth
+            else -> AudioOutputDevice.Speaker
+        }
+
+    /** 蓝牙类输出是否接入；接入即由平台改道，无需应用切换 */
+    private var bluetoothOutputConnected by mutableStateOf(false)
+
+    private val audioManager: AudioManager? by lazy {
+        context()?.getSystemService(AudioManager::class.java)
+    }
+
+    // 设备增删只刷新接入标记
+    private val audioDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+            refreshBluetoothOutput()
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+            refreshBluetoothOutput()
+        }
+    }
+
+    init {
+        // 回调随进程存活，与链路状态同寿，无需注销
+        audioManager?.let { manager ->
+            bluetoothOutputConnected = manager.hasBluetoothOutput()
+            manager.registerAudioDeviceCallback(audioDeviceCallback, Handler(Looper.getMainLooper()))
+        }
+    }
+
+    private fun refreshBluetoothOutput() {
+        bluetoothOutputConnected = audioManager?.hasBluetoothOutput() == true
+    }
 
     /** 独占音量读写入口，由播放服务装配；会话未连上也可用 */
     var exclusiveVolumeStep: (() -> Int)? = null
@@ -137,3 +180,14 @@ internal class AudioSignalPathState(
         isSourceCurrent(track) &&
             audioSignalPathFormat?.let { it.format != null && it.sampleRate != null } == true
 }
+
+// 蓝牙类输出：A2DP、SCO 与 LE Audio
+private val BLUETOOTH_OUTPUT_TYPES = setOf(
+    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+    AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+    AudioDeviceInfo.TYPE_BLE_HEADSET,
+    AudioDeviceInfo.TYPE_BLE_SPEAKER,
+)
+
+private fun AudioManager.hasBluetoothOutput(): Boolean =
+    getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in BLUETOOTH_OUTPUT_TYPES }
