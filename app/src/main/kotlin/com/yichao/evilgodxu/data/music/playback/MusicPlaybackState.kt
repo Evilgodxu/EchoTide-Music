@@ -212,8 +212,6 @@ class MusicPlaybackState(
         set(value) { audioSignal.audioTrack = value }
     var audioSinkWrittenFrames by audioSignal::audioSinkWrittenFrames
     var usbExclusiveLatency by audioSignal::usbExclusiveLatency
-    // 直出成色归 audioSignal
-    var directOutputMode by audioSignal::directOutputMode
 
     var usbExclusiveRoute by audioSignal::usbExclusiveRoute
 
@@ -224,7 +222,6 @@ class MusicPlaybackState(
     var exclusiveVolumeStep by audioSignal::exclusiveVolumeStep
     var setExclusiveVolumeStep by audioSignal::setExclusiveVolumeStep
 
-    var usbDirectOutputEnabled by audioSignal::usbDirectOutputEnabled
     var usbExclusiveEnabled by audioSignal::usbExclusiveEnabled
 
     var likedIds by mutableStateOf<Set<Long>>(emptySet())
@@ -813,9 +810,9 @@ class MusicPlaybackState(
 
     fun previousIndex(): Int = calculateIndex(direction = -1, repeatOne = false)
 
-    /** 是否有任一 USB 输出开关启用；与心动片段模式相斥 */
+    /** USB 独占开关是否启用；与心动片段模式相斥 */
     val immersiveOutputActive: Boolean
-        get() = isImmersiveOutput(usbDirectOutputEnabled, usbExclusiveEnabled)
+        get() = usbExclusiveEnabled
 
     // UI 状态写入口，@JvmName 避开 setter
     @JvmName("updatePlayMode")
@@ -894,7 +891,3 @@ enum class HighlightExitReason {
     /** USB 输出启用与片段模式相斥，故退出 */
     ImmersiveOutput,
 }
-
-/** 两个 USB 输出开关是否有任一启用；按开关判，不等成色 */
-internal fun isImmersiveOutput(usbDirectOutputEnabled: Boolean, usbExclusiveEnabled: Boolean): Boolean =
-    usbDirectOutputEnabled || usbExclusiveEnabled

@@ -95,6 +95,20 @@ class UsbSubslotPackerTest {
         )
     }
 
+    // 浮点按编码定序读，与解码缓冲声明的字节序无关
+    @Test
+    fun `浮点源不受缓冲声明的字节序影响`() {
+        // 数据本身是小端（0.5f = 0x3F000000），缓冲却声明为大端
+        val declaredBigEndian = ByteBuffer.allocate(Float.SIZE_BYTES).order(ByteOrder.BIG_ENDIAN)
+        declaredBigEndian.put(0x00.toByte()).put(0x00.toByte()).put(0x00.toByte()).put(0x3F.toByte())
+        declaredBigEndian.flip()
+
+        assertArrayEquals(
+            bytes(0x00, 0x00, 0x40),
+            pack(declaredBigEndian, C.ENCODING_PCM_FLOAT, subslotBytes = 3),
+        )
+    }
+
     // 浮点与整型走同一条增益路径，结果一致
     @Test
     fun `浮点源与整型源在同一增益下逐位一致`() {

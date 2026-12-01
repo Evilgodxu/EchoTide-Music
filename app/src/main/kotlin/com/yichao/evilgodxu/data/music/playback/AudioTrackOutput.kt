@@ -1,6 +1,5 @@
 package com.yichao.evilgodxu.data.music.playback
 
-import android.media.AudioDeviceInfo
 import android.media.AudioTrack
 import android.media.VolumeShaper
 import com.yichao.evilgodxu.log.CrashLogManager
@@ -134,11 +133,6 @@ internal class AudioTrackOutput(
             "音量未下发（错误码 $result），本次输出保持原增益",
             null,
         )
-    }
-
-    fun setPreferredDevice(device: AudioDeviceInfo?) {
-        if (released) return
-        runCatching { audioTrack.setPreferredDevice(device) }
     }
 
     /**

@@ -1,6 +1,14 @@
 package com.yichao.evilgodxu.data.music.playback
 
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+
+// USB 输出：设备、耳机、配件三类
+internal val USB_OUTPUT_TYPES = setOf(
+    AudioDeviceInfo.TYPE_USB_DEVICE,
+    AudioDeviceInfo.TYPE_USB_HEADSET,
+    AudioDeviceInfo.TYPE_USB_ACCESSORY,
+)
 
 // 输出设备类别：USB、蓝牙、扬声器、有线与其它
 enum class OutputDeviceKind { USB, BLUETOOTH, SPEAKER, WIRED, OTHER }
@@ -49,9 +57,8 @@ data class OutputDeviceInfo(
     val bluetooth: BluetoothLinkInfo?,
 )
 
-/** 音频输出模式：源格式直出 / USB 独占 / 系统混音 */
+/** 音频输出模式：USB 独占 / 系统混音 */
 enum class AudioOutputMode {
-    FORMAT_LOCKED,
     EXCLUSIVE,
     MIXER,
 }
@@ -115,7 +122,7 @@ internal fun outputEncodingOf(pcmEncoding: Int): OutputEncoding? = when (pcmEnco
     else -> null
 }
 
-/** 解码头实际输出格式；与源格式不同，是直出能否挂流的依据 */
+/** 解码头实际输出格式；与源格式不同，是排布能否直送的依据 */
 data class DecodedOutputFormat(
     val sampleRate: Int,
     val channelCount: Int,
@@ -163,10 +170,6 @@ data class AudioInfoSnapshot(
                 AudioOutputMode.MIXER ->
                     if (source != output) ResampleState.SYSTEM else ResampleState.NONE
 
-                // 直出按源格式，唯一改速率的是同族倍率档
-                AudioOutputMode.FORMAT_LOCKED ->
-                    if (source != output) ResampleState.SAME_FAMILY else ResampleState.NONE
-
                 // 独占按源速率写出，显式分支为可读性
                 AudioOutputMode.EXCLUSIVE -> ResampleState.NONE
                 null -> null
@@ -174,5 +177,5 @@ data class AudioInfoSnapshot(
         }
 }
 
-/** 输出速率与源速率的关系：未变 / 系统重采样 / 同族插值 */
-enum class ResampleState { NONE, SYSTEM, SAME_FAMILY }
+/** 输出速率与源速率的关系：未变 / 系统重采样 */
+enum class ResampleState { NONE, SYSTEM }

@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
-import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -28,12 +27,6 @@ private const val REPORT_FILE_NAME = "设备音频报告.png"
 private const val TAG = "AudioReport"
 
 private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
-
-// 与播放器属性同口径
-private val PLAYBACK_ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
-    .setUsage(AudioAttributes.USAGE_MEDIA)
-    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-    .build()
 
 /** 设备音频报告：汇总属性、设备与 USB 声明；只读不改状态 */
 internal object AudioReport {
@@ -137,13 +130,11 @@ internal object AudioReport {
         appendLine()
     }
 
-    /** 动态混音端口与已受理偏好，直出是否生效的证据 */
+    /** 动态混音端口声明，设备能力的证据 */
     private fun mixerAttributeLines(audioManager: AudioManager?, device: AudioDeviceInfo): List<String> {
         val supported = runCatching { audioManager?.getSupportedMixerAttributes(device) }
             .getOrNull()
             .orEmpty()
-        val preferred = runCatching { audioManager?.getPreferredMixerAttributes(PLAYBACK_ATTRIBUTES, device) }
-            .getOrNull()
         // 同名条目去重，原始条数另记
         val descriptions = supported.map(::describeMixerAttributes).distinct()
         return buildList {
@@ -154,7 +145,6 @@ internal object AudioReport {
                     else -> descriptions.joinToString("、") + "（原始 ${supported.size} 条，含重名条目）"
                 }
             )
-            preferred?.let { add("已受理偏好: ${describeMixerAttributes(it)}") }
         }
     }
 

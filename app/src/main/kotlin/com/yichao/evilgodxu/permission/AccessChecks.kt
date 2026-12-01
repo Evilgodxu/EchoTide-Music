@@ -1,7 +1,6 @@
 package com.yichao.evilgodxu.permission
 
 import android.Manifest
-import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -30,11 +29,3 @@ fun allFilesAccessIntent(context: Context): Intent = Intent(
     Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
     "package:${context.packageName}".toUri(),
 )
-
-/** 免打扰访问权是否已授予 */
-fun isNotificationPolicyGranted(context: Context): Boolean =
-    context.getSystemService(NotificationManager::class.java)?.isNotificationPolicyAccessGranted == true
-
-/** 免打扰访问权的授权页 */
-fun notificationPolicyAccessIntent(): Intent =
-    Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)

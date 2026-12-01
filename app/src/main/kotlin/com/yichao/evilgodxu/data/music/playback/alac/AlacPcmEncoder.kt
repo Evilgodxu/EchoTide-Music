@@ -9,7 +9,7 @@ import java.nio.ByteBuffer
 internal enum class AlacOutputEncoding(
     val bytesPerSample: Int,
 ) {
-    /** 32 位浮点：直出与混音都接受，不丢精度，首选 */
+    /** 32 位浮点：独占与混音都接受，不丢精度，首选 */
     FLOAT(4),
     INT16(2),
     INT24(3),

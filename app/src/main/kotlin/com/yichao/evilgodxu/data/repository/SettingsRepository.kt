@@ -5,7 +5,7 @@ import androidx.datastore.preferences.core.edit
 import com.yichao.evilgodxu.data.settings.AppLanguage
 import com.yichao.evilgodxu.data.settings.PlaybackSettings
 import com.yichao.evilgodxu.data.settings.applyPlaybackSettings
-import com.yichao.evilgodxu.data.settings.saveUsbDirectOutputMode
+import com.yichao.evilgodxu.data.settings.saveUsbExclusiveOutputMode
 import com.yichao.evilgodxu.data.settings.saveUsbExclusiveOutputMode
 import com.yichao.evilgodxu.data.settings.settingsDataStore
 import com.yichao.evilgodxu.data.settings.SettingsKeys
@@ -37,9 +37,6 @@ interface SettingsRepository {
 
     // 整组编辑落盘，调用方只改所需字段
     suspend fun updatePlaybackSettings(transform: (PlaybackSettings) -> PlaybackSettings)
-
-    // 两路 USB 输出互斥
-    suspend fun setUsbDirectOutput(enabled: Boolean)
 
     suspend fun setUsbExclusiveOutput(enabled: Boolean)
 }
@@ -85,11 +82,6 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
 
     override suspend fun updatePlaybackSettings(transform: (PlaybackSettings) -> PlaybackSettings) {
         context.settingsDataStore.edit { preferences -> preferences.applyPlaybackSettings(transform) }
-    }
-
-    // 两个互斥键同次编辑写完，不留中间态
-    override suspend fun setUsbDirectOutput(enabled: Boolean) {
-        context.saveUsbDirectOutputMode(enabled)
     }
 
     override suspend fun setUsbExclusiveOutput(enabled: Boolean) {

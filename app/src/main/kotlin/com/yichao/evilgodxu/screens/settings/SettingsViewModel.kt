@@ -5,8 +5,6 @@ import androidx.lifecycle.viewModelScope
 import com.yichao.evilgodxu.data.repository.SettingsRepository
 import com.yichao.evilgodxu.data.settings.AppLanguage
 import com.yichao.evilgodxu.data.settings.ThemeMode
-import com.yichao.evilgodxu.data.settings.UsbOutputKind
-import com.yichao.evilgodxu.data.settings.usbOutputSwitchesAfter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -63,11 +61,6 @@ class SettingsViewModel(
         }
     }
 
-    // 免打扰返回：只收尾，不回滚开关
-    fun onNotificationPolicySettingsReturned() {
-        _uiState.update { it.copy(notificationPolicyPermissionPending = false) }
-    }
-
     // 悬浮窗设置页返回
     fun onOverlaySettingsReturned() {
         _uiState.update { it.copy(overlayPermissionPending = false) }
@@ -111,41 +104,12 @@ class SettingsViewModel(
     }
 
     // 只落盘，由播放服务订阅生效
-    fun setUsbDirectOutput(enabled: Boolean) {
-        applyUsbOutputSwitch(UsbOutputKind.FORMAT_LOCKED, enabled)
-        if (enabled) {
-            // 直出需免打扰权限，此处申请
-            requestNotificationPolicyAccess()
-        }
-        viewModelScope.launch {
-            settingsRepository.setUsbDirectOutput(enabled)
-        }
-    }
-
     fun setUsbExclusiveOutput(enabled: Boolean) {
-        applyUsbOutputSwitch(UsbOutputKind.EXCLUSIVE, enabled)
+        _uiState.update { state ->
+            state.copy(playback = state.playback.copy(usbExclusiveOutput = enabled))
+        }
         viewModelScope.launch {
             settingsRepository.setUsbExclusiveOutput(enabled)
-        }
-    }
-
-    // 已授予则跳过，否则置位待界面打开
-    private fun requestNotificationPolicyAccess() {
-        if (environment.isNotificationPolicyGranted()) return
-        environment.watchNotificationPolicyGrant()
-        _uiState.update { it.copy(notificationPolicyPermissionPending = true) }
-    }
-
-    /** 界面先行更新，落盘异步；互斥判定与落盘共用同一份 */
-    private fun applyUsbOutputSwitch(kind: UsbOutputKind, enabled: Boolean) {
-        val switches = usbOutputSwitchesAfter(kind, enabled)
-        _uiState.update { state ->
-            state.copy(
-                playback = state.playback.copy(
-                    usbDirectOutput = switches[UsbOutputKind.FORMAT_LOCKED] ?: state.playback.usbDirectOutput,
-                    usbExclusiveOutput = switches[UsbOutputKind.EXCLUSIVE] ?: state.playback.usbExclusiveOutput,
-                ),
-            )
         }
     }
 

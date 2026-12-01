@@ -21,7 +21,7 @@ Java_com_yichao_evilgodxu_data_music_playback_usb_UsbIsoNative_open(
         JNIEnv* env, jclass clazz, jint fd, jint outEndpoint, jint frameBytes, jint maxPacketBytes,
         jint feedbackEndpoint, jint feedbackMaxPacketBytes, jint sampleRate, jint interval,
         jint packetsPerUrb, jint urbCount, jint inFlightTargetMs, jint ringBytes,
-        jint subslotBytes, jint highWaterFrames) {
+        jint subslotBytes) {
     (void) env;
     (void) clazz;
     UsbIsoStream::Config config;
@@ -38,7 +38,6 @@ Java_com_yichao_evilgodxu_data_music_playback_usb_UsbIsoNative_open(
     config.urbCount = urbCount;
     config.inFlightTargetMs = inFlightTargetMs;
     config.ringBytes = ringBytes;
-    config.highWaterFrames = highWaterFrames;
 
     std::unique_ptr<UsbIsoStream> stream = UsbIsoStream::create(config);
     if (stream == nullptr) return 0;
@@ -56,14 +55,6 @@ Java_com_yichao_evilgodxu_data_music_playback_usb_UsbIsoNative_write(
     if (base == nullptr) return -1;
     const long written = stream->write(base + offset, size_t(bytes), waitBudgetMs);
     return jint(written);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_yichao_evilgodxu_data_music_playback_usb_UsbIsoNative_setHighWaterFrames(
-        JNIEnv* env, jclass clazz, jlong handle, jint frames) {
-    (void) env;
-    (void) clazz;
-    if (UsbIsoStream* stream = fromHandle(handle)) stream->setHighWaterFrames(frames);
 }
 
 extern "C" JNIEXPORT void JNICALL

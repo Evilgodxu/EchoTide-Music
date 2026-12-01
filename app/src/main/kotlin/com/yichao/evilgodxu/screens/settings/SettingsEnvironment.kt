@@ -12,10 +12,7 @@ import com.yichao.evilgodxu.data.settings.AppLanguage
 import com.yichao.evilgodxu.localization.LocalizationManager
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.permission.OverlayGrantMonitor
-import com.yichao.evilgodxu.permission.PermissionReturnMonitor
-import com.yichao.evilgodxu.permission.PermissionType
 import com.yichao.evilgodxu.permission.bringAppToFront
-import com.yichao.evilgodxu.permission.isNotificationPolicyGranted
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
@@ -48,10 +45,6 @@ interface SettingsEnvironment {
     fun startOverlayGrantMonitor()
 
     fun stopOverlayGrantMonitor()
-
-    fun isNotificationPolicyGranted(): Boolean
-
-    fun watchNotificationPolicyGrant()
 }
 
 // Android 实现，逐项委托
@@ -120,12 +113,6 @@ class AndroidSettingsEnvironment(
     }
 
     override fun stopOverlayGrantMonitor() = OverlayGrantMonitor.stop()
-
-    override fun isNotificationPolicyGranted(): Boolean = isNotificationPolicyGranted(context)
-
-    override fun watchNotificationPolicyGrant() {
-        PermissionReturnMonitor.watch(context, PermissionType.NOTIFICATION_POLICY)
-    }
 
     private fun fetchText(url: String): String? {
         return try {

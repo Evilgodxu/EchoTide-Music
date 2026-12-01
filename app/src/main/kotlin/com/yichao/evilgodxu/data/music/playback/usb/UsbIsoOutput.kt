@@ -28,7 +28,6 @@ internal object UsbIsoNative {
         inFlightTargetMs: Int,
         ringBytes: Int,
         subslotBytes: Int,
-        highWaterFrames: Int,
     ): Long
 
     /** 写入，最多等 waitBudgetMs 毫秒；返回接纳字节数，为负表示输出已终止 */
@@ -47,9 +46,6 @@ internal object UsbIsoNative {
 
     /** 暂停/恢复送流，暂停期间环内数据保留 */
     external fun setPaused(handle: Long, paused: Boolean)
-
-    /** 改写侧水位（帧），不动容量 */
-    external fun setHighWaterFrames(handle: Long, frames: Int)
 
     external fun stop(handle: Long)
 
@@ -72,23 +68,13 @@ internal class UsbIsoOutput private constructor(
     val sampleRate: Int,
     val channels: Int,
     val subslotBytes: Int,
-    /** 环形缓冲容量帧数，建流后不再变 */
+    /** 环形缓冲容量帧数，建流后不再变；写侧一律填满，容量即水位 */
     val bufferFrames: Int,
-    /** 当前写侧水位帧数：写侧只填到这里，余量留作调度空窗的兜底 */
-    highWaterFrames: Int,
 ) : Closeable {
 
     /** 关停在播放线程，其他线程可能正读容量 */
     @Volatile
     private var closed = false
-
-    /**
-     * 写侧水位（帧）。
-     * 由上层按欠载情况自适应，只影响「环填到哪里」，不动容量。
-     */
-    @Volatile
-    var highWaterFrames: Int = highWaterFrames
-        private set
 
     /** 统计回填的复用数组：渲染时序每轮会问几次，不该每次新建 */
     private val statsValues = LongArray(STATS_VALUE_COUNT)
@@ -107,15 +93,6 @@ internal class UsbIsoOutput private constructor(
         if (accepted < 0) return -1
         pcm.position(pcm.position() + accepted)
         return accepted / frameBytes
-    }
-
-    /** 改写侧水位，超出容量的部分按容量算 */
-    fun setHighWater(frames: Int) {
-        if (closed) return
-        val clamped = frames.coerceIn(1, bufferFrames)
-        if (clamped == highWaterFrames) return
-        highWaterFrames = clamped
-        UsbIsoNative.setHighWaterFrames(handle, clamped)
     }
 
     /** 等到已写入的数据全部送出设备 */
@@ -209,21 +186,16 @@ internal class UsbIsoOutput private constructor(
             deviceFd: Int,
             format: UsbAudioOutputFormat,
             sampleRate: Int,
-            /** 初始水位帧数；0 表示按容量填满 */
-            highWaterFrames: Int,
         ): UsbIsoOutput? {
             if (format.formatTag != PCM_FORMAT_TAG) return null
             val frameBytes = format.frameBytes
-            // 环按共用容量建满：这是「被饿住时还能熬多久」的那段余量。
-            // 环长建流后改不了（改它只能拆流重建，会让设备重锁时钟），故一次定下；
-            // 日常填到哪里由水位另定，水位可以随欠载自适应，不必拆流
+            // 环按共用容量建满：这是「被饿住时还能熬多久」的那段余量，同时也是写侧水位。
+            // 环长建流后改不了（改它只能拆流重建，会让设备重锁时钟），故一次定下
             val ringFrames = maxOf(
                 PlaybackBufferPolicy.bufferFrames(sampleRate),
                 sampleRate * IN_FLIGHT_TARGET_MS / 1000,
             )
             val ringBytes = frameBytes * ringFrames
-            val waterFrames =
-                if (highWaterFrames > 0) highWaterFrames.coerceIn(1, ringFrames) else ringFrames
             val handle = UsbIsoNative.open(
                 fd = deviceFd,
                 outEndpoint = format.endpointAddress,
@@ -238,7 +210,6 @@ internal class UsbIsoOutput private constructor(
                 inFlightTargetMs = IN_FLIGHT_TARGET_MS,
                 ringBytes = ringBytes,
                 subslotBytes = format.subslotBytes,
-                highWaterFrames = waterFrames,
             )
             if (handle == 0L) return null
             return UsbIsoOutput(
@@ -248,7 +219,6 @@ internal class UsbIsoOutput private constructor(
                 channels = format.channels,
                 subslotBytes = format.subslotBytes,
                 bufferFrames = ringBytes / frameBytes,
-                highWaterFrames = waterFrames,
             )
         }
 

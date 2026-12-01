@@ -43,7 +43,7 @@ internal sealed interface UsbExclusiveState {
 /**
  * USB 独占的接入与归还。
  *
- * 与 UsbDirectOutput 互斥，接口收归本应用。
+ * 接口收归本应用。
  * 接管前先经 beforeClaim 让写出侧放开平台。
  */
 internal class UsbExclusiveOutput(

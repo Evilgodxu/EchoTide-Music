@@ -1,6 +1,5 @@
 package com.yichao.evilgodxu.data.music.playback.engine
 
-import android.media.AudioDeviceInfo
 import androidx.media3.common.Player
 
 /**
@@ -19,9 +18,6 @@ internal interface PlaybackEngine {
 
     val playbackState: EnginePlaybackState
 
-    /** 原生音频属性，直出据此对齐混音器与路由 */
-    val platformAudioAttributes: android.media.AudioAttributes
-
     fun setPlayWhenReady(playWhenReady: Boolean)
 
     fun pause()
@@ -29,9 +25,6 @@ internal interface PlaybackEngine {
     fun stop()
 
     fun release()
-
-    /** 钉定输出路由；null 解除 */
-    fun setPreferredAudioDevice(device: AudioDeviceInfo?)
 
     /**
      * 曲末暂停：播完当前曲目停在曲末，不迈入下一项。

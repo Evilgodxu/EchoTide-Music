@@ -14,13 +14,11 @@ import com.yichao.evilgodxu.ui.component.section.GroupCard
 internal fun PlaybackModePane(
     miniPlayerEnabled: Boolean,
     swipeToChangeTrack: Boolean,
-    usbDirectOutput: Boolean,
     usbExclusiveOutput: Boolean,
     volumeGain: Boolean,
     innerPadding: PaddingValues,
     onMiniPlayerEnabledChange: (Boolean) -> Unit,
     onSwipeToChangeTrackChange: (Boolean) -> Unit,
-    onUsbDirectOutputChange: (Boolean) -> Unit,
     onUsbExclusiveOutputChange: (Boolean) -> Unit,
     onVolumeGainChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -46,12 +44,6 @@ internal fun PlaybackModePane(
                 description = stringResource(R.string.settings_volume_gain_desc),
                 checked = volumeGain,
                 onCheckedChange = onVolumeGainChange,
-            )
-            SettingsSwitchRow(
-                title = stringResource(R.string.settings_usb_direct_output_title),
-                description = stringResource(R.string.settings_usb_direct_output_desc),
-                checked = usbDirectOutput,
-                onCheckedChange = onUsbDirectOutputChange,
             )
             SettingsSwitchRow(
                 title = stringResource(R.string.settings_usb_exclusive_title),

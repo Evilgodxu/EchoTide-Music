@@ -267,12 +267,6 @@ bool UsbIsoStream::start(const Config& config) {
     ringRead_.store(0);
     lastReadSeen_ = 0;
     lastProgressMs_ = NowMs();
-    // 水位缺省即容量（与拆分水位之前的行径一致）；容量本身不小于一整段在飞，环绝不会比在飞还短
-    const size_t ringFrames = size_t(config_.ringBytes) / size_t(config_.frameBytes);
-    const size_t waterFrames = config_.highWaterFrames > 0
-                                   ? std::min(size_t(config_.highWaterFrames), ringFrames)
-                                   : ringFrames;
-    highWaterBytes_.store(waterFrames * size_t(config_.frameBytes));
     // 环长由调用方按延迟预算给定，且不得短于整段在飞——环比它短时播放线程写不进、回收线程也腾不出，
     // 表现为周期性停顿，该下限由 UsbIsoOutput 在调用前保证
 
@@ -314,13 +308,12 @@ long UsbIsoStream::write(const uint8_t* data, size_t bytes, int waitBudgetMs) {
         if (!running_.load() || disconnected_.load()) {
             return written > 0 ? long(written) : -1;
         }
-        // 写位置只由本线程推进，故直接读-改-写即可，不必用比较交换。可写量取「水位内的空余」：
-        // 水位以下才是本层该持有的那段，水位以上属于「要熬多久调度空窗」的余量，不提前占住
+        // 写位置只由本线程推进，故直接读-改-写即可，不必用比较交换。可写量即环内空余：
+        // 环按 500ms 建满，容量本身就是水位，写侧只填到满为止
         const size_t write = ringWrite_.load(std::memory_order_relaxed);
         const size_t read = ringRead_.load(std::memory_order_acquire);
         const size_t resident = write > read ? write - read : 0;
-        const size_t water = std::min(highWaterBytes_.load(std::memory_order_relaxed), ring_.size());
-        const size_t free = water > resident ? water - resident : 0;
+        const size_t free = resident < ring_.size() ? ring_.size() - resident : 0;
         if (free == 0) {
             // 读位置推进即说明设备仍在取数，停滞计时从这一刻重新起算
             const int64_t now = NowMs();
@@ -362,12 +355,6 @@ long UsbIsoStream::write(const uint8_t* data, size_t bytes, int waitBudgetMs) {
         primed_ = true;
     }
     return long(written);
-}
-
-void UsbIsoStream::setHighWaterFrames(int frames) {
-    const size_t ringFrames = ring_.size() / size_t(config_.frameBytes);
-    const size_t wanted = frames > 0 ? std::min(size_t(frames), ringFrames) : ringFrames;
-    highWaterBytes_.store(wanted * size_t(config_.frameBytes));
 }
 
 void UsbIsoStream::drain() {

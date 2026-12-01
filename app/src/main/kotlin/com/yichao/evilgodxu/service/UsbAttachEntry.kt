@@ -8,7 +8,7 @@ import com.yichao.evilgodxu.log.CrashLogManager
 /** 同步失败留痕用 */
 private const val LOG_TAG = "UsbAttachEntry"
 
-/** 让 USB 接入入口跟随独占开关启停；直出不需授权不计入 */
+/** 让 USB 接入入口跟随独占开关启停 */
 internal fun Context.setUsbAttachEntryEnabled(enabled: Boolean) {
     val component = ComponentName(this, UsbAttachActivity::class.java)
     val state = if (enabled) {

@@ -69,7 +69,7 @@
     <string name="music_panel_search_source_kugou">Kugou</string>
     <string name="music_panel_search_source_kuwo">Kuwo</string>
     <string name="music_panel_highlight_exit_notice">No locatable chorus here — chorus mode turned off</string>
-    <string name="music_panel_highlight_exit_immersive_output">Chorus mode is unavailable while USB direct or exclusive output is on</string>
+    <string name="music_panel_highlight_exit_immersive_output">Chorus mode is unavailable while USB exclusive output is on</string>
     <string name="music_panel_quality_title">Select quality</string>
     <string name="music_panel_quality_failed">This quality is unavailable, try another</string>
     <string name="music_quality_lossless">Lossless</string>
@@ -235,7 +235,6 @@
     <string name="audio_info_value_bit_compact" tools:ignore="PluralsCandidate">%dbit</string>
     <string name="audio_info_value_channels_compact" tools:ignore="PluralsCandidate">%dch</string>
     <string name="audio_info_value_khz_compact" tools:ignore="PluralsCandidate">%skHz</string>
-    <string name="audio_info_output_mode_format_locked">Native passthrough</string>
     <string name="audio_info_output_mode_mixer">System mixer</string>
     <string name="audio_info_output_mode_exclusive">Exclusive output</string>
     <string name="audio_info_transport_playing">Playing</string>
@@ -282,8 +281,6 @@
     <string name="settings_swipe_track_desc">Swipe up/down on the home screen to change tracks</string>
     <string name="settings_background_flow_title">Flowing background</string>
     <string name="settings_background_flow_desc">Home background slowly flows with the cover; off keeps it static</string>
-    <string name="settings_usb_direct_output_title">USB audio direct output</string>
-    <string name="settings_usb_direct_output_desc">System-native interface, dynamically adapts to the device</string>
     <string name="settings_usb_exclusive_title">USB audio exclusive</string>
     <string name="settings_usb_exclusive_desc">Takes over the DAC and writes directly; the device is unavailable to the system meanwhile</string>
     <string name="settings_section_output">Output</string>

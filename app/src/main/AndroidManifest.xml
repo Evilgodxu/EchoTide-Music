@@ -18,8 +18,6 @@
 
     <!-- 音乐播放器声明 -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-    <!-- 直出时挡通知与铃声，需免打扰授权 -->
-    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- 熄屏保活所需的唤醒锁 -->
@@ -36,7 +34,7 @@
         android:name="android.permission.WRITE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
 
-    <!-- USB 直出，非必需 -->
+    <!-- USB 独占，非必需 -->
     <uses-feature
         android:name="android.hardware.usb.host"
         android:required="false" />
@@ -91,7 +89,7 @@
             </intent-filter>
         </activity>
 
-        <!-- USB 接入选择框入口，仅音频类，随直出开关启停 -->
+        <!-- USB 接入选择框入口，仅音频类，随独占开关启停 -->
         <activity
             android:name=".service.UsbAttachActivity"
             android:enabled="false"

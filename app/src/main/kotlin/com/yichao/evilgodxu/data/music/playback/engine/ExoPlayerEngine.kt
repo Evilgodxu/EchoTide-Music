@@ -1,7 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.engine
 
 import android.content.Context
-import android.media.AudioDeviceInfo
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -112,9 +111,6 @@ internal class ExoPlayerEngine(
 
     override val playbackState: EnginePlaybackState get() = player.playbackState.toEngineState()
 
-    override val platformAudioAttributes: android.media.AudioAttributes
-        get() = player.audioAttributes.platformAudioAttributes
-
     override fun setPlayWhenReady(playWhenReady: Boolean) {
         player.playWhenReady = playWhenReady
     }
@@ -129,10 +125,6 @@ internal class ExoPlayerEngine(
 
     override fun release() {
         player.release()
-    }
-
-    override fun setPreferredAudioDevice(device: AudioDeviceInfo?) {
-        player.setPreferredAudioDevice(device)
     }
 
     override fun setHoldAtItemEnd(hold: Boolean) {

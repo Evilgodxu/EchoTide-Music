@@ -24,8 +24,6 @@ data class SettingsUiState(
     val playback: PlaybackSettings = PlaybackSettings(),
     // 等待用户从悬浮窗授权页返回
     val overlayPermissionPending: Boolean = false,
-    // 等待用户从免打扰授权页返回
-    val notificationPolicyPermissionPending: Boolean = false,
     val version: String = "",
     val proxySources: List<ProxySourceSpec> = emptyList(),
     // 导入提示，显示后自动清空

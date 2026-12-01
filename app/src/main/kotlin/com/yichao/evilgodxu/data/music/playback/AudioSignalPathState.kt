@@ -56,10 +56,7 @@ internal class AudioSignalPathState(
 
     /** 独占路径延迟读数入口；未建立等时输出时为 null */
     var usbExclusiveLatency: (() -> OutputLatencyReading?)? = null
-    // 直出成色，未启用或无可用档位时为系统混音
-    var directOutputMode by mutableStateOf(AudioOutputMode.MIXER)
-
-    /** 独占路径是否在承接写出；判定方与直出成色不同，故独立记 */
+    /** 独占路径是否在承接写出 */
     var usbExclusiveRoute by mutableStateOf(false)
 
     /** 独占接管到的设备，未接管为 null；设备已离开系统音频 */
@@ -72,8 +69,7 @@ internal class AudioSignalPathState(
     var exclusiveVolumeStep: (() -> Int)? = null
     var setExclusiveVolumeStep: ((Int) -> Unit)? = null
 
-    /** 两个 USB 输出开关状态；心动准入看开关而非成色 */
-    var usbDirectOutputEnabled by mutableStateOf(false)
+    /** USB 独占开关状态；心动准入看开关而非成色 */
     var usbExclusiveEnabled by mutableStateOf(false)
 
     /** 格式信息是否对应当前曲目与音源 */

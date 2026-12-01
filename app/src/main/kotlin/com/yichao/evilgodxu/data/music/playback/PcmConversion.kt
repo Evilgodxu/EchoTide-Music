@@ -145,23 +145,25 @@ internal object PcmConversion {
                 ((buffer.get().toInt() and 0xFF) shl 8) or
                 (buffer.get().toInt() and 0xFF)
 
-        C.ENCODING_PCM_FLOAT -> floatToPcm32(constrain(buffer.float, -1f, 1f))
+        C.ENCODING_PCM_FLOAT -> floatToPcm32(constrain(readLittleEndianFloat(buffer), -1f, 1f))
 
         C.ENCODING_PCM_FLOAT_BIG_ENDIAN ->
             floatToPcm32(
                 constrain(
-                    java.lang.Float.intBitsToFloat(Integer.reverseBytes(buffer.int)),
+                    java.lang.Float.intBitsToFloat(reverseBytes(readLittleEndianInt(buffer))),
                     -1f,
                     1f,
                 )
             )
 
-        C.ENCODING_PCM_DOUBLE -> doubleToPcm32(constrain(buffer.double, -1.0, 1.0))
+        C.ENCODING_PCM_DOUBLE -> doubleToPcm32(constrain(readLittleEndianDouble(buffer), -1.0, 1.0))
 
         C.ENCODING_PCM_DOUBLE_BIG_ENDIAN ->
             doubleToPcm32(
                 constrain(
-                    java.lang.Double.longBitsToDouble(java.lang.Long.reverseBytes(buffer.long)),
+                    java.lang.Double.longBitsToDouble(
+                        reverseBytes(readLittleEndianLong(buffer))
+                    ),
                     -1.0,
                     1.0,
                 )
@@ -169,6 +171,39 @@ internal object PcmConversion {
 
         else -> throw IllegalStateException("未知的 PCM 编码：$pcmEncoding")
     }
+
+    /**
+     * 读一个小端浮点样本。
+     *
+     * 浮点与双精度分支不走 `ByteBuffer.getFloat`：那个方法按缓冲声明的 order 解释字节，而解码器交来的
+     * 直接缓冲经 JNI 创建后一律是 BIG_ENDIAN，数据本身却是小端——按 order 读会让整段样本字节颠倒。
+     * 字节序由编码本身给定（`ENCODING_PCM_FLOAT` 即小端），故与整型分支一样按字节显式拼装。
+     */
+    fun readLittleEndianFloat(buffer: ByteBuffer): Float =
+        java.lang.Float.intBitsToFloat(readLittleEndianInt(buffer))
+
+    private fun readLittleEndianDouble(buffer: ByteBuffer): Double =
+        java.lang.Double.longBitsToDouble(readLittleEndianLong(buffer))
+
+    private fun readLittleEndianInt(buffer: ByteBuffer): Int {
+        val b0 = buffer.get().toInt() and 0xFF
+        val b1 = buffer.get().toInt() and 0xFF
+        val b2 = buffer.get().toInt() and 0xFF
+        val b3 = buffer.get().toInt() and 0xFF
+        return b0 or (b1 shl 8) or (b2 shl 16) or (b3 shl 24)
+    }
+
+    private fun readLittleEndianLong(buffer: ByteBuffer): Long {
+        var value = 0L
+        for (shift in 0 until 64 step 8) {
+            value = value or ((buffer.get().toLong() and 0xFF) shl shift)
+        }
+        return value
+    }
+
+    private fun reverseBytes(value: Int): Int = Integer.reverseBytes(value)
+
+    private fun reverseBytes(value: Long): Long = java.lang.Long.reverseBytes(value)
 
     /** 把左对齐的 32 位整型写成目标编码，取高位字节 */
     fun write32BitIntPcm(buffer: ByteBuffer, pcm32Bit: Int, pcmEncoding: Int) {

@@ -32,7 +32,7 @@ data class UsbAudioOutputFormat(
     val feedbackEndpoint: Int,
     val feedbackMaxPacketBytes: Int,
     val feedbackInterval: Int,
-    /** 格式标签，1 为 PCM，非 PCM 不参与直出 */
+    /** 格式标签，1 为 PCM，非 PCM 不参与独占写出 */
     val formatTag: Int,
     val channels: Int,
     /** 每样本子槽字节数，决定每帧排布 */

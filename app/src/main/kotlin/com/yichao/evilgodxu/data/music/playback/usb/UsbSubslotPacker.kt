@@ -90,7 +90,8 @@ private fun packRamped(
 /** 读一个样本为归一化浮点，满幅 1.0 */
 private fun readNormalized(source: ByteBuffer, pcmEncoding: Int): Float =
     if (pcmEncoding == C.ENCODING_PCM_FLOAT) {
-        source.float
+        // 浮点按编码定序显式读，不经缓冲声明的字节序
+        PcmConversion.readLittleEndianFloat(source)
     } else {
         PcmConversion.readAs32BitIntPcm(source, pcmEncoding) * NORMALIZE_SCALE
     }

@@ -21,7 +21,6 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.yichao.evilgodxu.LocalApplication
 import com.yichao.evilgodxu.LocalProxySourceStore
-import com.yichao.evilgodxu.permission.notificationPolicyAccessIntent
 import com.yichao.evilgodxu.LocalLocalizationManager
 import com.yichao.evilgodxu.LocalSettingsRepository
 import com.yichao.evilgodxu.screens.settings.assembly.SettingsAssembly
@@ -63,19 +62,6 @@ fun SettingsScreen(
         ActivityResultContracts.StartActivityForResult()
     ) {
         viewModel.onOverlaySettingsReturned()
-    }
-
-    // 免打扰页同理：返回时对账
-    val notificationPolicyLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) {
-        viewModel.onNotificationPolicySettingsReturned()
-    }
-    LaunchedEffect(uiState.notificationPolicyPermissionPending) {
-        if (uiState.notificationPolicyPermissionPending) {
-            runCatching { notificationPolicyLauncher.launch(notificationPolicyAccessIntent()) }
-                .onFailure { viewModel.onNotificationPolicySettingsReturned() }
-        }
     }
 
     // 需授权时跳系统悬浮窗设置
@@ -127,7 +113,6 @@ fun SettingsScreen(
         onWordByWordRenderingChange = viewModel::setWordByWordRendering,
         onSwipeToChangeTrackChange = viewModel::setSwipeToChangeTrack,
         onBackgroundFlowChange = viewModel::setBackgroundFlow,
-        onUsbDirectOutputChange = viewModel::setUsbDirectOutput,
         onUsbExclusiveOutputChange = viewModel::setUsbExclusiveOutput,
         onVolumeGainChange = viewModel::setVolumeGain,
         onVersionClick = { updateViewModel.checkForUpdate(force = true) },

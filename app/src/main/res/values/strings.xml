@@ -71,7 +71,7 @@
     <string name="music_panel_search_source_kugou">酷狗</string>
     <string name="music_panel_search_source_kuwo">酷我</string>
     <string name="music_panel_highlight_exit_notice">歌单里没有可定位的高潮片段，已退出心动模式</string>
-    <string name="music_panel_highlight_exit_immersive_output">USB 直出或独占开启时不支持心动模式</string>
+    <string name="music_panel_highlight_exit_immersive_output">USB 独占开启时不支持心动模式</string>
     <string name="music_panel_quality_title">选择音质</string>
     <string name="music_panel_quality_failed">暂无可用试听源</string>
     <string name="music_quality_lossless">无损</string>
@@ -234,7 +234,6 @@
     <string name="audio_info_value_bit_compact" tools:ignore="PluralsCandidate">%dbit</string>
     <string name="audio_info_value_channels_compact" tools:ignore="PluralsCandidate">%dch</string>
     <string name="audio_info_value_khz_compact" tools:ignore="PluralsCandidate">%skHz</string>
-    <string name="audio_info_output_mode_format_locked">原生直出</string>
     <string name="audio_info_output_mode_mixer">系统混音</string>
     <string name="audio_info_output_mode_exclusive">独占直出</string>
     <string name="audio_info_transport_playing">播放中</string>
@@ -281,8 +280,6 @@
     <string name="settings_swipe_track_desc">在首页上下滑动切换歌曲</string>
     <string name="settings_background_flow_title">背景流动</string>
     <string name="settings_background_flow_desc">开启后首页背景缓慢流动</string>
-    <string name="settings_usb_direct_output_title">USB 音频直出</string>
-    <string name="settings_usb_direct_output_desc">系统原生直出，动态适应设备</string>
     <string name="settings_usb_exclusive_title">USB 音频独占</string>
     <string name="settings_usb_exclusive_desc">独占音频输出，动态适应设备</string>
     <string name="settings_section_output">输出</string>

@@ -1,6 +1,5 @@
 package com.yichao.evilgodxu.data.music.playback
 
-import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioTrack
 import androidx.annotation.OptIn
@@ -44,7 +43,6 @@ internal class PcmAudioSink(
     private var clock: Clock = Clock.DEFAULT
     private var audioAttributes = AudioAttributes.DEFAULT
     private var audioSessionId = C.AUDIO_SESSION_ID_UNSET
-    private var preferredDevice: AudioDeviceInfo? = null
     private var volume = 1f
     private var skipSilenceEnabled = false
     /** 解码格式，写出统一为 outputEncoding */
@@ -367,12 +365,6 @@ internal class PcmAudioSink(
     // 本输出不挂任何音效：绕开音效链，只做位深转换与写出
     override fun setAuxEffectInfo(auxEffectInfo: AuxEffectInfo) = Unit
 
-    // 首选设备须传到轨道，直出才挂得上
-    override fun setPreferredDevice(audioDeviceInfo: AudioDeviceInfo?) {
-        preferredDevice = audioDeviceInfo
-        output?.setPreferredDevice(audioDeviceInfo)
-    }
-
     // 启用隧道显式拒绝，关闭为空操作
     override fun enableTunnelingV21() = throw UnsupportedOperationException("线性 PCM 输出不支持隧道")
 
@@ -433,7 +425,6 @@ internal class PcmAudioSink(
             ?: preferredBufferSize
         val createdOutput = AudioTrackOutput(created, sampleRate, bufferSize)
         createdOutput.setVolume(volume)
-        preferredDevice?.let(createdOutput::setPreferredDevice)
         if (playRequested) createdOutput.start()
         output = createdOutput
         audioTrack = created
@@ -664,7 +655,7 @@ private fun bitDepthLabel(encoding: Int): String = when (encoding) {
     else -> "编码$encoding"
 }
 
-/** 浮点直出，其余转码；非 PCM 不支持 */
+/** 浮点直接支持，其余转码；非 PCM 不支持 */
 @OptIn(UnstableApi::class)
 internal fun pcmFormatSupport(pcmEncoding: Int): Int {
     if (!PcmConversion.isLinearPcm(pcmEncoding)) return AudioSink.SINK_FORMAT_UNSUPPORTED

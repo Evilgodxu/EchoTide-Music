@@ -398,11 +398,10 @@ private fun bluetoothDeviceClassLabel(deviceClass: Int): String? {
     return stringResource(labelRes)
 }
 
-// 输出模式：三条路径的口径名
+// 输出模式：独占与混音两条路径的口径名
 @Composable
 private fun outputModeLabel(mode: AudioOutputMode): String = stringResource(
     when (mode) {
-        AudioOutputMode.FORMAT_LOCKED -> R.string.audio_info_output_mode_format_locked
         AudioOutputMode.EXCLUSIVE -> R.string.audio_info_output_mode_exclusive
         AudioOutputMode.MIXER -> R.string.audio_info_output_mode_mixer
     }
@@ -447,7 +446,7 @@ private fun sourceStreamRow(snapshot: AudioInfoSnapshot): AudioInfoRow? = stream
     sampleRate = snapshot.sourceSampleRate,
 )
 
-// 解码流：解码器交给 sink 的格式，直出能否挂流取决于它
+// 解码流：解码器交给 sink 的格式，独占能否打包直送取决于它
 @Composable
 private fun decodedStreamRow(snapshot: AudioInfoSnapshot): AudioInfoRow? {
     val decoded = snapshot.decodedOutput ?: return null
@@ -470,7 +469,7 @@ private fun outputStreamRow(snapshot: AudioInfoSnapshot): AudioInfoRow? {
     return streamRow(
         R.string.audio_info_stream_output,
         codec = pcmCodecLabel(encoding),
-        // 输出声道数没有单独上报，直出与独占都沿用解码流
+        // 输出声道数没有单独上报，沿用解码流
         channels = snapshot.decodedOutput?.channelCount ?: snapshot.channelCount,
         bitDepth = bitDepthOf(encoding),
         sampleRate = snapshot.outputSampleRate,
@@ -585,7 +584,6 @@ internal fun rememberAudioInfoSnapshot(playbackState: MusicPlaybackState): State
         // 同族换档编码可能不变，速率单独作键
         playbackState.audioSinkOutputSampleRate,
         playbackState.audioSinkDecodedFormat,
-        playbackState.directOutputMode,
         // 独占路由与设备不由平台给出，变化即重算
         playbackState.usbExclusiveRoute,
         playbackState.usbExclusiveDevice,

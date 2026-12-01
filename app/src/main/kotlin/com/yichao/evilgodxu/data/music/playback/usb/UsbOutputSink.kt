@@ -27,7 +27,7 @@ private const val LOG_TAG = "UsbOutputSink"
  */
 @OptIn(UnstableApi::class)
 internal class UsbOutputSink(
-    /** 平台路径：现有直出与系统混音那一整套 */
+    /** 平台路径：系统混音与平台音频轨那一整套 */
     private val platform: AudioSink,
     /** 独占路径 */
     private val exclusive: UsbExclusiveAudioSink,

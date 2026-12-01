@@ -111,11 +111,11 @@ internal class UsbExclusiveDac private constructor(
             idleLocked()
             val deviceRate = control.setClockRate(clockSource, sampleRate)
             if (deviceRate != 0 && deviceRate != sampleRate) return false
-            // 回读 0 只是没应答，不足以否掉直出
+            // 回读 0 只是没应答，不足以否掉本次独占
             if (deviceRate == 0) {
                 CrashLogManager.logException(
                     LOG_TAG,
-                    "时钟源 #$clockSource 采样率读写均无应答（请求 $sampleRate），本次直出未经速率核验",
+                    "时钟源 #$clockSource 采样率读写均无应答（请求 $sampleRate），本次独占未经速率核验",
                     null,
                 )
             }

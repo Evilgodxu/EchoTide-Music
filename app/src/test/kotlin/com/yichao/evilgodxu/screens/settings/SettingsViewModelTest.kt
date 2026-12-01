@@ -108,33 +108,16 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `开启 USB 直出会关闭独占并申请免打扰授权`() = runTest(dispatcher) {
-        val environment = FakeSettingsEnvironment(notificationPolicyGranted = false)
+    fun `开启 USB 独占只落盘不触碰系统权限`() = runTest(dispatcher) {
+        val environment = FakeSettingsEnvironment()
         val viewModel = viewModel(environment = environment)
 
         advanceUntilIdle()
         viewModel.setUsbExclusiveOutput(true)
         advanceUntilIdle()
-        viewModel.setUsbDirectOutput(true)
-        advanceUntilIdle()
 
-        assertTrue(viewModel.uiState.value.playback.usbDirectOutput)
-        assertFalse(viewModel.uiState.value.playback.usbExclusiveOutput)
-        assertTrue(environment.notificationPolicyWatched)
-        assertTrue(viewModel.uiState.value.notificationPolicyPermissionPending)
-    }
-
-    @Test
-    fun `免打扰已授予时不再申请`() = runTest(dispatcher) {
-        val environment = FakeSettingsEnvironment(notificationPolicyGranted = true)
-        val viewModel = viewModel(environment = environment)
-
-        advanceUntilIdle()
-        viewModel.setUsbDirectOutput(true)
-        advanceUntilIdle()
-
-        assertFalse(environment.notificationPolicyWatched)
-        assertFalse(viewModel.uiState.value.notificationPolicyPermissionPending)
+        assertTrue(viewModel.uiState.value.playback.usbExclusiveOutput)
+        assertFalse(environment.overlayMonitorStarted)
     }
 
     @Test

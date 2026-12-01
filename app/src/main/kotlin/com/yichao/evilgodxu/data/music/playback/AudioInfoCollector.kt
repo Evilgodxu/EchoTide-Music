@@ -140,11 +140,10 @@ internal object AudioInfoCollector {
             ?.let { TrackAudioInfoReader.mimeToFormatName(it) ?: it }
     }
 
-    /** 生效的输出模式：独占优先，否则取直出成色 */
+    /** 生效的输出模式：独占接管中即独占，否则系统混音 */
     private fun MusicPlaybackState.effectiveOutputMode(): AudioOutputMode =
-        if (usbExclusiveRoute) AudioOutputMode.EXCLUSIVE else directOutputMode
+        if (usbExclusiveRoute) AudioOutputMode.EXCLUSIVE else AudioOutputMode.MIXER
 
-    // 有独占用独占，否则取直出成色
     private fun MusicPlaybackState.outputMode(): AudioOutputMode? =
         if (currentTrack == null) null else effectiveOutputMode()
 
@@ -172,14 +171,13 @@ internal object AudioInfoCollector {
         return outputEncodingOf(raw)
     }
 
-    /** 输出侧实际速率：直出取轨道自报，独占取源速率 */
+    /** 输出侧实际速率：独占取源速率，混音取设备侧 */
     private fun outputSampleRate(
         state: MusicPlaybackState,
         audioManager: AudioManager?,
         device: OutputDeviceInfo?,
     ): Int? = when (state.effectiveOutputMode()) {
         AudioOutputMode.MIXER -> mixerOutputSampleRateHz(device, platformOutputSampleRate(audioManager))
-        AudioOutputMode.FORMAT_LOCKED -> state.audioSinkOutputSampleRate
         AudioOutputMode.EXCLUSIVE -> state.sourceSampleRate()
     }
 
@@ -265,7 +263,7 @@ internal object AudioInfoCollector {
             .distinct()
             .sorted()
 
-    /** 系统策略选出的输出设备；直出时按 USB 类型取 */
+    /** 系统策略选出的输出设备；独占时按 USB 类型取 */
     private fun routedOutputDevice(
         audioManager: AudioManager?,
         state: MusicPlaybackState,

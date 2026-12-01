@@ -44,7 +44,6 @@ internal fun SettingsAssembly(
     onWordByWordRenderingChange: (Boolean) -> Unit,
     onSwipeToChangeTrackChange: (Boolean) -> Unit,
     onBackgroundFlowChange: (Boolean) -> Unit,
-    onUsbDirectOutputChange: (Boolean) -> Unit,
     onUsbExclusiveOutputChange: (Boolean) -> Unit,
     onVolumeGainChange: (Boolean) -> Unit,
     onVersionClick: () -> Unit,
@@ -121,13 +120,11 @@ internal fun SettingsAssembly(
                         SettingsPage.PLAYBACK_MODE -> PlaybackModePane(
                             miniPlayerEnabled = uiState.playback.miniPlayerEnabled,
                             swipeToChangeTrack = uiState.playback.swipeToChangeTrack,
-                            usbDirectOutput = uiState.playback.usbDirectOutput,
                             usbExclusiveOutput = uiState.playback.usbExclusiveOutput,
                             volumeGain = uiState.playback.volumeGain,
                             innerPadding = innerPadding,
                             onMiniPlayerEnabledChange = onMiniPlayerEnabledChange,
                             onSwipeToChangeTrackChange = onSwipeToChangeTrackChange,
-                            onUsbDirectOutputChange = onUsbDirectOutputChange,
                             onUsbExclusiveOutputChange = onUsbExclusiveOutputChange,
                             onVolumeGainChange = onVolumeGainChange,
                         )

@@ -4,13 +4,10 @@ import com.yichao.evilgodxu.data.settings.AppLanguage
 import com.yichao.evilgodxu.data.settings.PlaybackSettings
 import com.yichao.evilgodxu.data.settings.SettingsState
 import com.yichao.evilgodxu.data.settings.ThemeMode
-import com.yichao.evilgodxu.data.settings.UsbOutputKind
-import com.yichao.evilgodxu.data.settings.usbOutputSwitchesAfter
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 
 // 内存版设置仓库，不触盘、不用 mock
-// USB 互斥复用实现判定，规则只写一遍
 class FakeSettingsRepository(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     language: AppLanguage = AppLanguage.SYSTEM,
@@ -41,16 +38,7 @@ class FakeSettingsRepository(
         playbackState.value = transform(playbackState.value)
     }
 
-    override suspend fun setUsbDirectOutput(enabled: Boolean) = applyUsbSwitch(UsbOutputKind.FORMAT_LOCKED, enabled)
-
-    override suspend fun setUsbExclusiveOutput(enabled: Boolean) = applyUsbSwitch(UsbOutputKind.EXCLUSIVE, enabled)
-
-    private fun applyUsbSwitch(kind: UsbOutputKind, enabled: Boolean) {
-        val switches = usbOutputSwitchesAfter(kind, enabled)
-        val current = playbackState.value
-        playbackState.value = current.copy(
-            usbDirectOutput = switches[UsbOutputKind.FORMAT_LOCKED] ?: current.usbDirectOutput,
-            usbExclusiveOutput = switches[UsbOutputKind.EXCLUSIVE] ?: current.usbExclusiveOutput,
-        )
+    override suspend fun setUsbExclusiveOutput(enabled: Boolean) {
+        playbackState.value = playbackState.value.copy(usbExclusiveOutput = enabled)
     }
 }

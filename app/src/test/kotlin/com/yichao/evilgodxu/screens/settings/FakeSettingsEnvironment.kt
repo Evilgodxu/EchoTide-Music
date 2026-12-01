@@ -10,14 +10,12 @@ import kotlinx.coroutines.flow.asStateFlow
 class FakeSettingsEnvironment(
     override val appVersion: String = "6.2.3",
     var overlayGranted: Boolean = true,
-    var notificationPolicyGranted: Boolean = true,
     var cacheBytes: Long = 0L,
     var importResult: ProxyImportMessage = ProxyImportMessage(text = null, failed = false),
 ) : SettingsEnvironment {
 
     var overlayMonitorStarted = false
     var overlayMonitorStopped = false
-    var notificationPolicyWatched = false
     var appliedLanguage: AppLanguage? = null
 
     private val sourcesState = MutableStateFlow<List<ProxySourceSpec>>(emptyList())
@@ -48,11 +46,5 @@ class FakeSettingsEnvironment(
 
     override fun stopOverlayGrantMonitor() {
         overlayMonitorStopped = true
-    }
-
-    override fun isNotificationPolicyGranted(): Boolean = notificationPolicyGranted
-
-    override fun watchNotificationPolicyGrant() {
-        notificationPolicyWatched = true
     }
 }

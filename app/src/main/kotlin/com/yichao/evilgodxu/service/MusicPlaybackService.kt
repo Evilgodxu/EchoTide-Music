@@ -16,13 +16,11 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.yichao.evilgodxu.App
 import com.yichao.evilgodxu.data.music.playback.DecodedOutputFormat
-import com.yichao.evilgodxu.data.music.playback.DirectOutputDoNotDisturb
 import com.yichao.evilgodxu.data.music.playback.ExclusiveVolume
 import com.yichao.evilgodxu.data.music.playback.ExclusiveVolumePlayer
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.playback.PerDeviceAudioSink
 import com.yichao.evilgodxu.data.music.playback.TrackSwitchKind
-import com.yichao.evilgodxu.data.music.playback.UsbDirectOutput
 import com.yichao.evilgodxu.data.music.playback.engine.EngineAudioTrackInfo
 import com.yichao.evilgodxu.data.music.playback.engine.EngineListener
 import com.yichao.evilgodxu.data.music.playback.engine.EnginePlaybackState
@@ -38,7 +36,6 @@ import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveState
 import com.yichao.evilgodxu.data.music.playback.usb.UsbOutputSink
 import com.yichao.evilgodxu.data.settings.exclusiveVolumeStepFlow
 import com.yichao.evilgodxu.data.settings.saveExclusiveVolumeStep
-import com.yichao.evilgodxu.data.settings.usbDirectOutputModeFlow
 import com.yichao.evilgodxu.data.settings.usbExclusiveOutputModeFlow
 import com.yichao.evilgodxu.data.settings.volumeGainEnabledFlow
 import com.yichao.evilgodxu.log.CrashLogManager
@@ -62,9 +59,7 @@ class MusicPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private lateinit var audioManager: AudioManager
     private var audioFocusRequest: AudioFocusRequest? = null
-    /** USB 直出：钉到解码器并按源格式开专用输出流 */
-    private lateinit var usbDirectOutput: UsbDirectOutput
-    /** USB 独占：接口收归本应用，与直出互斥 */
+    /** USB 独占：接口收归本应用 */
     private lateinit var usbExclusiveOutput: UsbExclusiveOutput
     /** 输出路由：平台与独占二选一；让出设备须与拆流同趟 */
     private lateinit var outputSink: UsbOutputSink
@@ -76,8 +71,6 @@ class MusicPlaybackService : MediaSessionService() {
 
     /** 音量落盘的延时任务：合并长按的连续改档 */
     private var persistVolumeJob: Job? = null
-    /** 直出期间的系统免打扰：随输出成色进出 */
-    private lateinit var directOutputDoNotDisturb: DirectOutputDoNotDisturb
     // 引擎与 AudioTrack 仅在主线程访问
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     /** 失焦前是否在播放：恢复后据此续播 */
@@ -131,42 +124,17 @@ class MusicPlaybackService : MediaSessionService() {
         // 音频轨回调同在播放线程
         val reportOutputEncoding: (Int?) -> Unit = { encoding ->
             playbackState.audioSinkOutputEncoding = encoding
-            // 输出建成后重算直出路由，否则端口查询为空
-            if (encoding != null && ::usbDirectOutput.isInitialized) {
-                usbDirectOutput.onOutputEstablished()
-            }
         }
         val reportAudioTrack: (android.media.AudioTrack?) -> Unit = { track ->
             playbackState.audioTrack = track
         }
-        // 按解码输出的 PCM 编码挑直出属性
+        // 解码输出格式供信息面板展示，独占代报
         val reportDecodedFormat: (Int, Int, Int) -> Unit = { sampleRate, channelCount, pcmEncoding ->
-            // 直出挑条目与信息面板共用
             playbackState.audioSinkDecodedFormat =
                 DecodedOutputFormat(sampleRate, channelCount, pcmEncoding)
-            // 直出较晚装配；格式未变内部自行跳过
-            if (::usbDirectOutput.isInitialized) {
-                usbDirectOutput.onTrackFormatChanged(sampleRate, channelCount, pcmEncoding)
-            }
         }
-        // 变体由 sink 自选，此处返回同一实例
+        // 平台输出：非独占一律由它写出
         val perDeviceSink = PerDeviceAudioSink(
-            directTarget = {
-                // 延迟求值；未装配视为未直出
-                if (::usbDirectOutput.isInitialized) usbDirectOutput.directTargetDevice() else null
-            },
-            // 按直出已受理编码选变体；非直出为空
-            directOutputEncoding = {
-                if (::usbDirectOutput.isInitialized) usbDirectOutput.directOutputEncoding() else null
-            },
-            // 同族不同率时给出倍率（如 88.2/44.1），否则为 1
-            directOutputRateMultiple = {
-                if (::usbDirectOutput.isInitialized) usbDirectOutput.directOutputRateMultiple() else 1
-            },
-            // 建不起音轨时撤销该格式偏好，降级续播
-            onDirectOutputUnrealizable = {
-                if (::usbDirectOutput.isInitialized) usbDirectOutput.reportUnrealizableFormat()
-            },
             onOutputVariantChanged = reportOutputVariant,
             onOutputEncodingChanged = reportOutputEncoding,
             // 轨道自报采样率才是真实写出速率
@@ -176,7 +144,7 @@ class MusicPlaybackService : MediaSessionService() {
             onAudioTrackChanged = reportAudioTrack,
             onDecodedFormatChanged = reportDecodedFormat,
         )
-        // 独占与直出在设备层互斥，配置时二选一
+        // 独占与平台在设备层互斥，配置时二选一
         val exclusiveSink = UsbExclusiveAudioSink(
             session = {
                 if (::usbExclusiveOutput.isInitialized) usbExclusiveOutput.currentSession() else null
@@ -187,7 +155,7 @@ class MusicPlaybackService : MediaSessionService() {
             sourceBitDepth = { playbackState.currentSourceBitDepth },
             // 换曲时界面仍是上一曲，位深按配置里的曲目 id 取
             trackBitDepth = { trackId -> trackId?.let(playbackState::bitDepthOfTrack) },
-            // 独占无音轨，编码由写出侧直报；不走直出那条出口
+            // 独占无音轨，编码由写出侧直报
             onOutputEncodingChanged = { encoding ->
                 playbackState.audioSinkOutputEncoding = encoding
                 // 平台轨道已不参与，清掉旧速率
@@ -281,37 +249,6 @@ class MusicPlaybackService : MediaSessionService() {
         mediaSession = MediaSession.Builder(this, SkipProxyPlayer(exclusiveVolumePlayer))
             .setCallback(sessionCallback)
             .build()
-        // 直出在会话建立后装配；档位取自设备声明
-        usbDirectOutput = UsbDirectOutput(
-            engine = engine,
-            audioManager = audioManager,
-            sourceBitDepth = { playbackState.currentSourceBitDepth },
-        )
-        // 免打扰随直出进出；无权限时类内跳过
-        val notificationManager = getSystemService(NotificationManager::class.java)
-        directOutputDoNotDisturb = DirectOutputDoNotDisturb(
-            isAccessGranted = { notificationManager.isNotificationPolicyAccessGranted },
-            readFilter = { notificationManager.currentInterruptionFilter },
-            writeFilter = { notificationManager.setInterruptionFilter(it) },
-        )
-        // 成色由直出自行判定，不以开关代替
-        usbDirectOutput.onRoutingChanged = { mode ->
-            playbackState.directOutputMode = mode
-            // 混音器属性一被受理，直出就成立：此刻必须再钉定一次设备（重新建立起的音频轨才落在这条路上）
-            usbDirectOutput.ensurePinned()
-            // 成色曲中变化时补一次重配，未变自行跳过
-            perDeviceSink.syncRouting()
-            // 回调跨线程，投递主线程统一状态
-            serviceScope.launch { directOutputDoNotDisturb.onModeChanged(mode) }
-        }
-        serviceScope.launch {
-            usbDirectOutputModeFlow().collect { enabled ->
-                usbDirectOutput.setEnabled(enabled)
-                // 开关状态同步给播放状态，供心动模式判断
-                playbackState.usbDirectOutputEnabled = enabled
-                playbackState.highlightPolicy.onImmersiveOutputChanged()
-            }
-        }
         // 独占自订阅接入与授权，此处只喂开关；成色不由开关代替
         usbExclusiveOutput = UsbExclusiveOutput(
             context = this,
@@ -352,8 +289,6 @@ class MusicPlaybackService : MediaSessionService() {
                 .distinctUntilChanged()
                 .collect { (current, _) ->
                     if (!current) return@collect
-                    usbDirectOutput.onSourceBitDepthSettled()
-                    perDeviceSink.syncRouting()
                     outputSink.syncRouting()
                 }
         }
@@ -462,7 +397,7 @@ class MusicPlaybackService : MediaSessionService() {
                     .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build()
             )
-            // 直出压低音量会破坏格式，故 duck 时暂停
+            // 独占期间压低音量会破坏子槽，故 duck 时暂停
             .setWillPauseWhenDucked(true)
             .setOnAudioFocusChangeListener(audioFocusListener, audioFocusHandler)
             .build()
@@ -550,14 +485,11 @@ class MusicPlaybackService : MediaSessionService() {
     override fun onDestroy() {
         abandonAudioFocus()
         serviceScope.cancel()
-        usbDirectOutput.release()
         // 独占必须显式归还，否则内核驱动一直解绑
         if (::usbExclusiveOutput.isInitialized) usbExclusiveOutput.close()
         // 音量入口随服务失效，避免读到已释放播放器
         playbackState.exclusiveVolumeStep = null
         playbackState.setExclusiveVolumeStep = null
-        // 作用域已取消，免打扰在此兜底还原
-        directOutputDoNotDisturb.release()
         mediaSession?.release()
         mediaSession = null
         engine.release()

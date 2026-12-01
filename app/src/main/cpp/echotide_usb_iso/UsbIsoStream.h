@@ -43,15 +43,8 @@ public:
         int urbCount = 0;
         /** 在飞段的目标时长（毫秒）：调度余量按时间给定，由本层折算成 URB 个数 */
         int inFlightTargetMs = 0;
-        /** 环形缓冲容量（字节） */
+        /** 环形缓冲容量（字节）：写侧一律填满，容量即水位 */
         int ringBytes = 0;
-        /**
-         * 写侧水位（帧）：环只填到这里，余下的容量留给「被饿住时还能熬多久」这件事本身。
-         *
-         * 容量与水位分开是 oboe 的做法（capacity 定内存，size 定阻塞阈值）：水位越低，已写未送出的
-         * 那一段越短，音量、切歌这类只对后续数据生效的改动才越快被听到。0 表示按容量填满。
-         */
-        int highWaterFrames = 0;
     };
 
     struct Stats {
@@ -96,13 +89,6 @@ public:
      * @return 实际接纳的字节数（可能为 0）；流已停止或设备已拔出时返回 -1，调用方据此结束本次输出。
      */
     long write(const uint8_t* data, size_t bytes, int waitBudgetMs);
-
-    /**
-     * 改写侧水位（帧）。水位只影响「环填到哪里为止」，不动容量，故换档不必拆流。
-     *
-     * 调用方按欠载情况自适应：欠载即抬回容量，长时间无欠载才逐档下探。
-     */
-    void setHighWaterFrames(int frames);
 
     /** 等到已写入的数据全部被取进 URB；曲末排空用 */
     void drain();
@@ -208,9 +194,6 @@ private:
     uint32_t maxFramesPerPacket_ = 0;
     /** 实际使用的在飞 URB 个数：由配置下限与目标时长共同求出，见 start() */
     int urbCount_ = 0;
-
-    /** 写侧水位（字节）：环只填到这里，容量仍是 ring_.size() */
-    std::atomic<size_t> highWaterBytes_{0};
 
     /**
      * 写侧停滞判定：读位置上次推进的时刻。

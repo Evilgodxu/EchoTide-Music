@@ -23,17 +23,6 @@ private const val MILLIS_PER_SECOND = 1_000f
 // 统计轮询间隔 1s，不必每块缓冲都问原生层
 private const val STATS_INTERVAL_MS = 1000L
 
-/**
- * 水位下探的步长与间隔：一档 50ms，连续 8s 没欠载才试探一档。
- *
- * 这一步是拿「已写未送出」的那段长度换音量、切歌这类改动的响应速度：水位越低，改动越早被听到。
- */
-private const val WATER_STEP_MS = 50
-private const val WATER_CLEAN_WINDOW_MS = 8_000L
-
-/** 水位下限 128ms：再低就只剩不到两段在飞，抗不住一次调度误期 */
-private const val MIN_WATER_MS = 128
-
 /** 进度快照的复用间隔：比渲染侧的 10ms 唤醒更短，界面上看不到滞后 */
 private const val SNAPSHOT_INTERVAL_MS = 5L
 
@@ -152,18 +141,6 @@ internal class UsbExclusiveAudioSink(
 
     /** 上次接纳写入时刻，欠载回调需给出间隔 */
     private var lastFedMs = 0L
-
-    /** 上次按欠载调整水位的时刻，下探要等够一个干净窗口 */
-    private var lastWaterTuneMs = 0L
-
-    /** 曾在哪一档欠载过：下探不得再回到它及以下 */
-    private var unsafeWaterFrames = 0
-
-    /**
-     * 写侧水位（帧），0 表示按容量。
-     * 记在本类而非句柄上：换曲重建等时流时，已经学到的水位要带过去，否则每次换曲都从 500ms 重学。
-     */
-    private var highWaterFrames = 0
 
     /** 媒体时间锚点，查询时按速率外推 */
     private val checkpoints = ArrayDeque<PositionCheckpoint>()
@@ -497,7 +474,7 @@ internal class UsbExclusiveAudioSink(
     override fun getAudioTrackBufferSizeUs(): Long {
         val output = output ?: return C.TIME_UNSET
         if (output.sampleRate <= 0) return C.TIME_UNSET
-        return PcmConversion.sampleCountToDurationUs(output.highWaterFrames.toLong(), output.sampleRate)
+        return PcmConversion.sampleCountToDurationUs(output.bufferFrames.toLong(), output.sampleRate)
     }
 
     /**
@@ -547,14 +524,14 @@ internal class UsbExclusiveAudioSink(
     fun latencyReading(): OutputLatencyReading? {
         val output = output ?: return null
         val sampleRate = output.sampleRate.takeIf { it > 0 } ?: return null
-        // 按水位而非容量报：水位才是本层真正持有的那一段，容量只是它熬空窗的上限
-        val waterFrames = output.highWaterFrames.takeIf { it > 0 } ?: return null
+        // 按环容量报：写侧填满整环，容量即是本层真正持有的那一段
+        val bufferFrames = output.bufferFrames
         return OutputLatencyReading(
-            trackBufferFrames = waterFrames,
-            trackBufferMs = waterFrames * MILLIS_PER_SECOND / sampleRate,
+            trackBufferFrames = bufferFrames,
+            trackBufferMs = bufferFrames * MILLIS_PER_SECOND / sampleRate,
             afterTrackMs = null,
             // 读播放线程快照，界面不该碰句柄
-            trackResidentMs = ringResidentFrames(writtenFrames, cachedSentFrames, waterFrames) *
+            trackResidentMs = ringResidentFrames(writtenFrames, cachedSentFrames, bufferFrames) *
                 MILLIS_PER_SECOND / sampleRate,
         )
     }
@@ -601,9 +578,6 @@ internal class UsbExclusiveAudioSink(
                 /* cause= */ null,
             )
         output = created
-        highWaterFrames = created.highWaterFrames
-        // 新流要先证明自己扛得住，才允许水位下探
-        lastWaterTuneMs = clock.elapsedRealtime()
         snapshot = null
         // 新流的第一个块直接从当前目标增益起步，不从旧流的值爬过来
         appliedGain = targetGain()
@@ -616,7 +590,7 @@ internal class UsbExclusiveAudioSink(
     }
 
     private fun openOutput(active: UsbExclusiveDac, selected: UsbAudioOutputFormat): UsbIsoOutput? =
-        UsbIsoOutput.create(active.fileDescriptor, selected, sampleRate, highWaterFrames)
+        UsbIsoOutput.create(active.fileDescriptor, selected, sampleRate)
 
     /** 重设备用设置再建一次；就绪都做不成就不再建 */
     private fun rebuildOutput(active: UsbExclusiveDac, selected: UsbAudioOutputFormat): UsbIsoOutput? =
@@ -668,8 +642,8 @@ internal class UsbExclusiveAudioSink(
         val from = appliedGain
         appliedGain = target
         // 源排布已是设备排布（整型同宽）且全程满幅：原样直送，既不做归一化往返，也不占转换缓冲。
-        // 这一条同时让「源格式直出」在整型同宽时真的逐位无损，而不只是走一遍浮点再回来。
-        // 直出要求直接缓冲（原生侧按地址取数），堆缓冲仍走转换
+        // 这一条让整型同宽时逐位无损，而不只是走一遍浮点再回来。
+        // 直送要求直接缓冲（原生侧按地址取数），堆缓冲仍走转换
         if (from >= 1f && target >= 1f && subslotBytes == bytesPerSample && source.isDirect &&
             isDeviceOrderedInteger(format.pcmEncoding)
         ) {
@@ -712,10 +686,10 @@ internal class UsbExclusiveAudioSink(
     }
 
     private fun bufferMillis(output: UsbIsoOutput): Long =
-        PcmConversion.sampleCountToDurationUs(output.highWaterFrames.toLong(), output.sampleRate) / 1000
+        PcmConversion.sampleCountToDurationUs(output.bufferFrames.toLong(), output.sampleRate) / 1000
 
     /**
-     * 按秒读欠载计数并上报，同时刷新进度快照、顺带调整水位。
+     * 按秒读欠载计数并上报，同时刷新进度快照。
      * 与平台路径走同一个 onUnderrun。
      */
     private fun reportUnderruns(output: UsbIsoOutput) {
@@ -725,38 +699,15 @@ internal class UsbExclusiveAudioSink(
         val stats = output.stats()
         cachedSentFrames = stats.framesSent
         cachedPlayedFrames = stats.framesPlayed
-        tuneWatermark(output, stats, nowMs)
 
         if (stats.underruns != lastReportedUnderruns) {
             lastReportedUnderruns = stats.underruns
             listener.onUnderrun(
-                /* bufferSize= */ output.highWaterFrames * outputFrameBytes,
+                /* bufferSize= */ output.bufferFrames * outputFrameBytes,
                 /* bufferSizeMs= */ bufferMillis(output),
                 /* elapsedSinceLastFeedMs= */ (nowMs - lastFedMs).coerceAtLeast(0),
             )
         }
-    }
-
-    /**
-     * 按欠载调整写侧水位。
-     *
-     * 欠载即抬回容量，并记下「这一档扛不住」；连续干净一个窗口才下探一档，且下探永远停在出过事的
-     * 那一档之上——故不会在某一档上来回震荡。水位只动「环填到哪里」，不动容量，不必拆流。
-     */
-    private fun tuneWatermark(output: UsbIsoOutput, stats: UsbIsoOutput.Stats, nowMs: Long) {
-        if (stats.underruns > lastReportedUnderruns) {
-            unsafeWaterFrames = maxOf(unsafeWaterFrames, output.highWaterFrames)
-            lastWaterTuneMs = nowMs
-            highWaterFrames = output.bufferFrames
-            output.setHighWater(highWaterFrames)
-            return
-        }
-        if (nowMs - lastWaterTuneMs < WATER_CLEAN_WINDOW_MS) return
-        lastWaterTuneMs = nowMs
-        val step = (output.sampleRate * WATER_STEP_MS / 1000).coerceAtLeast(1)
-        val floor = maxOf(unsafeWaterFrames + step, output.sampleRate * MIN_WATER_MS / 1000)
-        highWaterFrames = maxOf(floor, output.highWaterFrames - step).coerceAtMost(output.bufferFrames)
-        output.setHighWater(highWaterFrames)
     }
 
     /** 媒体时间锚点，换算时按速率外推 */
