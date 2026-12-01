@@ -99,16 +99,4 @@ class UpdateStore(context: Context, scope: CoroutineScope) {
             )
         }
     }
-
-    suspend fun ignore(version: String) {
-        appContext.updateDataStore.updateData { archive ->
-            archive.copy(
-                ignoredVersion = version,
-                pendingVersion = null,
-                pendingUrl = null,
-                pendingChangelog = "",
-                pendingSha256 = "",
-            )
-        }
-    }
 }

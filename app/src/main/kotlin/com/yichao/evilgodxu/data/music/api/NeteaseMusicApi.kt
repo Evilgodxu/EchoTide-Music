@@ -3,7 +3,6 @@ package com.yichao.evilgodxu.data.music.api
 import com.yichao.evilgodxu.data.music.model.LyricLine
 import com.yichao.evilgodxu.data.music.model.LyricWord
 import com.yichao.evilgodxu.data.music.model.NeteaseLyricData
-import com.yichao.evilgodxu.data.music.model.NeteaseSongMatch
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.log.CrashLogManager
 import java.net.URLEncoder
@@ -31,13 +30,6 @@ internal object NeteaseMusicApi : OnlineMusicSource {
         }
     }
 
-    suspend fun match(title: String, artist: String, durationMs: Long): NeteaseSongMatch? = withContext(Dispatchers.IO) {
-        val keyword = if (artist.isBlank() || artist == "未知艺术家" || artist == "<unknown>") title else "$title $artist"
-        val songs = searchMatch(keyword)
-        val best = songs.minByOrNull { score(it, title, artist, durationMs) } ?: return@withContext null
-        if (!best.coverUrl.isNullOrBlank()) best else detail(best)
-    }
-
     suspend fun lyric(songId: Long): NeteaseLyricData = withContext(Dispatchers.IO) {
         val body = JSONObject().apply {
             put("id", songId)
@@ -55,13 +47,6 @@ internal object NeteaseMusicApi : OnlineMusicSource {
             yrc = root.optJSONObject("yrc")?.optString("lyric").orEmpty(),
             tlyric = tlyric
         )
-    }
-
-    private fun detail(song: NeteaseSongMatch): NeteaseSongMatch {
-        val root = request("v3/song/detail", JSONObject().put("c", "[{\"id\":${song.id}}]"))
-        val item = root.optJSONArray("songs")?.optJSONObject(0) ?: return song
-        val album = item.optJSONObject("al") ?: item.optJSONObject("album")
-        return song.copy(coverUrl = album?.optString("picUrl")?.takeIf { it.isNotBlank() })
     }
 
     override suspend fun search(keyword: String, page: Int, pageSize: Int): List<NeteaseSongSearchResult> = withContext(Dispatchers.IO) {
@@ -147,20 +132,6 @@ internal object NeteaseMusicApi : OnlineMusicSource {
 
     data class SongUrlInfo(val url: String, val trial: Boolean)
 
-    // 多音质回退取播放 URL，优先完整非试听
-    suspend fun getSongUrlWithFallback(songId: Long): String? {
-        for (level in arrayOf("standard", "higher", "exhigh")) {
-            val info = getSongUrlInfo(songId, level) ?: continue
-            if (!info.trial && info.url.isNotBlank()) return info.url
-        }
-        // 全为试听时降级返回第一个试听 URL
-        for (level in arrayOf("standard", "higher", "exhigh")) {
-            val info = getSongUrlInfo(songId, level) ?: continue
-            if (info.url.isNotBlank()) return info.url
-        }
-        return null
-    }
-
     // null 表示该层级不可用（无版权/试听受限）
     suspend fun songUrl(songId: Long, quality: MusicQuality): String? {
         val level = when (quality) {
@@ -207,39 +178,6 @@ internal object NeteaseMusicApi : OnlineMusicSource {
             discNumber = item.optInt("disc", 0).takeIf { it > 0 },
             copyright = album?.optString("company")?.takeIf { it.isNotBlank() },
         )
-    }
-
-    private fun searchMatch(keyword: String): List<NeteaseSongMatch> {
-        val body = JSONObject().apply {
-            put("s", keyword)
-            put("type", 1)
-            put("limit", 10)
-            put("offset", 0)
-        }
-        val root = request("search/get", body)
-        val songs = root.optJSONObject("result")?.optJSONArray("songs") ?: JSONArray()
-        return List(songs.length()) { index ->
-            val song = songs.getJSONObject(index)
-            val artists = song.optJSONArray("artists") ?: song.optJSONArray("ar") ?: JSONArray()
-            val artist = List(artists.length()) { artists.getJSONObject(it).optString("name") }
-                .filter { it.isNotBlank() }
-                .joinToString(" / ")
-            val album = song.optJSONObject("album") ?: song.optJSONObject("al")
-            NeteaseSongMatch(
-                id = song.optLong("id"),
-                title = song.optString("name"),
-                artist = artist,
-                coverUrl = album?.optString("picUrl")?.takeIf { it.isNotBlank() }
-            )
-        }
-    }
-
-    private fun score(song: NeteaseSongMatch, title: String, artist: String, _durationMs: Long): Int {
-        val normalizedTitle = normalize(song.title)
-        val normalizedArtist = normalize(song.artist)
-        var score = if (normalizedTitle == normalize(title)) 0 else 100
-        if (artist.isNotBlank() && artist != "未知艺术家" && artist != "<unknown>" && normalizedArtist != normalize(artist)) score += 30
-        return score
     }
 
     private fun normalize(value: String): String = value.lowercase()

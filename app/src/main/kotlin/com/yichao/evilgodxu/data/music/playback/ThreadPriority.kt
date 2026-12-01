@@ -40,11 +40,6 @@ internal object ThreadPriority {
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    /** 把当前线程提到 [priority]，返回是否成功 */
-    fun raiseCurrentTo(priority: Int = AUDIO): Boolean = runCatching {
-        Process.setThreadPriority(Process.myTid(), priority)
-    }.isSuccess
-
     /**
      * 把 [tid] 提到 [priority]，不是当前线程也提。
      *

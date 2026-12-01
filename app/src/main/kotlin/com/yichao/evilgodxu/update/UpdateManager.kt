@@ -336,10 +336,6 @@ object UpdateManager {
         )
     }
 
-    suspend fun ignoreVersion(store: UpdateStore, version: String) {
-        store.ignore(version)
-    }
-
     // 逐段按整数比较，避免 1.10 < 1.9
     internal fun isNewerVersion(latest: String, current: String): Boolean {
         val l = latest.split(".").mapNotNull { it.toIntOrNull() }

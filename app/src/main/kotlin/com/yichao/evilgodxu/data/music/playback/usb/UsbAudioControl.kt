@@ -24,9 +24,6 @@ internal object UsbAudioRequests {
     /** UAC1 的类请求：读写各有独立的请求码 */
     const val SET_CUR = 0x01
     const val GET_CUR = 0x81
-    const val GET_MIN = 0x82
-    const val GET_MAX = 0x83
-    const val GET_RES = 0x84
 
     /** UAC2 读写共用码，方向看 bmRequestType */
     const val UAC2_CUR = 0x01
@@ -74,26 +71,6 @@ internal object UsbAudioRequests {
             ((bytes[offset + 2].toInt() and 0xFF) shl 16)
 }
 
-/** 特征单元声明的音量可调范围，单位 1/256 dB */
-internal data class UsbAudioVolumeRange(val min: Int, val max: Int, val step: Int) {
-    val usable: Boolean get() = max > min
-}
-
-/**
- * UAC2 特征单元 RANGE 应答解析。
- * 先 2 字节子区间数，每区间 6 字节（16 位值）。
- * 取第一个子区间；时钟实体区间为 12 字节。
- */
-internal fun usbAudioVolumeRange(reply: ByteArray, length: Int): UsbAudioVolumeRange? {
-    if (length < 8) return null
-    if (UsbAudioRequests.unsigned16(reply, 0) == 0) return null
-    return UsbAudioVolumeRange(
-        min = UsbAudioRequests.signed16(reply, 2),
-        max = UsbAudioRequests.signed16(reply, 4),
-        step = UsbAudioRequests.signed16(reply, 6),
-    )
-}
-
 /**
  * 采样率与音量控制，全走 controlTransfer
  */
@@ -104,13 +81,6 @@ internal class UsbAudioControl(
 
     private val uacVersion = device.uacVersion
     private val controlInterface = device.controlInterfaceNumber
-
-    /**
-     * 逐格式回溯时钟源，0 表示回溯不到。
-     * 选中引脚只能问设备，故由调用方给。
-     */
-    fun resolveClockSources(selectedPin: (selectorId: Int) -> Int): List<Int> =
-        device.outputs.map { format -> device.resolveClockSource(format.clockId, selectedPin) }
 
     /** 读时钟源当前选中引脚，拿不到返回 0，由回溯按第一路处理 */
     fun selectedClockPin(selectorId: Int): Int {
@@ -232,37 +202,6 @@ internal class UsbAudioControl(
         return 0
     }
 
-    /** 读音量范围，设备未暴露音量控制时返回 null */
-    fun volumeRange(featureUnit: UsbAudioFeatureUnit): UsbAudioVolumeRange? {
-        val channel = volumeChannel(featureUnit) ?: return null
-        if (uacVersion == 2) {
-            // UAC2 用 RANGE 一次取回，子区间为 16 位值
-            val reply = ByteArray(2 + 6 * MAX_VOLUME_SUB_RANGES)
-            val read = controlIn(
-                UsbAudioRequests.UAC2_RANGE,
-                UsbAudioRequests.featureUnitValue(UsbAudioRequests.CONTROL_VOLUME, channel),
-                UsbAudioRequests.featureUnitIndex(featureUnit.unitId, controlInterface),
-                reply,
-                reply.size,
-            )
-            if (!read) return null
-            return usbAudioVolumeRange(reply, reply.size)
-        }
-        val min = ByteArray(2)
-        val max = ByteArray(2)
-        val step = ByteArray(2)
-        val index = UsbAudioRequests.featureUnitIndex(featureUnit.unitId, controlInterface)
-        val value = UsbAudioRequests.featureUnitValue(UsbAudioRequests.CONTROL_VOLUME, channel)
-        if (!controlIn(UsbAudioRequests.GET_MIN, value, index, min, min.size)) return null
-        if (!controlIn(UsbAudioRequests.GET_MAX, value, index, max, max.size)) return null
-        controlIn(UsbAudioRequests.GET_RES, value, index, step, step.size)
-        return UsbAudioVolumeRange(
-            min = UsbAudioRequests.signed16(min, 0),
-            max = UsbAudioRequests.signed16(max, 0),
-            step = UsbAudioRequests.signed16(step, 0),
-        )
-    }
-
     /** 读当前音量值 1/256 dB，读不到返回 null */
     fun currentVolume(featureUnit: UsbAudioFeatureUnit): Int? {
         val channel = volumeChannel(featureUnit) ?: return null
@@ -356,7 +295,5 @@ internal class UsbAudioControl(
 
         /** RANGE 请求上限：2 字节子区间数 + 每子区间 12 字节（下限、上限、步长各 32 位） */
         const val MAX_RANGE_REPLY_BYTES = 2 + 12 * MAX_RANGE_ENTRIES
-
-        const val MAX_VOLUME_SUB_RANGES = 4
     }
 }

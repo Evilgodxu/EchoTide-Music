@@ -1,9 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.usb
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 控制请求打错时设备静默忽略，须逐位核对 */
@@ -84,40 +81,4 @@ class UsbAudioRequestsTest {
         assertEquals(-2560, UsbAudioRequests.signed16(UsbAudioRequests.volumeValue(-2560), 0))
         assertEquals(0, UsbAudioRequests.signed16(UsbAudioRequests.volumeValue(0), 0))
     }
-
-    // 音量范围应答
-
-    @Test
-    fun `音量范围取第一段子区间`() {
-        // 子区间数 1，最小/最大/步长
-        val reply = bytes(0x01, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x01)
-
-        val range = usbAudioVolumeRange(reply, reply.size)
-        assertEquals(-32768, range?.min)
-        assertEquals(0, range?.max)
-        assertEquals(256, range?.step)
-        assertTrue(range!!.usable)
-    }
-
-    // 上下限相等即不可调
-    @Test
-    fun `零宽音量范围不可用`() {
-        val reply = bytes(0x01, 0x00, 0x00, 0x80, 0x00, 0x80, 0x00, 0x00)
-
-        val range = usbAudioVolumeRange(reply, reply.size)
-        assertEquals(-32768, range?.min)
-        assertEquals(-32768, range?.max)
-        assertFalse(range!!.usable)
-    }
-
-    @Test
-    fun `音量范围拒绝空或过短的应答`() {
-        val empty = bytes(0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
-        assertNull("没有子区间时应判为读不到", usbAudioVolumeRange(empty, empty.size))
-
-        val short = bytes(0x01, 0x00, 0x00, 0x80)
-        assertNull("应答不足一个子区间时应判为读不到", usbAudioVolumeRange(short, short.size))
-    }
 }
-
-private fun bytes(vararg values: Int): ByteArray = ByteArray(values.size) { values[it].toByte() }

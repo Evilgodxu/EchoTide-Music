@@ -1,13 +1,5 @@
 package com.yichao.evilgodxu.data.music.model
 
-// 在线匹配候选，元数据补全时使用
-internal data class NeteaseSongMatch(
-    val id: Long,
-    val title: String,
-    val artist: String,
-    val coverUrl: String?
-)
-
 // 在线曲目 ID 偏移，避免与本地 ID 碰撞
 private const val ONLINE_TRACK_ID_OFFSET = 1_000_000L
 
