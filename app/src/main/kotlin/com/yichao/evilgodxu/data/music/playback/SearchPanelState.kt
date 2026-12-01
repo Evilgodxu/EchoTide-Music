@@ -12,7 +12,6 @@ import kotlinx.coroutines.Job
 /** 首页搜索与在线匹配的界面状态，含协程句柄 */
 internal class SearchPanelState {
 
-    var isSearchMode by mutableStateOf(false)
     var searchQuery by mutableStateOf("")
     var searchSource by mutableStateOf(MusicSearchSource.NETEASE)
     var searchResults by mutableStateOf<List<NeteaseSongSearchResult>>(emptyList())
@@ -32,6 +31,8 @@ internal class SearchPanelState {
     var showSearchResults by mutableStateOf(false)
     var pendingSearchResults by mutableStateOf<List<NeteaseSongSearchResult>>(emptyList())
     var closeSearchResultsOnReady by mutableStateOf(false)
+    // 起播成功后回到播放页的一次性请求，首页消费后复位
+    var returnToPlayerRequested by mutableStateOf(false)
     // 音质选择对话框状态，非空即显示
     var qualityPickTrack by mutableStateOf<NeteaseSongSearchResult?>(null)
     // 音质尝试中，阻止重复点击
@@ -72,13 +73,14 @@ internal class SearchPanelState {
         showSearchResults = false
     }
 
-    // 播放就绪：按需收起结果并关闭音质框
+    // 播放就绪：按需收起结果、请求回播放页并关闭音质框
     fun onPlaybackReady() {
         if (closeSearchResultsOnReady) {
             closeSearchResultsOnReady = false
-            isSearchMode = false
             clearSearchResults()
             pendingSearchResults = emptyList()
+            // 就绪未必伴随 isPlaying 变化，回页须由这次请求驱动
+            returnToPlayerRequested = true
         }
         if (pendingQualityPlayTrackId != null) {
             pendingQualityPlayTrackId = null
@@ -102,5 +104,6 @@ internal class SearchPanelState {
     fun onPlaybackAborted() {
         closeSearchResultsOnReady = false
         pendingSearchResults = emptyList()
+        returnToPlayerRequested = false
     }
 }

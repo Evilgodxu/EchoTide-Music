@@ -127,7 +127,7 @@ class MusicPlaybackState(
     // 搜索态转发 SearchPanelState
     internal val searchPanel = SearchPanelState()
 
-    var isSearchMode by searchPanel::isSearchMode
+    var returnToPlayerRequested by searchPanel::returnToPlayerRequested
     var searchQuery by searchPanel::searchQuery
     var searchSource by searchPanel::searchSource
     var searchResults by searchPanel::searchResults

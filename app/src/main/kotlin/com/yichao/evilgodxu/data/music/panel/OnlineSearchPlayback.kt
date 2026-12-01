@@ -198,9 +198,10 @@ internal suspend fun tryPlayLocalMatch(
     playbackState.beginTrackSwitch(TrackSwitchKind.Select)
     playbackState.currentIndex = idx
     playbackState.currentTrack = playbackState.playlist[idx]
-    playbackState.isSearchMode = false
     playbackState.searchPanel.clearSearchResults()
     playTrackAt(context, playbackState, idx)
+    // 本地文件直接起播，不等就绪回调
+    playbackState.returnToPlayerRequested = true
     return true
 }
 

@@ -150,7 +150,7 @@ private fun HomeBackHandlers(panelState: HomePanelState, enabled: Boolean) {
     }
 }
 
-// 离开搜索页清空结果与错误；播放成功才回播放器
+// 离开搜索页清空结果与错误；起播成功才回播放器
 @Composable
 private fun SearchPageSyncEffects(panelState: HomePanelState) {
     val playbackState = LocalPlaybackState.current
@@ -161,9 +161,10 @@ private fun SearchPageSyncEffects(panelState: HomePanelState) {
             playbackState.setErrorMsg(null)
         }
     }
-    LaunchedEffect(playbackState.isPlaying) {
-        if (playbackState.isPlaying && panelState.currentPage == HomePage.SEARCH) {
-            panelState.closePanels()
-        }
+    // 由起播请求驱动而非 isPlaying：已在播放时切歌不产生状态变化，回页会丢失
+    LaunchedEffect(playbackState.returnToPlayerRequested) {
+        if (!playbackState.returnToPlayerRequested) return@LaunchedEffect
+        playbackState.returnToPlayerRequested = false
+        if (panelState.currentPage == HomePage.SEARCH) panelState.closePanels()
     }
 }

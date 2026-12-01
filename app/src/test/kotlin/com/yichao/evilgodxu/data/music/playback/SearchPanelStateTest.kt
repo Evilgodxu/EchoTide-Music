@@ -1,0 +1,66 @@
+package com.yichao.evilgodxu.data.music.playback
+
+import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 搜索结果起播后的收尾：清结果、关音质框、请求回播放页 */
+class SearchPanelStateTest {
+
+    private fun song(id: Long) = NeteaseSongSearchResult(
+        id = id,
+        title = "曲目$id",
+        artist = "歌手",
+        coverUrl = null,
+    )
+
+    @Test
+    fun `在线起播就绪后清空搜索结果并请求回播放页`() {
+        val state = SearchPanelState()
+        state.searchQuery = "晴天"
+        state.searchResults = listOf(song(1L))
+        state.showSearchResults = true
+        state.closeSearchResultsOnReady = true
+        state.pendingQualityPlayTrackId = 1L
+        state.qualityPickTrack = song(1L)
+        state.qualityBusy = true
+
+        state.onPlaybackReady()
+
+        assertTrue(state.returnToPlayerRequested)
+        assertTrue(state.searchResults.isEmpty())
+        assertFalse(state.showSearchResults)
+        assertEquals("", state.searchQuery)
+        assertNull(state.qualityPickTrack)
+        assertFalse(state.qualityBusy)
+    }
+
+    @Test
+    fun `非在线起播的就绪不请求回播放页`() {
+        val state = SearchPanelState()
+        state.searchQuery = "晴天"
+        state.showSearchResults = true
+
+        state.onPlaybackReady()
+
+        assertFalse(state.returnToPlayerRequested)
+        assertTrue(state.showSearchResults)
+    }
+
+    @Test
+    fun `播放中断撤销待生效的回页请求`() {
+        val state = SearchPanelState()
+        state.closeSearchResultsOnReady = true
+        state.pendingSearchResults = listOf(song(2L))
+        state.returnToPlayerRequested = true
+
+        state.onPlaybackAborted()
+
+        assertFalse(state.returnToPlayerRequested)
+        assertFalse(state.closeSearchResultsOnReady)
+        assertTrue(state.pendingSearchResults.isEmpty())
+    }
+}

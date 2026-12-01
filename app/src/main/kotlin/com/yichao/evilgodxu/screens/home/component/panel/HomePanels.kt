@@ -13,6 +13,8 @@ import com.yichao.evilgodxu.navigation.LocalScreenActive
 import com.yichao.evilgodxu.screens.home.component.playlist.PlaylistPanel
 import com.yichao.evilgodxu.screens.home.component.search.OnlineSearchPanel
 import com.yichao.evilgodxu.theme.AppMotion
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 // 并列页面，拖动吸附由 Pager 结算
 @Composable
@@ -35,15 +37,22 @@ internal fun HomePanels(
     val pageRequest = panelState.pageRequest
     LaunchedEffect(pagerState, pageRequest) {
         val target = pageRequest ?: return@LaunchedEffect
-        pagerState.animateScrollToPage(
-            page = target.ordinal,
-            animationSpec = tween(AppMotion.Standard),
-        )
-        // 动画被接手时停在中间页，直接落位保证页面与意图一致
-        if (pagerState.currentPage != target.ordinal) {
-            pagerState.scrollToPage(target.ordinal)
+        try {
+            pagerState.animateScrollToPage(
+                page = target.ordinal,
+                animationSpec = tween(AppMotion.Standard),
+            )
+        } finally {
+            // 被打断也要落位并复位意图，否则意图残留会让翻页一直处于关闭状态
+            withContext(NonCancellable) {
+                if (panelState.pageRequest == target) {
+                    if (pagerState.currentPage != target.ordinal) {
+                        pagerState.scrollToPage(target.ordinal)
+                    }
+                    panelState.onPageRequestDone(target)
+                }
+            }
         }
-        panelState.onPageRequestDone(target)
     }
     HorizontalPager(
         state = pagerState,
