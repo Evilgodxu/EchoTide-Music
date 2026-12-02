@@ -27,8 +27,8 @@ internal const val COVER_PREFETCH_RADIUS = 500
 // 并发 4，过高会在 MediaProvider 排队
 internal const val COVER_PREFETCH_CONCURRENCY = 4
 
-// 空转轮询 500ms，兜住封面重写后的重扫
-private const val COVER_PREFETCH_IDLE_POLL_MS = 500L
+// 空转轮询 3s，兜住封面重写后的重扫；窗口没变时整窗重扫一遍只是徒增命中计数
+private const val COVER_PREFETCH_IDLE_POLL_MS = 3000L
 
 /**
  * 列表封面邻域预取：前后各 500 项提前解码，取图由近及远。

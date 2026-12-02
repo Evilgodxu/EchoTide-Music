@@ -18,8 +18,9 @@ internal object SystemThumbnailCache {
     /** 取已解码略缩图，未命中返回 null */
     fun get(audioUri: String, sizePx: Int): Bitmap? = cache.get(Key(audioUri, sizePx))
 
-    /** 回填解码结果 */
+    /** 回填解码结果；512 档每首一张 1MB 且没有读方，驻留它只会把字节预算吃满 */
     fun put(audioUri: String, sizePx: Int, bitmap: Bitmap) {
+        if (sizePx >= MusicCoverLoader.SYSTEM_THUMBNAIL_MAX_SIZE_PX) return
         cache.put(Key(audioUri, sizePx), bitmap)
     }
 
