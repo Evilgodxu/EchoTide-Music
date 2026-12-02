@@ -113,6 +113,7 @@ fun SettingsScreen(
         onWordByWordRenderingChange = viewModel::setWordByWordRendering,
         onSwipeToChangeTrackChange = viewModel::setSwipeToChangeTrack,
         onBackgroundFlowChange = viewModel::setBackgroundFlow,
+        onFlowMonitorChange = viewModel::setFlowMonitor,
         onUsbExclusiveOutputChange = viewModel::setUsbExclusiveOutput,
         onVolumeGainChange = viewModel::setVolumeGain,
         onVersionClick = { updateViewModel.checkForUpdate(force = true) },

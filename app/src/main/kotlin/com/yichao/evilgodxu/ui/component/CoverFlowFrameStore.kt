@@ -37,6 +37,9 @@ internal object CoverFlowFrameStore {
 
     private val resident = object : LruCache<Key, ImageBitmap>(RESIDENT_CAPACITY) {}
 
+    // 代现算专用缓冲，collectLatest 逐一收尾，不与显示端共用
+    private val renderer = CoverFlowFrameRenderer()
+
     // 显示尺寸由显示端上报，两处按同尺寸渲染
     @Volatile
     private var viewport = IntSize.Zero
@@ -82,7 +85,7 @@ internal object CoverFlowFrameStore {
             ?: return
         // 相位取零点，与显示端接管后同相位
         val frame = withContext(Dispatchers.Default) {
-            renderCoverFlowFrame(cover, size, colors.representative, timeMs = 0L)
+            renderer.render(cover, size, colors.representative, timeMs = 0L)
         }
         resident.put(Key(track.audioUri, coverRevision), frame)
     }

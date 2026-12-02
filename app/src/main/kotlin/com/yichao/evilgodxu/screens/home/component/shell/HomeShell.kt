@@ -14,7 +14,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import com.yichao.evilgodxu.navigation.LocalScreenActive
-import com.yichao.evilgodxu.screens.home.component.panel.HomePage
 import com.yichao.evilgodxu.screens.home.component.panel.HomePanelState
 import com.yichao.evilgodxu.ui.component.CoverFlowFrameStore
 import com.yichao.evilgodxu.ui.component.SongImmersiveBackground
@@ -33,14 +32,11 @@ internal fun HomeShell(
         val playbackState = panelState.playbackState
         // 首页在场即代算背景帧，补后台时组合停摆，重复调用无副作用
         LaunchedEffect(Unit) { CoverFlowFrameStore.start(playbackState) }
-        // 歌单页与搜索页铺不透明底色，背景帧只在播放页或翻页途中可见
-        // 不可见时停摆，避免被底色盖住仍逐帧推相位
-        val pagerState = panelState.pagerState
-        val backgroundVisible = !backgroundSuppressed && (pagerState.isScrollInProgress ||
-            panelState.currentPage == HomePage.PLAYER)
+        // 搜索页与歌单页的内容透出背景，三页都推进相位
+        // 只有整层自绘背景把本层完全盖住时才停摆
         val ownerActive = LocalScreenActive.current
         CompositionLocalProvider(
-            LocalScreenActive provides (ownerActive && backgroundVisible),
+            LocalScreenActive provides (ownerActive && !backgroundSuppressed),
         ) {
             SongImmersiveBackground(
                 track = playbackState.currentTrack,

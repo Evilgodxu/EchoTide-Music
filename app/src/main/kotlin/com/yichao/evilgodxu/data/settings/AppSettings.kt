@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -29,6 +30,8 @@ object SettingsKeys {
     val LANGUAGE = stringPreferencesKey("language")
     // 上次选中的搜索平台
     val SEARCH_SOURCE = stringPreferencesKey("search_source")
+    // 背景流动链路的屏上监控浮动层
+    val FLOW_MONITOR = booleanPreferencesKey("flow_monitor_enabled")
 }
 
 enum class ThemeMode(val value: String) {
@@ -54,4 +57,6 @@ enum class AppLanguage(val languageTag: String?) {
 
 data class SettingsState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    // 默认关闭，开启后屏幕上层显示背景流动监控
+    val flowMonitor: Boolean = false,
 )

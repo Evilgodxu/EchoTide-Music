@@ -22,6 +22,8 @@ data class SettingsUiState(
     val language: AppLanguage = AppLanguage.SYSTEM,
     // 播放设置整组入状态
     val playback: PlaybackSettings = PlaybackSettings(),
+    // 背景流动链路的屏上监控
+    val flowMonitor: Boolean = false,
     // 等待用户从悬浮窗授权页返回
     val overlayPermissionPending: Boolean = false,
     val version: String = "",

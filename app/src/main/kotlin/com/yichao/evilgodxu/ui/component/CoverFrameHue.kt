@@ -1,6 +1,5 @@
 package com.yichao.evilgodxu.ui.component
 
-import android.graphics.Bitmap
 import androidx.core.graphics.ColorUtils
 import com.yichao.evilgodxu.data.music.metadata.shortestHueDelta
 
@@ -29,13 +28,9 @@ internal fun anchorFrameHue(
 
 /**
  * 模糊前逐像素锚定色相，保留明暗结构
+ * 直接改传入的像素数组；无像素被夹时返回 false，调用方据此免去回写
  */
-internal fun anchorFrameHues(bitmap: Bitmap, anchorHue: Float) {
-    val width = bitmap.width
-    val height = bitmap.height
-    if (width <= 0 || height <= 0) return
-    val pixels = IntArray(width * height)
-    bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+internal fun anchorFrameHues(pixels: IntArray, anchorHue: Float): Boolean {
     val hsl = FloatArray(3)
     var anchored = false
     for (index in pixels.indices) {
@@ -51,7 +46,5 @@ internal fun anchorFrameHues(bitmap: Bitmap, anchorHue: Float) {
         pixels[index] = (alpha shl 24) or (ColorUtils.HSLToColor(hsl) and 0x00FFFFFF)
         anchored = true
     }
-    // 无像素被夹时不回写
-    if (!anchored) return
-    bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+    return anchored
 }

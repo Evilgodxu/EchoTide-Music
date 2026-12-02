@@ -32,6 +32,9 @@ internal class AudioSignalPathState(
     // 格式所属音源 URI；换源时 ID 不变，须一并判定
     var audioSignalPathSourceUri by mutableStateOf<String?>(null)
 
+    /** 平台实际使用的解码器名；解码器跨曲复用时不会重报，起播前清空 */
+    var audioDecoderName by mutableStateOf<String?>(null)
+
     /** 独占路径是否在承接写出 */
     var usbExclusiveRoute by mutableStateOf(false)
 
@@ -113,6 +116,7 @@ internal class AudioSignalPathState(
     fun recordSourceBitDepthBeforePlayback(track: MusicTrack) {
         val context = context() ?: return
         if (isSourceCurrent(track)) return
+        audioDecoderName = null
         // 已预读过就沿用，不再读同一容器头
         val container = knownSourceFormats[track.id] ?: run {
             val read = TrackAudioInfoReader.readContainerFormat(context, track) ?: return

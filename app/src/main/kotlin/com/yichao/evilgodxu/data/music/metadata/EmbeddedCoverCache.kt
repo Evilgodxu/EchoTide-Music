@@ -83,4 +83,7 @@ internal object EmbeddedCoverCache {
     fun clear() {
         cache.evictAll()
     }
+
+    /** 驻留张数与占用字节，供监控面板显示 */
+    fun stats(): CoverCacheStats = CoverCacheStats(count = cache.snapshot().size, bytes = cache.size())
 }

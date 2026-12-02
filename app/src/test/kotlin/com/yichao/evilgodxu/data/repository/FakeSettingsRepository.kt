@@ -25,7 +25,11 @@ class FakeSettingsRepository(
     override val playbackSettings: Flow<PlaybackSettings> = playbackState
 
     override suspend fun saveThemeMode(mode: ThemeMode) {
-        settingsState.value = SettingsState(themeMode = mode)
+        settingsState.value = settingsState.value.copy(themeMode = mode)
+    }
+
+    override suspend fun saveFlowMonitor(enabled: Boolean) {
+        settingsState.value = settingsState.value.copy(flowMonitor = enabled)
     }
 
     override suspend fun getAppLanguage(): AppLanguage = languageState.value

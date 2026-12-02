@@ -25,7 +25,7 @@ class SettingsViewModel(
     init {
         viewModelScope.launch {
             settingsRepository.settings.collect { settings ->
-                _uiState.update { it.copy(themeMode = settings.themeMode) }
+                _uiState.update { it.copy(themeMode = settings.themeMode, flowMonitor = settings.flowMonitor) }
             }
         }
         viewModelScope.launch {
@@ -116,6 +116,14 @@ class SettingsViewModel(
     // 层级只记去向
     fun openPage(page: SettingsPage) {
         _uiState.update { it.copy(page = page) }
+    }
+
+    // 只落盘，浮动层由应用根容器按 AppUiState 显示
+    fun setFlowMonitor(enabled: Boolean) {
+        _uiState.update { it.copy(flowMonitor = enabled) }
+        viewModelScope.launch {
+            settingsRepository.saveFlowMonitor(enabled)
+        }
     }
 
     fun backToRoot() {

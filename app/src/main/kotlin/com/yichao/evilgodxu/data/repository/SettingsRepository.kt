@@ -31,6 +31,8 @@ interface SettingsRepository {
 
     suspend fun saveThemeMode(mode: ThemeMode)
 
+    suspend fun saveFlowMonitor(enabled: Boolean)
+
     suspend fun getAppLanguage(): AppLanguage
 
     suspend fun setAppLanguage(language: AppLanguage)
@@ -48,6 +50,7 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
     override val settings: Flow<SettingsState> = context.settingsDataStore.data.map { preferences ->
         SettingsState(
             themeMode = ThemeMode.fromValue(preferences[SettingsKeys.THEME_MODE] ?: ThemeMode.SYSTEM.value),
+            flowMonitor = preferences[SettingsKeys.FLOW_MONITOR] ?: false,
         )
     }.distinctUntilChanged()
 
@@ -64,6 +67,12 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
     override suspend fun saveThemeMode(mode: ThemeMode) {
         context.settingsDataStore.edit { preferences ->
             preferences[SettingsKeys.THEME_MODE] = mode.value
+        }
+    }
+
+    override suspend fun saveFlowMonitor(enabled: Boolean) {
+        context.settingsDataStore.edit { preferences ->
+            preferences[SettingsKeys.FLOW_MONITOR] = enabled
         }
     }
 

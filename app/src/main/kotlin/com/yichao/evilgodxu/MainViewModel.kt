@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-// 应用级状态持有者：只聚合主题与语言，不写回
+// 应用级状态持有者：聚合主题、语言与监控开关，不写回
 class MainViewModel(
     private val settingsRepository: SettingsRepository,
     appVersion: String,
@@ -24,7 +24,7 @@ class MainViewModel(
     init {
         viewModelScope.launch {
             settingsRepository.settings.collect { settings ->
-                _uiState.update { it.copy(themeMode = settings.themeMode) }
+                _uiState.update { it.copy(themeMode = settings.themeMode, flowMonitor = settings.flowMonitor) }
             }
         }
         viewModelScope.launch {
@@ -35,11 +35,13 @@ class MainViewModel(
     }
 }
 
-// 应用级 UI 状态：主题、语言与版本
+// 应用级 UI 状态：主题、语言、版本与监控开关
 data class AppUiState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val language: AppLanguage = AppLanguage.SYSTEM,
     val version: String = "",
+    // 屏幕上层是否显示背景流动监控
+    val flowMonitor: Boolean = false,
 )
 
 // 应用级状态下发通道；默认值供预览与单测
