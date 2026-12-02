@@ -6,6 +6,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.os.Build
+import android.os.Debug
 import android.os.SystemClock
 import androidx.compose.ui.graphics.toArgb
 import androidx.media3.common.Player
@@ -36,6 +37,7 @@ internal data class MonitorSample(
     val transport: TransportState,
     val audio: AudioChainSample,
     val cache: CacheSample,
+    val memory: AppMemorySample,
 )
 
 /** 播放器传输状态：缓冲与结束优先，暂停与播放由起播意图判定 */
@@ -116,6 +118,32 @@ internal fun sampleAppCache(context: Context): AppCacheSample = AppCacheSample(
     totalBytes = CacheInventory.sizeOf(context.cacheDir),
 )
 
+/**
+ * 应用运行内存：PSS 含位图等本地内存，比堆更能反映真实占用
+ * 读 /proc 自述数据，与缓存统计同频在 IO 线程采样
+ */
+internal data class AppMemorySample(
+    /** 进程实际驻留的物理内存 */
+    val pssBytes: Long,
+    val heapUsedBytes: Long,
+    val heapMaxBytes: Long,
+) {
+    companion object {
+        val Unknown = AppMemorySample(pssBytes = -1, heapUsedBytes = -1, heapMaxBytes = -1)
+    }
+}
+
+internal fun sampleAppMemory(): AppMemorySample {
+    val info = Debug.MemoryInfo()
+    Debug.getMemoryInfo(info)
+    val runtime = Runtime.getRuntime()
+    return AppMemorySample(
+        pssBytes = info.totalPss.toLong() * 1024L,
+        heapUsedBytes = runtime.totalMemory() - runtime.freeMemory(),
+        heapMaxBytes = runtime.maxMemory(),
+    )
+}
+
 /** 缓存占用：内存按档分列，落盘按产出细分 */
 internal data class CacheSample(
     val systemThumbnail: CoverMemorySample,
@@ -134,6 +162,7 @@ internal fun captureMonitorSample(
     refreshRate: Float,
     transport: TransportState,
     appCache: AppCacheSample,
+    memory: AppMemorySample,
 ): MonitorSample {
     val metrics = context.resources.displayMetrics
     val path = AudioChainLedger.path
@@ -195,6 +224,7 @@ internal fun captureMonitorSample(
             appCache = appCache,
             ledger = CoverLoadLedger.snapshot(),
         ),
+        memory = memory,
     )
 }
 
@@ -257,8 +287,12 @@ private fun MonitorSample.toLogText(): String {
                 "other=${byteTextOrDash(cache.appCache.otherBytes)}",
         )
         appendLine(
+            "app_memory_pss=${byteTextOrDash(memory.pssBytes)} " +
+                "heap=${byteTextOrDash(memory.heapUsedBytes)}/${byteTextOrDash(memory.heapMaxBytes)}",
+        )
+        appendLine(
             "decode_total=${cache.ledger.decodes} avg_ms=${decimal(cache.ledger.millisPerDecode)} " +
-                "hit_total=${cache.ledger.cacheHits}",
+                "hit_rate=${percentText(cache.ledger.hitRate)} hit_total=${cache.ledger.cacheHits}",
         )
     }
 }
@@ -441,6 +475,9 @@ private fun toneText(render: FlowMetrics?): String =
 
 // 与面板同一位数，避免两处读数不一致
 internal fun decimal(value: Float): String = String.format(Locale.US, "%.1f", value)
+
+// 比例统一折成百分比，保留一位小数
+internal fun percentText(ratio: Float): String = String.format(Locale.US, "%.1f%%", ratio * 100f)
 
 internal fun byteText(bytes: Long): String = when {
     bytes >= 1024L * 1024L -> String.format(Locale.US, "%.1fMB", bytes / 1024f / 1024f)

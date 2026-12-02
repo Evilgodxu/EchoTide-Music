@@ -38,5 +38,12 @@ internal object CoverLoadLedger {
         /** 平均每张耗时（毫秒），无解码时为 0 */
         val millisPerDecode: Float
             get() = if (decodes <= 0) 0f else decodeNanos / 1e6f / decodes
+
+        /** 内存命中率：命中占全部查询（命中与解码之和）的比例，无查询时为 0 */
+        val hitRate: Float
+            get() {
+                val total = cacheHits + decodes
+                return if (total <= 0) 0f else cacheHits.toFloat() / total
+            }
     }
 }

@@ -50,8 +50,8 @@ import kotlinx.coroutines.withContext
 // 信息密集，字号取紧凑档并等宽对齐
 private val FLOW_MONITOR_TEXT_SIZE = 10.sp
 
-// 磁盘占用要遍历目录，每 10 个采样周期补采一次
-private const val DISK_SAMPLE_TICKS = 10
+// 目录遍历与进程内存读取都有成本，每 10 个采样周期补采一次
+private const val SLOW_SAMPLE_TICKS = 10
 
 // 面板分页：渲染、播放链路、输出设备、封面预取各占一页，右上角切换
 private enum class MonitorPage(@StringRes val label: Int) {
@@ -77,16 +77,28 @@ internal fun FlowMonitorOverlay(modifier: Modifier = Modifier) {
     var sample by remember { mutableStateOf<MonitorSample?>(null) }
     var page by remember { mutableStateOf(MonitorPage.Render) }
     var appCache by remember { mutableStateOf(AppCacheSample.Unknown) }
+    var memory by remember { mutableStateOf(AppMemorySample.Unknown) }
     LaunchedEffect(context, playback, refreshRate) {
         var tick = 0
         while (true) {
-            if (tick++ % DISK_SAMPLE_TICKS == 0) {
-                appCache = withContext(Dispatchers.IO) { sampleAppCache(context) }
+            if (tick++ % SLOW_SAMPLE_TICKS == 0) {
+                withContext(Dispatchers.IO) {
+                    appCache = sampleAppCache(context)
+                    memory = sampleAppMemory()
+                }
             }
             // 控制器只认自己的线程：先把传输状态在主线程取好，再交后台拼装
             val transport = transportOf(playback)
             val captured = withContext(Dispatchers.Default) {
-                captureMonitorSample(context, FlowMonitor.metrics.value, playback, refreshRate, transport, appCache)
+                captureMonitorSample(
+                    context = context,
+                    render = FlowMonitor.metrics.value,
+                    playback = playback,
+                    refreshRate = refreshRate,
+                    transport = transport,
+                    appCache = appCache,
+                    memory = memory,
+                )
             }
             sample = captured
             withContext(Dispatchers.IO) { writeMonitorLog(context, captured) }
@@ -125,7 +137,7 @@ internal fun FlowMonitorOverlay(modifier: Modifier = Modifier) {
             MonitorPage.Render -> RenderRows(sample)
             MonitorPage.Chain -> ChainRows(sample)
             MonitorPage.Output -> OutputRows(sample)
-            MonitorPage.Cache -> CacheRows(sample?.cache)
+            MonitorPage.Cache -> CacheRows(sample)
         }
     }
 }
@@ -280,10 +292,21 @@ private fun OutputRows(sample: MonitorSample?) {
     )
 }
 
-// 缓存页：内存三项带容量上限，应用自身缓存按产出细分
+// 缓存页：内存三项带容量上限，应用内存与自身缓存各占一行
 @Composable
-private fun CacheRows(cache: CacheSample?) {
+private fun CacheRows(sample: MonitorSample?) {
+    val cache = sample?.cache
+    val memory = sample?.memory
     val none = stringResource(R.string.flow_monitor_none)
+    MonitorLine(
+        stringResource(
+            R.string.flow_monitor_memory,
+            memory?.pssBytes?.takeIf { it >= 0 }?.let(::byteText) ?: none,
+            memory?.takeIf { it.heapUsedBytes >= 0 && it.heapMaxBytes >= 0 }
+                ?.let { byteText(it.heapUsedBytes) + "/" + byteText(it.heapMaxBytes) }
+                ?: none,
+        ),
+    )
     MonitorLine(
         stringResource(
             R.string.flow_monitor_cache_thumb,
@@ -335,7 +358,7 @@ private fun CacheRows(cache: CacheSample?) {
             R.string.flow_monitor_decode_total,
             cache?.ledger?.decodes?.toString() ?: none,
             cache?.ledger?.let { decimal(it.millisPerDecode) } ?: none,
-            cache?.ledger?.cacheHits?.toString() ?: none,
+            cache?.ledger?.let { percentText(it.hitRate) } ?: none,
         ),
     )
 }

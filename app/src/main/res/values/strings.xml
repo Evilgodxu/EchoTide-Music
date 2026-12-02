@@ -524,7 +524,8 @@
     <string name="flow_monitor_cache_image">\u0020\u0020封面落盘 %1$s</string>
     <string name="flow_monitor_cache_temp">\u0020\u0020中转 %1$s</string>
     <string name="flow_monitor_cache_other">\u0020\u0020其它 %1$s</string>
-    <string name="flow_monitor_decode_total">解码累计 %1$s 张 · %2$s ms/张 · 命中 %3$s</string>
+    <string name="flow_monitor_memory">运行内存 %1$s · 堆 %2$s</string>
+    <string name="flow_monitor_decode_total">解码累计 %1$s 张 · %2$s ms/张 · 命中率 %3$s</string>
     <string name="flow_monitor_on">开</string>
     <string name="flow_monitor_off">关</string>
     <string name="flow_monitor_active">活跃</string>

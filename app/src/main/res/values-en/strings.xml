@@ -533,7 +533,8 @@
     <string name="flow_monitor_cache_image">\u0020\u0020covers %1$s</string>
     <string name="flow_monitor_cache_temp">\u0020\u0020temp %1$s</string>
     <string name="flow_monitor_cache_other">\u0020\u0020other %1$s</string>
-    <string name="flow_monitor_decode_total">decodes %1$s · %2$s ms each · hit %3$s</string>
+    <string name="flow_monitor_memory">app memory %1$s · heap %2$s</string>
+    <string name="flow_monitor_decode_total">decodes %1$s · %2$s ms each · hit rate %3$s</string>
     <string name="flow_monitor_on">on</string>
     <string name="flow_monitor_off">off</string>
     <string name="flow_monitor_active">active</string>
