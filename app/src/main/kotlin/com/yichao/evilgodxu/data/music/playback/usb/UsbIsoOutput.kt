@@ -68,9 +68,21 @@ internal class UsbIsoOutput private constructor(
     val sampleRate: Int,
     val channels: Int,
     val subslotBytes: Int,
-    /** 环形缓冲容量帧数，建流后不再变；写侧一律填满，容量即水位 */
+    /**
+     * 环形缓冲容量帧数，建流后不再变。
+     * 写侧一律填满，故环内水位以它为上限。
+     */
     val bufferFrames: Int,
 ) : Closeable {
+
+    /**
+     * 本层总共能积压的未播帧数：环容量 + 在飞段。
+     *
+     * 在飞段（已进内核的 URB）不在环上，环满时存量会超过环容量；两者之差正是在飞时长。
+     * 容量按本值报，存量才不会显得比容量还大。
+     */
+    val capacityFrames: Int
+        get() = bufferFrames + sampleRate * IN_FLIGHT_TARGET_MS / 1000
 
     /** 关停在播放线程，其他线程可能正读容量 */
     @Volatile

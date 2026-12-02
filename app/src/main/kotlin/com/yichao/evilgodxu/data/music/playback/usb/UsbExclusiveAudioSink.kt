@@ -18,8 +18,8 @@ import com.yichao.evilgodxu.data.music.playback.PcmConversion
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-// 统计轮询间隔 1s，不必每块缓冲都问原生层
-private const val STATS_INTERVAL_MS = 1000L
+// 统计轮询间隔：水位要密于监控的 500ms 采样，否则读数看着不动；欠载计数同一拍读
+private const val STATS_INTERVAL_MS = 250L
 
 /** 进度快照的复用间隔：比渲染侧的 10ms 唤醒更短，界面上看不到滞后 */
 private const val SNAPSHOT_INTERVAL_MS = 5L
@@ -122,6 +122,9 @@ internal class UsbExclusiveAudioSink(
     /** 上次接纳写入时刻，欠载回调需给出间隔 */
     private var lastFedMs = 0L
 
+    /** 位置是否已开始推进并报过，每段流只报一次 */
+    private var positionAdvancingReported = false
+
     /** 媒体时间锚点，查询时按速率外推 */
     private val checkpoints = ArrayDeque<PositionCheckpoint>()
 
@@ -181,6 +184,7 @@ internal class UsbExclusiveAudioSink(
         inputFormat = format
         handledEndOfStream = false
         drained = false
+        positionAdvancingReported = false
         // 新数据即将写入，曲末静音到此为止，环回到正常取数
         silentHold = false
         checkpointPending = true
@@ -197,6 +201,8 @@ internal class UsbExclusiveAudioSink(
             outputFrameBytes = selected.frameBytes
             outputChannelMask = channelMask
             recordPath(format, selected)
+            // 复用不重建，原生暂停态须在此显式落一次：曲末静音留下的暂停没有别的出口会清掉
+            output?.setPaused(paused)
             return
         }
 
@@ -297,7 +303,12 @@ internal class UsbExclusiveAudioSink(
         val output = ensureOutput()
         // 余量优先：上一块没送进去的那一段先送完，再换算新数据
         val converted = pendingOutput ?: convert(buffer, format)
-        val accepted = output.write(converted, converted.remaining() / outputFrameBytes)
+        // 环按帧接纳：不足一帧的尾巴写不进去，留下会让余量永远清不掉（0 帧即原地返回），直接丢掉
+        val frames = converted.remaining() / outputFrameBytes
+        if (frames * outputFrameBytes != converted.remaining()) {
+            converted.position(converted.position() + frames * outputFrameBytes)
+        }
+        val accepted = output.write(converted, frames)
         if (accepted < 0) {
             // 流已终止，交可恢复错误退回平台
             releaseOutput()
@@ -357,6 +368,7 @@ internal class UsbExclusiveAudioSink(
         snapshot = null
         handledEndOfStream = false
         drained = false
+        positionAdvancingReported = false
         checkpointPending = true
         checkpoints.clear()
     }
@@ -462,11 +474,11 @@ internal class UsbExclusiveAudioSink(
             PcmConversion.mediaDurationForPlayoutDuration(playoutDeltaUs, checkpoint.speed)
     }
 
-    // 休眠上界取设备侧缓冲时长，与平台路径同口径
+    // 休眠上界取设备侧可积压的总时长（环 + 在飞段），与平台路径同口径
     override fun getAudioTrackBufferSizeUs(): Long {
         val output = output ?: return C.TIME_UNSET
         if (output.sampleRate <= 0) return C.TIME_UNSET
-        return PcmConversion.sampleCountToDurationUs(output.bufferFrames.toLong(), output.sampleRate)
+        return PcmConversion.sampleCountToDurationUs(output.capacityFrames.toLong(), output.sampleRate)
     }
 
     /**
@@ -651,8 +663,9 @@ internal class UsbExclusiveAudioSink(
         return PcmConversion.sampleCountToDurationUs(frames, sampleRate)
     }
 
-    private fun bufferMillis(output: UsbIsoOutput): Long =
-        PcmConversion.sampleCountToDurationUs(output.bufferFrames.toLong(), output.sampleRate) / 1000
+    /** 可积压的总时长：存量与容量按同一口径统计，满灌时两者相等 */
+    private fun capacityMillis(output: UsbIsoOutput): Long =
+        PcmConversion.sampleCountToDurationUs(output.capacityFrames.toLong(), output.sampleRate) / 1000
 
     /**
      * 按秒读欠载计数并上报，同时刷新进度快照。
@@ -664,23 +677,32 @@ internal class UsbExclusiveAudioSink(
         lastStatsMs = nowMs
         val stats = output.stats()
 
-        // 水位每拍刷新一次：原生读数不宜按块取，一拍一次足够看出欠载前是否见底
+        // 首次推进后报一次：渲染侧据此才肯按容量折半延长睡眠，否则一直按默认节拍唤醒，
+        // 每次都要在 write 里耗掉预算，getAudioTrackBufferSizeUs 也就白报
+        if (!positionAdvancingReported && stats.framesPlayed > 0) {
+            positionAdvancingReported = true
+            listener.onPositionAdvancing(nowMs)
+        }
+
+        // 水位每拍刷新一次：原生读数不宜按块取，一拍一次足够看出欠载前是否见底。
+        // 存量取「装入环 − 已送出」：framesSent 只到「从环搬进 URB」，与 framesPlayed 之差是在飞段，
+        // 被在飞时长顶成常数，看不出环里积压了多少
         AudioChainLedger.recordBuffer(
             bufferedMs = PcmConversion.sampleCountToDurationUs(
-                (stats.framesSent - stats.framesPlayed).coerceAtLeast(0),
+                (writtenFrames - stats.framesPlayed).coerceAtLeast(0),
                 output.sampleRate,
             ) / 1000,
-            capacityMs = bufferMillis(output),
+            capacityMs = capacityMillis(output),
             feedAgoMs = (nowMs - lastFedMs).coerceAtLeast(0),
         )
 
         if (stats.underruns != lastReportedUnderruns) {
-            val bufferSizeMs = bufferMillis(output)
+            val bufferSizeMs = capacityMillis(output)
             val sinceLastFeedMs = (nowMs - lastFedMs).coerceAtLeast(0)
             AudioChainLedger.recordUnderrun(stats.underruns - lastReportedUnderruns, bufferSizeMs, sinceLastFeedMs)
             lastReportedUnderruns = stats.underruns
             listener.onUnderrun(
-                /* bufferSize= */ output.bufferFrames * outputFrameBytes,
+                /* bufferSize= */ output.capacityFrames * outputFrameBytes,
                 /* bufferSizeMs= */ bufferSizeMs,
                 /* elapsedSinceLastFeedMs= */ sinceLastFeedMs,
             )
