@@ -8,16 +8,18 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 // 非索引曲目封面内存缓存，不落盘；键含尺寸
 internal object EmbeddedCoverCache {
 
     // 驻留上限按位图真实内存计
-    private const val MAX_BYTES = 12 * 1024 * 1024
+    const val CAPACITY_BYTES = 12 * 1024 * 1024
 
     // 「无封面」记录按固定小值计入预算
     private const val NO_COVER_COST_BYTES = 1024
@@ -29,7 +31,7 @@ internal object EmbeddedCoverCache {
 
     private data class Key(val trackId: Long, val sizePx: Int)
 
-    private val cache = object : LruCache<Key, Entry>(MAX_BYTES) {
+    private val cache = object : LruCache<Key, Entry>(CAPACITY_BYTES) {
         override fun sizeOf(key: Key, value: Entry): Int = when (value) {
             is Entry.Cover -> value.bitmap.allocationByteCount
             Entry.NoCover -> NO_COVER_COST_BYTES
@@ -64,7 +66,6 @@ internal object EmbeddedCoverCache {
         return try {
             val result = pending.await()
             lock.withLock {
-                inflight.remove(key)
                 cache.put(
                     key,
                     // 仅「确实无图」记否定结论；读取失败不入缓存
@@ -74,8 +75,13 @@ internal object EmbeddedCoverCache {
             (result as? EmbeddedCoverReader.Result.Found)?.bitmap
         } catch (e: CancellationException) {
             // 发起方取消时撤掉在飞读取
-            if (owner) lock.withLock { inflight.remove(key)?.cancel() }
+            if (owner) pending.cancel()
             throw e
+        } finally {
+            // 读取失败与取消都要撤掉在飞记录，否则该键会一直命中失败的作业
+            if (owner) withContext(NonCancellable) {
+                lock.withLock { if (inflight[key] === pending) inflight.remove(key) }
+            }
         }
     }
 
@@ -84,6 +90,10 @@ internal object EmbeddedCoverCache {
         cache.evictAll()
     }
 
-    /** 驻留张数与占用字节，供监控面板显示 */
-    fun stats(): CoverCacheStats = CoverCacheStats(count = cache.snapshot().size, bytes = cache.size())
+    /** 驻留封面张数与占用字节，供监控面板显示 */
+    fun stats(): CoverCacheStats {
+        val snapshot = cache.snapshot()
+        // 同一首按多档尺寸各存一份，张数按曲目去重
+        return CoverCacheStats(count = snapshot.keys.map { it.trackId }.toSet().size, bytes = cache.size())
+    }
 }

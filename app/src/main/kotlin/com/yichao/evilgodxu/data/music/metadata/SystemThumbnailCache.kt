@@ -8,7 +8,10 @@ internal object SystemThumbnailCache {
 
     private data class Key(val audioUri: String, val sizePx: Int)
 
-    private val cache = object : LruCache<Key, Bitmap>(coverThumbnailCacheBytes(Runtime.getRuntime().maxMemory())) {
+    /** 驻留字节上限，由堆预算算出 */
+    val capacityBytes: Int = coverThumbnailCacheBytes(Runtime.getRuntime().maxMemory())
+
+    private val cache = object : LruCache<Key, Bitmap>(capacityBytes) {
         override fun sizeOf(key: Key, value: Bitmap): Int = value.allocationByteCount
     }
 
@@ -33,8 +36,12 @@ internal object SystemThumbnailCache {
         cache.evictAll()
     }
 
-    /** 驻留张数与占用字节，供监控面板显示 */
-    fun stats(): CoverCacheStats = CoverCacheStats(count = cache.snapshot().size, bytes = cache.size())
+    /** 驻留封面张数与占用字节，供监控面板显示 */
+    fun stats(): CoverCacheStats {
+        val snapshot = cache.snapshot()
+        // 同一首按多档尺寸各存一份，张数按曲目去重
+        return CoverCacheStats(count = snapshot.keys.map { it.audioUri }.toSet().size, bytes = cache.size())
+    }
 }
 
 // 堆预算先扣 300MB 瞬时峰值，余量才归封面缓存

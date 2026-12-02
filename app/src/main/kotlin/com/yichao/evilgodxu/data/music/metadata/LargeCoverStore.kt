@@ -33,11 +33,11 @@ internal object LargeCoverStore {
     private const val WEBP_QUALITY = 90
 
     // 驻留上一曲、当前曲、下一曲
-    private const val RESIDENT_CAPACITY = 3
+    const val CAPACITY = 3
 
     private const val TAG = "LargeCoverStore"
 
-    private val resident = object : LruCache<String, Bitmap>(RESIDENT_CAPACITY) {}
+    private val resident = object : LruCache<String, Bitmap>(CAPACITY) {}
 
     // 同曲目并发只解一次，不同曲目不排队
     private val lock = Mutex()
@@ -51,6 +51,12 @@ internal object LargeCoverStore {
 
     /** 缓存落点，供台账统计与回收 */
     fun location(context: Context): File = File(context.cacheDir, DIR_NAME)
+
+    /** 驻留张数与占用字节，供监控面板显示 */
+    fun stats(): CoverCacheStats {
+        val snapshot = resident.snapshot()
+        return CoverCacheStats(count = snapshot.size, bytes = snapshot.values.sumOf { it.allocationByteCount })
+    }
 
     /** 同步取已驻留封面，未驻留为 null */
     fun peek(audioUri: String): Bitmap? = resident.get(audioUri)

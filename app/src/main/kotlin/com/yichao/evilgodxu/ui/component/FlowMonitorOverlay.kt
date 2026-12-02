@@ -3,16 +3,20 @@ package com.yichao.evilgodxu.ui.component
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -21,10 +25,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -34,12 +42,16 @@ import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.theme.AppSpacing
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 // 信息密集，字号取紧凑档并等宽对齐
 private val FLOW_MONITOR_TEXT_SIZE = 10.sp
+
+// 磁盘占用要遍历目录，每 10 个采样周期补采一次
+private const val DISK_SAMPLE_TICKS = 10
 
 // 面板分页：渲染、播放链路、输出设备、封面预取各占一页，右上角切换
 private enum class MonitorPage(@StringRes val label: Int) {
@@ -50,8 +62,9 @@ private enum class MonitorPage(@StringRes val label: Int) {
 }
 
 /**
- * 全链路监控面板：渲染、播放链路、输出设备与封面预取分页展示
- * 只读、不拦截手势；挂在应用根容器最上层，才不会被封面等大块内容盖住
+ * 全链路监控面板：渲染、播放链路、输出设备与缓存占用分页展示
+ * 只接管竖向拖动以便避开顶部按钮，点击仍照常下传
+ * 挂在应用根容器最上层，才不会被封面等大块内容盖住
  * 开启期间每 500ms 覆盖写一份日志，供 adb 拉取比对
  */
 @Composable
@@ -63,23 +76,41 @@ internal fun FlowMonitorOverlay(modifier: Modifier = Modifier) {
     val refreshRate = remember(view) { view.display?.mode?.refreshRate ?: 0f }
     var sample by remember { mutableStateOf<MonitorSample?>(null) }
     var page by remember { mutableStateOf(MonitorPage.Render) }
+    var appCache by remember { mutableStateOf(AppCacheSample.Unknown) }
     LaunchedEffect(context, playback, refreshRate) {
+        var tick = 0
         while (true) {
+            if (tick++ % DISK_SAMPLE_TICKS == 0) {
+                appCache = withContext(Dispatchers.IO) { sampleAppCache(context) }
+            }
             // 控制器只认自己的线程：先把传输状态在主线程取好，再交后台拼装
             val transport = transportOf(playback)
             val captured = withContext(Dispatchers.Default) {
-                captureMonitorSample(context, FlowMonitor.metrics.value, playback, refreshRate, transport)
+                captureMonitorSample(context, FlowMonitor.metrics.value, playback, refreshRate, transport, appCache)
             }
             sample = captured
             withContext(Dispatchers.IO) { writeMonitorLog(context, captured) }
             delay(FLOW_MONITOR_INTERVAL_MS)
         }
     }
+    // 拖动只往下让，且不越出屏底
+    var panelHeightPx by remember { mutableIntStateOf(0) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    val containerHeightPx = LocalWindowInfo.current.containerSize.height
+    val maxOffsetY = (containerHeightPx - panelHeightPx).coerceAtLeast(0).toFloat()
     Column(
         modifier = modifier
             .widthIn(max = 480.dp)
+            .offset { IntOffset(0, dragOffsetY.roundToInt()) }
+            .onSizeChanged { panelHeightPx = it.height }
             .clip(AppShape.Control)
             .background(Color.Black.copy(alpha = AppAlpha.FloatingSurface))
+            .pointerInput(maxOffsetY) {
+                detectVerticalDragGestures { change, dragAmount ->
+                    change.consume()
+                    dragOffsetY = (dragOffsetY + dragAmount).coerceIn(0f, maxOffsetY)
+                }
+            }
             .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
         Row(
@@ -94,7 +125,7 @@ internal fun FlowMonitorOverlay(modifier: Modifier = Modifier) {
             MonitorPage.Render -> RenderRows(sample)
             MonitorPage.Chain -> ChainRows(sample)
             MonitorPage.Output -> OutputRows(sample)
-            MonitorPage.Cache -> CacheRows(sample?.cover)
+            MonitorPage.Cache -> CacheRows(sample?.cache)
         }
     }
 }
@@ -155,21 +186,25 @@ private fun RenderRows(sample: MonitorSample?) {
     )
 }
 
-// 链路页回答「这一段声音经过了什么」：解码端、写出端、环内水位与欠载
+// 链路页回答「这一段声音经过了什么」：解码器、源文件、解码流、输出流各占一行
 @Composable
 private fun ChainRows(sample: MonitorSample?) {
     val audio = sample?.audio
     val none = stringResource(R.string.flow_monitor_none)
     MonitorLine(
-        stringResource(R.string.flow_monitor_source, audio?.sourceFormat ?: none),
+        stringResource(R.string.flow_monitor_decoder, audio?.decoder?.ifEmpty { none } ?: none),
+    )
+    MonitorLine(
+        stringResource(R.string.flow_monitor_source_file, audio?.sourceFormat ?: none),
     )
     MonitorLine(
         stringResource(
-            R.string.flow_monitor_decode,
-            audio?.decoder?.ifEmpty { none } ?: none,
+            R.string.flow_monitor_decoded_stream,
             audio?.let { "${rateText(it.decodedRate)}/${it.decodedChannels}ch/${it.decodedEncoding}" } ?: none,
-            audio?.writtenEncoding ?: none,
         ),
+    )
+    MonitorLine(
+        stringResource(R.string.flow_monitor_output_stream, audio?.writtenEncoding ?: none),
     )
     MonitorLine(
         stringResource(
@@ -240,32 +275,77 @@ private fun OutputRows(sample: MonitorSample?) {
     )
 }
 
+// 缓存页：内存三项带容量上限，应用自身缓存按产出细分
 @Composable
-private fun CacheRows(cover: CoverSample?) {
+private fun CacheRows(cache: CacheSample?) {
     val none = stringResource(R.string.flow_monitor_none)
     MonitorLine(
         stringResource(
-            R.string.flow_monitor_cover_cache,
-            cover?.cache?.count?.toString() ?: none,
-            cover?.cache?.let { byteText(it.bytes.toLong()) } ?: none,
+            R.string.flow_monitor_cache_thumb,
+            usageTextOf(cache?.systemThumbnail) ?: none,
+            countTextOf(cache?.systemThumbnail) ?: none,
         ),
     )
     MonitorLine(
         stringResource(
-            R.string.flow_monitor_cover_window,
-            cover?.window?.decodes?.toString() ?: none,
-            cover?.window?.let { decimal(it.millisPerDecode) } ?: none,
-            cover?.window?.cacheHits?.toString() ?: none,
+            R.string.flow_monitor_cache_embedded,
+            usageTextOf(cache?.embeddedThumbnail) ?: none,
+            countTextOf(cache?.embeddedThumbnail) ?: none,
         ),
     )
     MonitorLine(
         stringResource(
-            R.string.flow_monitor_cover_total,
-            cover?.lifetime?.decodes?.toString() ?: none,
-            cover?.lifetime?.let { decimal(it.millisPerDecode) } ?: none,
-            cover?.lifetime?.cacheHits?.toString() ?: none,
+            R.string.flow_monitor_cache_large,
+            usageTextOf(cache?.large) ?: none,
+            countTextOf(cache?.large) ?: none,
         ),
     )
+    val app = cache?.appCache
+    MonitorLine(
+        stringResource(
+            R.string.flow_monitor_cache_app,
+            app?.totalBytes?.takeIf { it >= 0 }?.let(::byteText) ?: none,
+        ),
+    )
+    MonitorLine(
+        stringResource(
+            R.string.flow_monitor_cache_image,
+            app?.imageBytes?.takeIf { it >= 0 }?.let(::byteText) ?: none,
+        ),
+    )
+    MonitorLine(
+        stringResource(
+            R.string.flow_monitor_cache_temp,
+            app?.tempBytes?.takeIf { it >= 0 }?.let(::byteText) ?: none,
+        ),
+    )
+    MonitorLine(
+        stringResource(
+            R.string.flow_monitor_cache_other,
+            app?.otherBytes?.takeIf { it >= 0 }?.let(::byteText) ?: none,
+        ),
+    )
+    MonitorLine(
+        stringResource(
+            R.string.flow_monitor_decode_total,
+            cache?.ledger?.decodes?.toString() ?: none,
+            cache?.ledger?.let { decimal(it.millisPerDecode) } ?: none,
+            cache?.ledger?.cacheHits?.toString() ?: none,
+        ),
+    )
+}
+
+// 按字节限制的显示「已用/上限」，只按条数限制的只显示已用
+private fun usageTextOf(sample: CoverMemorySample?): String? = when {
+    sample == null -> null
+    sample.maxBytes > 0 -> byteText(sample.stats.bytes.toLong()) + "/" + byteText(sample.maxBytes.toLong())
+    else -> byteText(sample.stats.bytes.toLong())
+}
+
+private fun countTextOf(sample: CoverMemorySample?): String? = when {
+    sample == null -> null
+    sample.maxCount > 0 -> "${sample.stats.count}/${sample.maxCount}"
+    else -> sample.stats.count.toString()
 }
 
 // 右上角分页：选中项提亮，未选中随整体透明度后退

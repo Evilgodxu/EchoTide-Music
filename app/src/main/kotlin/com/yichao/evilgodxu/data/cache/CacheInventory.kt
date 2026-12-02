@@ -32,6 +32,16 @@ internal object CacheInventory {
         }
     }
 
+    /** 单类登记产出的占用，不做兜底归类；遍历为阻塞 IO，须在 IO 线程调用 */
+    fun usageOf(context: Context, category: CacheCategory): CacheUsage? {
+        val entry = StorageRegistry.entries.firstOrNull { it.category == category } ?: return null
+        val (fileCount, sizeBytes) = measureAll(entry.resolve(context))
+        return CacheUsage(category, entry.scope, fileCount, sizeBytes)
+    }
+
+    /** 单个文件或目录的占用字节；遍历为阻塞 IO，须在 IO 线程调用 */
+    fun sizeOf(location: File): Long = measure(location).second
+
     /** 冷启动回收残留，返回释放字节数 */
     fun reclaimOnColdStart(context: Context): Long {
         var freedBytes = 0L

@@ -9,9 +9,12 @@ import android.os.Build
 import android.os.SystemClock
 import androidx.compose.ui.graphics.toArgb
 import androidx.media3.common.Player
+import com.yichao.evilgodxu.data.cache.CacheCategory
+import com.yichao.evilgodxu.data.cache.CacheInventory
 import com.yichao.evilgodxu.data.music.metadata.CoverCacheStats
 import com.yichao.evilgodxu.data.music.metadata.CoverLoadLedger
 import com.yichao.evilgodxu.data.music.metadata.EmbeddedCoverCache
+import com.yichao.evilgodxu.data.music.metadata.LargeCoverStore
 import com.yichao.evilgodxu.data.music.metadata.SystemThumbnailCache
 import com.yichao.evilgodxu.data.music.playback.AudioChainLedger
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
@@ -29,7 +32,7 @@ internal data class MonitorSample(
     val screen: String,
     val transport: TransportState,
     val audio: AudioChainSample,
-    val cover: CoverSample,
+    val cache: CacheSample,
 )
 
 /** 播放器传输状态：缓冲与结束优先，暂停与播放由起播意图判定 */
@@ -69,11 +72,50 @@ internal data class OutputDeviceSample(
 
 internal enum class OutputKind { Usb, Bluetooth, Speaker, Wired, Other }
 
-/** 封面预取：驻留规模、本窗口增量与全程均值 */
-internal data class CoverSample(
-    val cache: CoverCacheStats,
-    val window: CoverLoadLedger.Window,
-    val lifetime: CoverLoadLedger.Window,
+/** 单个内存封面缓存：当前占用与容量上限 */
+internal data class CoverMemorySample(
+    val stats: CoverCacheStats,
+    /** 字节上限，0 表示按条数限制 */
+    val maxBytes: Int = 0,
+    /** 条数上限，0 表示按字节限制 */
+    val maxCount: Int = 0,
+)
+
+/** 应用自身缓存占用（cacheDir）：总量与已归类的产出 */
+internal data class AppCacheSample(
+    /** 封面落盘 */
+    val imageBytes: Long,
+    /** 中转文件 */
+    val tempBytes: Long,
+    /** cacheDir 合计 */
+    val totalBytes: Long,
+) {
+    /** 未归类部分，用合计减已分类 */
+    val otherBytes: Long get() = (totalBytes - imageBytes - tempBytes).coerceAtLeast(0L)
+
+    companion object {
+        val Unknown = AppCacheSample(imageBytes = -1, tempBytes = -1, totalBytes = -1)
+    }
+}
+
+/**
+ * 统计应用自身缓存；只走 cacheDir 一处，不碰下载的音频
+ * 遍历目录为阻塞 IO，须在 IO 线程且低频调用
+ */
+internal fun sampleAppCache(context: Context): AppCacheSample = AppCacheSample(
+    imageBytes = CacheInventory.usageOf(context, CacheCategory.IMAGE)?.sizeBytes ?: 0L,
+    tempBytes = CacheInventory.usageOf(context, CacheCategory.TEMP_FILE)?.sizeBytes ?: 0L,
+    totalBytes = CacheInventory.sizeOf(context.cacheDir),
+)
+
+/** 缓存占用：内存按档分列，落盘按产出细分 */
+internal data class CacheSample(
+    val systemThumbnail: CoverMemorySample,
+    val embeddedThumbnail: CoverMemorySample,
+    val large: CoverMemorySample,
+    val appCache: AppCacheSample,
+    /** 封面解码累计 */
+    val ledger: CoverLoadLedger.Stats,
 )
 
 /** 取一次全链路采样：渲染取发布口，播放侧直接读各自账本 */
@@ -83,6 +125,7 @@ internal fun captureMonitorSample(
     playback: MusicPlaybackState,
     refreshRate: Float,
     transport: TransportState,
+    appCache: AppCacheSample,
 ): MonitorSample {
     val metrics = context.resources.displayMetrics
     val path = AudioChainLedger.path
@@ -122,10 +165,18 @@ internal fun captureMonitorSample(
             lastUnderrunFeedAgoMs = AudioChainLedger.lastUnderrunFeedAgoMs,
             device = probeOutputDevice(context, exclusive),
         ),
-        cover = CoverSample(
-            cache = CoverCacheStats.combine(SystemThumbnailCache.stats(), EmbeddedCoverCache.stats()),
-            window = CoverLoadLedger.drain(),
-            lifetime = CoverLoadLedger.lifetime(),
+        cache = CacheSample(
+            systemThumbnail = CoverMemorySample(
+                stats = SystemThumbnailCache.stats(),
+                maxBytes = SystemThumbnailCache.capacityBytes,
+            ),
+            embeddedThumbnail = CoverMemorySample(
+                stats = EmbeddedCoverCache.stats(),
+                maxBytes = EmbeddedCoverCache.CAPACITY_BYTES,
+            ),
+            large = CoverMemorySample(stats = LargeCoverStore.stats(), maxCount = LargeCoverStore.CAPACITY),
+            appCache = appCache,
+            ledger = CoverLoadLedger.snapshot(),
         ),
     )
 }
@@ -173,11 +224,19 @@ private fun MonitorSample.toLogText(): String {
                 "encodings=${audio.device.encodings.joinToString("/").ifEmpty { "-" }}",
         )
         appendLine(
-            "cover_cache=${cover.cache.count}/${byteText(cover.cache.bytes.toLong())} " +
-                "decode_window=${cover.window.decodes}/${FLOW_MONITOR_INTERVAL_MS}ms " +
-                "avg_ms_window=${decimal(cover.window.millisPerDecode)} " +
-                "decode_total=${cover.lifetime.decodes} avg_ms_total=${decimal(cover.lifetime.millisPerDecode)} " +
-                "hit_window=${cover.window.cacheHits} hit_total=${cover.lifetime.cacheHits}",
+            "cover_system=${byteText(cache.systemThumbnail.stats.bytes.toLong())}/${byteText(cache.systemThumbnail.maxBytes.toLong())} " +
+                "cover_embedded=${byteText(cache.embeddedThumbnail.stats.bytes.toLong())}/${byteText(cache.embeddedThumbnail.maxBytes.toLong())} " +
+                "cover_large=${byteText(cache.large.stats.bytes.toLong())}/${cache.large.maxCount}",
+        )
+        appendLine(
+            "app_cache=${byteTextOrDash(cache.appCache.totalBytes)} " +
+                "image=${byteTextOrDash(cache.appCache.imageBytes)} " +
+                "temp=${byteTextOrDash(cache.appCache.tempBytes)} " +
+                "other=${byteTextOrDash(cache.appCache.otherBytes)}",
+        )
+        appendLine(
+            "decode_total=${cache.ledger.decodes} avg_ms=${decimal(cache.ledger.millisPerDecode)} " +
+                "hit_total=${cache.ledger.cacheHits}",
         )
     }
 }
@@ -305,3 +364,6 @@ internal fun byteText(bytes: Long): String = when {
     bytes >= 1024L -> String.format(Locale.US, "%.0fKB", bytes / 1024f)
     else -> "${bytes}B"
 }
+
+// 磁盘统计是低频补采，尚未出结果时留空
+private fun byteTextOrDash(bytes: Long): String = if (bytes >= 0) byteText(bytes) else "-"
