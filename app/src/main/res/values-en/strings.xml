@@ -545,7 +545,7 @@
     <string name="flow_monitor_cover_skipped">skipped</string>
     <string name="flow_monitor_output_speaker">speaker</string>
     <string name="flow_monitor_output_bluetooth">bluetooth</string>
-    <string name="flow_monitor_output_usb">USB exclusive</string>
+    <string name="flow_monitor_output_usb">USB</string>
     <string name="flow_monitor_output_wired">wired</string>
     <string name="flow_monitor_output_other">other</string>
     <string name="flow_monitor_path_mixer">mixer</string>

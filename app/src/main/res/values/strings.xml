@@ -536,7 +536,7 @@
     <string name="flow_monitor_cover_skipped">已跳过</string>
     <string name="flow_monitor_output_speaker">扬声器</string>
     <string name="flow_monitor_output_bluetooth">蓝牙</string>
-    <string name="flow_monitor_output_usb">USB 独占</string>
+    <string name="flow_monitor_output_usb">USB</string>
     <string name="flow_monitor_output_wired">有线</string>
     <string name="flow_monitor_output_other">其它</string>
     <string name="flow_monitor_path_mixer">系统混音</string>
