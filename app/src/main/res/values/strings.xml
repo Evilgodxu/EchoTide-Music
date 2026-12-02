@@ -188,7 +188,7 @@
     <string name="settings_background_flow_title">背景流动</string>
     <string name="settings_background_flow_desc">开启后首页背景缓慢流动</string>
     <string name="settings_flow_monitor_title">性能监控</string>
-    <string name="settings_flow_monitor_desc">在屏幕上层叠加背景流动的实时链路数据</string>
+    <string name="settings_flow_monitor_desc">屏幕上层显示全链路指标</string>
     <string name="settings_usb_exclusive_title">USB 音频独占</string>
     <string name="settings_usb_exclusive_desc">独占音频输出，动态适应设备</string>
     <string name="settings_section_output">输出</string>
@@ -511,8 +511,12 @@
     <string name="flow_monitor_transport">传输 %1$s · 路径 %2$s</string>
     <string name="flow_monitor_device">设备 %1$s · Android %2$s · %3$s · %4$s</string>
     <string name="flow_monitor_output_device">输出 %1$s · %2$s</string>
-    <string name="flow_monitor_output_caps">声道 %1$s · 采样率 %2$s</string>
+    <string name="flow_monitor_output_channels">声道 %1$s</string>
+    <string name="flow_monitor_output_rates">采样率 %1$s</string>
     <string name="flow_monitor_output_encodings">编码 %1$s</string>
+    <string name="flow_monitor_output_source">能力 %1$s</string>
+    <string name="flow_monitor_source_descriptor">设备声明</string>
+    <string name="flow_monitor_source_platform">平台上报</string>
     <string name="flow_monitor_cache_thumb">系统缩略图 %1$s · %2$s 首</string>
     <string name="flow_monitor_cache_embedded">内嵌封面 %1$s · %2$s 首</string>
     <string name="flow_monitor_cache_large">封面大图 %1$s · %2$s 首</string>

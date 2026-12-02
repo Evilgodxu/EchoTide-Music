@@ -198,13 +198,10 @@ private fun ChainRows(sample: MonitorSample?) {
         stringResource(R.string.flow_monitor_source_file, audio?.sourceFormat ?: none),
     )
     MonitorLine(
-        stringResource(
-            R.string.flow_monitor_decoded_stream,
-            audio?.let { "${rateText(it.decodedRate)}/${it.decodedChannels}ch/${it.decodedEncoding}" } ?: none,
-        ),
+        stringResource(R.string.flow_monitor_decoded_stream, audio?.decodedStream?.ifEmpty { none } ?: none),
     )
     MonitorLine(
-        stringResource(R.string.flow_monitor_output_stream, audio?.writtenEncoding ?: none),
+        stringResource(R.string.flow_monitor_output_stream, audio?.writtenStream?.ifEmpty { none } ?: none),
     )
     MonitorLine(
         stringResource(
@@ -261,9 +258,17 @@ private fun OutputRows(sample: MonitorSample?) {
         ),
     )
     MonitorLine(
+        stringResource(R.string.flow_monitor_output_source, stringResource(sourceLabelOf(device?.source))),
+    )
+    MonitorLine(
         stringResource(
-            R.string.flow_monitor_output_caps,
-            device?.channels?.takeIf { it > 0 }?.toString() ?: none,
+            R.string.flow_monitor_output_channels,
+            device?.channels?.takeIf { it > 0 }?.let { "${it}ch" } ?: none,
+        ),
+    )
+    MonitorLine(
+        stringResource(
+            R.string.flow_monitor_output_rates,
             device?.sampleRates?.takeIf { it.isNotEmpty() }?.joinToString("/") { rateText(it) } ?: none,
         ),
     )
@@ -406,6 +411,12 @@ private fun outputLabelOf(kind: OutputKind?): Int = when (kind) {
     OutputKind.Wired -> R.string.flow_monitor_output_wired
     OutputKind.Speaker -> R.string.flow_monitor_output_speaker
     OutputKind.Other, null -> R.string.flow_monitor_output_other
+}
+
+// 能力口径：USB 有声明就按声明，其余按平台上报
+private fun sourceLabelOf(source: OutputCapabilitySource?): Int = when (source) {
+    OutputCapabilitySource.Descriptor -> R.string.flow_monitor_source_descriptor
+    OutputCapabilitySource.Platform, null -> R.string.flow_monitor_source_platform
 }
 
 // 传输状态取自采样，缺采样时不显示

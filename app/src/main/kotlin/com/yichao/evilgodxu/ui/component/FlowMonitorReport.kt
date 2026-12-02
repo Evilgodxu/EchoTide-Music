@@ -18,6 +18,9 @@ import com.yichao.evilgodxu.data.music.metadata.LargeCoverStore
 import com.yichao.evilgodxu.data.music.metadata.SystemThumbnailCache
 import com.yichao.evilgodxu.data.music.playback.AudioChainLedger
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
+import com.yichao.evilgodxu.data.music.playback.OutputEncoding
+import com.yichao.evilgodxu.data.music.playback.UsbExclusiveDeviceInfo
+import com.yichao.evilgodxu.data.music.playback.usb.UsbAudioCapabilities
 import java.util.Locale
 
 // 采样周期与结算窗口同频，面板与日志都是这一档
@@ -44,10 +47,10 @@ internal data class AudioChainSample(
     val sourceBitDepth: Int,
     val sourceRate: Int,
     val decoder: String,
-    val decodedRate: Int,
-    val decodedChannels: Int,
-    val decodedEncoding: String,
-    val writtenEncoding: String,
+    /** 解码流：编码/声道/位深/采样率 */
+    val decodedStream: String,
+    /** 输出流：编码/声道/位深/采样率 */
+    val writtenStream: String,
     val exclusive: Boolean,
     val outputRate: Int,
     // 源速率与输出速率不同即经过重采样；未知为 null
@@ -68,7 +71,12 @@ internal data class OutputDeviceSample(
     val channels: Int,
     val sampleRates: List<Int>,
     val encodings: List<String>,
+    /** 能力取自设备声明还是平台上报 */
+    val source: OutputCapabilitySource,
 )
+
+/** 能力口径：USB 描述符声明比平台动态混音端口更接近设备真实能力 */
+internal enum class OutputCapabilitySource { Descriptor, Platform }
 
 internal enum class OutputKind { Usb, Bluetooth, Speaker, Wired, Other }
 
@@ -146,14 +154,23 @@ internal fun captureMonitorSample(
         screen = "${metrics.widthPixels}×${metrics.heightPixels}",
         transport = transport,
         audio = AudioChainSample(
-            sourceFormat = formatText(format?.format, format?.bitDepth, format?.sampleRate, format?.bitrate),
+            sourceFormat = formatText(
+                format?.format,
+                format?.channels,
+                format?.bitDepth,
+                format?.sampleRate,
+                format?.bitrate,
+            ),
             sourceBitDepth = format?.bitDepth ?: 0,
             sourceRate = sourceRate,
             decoder = playback.audioDecoderName.orEmpty(),
-            decodedRate = path?.decodedRate ?: 0,
-            decodedChannels = path?.decodedChannels ?: 0,
-            decodedEncoding = encodingText(path?.decodedEncoding ?: 0),
-            writtenEncoding = encodingText(path?.writtenEncoding ?: 0),
+            decodedStream = path?.let {
+                streamText(it.decodedEncoding, it.decodedChannels, it.decodedRate)
+            }.orEmpty(),
+            writtenStream = path?.let {
+                // 写出速率与声道沿用解码端，两处只可能换编码
+                streamText(it.writtenEncoding, it.decodedChannels, it.decodedRate)
+            }.orEmpty(),
             exclusive = exclusive,
             outputRate = outputRate,
             resampled = if (sourceRate > 0 && outputRate > 0) sourceRate != outputRate else null,
@@ -212,14 +229,19 @@ private fun MonitorSample.toLogText(): String {
         )
         appendLine("frame=${render?.frameSize?.let { "${it.width}x${it.height}" } ?: "-"} viewport=${render?.viewport?.let { "${it.width}x${it.height}" } ?: "-"}")
         appendLine("transport=${transport.name.lowercase()} source=${audio.sourceFormat} bit_depth=${audio.sourceBitDepth}")
-        appendLine("decoder=${audio.decoder.ifEmpty { "-" }} decoded=${audio.decodedRate}Hz/${audio.decodedChannels}ch/${audio.decodedEncoding} written=${audio.writtenEncoding}")
+        appendLine("decoder=${audio.decoder.ifEmpty { "-" }} decoded=${audio.decodedStream.ifEmpty { "-" }} written=${audio.writtenStream.ifEmpty { "-" }}")
         appendLine(
             "path=${if (audio.exclusive) "exclusive" else "mixer"} source_rate=${rateText(audio.sourceRate)} " +
                 "out_rate=${rateText(audio.outputRate)} resampled=${audio.resampled?.toString() ?: "unknown"}",
         )
-        appendLine("buffer_ms=${audio.bufferedMs}/${audio.capacityMs} feed_ago_ms=${audio.feedAgoMs} underrun=${audio.underruns} last_underrun=${audio.lastUnderrunBufferMs}/${audio.lastUnderrunFeedAgoMs}")
         appendLine(
-            "output=${audio.device.kind.name.lowercase()} name=${audio.device.name.ifEmpty { "-" }} " +
+            "buffer_ms=${audio.bufferedMs}/${audio.capacityMs} " +
+                "feed_ago_ms=${audio.feedAgoMs} underrun=${audio.underruns} " +
+                "last_underrun=${audio.lastUnderrunBufferMs}/${audio.lastUnderrunFeedAgoMs}",
+        )
+        appendLine(
+            "output=${audio.device.kind.name.lowercase()} caps=${audio.device.source.name.lowercase()} " +
+                "name=${audio.device.name.ifEmpty { "-" }} " +
                 "channels=${audio.device.channels} rates=${audio.device.sampleRates.joinToString("/") { it.toString() }} " +
                 "encodings=${audio.device.encodings.joinToString("/").ifEmpty { "-" }}",
         )
@@ -281,22 +303,22 @@ private val WIRED_OUTPUT_TYPES = setOf(
     AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
 )
 
-// 系统策略选出的输出设备：独占期间设备已离开系统音频，只能给出类型
+// 系统策略选出的输出设备；USB 优先用描述符声明，平台只报动态混音端口
 private fun probeOutputDevice(context: Context, exclusive: Boolean): OutputDeviceSample {
     val audioManager = context.getSystemService(AudioManager::class.java)
     val devices = runCatching {
         audioManager?.getAudioDevicesForAttributes(PLAYBACK_ATTRIBUTES)
     }.getOrNull().orEmpty()
-    val device = devices.firstOrNull { it.isSink } ?: return OutputDeviceSample(
-        kind = if (exclusive) OutputKind.Usb else OutputKind.Other,
-        name = "",
-        channels = 0,
-        sampleRates = emptyList(),
-        encodings = emptyList(),
-    )
+    val device = devices.firstOrNull { it.isSink } ?: return exclusiveUsbDevice(exclusive)
+    val kind = kindOf(device.type)
+    val name = device.productName?.toString()?.takeIf { it.isNotBlank() }.orEmpty()
+    if (kind == OutputKind.Usb) {
+        // 独占期间读到的声明常驻，取不到才退回平台
+        UsbAudioCapabilities.remembered(name)?.let { return declaredDevice(kind, name, it) }
+    }
     return OutputDeviceSample(
-        kind = kindOf(device.type),
-        name = device.productName?.toString()?.takeIf { it.isNotBlank() }.orEmpty(),
+        kind = kind,
+        name = name,
         channels = device.channelCounts.firstOrNull() ?: 0,
         sampleRates = device.sampleRates.filter { it > 0 }.distinct().sorted(),
         encodings = runCatching { audioManager?.getSupportedMixerAttributes(device) }
@@ -305,7 +327,44 @@ private fun probeOutputDevice(context: Context, exclusive: Boolean): OutputDevic
             .map { encodingText(it.format.encoding) }
             .filter { it != UNKNOWN_ENCODING }
             .distinct(),
+        source = OutputCapabilitySource.Platform,
     )
+}
+
+// 独占期间设备已离开平台，能力与名称只能由接管方给出
+private fun exclusiveUsbDevice(exclusive: Boolean): OutputDeviceSample {
+    val declared = UsbAudioCapabilities.remembered(null)
+    if (declared != null) return declaredDevice(OutputKind.Usb, declared.name, declared)
+    return OutputDeviceSample(
+        kind = if (exclusive) OutputKind.Usb else OutputKind.Other,
+        name = "",
+        channels = 0,
+        sampleRates = emptyList(),
+        encodings = emptyList(),
+        source = OutputCapabilitySource.Platform,
+    )
+}
+
+// 描述符声明：位深折算成与平台同名的短标签，两处读数可直接对照
+private fun declaredDevice(
+    kind: OutputKind,
+    name: String,
+    declared: UsbExclusiveDeviceInfo,
+): OutputDeviceSample = OutputDeviceSample(
+    kind = kind,
+    name = declared.name.ifBlank { name },
+    channels = declared.channelCount ?: 0,
+    sampleRates = declared.supportedSampleRates,
+    encodings = declared.supportedEncodings.map(::outputEncodingText),
+    source = OutputCapabilitySource.Descriptor,
+)
+
+private fun outputEncodingText(encoding: OutputEncoding): String = when (encoding) {
+    OutputEncoding.PCM_8BIT -> "PCM_8"
+    OutputEncoding.PCM_16BIT -> "PCM_16"
+    OutputEncoding.PCM_24BIT -> "PCM_24"
+    OutputEncoding.PCM_32BIT -> "PCM_32"
+    OutputEncoding.PCM_FLOAT -> "FLOAT"
 }
 
 private fun kindOf(type: Int): OutputKind = when {
@@ -335,13 +394,37 @@ private fun encodingText(encoding: Int): String = when (encoding) {
     else -> UNKNOWN_ENCODING
 }
 
-private fun formatText(format: String?, bitDepth: Int?, sampleRate: Int?, bitrate: Int?): String =
-    listOfNotNull(
-        format?.uppercase(Locale.US)?.removePrefix("AUDIO/"),
-        bitDepth?.let { "${it}bit" },
-        sampleRate?.let(::rateText),
-        bitrate?.let { "${it}kbps" },
-    ).joinToString("/").ifEmpty { "-" }
+/** 流描述：编码/声道/位深/采样率四段固定，便于逐项比对 */
+private fun streamText(encoding: Int, channels: Int, rate: Int): String = listOf(
+    encodingText(encoding),
+    "${channels}ch",
+    "${encodingBitDepth(encoding)}bit",
+    rateText(rate),
+).joinToString("/")
+
+// 编码常量折算每样本位深，未知为 0
+private fun encodingBitDepth(encoding: Int): Int = when (encoding) {
+    AudioFormat.ENCODING_PCM_8BIT -> 8
+    AudioFormat.ENCODING_PCM_16BIT -> 16
+    AudioFormat.ENCODING_PCM_24BIT_PACKED -> 24
+    AudioFormat.ENCODING_PCM_32BIT, AudioFormat.ENCODING_PCM_FLOAT -> 32
+    else -> 0
+}
+
+// 源文件描述与解码流/输出流同序：编码/声道/位深/采样率/码率
+private fun formatText(
+    format: String?,
+    channels: Int?,
+    bitDepth: Int?,
+    sampleRate: Int?,
+    bitrate: Int?,
+): String = listOfNotNull(
+    format?.uppercase(Locale.US)?.removePrefix("AUDIO/"),
+    channels?.takeIf { it > 0 }?.let { "${it}ch" },
+    bitDepth?.takeIf { it > 0 }?.let { "${it}bit" },
+    sampleRate?.let(::rateText),
+    bitrate?.let { "${it}kbps" },
+).joinToString("/").ifEmpty { "-" }
 
 // 整千按整数显示，44.1k 这类保留一位
 internal fun rateText(rate: Int): String = when {
