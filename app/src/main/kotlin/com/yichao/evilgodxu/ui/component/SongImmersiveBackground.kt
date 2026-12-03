@@ -363,7 +363,7 @@ internal fun SongImmersiveBackground(
     ) {
         loopStarts[0]++
         val frameSize = flowFrameSize(viewportSize)
-        fun publishMetrics(window: FlowWindow?, cover: CoverReadiness, lastFrameUptimeMs: Long) {
+        fun publishMetrics(window: FlowWindow?, cover: CoverReadiness) {
             // 被盖住的层不上报，否则多层读数互踩，看起来就是停摆
             if (!FlowMonitor.isOwner(monitorToken)) return
             FlowMonitor.publish(
@@ -378,7 +378,6 @@ internal fun SongImmersiveBackground(
                     anchorHueDeg = base.tone?.anchorHueOrNull(),
                     blurRadius = blurRadiusOf(frameSize),
                     window = window,
-                    lastFrameUptimeMs = lastFrameUptimeMs,
                     loopStarts = loopStarts[0],
                 ),
             )
@@ -393,19 +392,22 @@ internal fun SongImmersiveBackground(
         if (track == null || CoverSkipRegistry.isSkipped(track)) {
             drawnFrame.value = null
             frameOwner = null
-            publishMetrics(null, CoverReadiness.Skipped, NO_FRAME_UPTIME)
+            FlowMonitor.markFrame(monitorToken, NO_FRAME_UPTIME)
+            publishMetrics(null, CoverReadiness.Skipped)
             return@LaunchedEffect
         }
         // 底色未落位先不算帧
         if (!baseApplied) {
-            publishMetrics(null, readiness, NO_FRAME_UPTIME)
+            FlowMonitor.markFrame(monitorToken, NO_FRAME_UPTIME)
+            publishMetrics(null, readiness)
             return@LaunchedEffect
         }
         // 封面取图中保留旧帧，避免换帧窗口露底色
         val cover = thumbnail?.asAndroidBitmap()
         // 尺寸未定或页被压住都不出帧：停摆期间不占工作线程
         if (cover == null || viewportSize.width <= 0 || viewportSize.height <= 0 || !screenActive) {
-            publishMetrics(null, readiness, NO_FRAME_UPTIME)
+            FlowMonitor.markFrame(monitorToken, NO_FRAME_UPTIME)
+            publishMetrics(null, readiness)
             return@LaunchedEffect
         }
         // 换曲先用代现算帧垫底，现算首帧落地即替换
@@ -430,14 +432,17 @@ internal fun SongImmersiveBackground(
                 phaseMillis = phase / 1_000_000L,
                 nowNanos = System.nanoTime(),
             )
+            // 帧时刻逐帧更新，帧龄才不会滞后一个结算窗
+            FlowMonitor.markFrame(monitorToken, finishedUptimeMs)
             // 满一个窗口才刷新面板，避免逐帧重组
-            if (window != null) publishMetrics(window, readiness, finishedUptimeMs)
+            if (window != null) publishMetrics(window, readiness)
         }
         // 静止：相位归零，只留首帧，不再占用帧时钟
         if (!flowEnabled) {
             phaseNanos = 0L
             renderPhase(0L)
-            publishMetrics(null, readiness, SystemClock.uptimeMillis())
+            FlowMonitor.markFrame(monitorToken, SystemClock.uptimeMillis())
+            publishMetrics(null, readiness)
             return@LaunchedEffect
         }
         var previousNanos = 0L

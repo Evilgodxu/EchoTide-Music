@@ -30,8 +30,10 @@ internal const val FLOW_MONITOR_INTERVAL_MS = 500L
 /** 面板与日志共用的一次采样 */
 internal data class MonitorSample(
     val render: FlowMetrics?,
-    // 最近一帧距今，负数表示从未出帧
-    val frameAgeMs: Long,
+    val lyrics: LyricRenderMetrics?,
+    // 两条渲染链路各有自己的帧龄口径：背景按时钟，歌词按最近一次绘制
+    val renderFrameAge: FrameAge,
+    val lyricFrameAge: FrameAge,
     val refreshRate: Float,
     val screen: String,
     val transport: TransportState,
@@ -154,10 +156,11 @@ internal data class CacheSample(
     val ledger: CoverLoadLedger.Stats,
 )
 
-/** 取一次全链路采样：渲染取发布口，播放侧直接读各自账本 */
+/** 取一次全链路采样：渲染与歌词取发布口，播放侧直接读各自账本 */
 internal fun captureMonitorSample(
     context: Context,
     render: FlowMetrics?,
+    lyrics: LyricRenderMetrics?,
     playback: MusicPlaybackState,
     refreshRate: Float,
     transport: TransportState,
@@ -171,14 +174,12 @@ internal fun captureMonitorSample(
     val sourceRate = format?.sampleRate?.takeIf { it > 0 } ?: path?.decodedRate ?: 0
     val platformRate = platformOutputRate(context)
     val outputRate = if (exclusive) sourceRate else platformRate
-    val lastFrameUptimeMs = render?.lastFrameUptimeMs ?: NO_FRAME_UPTIME
+    val nowUptimeMs = SystemClock.uptimeMillis()
     return MonitorSample(
         render = render,
-        frameAgeMs = if (lastFrameUptimeMs == NO_FRAME_UPTIME) {
-            -1L
-        } else {
-            SystemClock.uptimeMillis() - lastFrameUptimeMs
-        },
+        lyrics = lyrics,
+        renderFrameAge = frameAgeOf(render, FlowMonitor.lastFrameUptimeMs, nowUptimeMs),
+        lyricFrameAge = lyricFrameAgeOf(lyrics, LyricMonitor.lastFrameUptimeMs, nowUptimeMs),
         refreshRate = refreshRate,
         screen = "${metrics.widthPixels}×${metrics.heightPixels}",
         transport = transport,
@@ -241,6 +242,7 @@ internal fun writeMonitorLog(context: Context, sample: MonitorSample) {
 // 日志用 ASCII 键值，便于 grep 与贴到别处比对
 private fun MonitorSample.toLogText(): String {
     val window = render?.window
+    val lyricWindow = lyrics?.window
     val flow = if (render?.flowEnabled == true) "on" else "off"
     val page = if (render?.pageActive == true) "active" else "idle"
     return buildString {
@@ -253,7 +255,7 @@ private fun MonitorSample.toLogText(): String {
                 "pipeline=${pair(window?.pipelineMillis, window?.pipelineMillisMax)}",
         )
         appendLine(
-            "phase_ms=${window?.phaseMillis ?: -1} frame_age_ms=$frameAgeMs " +
+            "phase_ms=${window?.phaseMillis ?: -1} frame_age=${frameAgeText(renderFrameAge)} " +
                 "blur=${render?.blurRadius ?: -1} dim=${render?.dimScale?.let(::decimal) ?: "-"} " +
                 "anchor=${render?.anchorHueDeg?.let(::decimal) ?: "-"} tone=${toneText(render)}",
         )
@@ -294,7 +296,52 @@ private fun MonitorSample.toLogText(): String {
             "decode_total=${cache.ledger.decodes} avg_ms=${decimal(cache.ledger.millisPerDecode)} " +
                 "hit_rate=${percentText(cache.ledger.hitRate)} hit_total=${cache.ledger.cacheHits}",
         )
+        appendLine(
+            "lyric_fill=${lyricFillText(lyrics?.state?.fill)} " +
+                "line=${lyrics?.state?.activeIndex ?: -1}/${lyrics?.state?.lineCount ?: -1} " +
+                "advance=${lyricAdvanceText(lyrics?.state?.advance)} loops=${lyrics?.state?.loopStarts ?: -1}",
+        )
+        appendLine(
+            "lyric_fps=${lyricWindow?.framesPerSecond ?: -1} " +
+                "interval_ms=${lyricWindow?.let { decimal(it.intervalMillis) } ?: "-"} " +
+                "draw=${pair(lyricWindow?.drawMillis, lyricWindow?.drawMillisMax)} " +
+                "paint=${pair(lyricWindow?.paintMillis, lyricWindow?.paintMillisMax)}",
+        )
+        appendLine(
+            "lyric_frame_age=${frameAgeText(lyricFrameAge)} position_ms=${lyrics?.state?.positionMs ?: -1} " +
+                "chars=${lyrics?.state?.lineChars ?: -1} words=${lyrics?.state?.lineWords ?: -1} " +
+                "rows=${lyrics?.state?.visibleLines ?: -1}/${lyrics?.state?.composedRows ?: -1}",
+        )
+        appendLine(
+            "lyric_style font_sp=${lyrics?.state?.fontSizeSp?.let(::decimal) ?: "-"} " +
+                "spacing_dp=${lyrics?.state?.lineSpacingDp?.let(::decimal) ?: "-"} " +
+                "slot_px=${lyrics?.state?.slotHeightPx ?: -1} " +
+                "viewport=${lyrics?.state?.viewport?.let { "${it.width}x${it.height}" } ?: "-"}",
+        )
     }
+}
+
+// 帧龄三态落到日志：静止与无帧都不是一个毫秒数，不能混进读数
+private fun frameAgeText(age: FrameAge): String = when (age) {
+    is FrameAge.Rolling -> "${age.millis}ms"
+    FrameAge.Still -> "still"
+    FrameAge.None -> "none"
+}
+
+// 日志键值保持 ASCII，面板另有一套本地化文案
+private fun lyricFillText(fill: LyricFillMode?): String = when (fill) {
+    LyricFillMode.WordTimed -> "word_timed"
+    LyricFillMode.LineTimed -> "line_timed"
+    LyricFillMode.WholeLine -> "whole_line"
+    LyricFillMode.Empty -> "empty"
+    null -> "none"
+}
+
+private fun lyricAdvanceText(advance: LyricAdvance?): String = when (advance) {
+    LyricAdvance.Following -> "following"
+    LyricAdvance.Paused -> "paused"
+    LyricAdvance.Hidden -> "hidden"
+    null -> "none"
 }
 
 /**

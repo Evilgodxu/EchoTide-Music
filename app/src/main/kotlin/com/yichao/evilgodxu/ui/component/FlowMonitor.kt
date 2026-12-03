@@ -29,11 +29,37 @@ internal data class FlowMetrics(
     val anchorHueDeg: Float?,
     val blurRadius: Int,
     val window: FlowWindow?,
-    // 最近一帧完成的时刻（uptime）：读数陈旧与真停摆都由此分辨
-    val lastFrameUptimeMs: Long,
     // 渲染循环启动次数：组合被反复重建时这里会涨
     val loopStarts: Int,
 )
+
+/**
+ * 帧龄读数：流动时按毫秒计
+ * 关掉流动后画面停在首帧，帧本就不再推进，读数只会一直增长而没有含义
+ * 面板据此显示「静止」，日志写 still，与真正的停摆区分开
+ */
+internal sealed interface FrameAge {
+    /** 流动中：最近一帧距今的毫秒数 */
+    data class Rolling(val millis: Long) : FrameAge
+
+    /** 流动已关：停在首帧 */
+    data object Still : FrameAge
+
+    /** 从未出帧：无曲目、无封面或未铺帧 */
+    data object None : FrameAge
+}
+
+/** 采样时刻与帧时刻都由调用方给出，读数可脱离系统时钟验证 */
+internal fun frameAgeOf(
+    render: FlowMetrics?,
+    lastFrameUptimeMs: Long,
+    nowUptimeMs: Long,
+): FrameAge = when {
+    render == null -> FrameAge.None
+    lastFrameUptimeMs == NO_FRAME_UPTIME -> FrameAge.None
+    !render.flowEnabled -> FrameAge.Still
+    else -> FrameAge.Rolling(nowUptimeMs - lastFrameUptimeMs)
+}
 
 /** 一个结算窗口的实测：速率、间隔、耗时与相位 */
 internal data class FlowWindow(
@@ -72,6 +98,18 @@ internal object FlowMonitor {
 
     fun publish(metrics: FlowMetrics) {
         _metrics.value = metrics
+    }
+
+    // 最近一帧完成的时刻（uptime）：速率与参数按 500ms 一窗交账，
+    // 帧龄若搭这份快照会整整滞后一窗（面板与结算同频，相位漂移时读数在 0 与 500ms 之间跳），
+    // 故单独成口，采样时现取
+    @Volatile
+    var lastFrameUptimeMs: Long = NO_FRAME_UPTIME
+        private set
+
+    /** 只有上报权的持有者能改写帧时刻，多层背景不会互踩 */
+    fun markFrame(token: Any, uptimeMs: Long) {
+        if (isOwner(token)) lastFrameUptimeMs = uptimeMs
     }
 }
 

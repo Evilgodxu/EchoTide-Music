@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -54,6 +55,7 @@ private val FLOW_MONITOR_TEXT_SIZE = 10.sp
 private const val SLOW_SAMPLE_TICKS = 10
 
 // 面板分页：渲染、播放链路、输出设备、封面预取各占一页，右上角切换
+// 背景与歌词都属逐帧重绘，合在渲染页内分段呈现，掉帧时同一屏对照
 private enum class MonitorPage(@StringRes val label: Int) {
     Render(R.string.flow_monitor_tab_render),
     Chain(R.string.flow_monitor_tab_chain),
@@ -93,6 +95,7 @@ internal fun FlowMonitorOverlay(modifier: Modifier = Modifier) {
                 captureMonitorSample(
                     context = context,
                     render = FlowMonitor.metrics.value,
+                    lyrics = LyricMonitor.metrics.value,
                     playback = playback,
                     refreshRate = refreshRate,
                     transport = transport,
@@ -142,9 +145,30 @@ internal fun FlowMonitorOverlay(modifier: Modifier = Modifier) {
     }
 }
 
-// 排版只换内容，四页共用同一套行距
+// 渲染页分两段：背景流动与歌词重绘各自逐帧重绘，谁先掉帧要能一眼对照
 @Composable
 private fun RenderRows(sample: MonitorSample?) {
+    MonitorSection(R.string.flow_monitor_group_background, topGap = 0.dp)
+    BackgroundRows(sample)
+    MonitorSection(R.string.flow_monitor_group_lyrics, topGap = AppSpacing.Gap)
+    LyricsRows(sample)
+}
+
+// 分段小标题：只调字色与上间距，不加分隔线，保持信息密集面板的紧凑
+@Composable
+private fun MonitorSection(@StringRes label: Int, topGap: Dp) {
+    Text(
+        text = stringResource(label),
+        fontSize = FLOW_MONITOR_TEXT_SIZE,
+        fontFamily = FontFamily.Monospace,
+        color = Color.White.copy(alpha = AppAlpha.Disabled),
+        modifier = Modifier.padding(top = topGap),
+    )
+}
+
+// 各页只换内容，共用同一套行距
+@Composable
+private fun BackgroundRows(sample: MonitorSample?) {
     val render = sample?.render
     val window = render?.window
     val none = stringResource(R.string.flow_monitor_none)
@@ -160,7 +184,7 @@ private fun RenderRows(sample: MonitorSample?) {
         stringResource(
             R.string.flow_monitor_pipeline,
             pairText(window?.pipelineMillis, window?.pipelineMillisMax) ?: none,
-            sample?.frameAgeMs?.takeIf { it >= 0 }?.let { "${it}ms" } ?: none,
+            frameAgeTextOf(sample?.renderFrameAge),
         ),
     )
     MonitorLine(
@@ -194,6 +218,63 @@ private fun RenderRows(sample: MonitorSample?) {
             R.string.flow_monitor_frame,
             render?.frameSize?.let(::sizeText) ?: none,
             render?.viewport?.let(::sizeText) ?: none,
+        ),
+    )
+}
+
+// 歌词段与背景段同构：先读速率与耗时，再看工作量、版式与视口
+@Composable
+private fun LyricsRows(sample: MonitorSample?) {
+    val lyrics = sample?.lyrics
+    val state = lyrics?.state
+    val window = lyrics?.window
+    val none = stringResource(R.string.flow_monitor_none)
+    MonitorLine(
+        stringResource(
+            R.string.flow_monitor_lyric_render,
+            window?.framesPerSecond?.toString() ?: none,
+            window?.let { decimal(it.intervalMillis) } ?: none,
+            pairText(window?.drawMillis, window?.drawMillisMax) ?: none,
+        ),
+    )
+    MonitorLine(
+        stringResource(
+            R.string.flow_monitor_lyric_paint,
+            pairText(window?.paintMillis, window?.paintMillisMax) ?: none,
+            frameAgeTextOf(sample?.lyricFrameAge),
+        ),
+    )
+    MonitorLine(
+        stringResource(
+            R.string.flow_monitor_lyric_phase,
+            state?.let { positionText(it.positionMs) } ?: none,
+            state?.activeIndex?.toString() ?: none,
+            state?.lineCount?.toString() ?: none,
+            stringResource(advanceLabelOf(state?.advance)),
+        ),
+    )
+    MonitorLine(
+        stringResource(
+            R.string.flow_monitor_lyric_workload,
+            stringResource(fillLabelOf(state?.fill)),
+            state?.lineChars?.toString() ?: none,
+            state?.lineWords?.toString() ?: none,
+        ),
+    )
+    MonitorLine(
+        stringResource(
+            R.string.flow_monitor_lyric_style,
+            state?.fontSizeSp?.let(::decimal) ?: none,
+            state?.lineSpacingDp?.let(::decimal) ?: none,
+            state?.slotHeightPx?.toString() ?: none,
+        ),
+    )
+    MonitorLine(
+        stringResource(
+            R.string.flow_monitor_lyric_viewport,
+            state?.viewport?.let(::sizeText) ?: none,
+            state?.composedRows?.toString() ?: none,
+            state?.loopStarts?.toString() ?: none,
         ),
     )
 }
@@ -412,6 +493,37 @@ private fun stringResourceOrNone(resId: Int?): String =
 
 private fun pairText(average: Float?, peak: Float?): String? =
     if (average == null || peak == null) null else decimal(average) + "/" + decimal(peak)
+
+// 帧龄只在流动时是数字，静止与无帧各有一个读数
+@Composable
+private fun frameAgeTextOf(age: FrameAge?): String = when (age) {
+    is FrameAge.Rolling -> "${age.millis}ms"
+    FrameAge.Still -> stringResource(R.string.flow_monitor_still)
+    FrameAge.None, null -> stringResource(R.string.flow_monitor_none)
+}
+
+// 位置按分:秒.十分位显示，逐字点的抖动也看得见
+private fun positionText(millis: Long): String {
+    val total = millis.coerceAtLeast(0L)
+    val minutes = total / 60_000L
+    val seconds = total % 60_000L / 1000L
+    val tenths = total % 1000L / 100L
+    return String.format(Locale.US, "%02d:%02d.%d", minutes, seconds, tenths)
+}
+
+private fun fillLabelOf(fill: LyricFillMode?): Int = when (fill) {
+    LyricFillMode.WordTimed -> R.string.flow_monitor_fill_word
+    LyricFillMode.LineTimed -> R.string.flow_monitor_fill_line
+    LyricFillMode.WholeLine -> R.string.flow_monitor_fill_whole
+    LyricFillMode.Empty, null -> R.string.flow_monitor_fill_empty
+}
+
+private fun advanceLabelOf(advance: LyricAdvance?): Int = when (advance) {
+    LyricAdvance.Following -> R.string.flow_monitor_advance_following
+    LyricAdvance.Paused -> R.string.flow_monitor_advance_paused
+    LyricAdvance.Hidden -> R.string.flow_monitor_advance_hidden
+    null -> R.string.flow_monitor_none
+}
 
 private fun sizeText(size: IntSize): String = "${size.width}×${size.height}"
 

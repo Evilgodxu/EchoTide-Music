@@ -1,5 +1,6 @@
 package com.yichao.evilgodxu.ui.component.player
 
+import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
@@ -29,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
@@ -44,6 +46,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
@@ -68,7 +71,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.TextUnit
@@ -82,6 +87,14 @@ import com.yichao.evilgodxu.navigation.LocalScreenActive
 import com.yichao.evilgodxu.data.music.playback.seekToAndPlay
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.theme.LocalSuccessColor
+import com.yichao.evilgodxu.ui.component.FLOW_MONITOR_INTERVAL_MS
+import com.yichao.evilgodxu.ui.component.LyricAdvance
+import com.yichao.evilgodxu.ui.component.LyricFrameSampler
+import com.yichao.evilgodxu.ui.component.LyricMonitor
+import com.yichao.evilgodxu.ui.component.LyricPanelState
+import com.yichao.evilgodxu.ui.component.LyricRenderMetrics
+import com.yichao.evilgodxu.ui.component.NO_FRAME_UPTIME
+import com.yichao.evilgodxu.ui.component.lyricFillModeOf
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -132,11 +145,16 @@ internal fun LyricsPanel(
     var seekGuardUntilMs by remember(playbackState.currentTrack?.id) { mutableLongStateOf(0L) }
     // 播放页被翻走或被覆盖层压住时不逐帧推进，恢复后从当前相位继续
     val screenActive = LocalScreenActive.current
+    // 渲染计量：帧钟换帧、行绘制按帧累加，两者都在 UI 线程
+    val frameSampler = remember { LyricFrameSampler() }
+    // 帧钟重启次数只作读数，不进组合
+    val loopStarts = remember { intArrayOf(0) }
     LaunchedEffect(playbackState.isPlaying, playbackState.currentTrack?.id, screenActive) {
         // 本次跟随所属曲目
         val trackId = playbackState.currentTrack?.id
         var lastSyncMs = 0L
         var lastPublishMs = 0L
+        loopStarts[0]++
         while (isActive) {
             if (!playbackState.isPlaying || !screenActive) {
                 // 暂停或不可见时不占 vsync：位置冻结，仅在外部 seek 时跟随
@@ -154,7 +172,10 @@ internal fun LyricsPanel(
                 continue
             }
             // 与设备刷新率同拍推进，填充不再靠补间追赶
+            // 起点取恢复执行的时刻：vsync 时间戳早于本轮工作，量进去只会把一帧调度算成本
             withFrameNanos { }
+            frameSampler.markTick(System.nanoTime())
+            LyricMonitor.markFrame(SystemClock.uptimeMillis())
             val now = System.currentTimeMillis()
             val elapsed = if (lastSyncMs == 0L) 0L else (now - lastSyncMs).coerceAtLeast(0L)
             lastSyncMs = now
@@ -211,10 +232,11 @@ internal fun LyricsPanel(
         ).size.height
     }
     val maxViewportHeight = remember(visibleLines, lyricLineHeightPx, lineSpacingPx) {
-        val slotPx = lyricLineHeightPx + with(density) { 4.dp.roundToPx() }
-        slotPx * visibleLines + lineSpacingPx * (visibleLines - 1)
+        lyricSlotHeightPx(lyricLineHeightPx, density) * visibleLines + lineSpacingPx * (visibleLines - 1)
     }
-    val standardSlotHeight = with(density) { (lyricLineHeightPx + 4.dp.roundToPx()).toDp() }
+    // 单行槽高，渲染与监控同一口径
+    val slotHeightPx = remember(lyricLineHeightPx, density) { lyricSlotHeightPx(lyricLineHeightPx, density) }
+    val standardSlotHeight = with(density) { slotHeightPx.toDp() }
     // 兜底行距，仅窗口未实测时使用
     val fallbackSlotPx = with(density) { standardSlotHeight.toPx() } + lineSpacingPx
     // 上下各内缩渐隐留白，最多只剩一行
@@ -265,6 +287,52 @@ internal fun LyricsPanel(
     val switchFade = remember(playbackState.currentTrack?.id) { Animatable(0f) }
     LaunchedEffect(playbackState.currentTrack?.id) {
         switchFade.animateTo(1f, tween(LYRIC_SWITCH_FADE_MS))
+    }
+
+    // 渲染状态上报：版式与工作量在组合期捕获，节奏与帧龄在发布时从采样器现取
+    var viewportSize by remember { mutableStateOf(IntSize.Zero) }
+    val currentLine = lines.getOrNull(activeIndex)
+    val panelState = rememberUpdatedState(
+        LyricPanelState(
+            advance = when {
+                !screenActive -> LyricAdvance.Hidden
+                !playbackState.isPlaying -> LyricAdvance.Paused
+                else -> LyricAdvance.Following
+            },
+            fill = lyricFillModeOf(currentLine, wordByWordEnabled),
+            positionMs = lyricPosition,
+            activeIndex = activeIndex,
+            lineCount = lines.size,
+            lineChars = currentLine?.text?.length ?: 0,
+            lineWords = currentLine?.words?.size ?: 0,
+            visibleLines = visibleLines,
+            composedRows = visibleLines + LYRIC_WINDOW_BUFFER * 2,
+            fontSizeSp = fontSize.value,
+            lineSpacingDp = lineSpacing.value,
+            slotHeightPx = slotHeightPx,
+            viewport = viewportSize,
+            loopStarts = loopStarts[0],
+        ),
+    )
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            val state = panelState.value
+            // 不推进时画面不再重绘，上一窗的速率留在面板上会误导
+            LyricMonitor.publish(
+                LyricRenderMetrics(
+                    state = state,
+                    window = frameSampler.lastWindow.takeIf { state.advance == LyricAdvance.Following },
+                ),
+            )
+            delay(FLOW_MONITOR_INTERVAL_MS)
+        }
+    }
+    // 视图退出即清空，面板不会停在上一曲的读数上
+    DisposableEffect(Unit) {
+        onDispose {
+            LyricMonitor.publish(null)
+            LyricMonitor.markFrame(NO_FRAME_UPTIME)
+        }
     }
 
     Box(
@@ -442,7 +510,8 @@ internal fun LyricsPanel(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(viewportHeight),
+                    .height(viewportHeight)
+                    .onSizeChanged { viewportSize = it },
             ) {
                 // 视口按留白内缩，边缘不贴字
                 Box(
@@ -487,7 +556,8 @@ internal fun LyricsPanel(
                                     val scale = LYRIC_ROW_SCALE_BASE + LYRIC_ROW_SCALE_AMPLITUDE * emphasis
                                     // 非当前行降低不透明度
                                     val rowAlpha = LYRIC_INACTIVE_ALPHA + (1f - LYRIC_INACTIVE_ALPHA) * emphasis
-                                    val nextTimeMs = lines.getOrNull(index + 1)?.timeMs ?: line.timeMs + 3000L
+                                    val nextTimeMs = lines.getOrNull(index + 1)?.timeMs
+                                        ?: (line.timeMs + LYRIC_LAST_LINE_FALLBACK_MS)
                                     LyricText(
                                         line = line,
                                         nextTimeMs = nextTimeMs,
@@ -520,6 +590,8 @@ internal fun LyricsPanel(
                                                     TransformOrigin.Center
                                                 }
                                             }
+                                            // 记账落在层内，逐字重绘才数得到
+                                            .lyricRowDrawProbe(frameSampler)
                                     )
                                 }
                             }
@@ -540,6 +612,21 @@ internal fun LyricsPanel(
 @Composable
 internal fun LyricSpacer(height: Dp) {
     Spacer(modifier = Modifier.height(height))
+}
+
+/** 单行槽高：行高加 4dp 行内留白，滚动与视口都按它换算 */
+private fun lyricSlotHeightPx(lineHeightPx: Int, density: Density): Int =
+    lineHeightPx + with(density) { LYRIC_ROW_VERTICAL_PADDING.roundToPx() }
+
+/**
+ * 行绘制记账：只取录制耗时，闭包只读采样器，不引入重组
+ * 绘制录制是这一帧花在这行上的 UI 线程成本，与背景的位图渲染同列
+ */
+private fun Modifier.lyricRowDrawProbe(sampler: LyricFrameSampler): Modifier = drawWithContent {
+    val startNanos = System.nanoTime()
+    drawContent()
+    val endNanos = System.nanoTime()
+    sampler.recordDraw(drawNanos = endNanos - startNanos, nowNanos = endNanos)
 }
 
 // 中线两侧短横线；对齐时变确认色
@@ -851,6 +938,9 @@ private const val LYRIC_SCRUB_MARKER_FADE_MS = 160
 private const val LYRIC_SCRUB_MARKER_CONFIRM_MS = 120
 private val LYRIC_SCRUB_DASH_WIDTH = 22.dp
 private val LYRIC_SCRUB_DASH_HEIGHT = 2.dp
+
+// 行内上下各留 2dp，槽高按行高加这段留白
+private val LYRIC_ROW_VERTICAL_PADDING = 4.dp
 
 // 当前对齐行，偏差超容差为 null
 private fun alignedScrubRow(position: Float, lastIndex: Int): Int? {

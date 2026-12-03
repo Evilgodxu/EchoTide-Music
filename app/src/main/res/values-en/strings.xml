@@ -501,6 +501,8 @@
     <!-- Flowing background monitor -->
     <string name="flow_monitor_title">Pipeline monitor</string>
     <string name="flow_monitor_tab_render">Render</string>
+    <string name="flow_monitor_group_background">Background flow</string>
+    <string name="flow_monitor_group_lyrics">Lyrics repaint</string>
     <string name="flow_monitor_tab_chain">Chain</string>
     <string name="flow_monitor_tab_output">Output</string>
     <string name="flow_monitor_tab_cache">Cache</string>
@@ -510,6 +512,12 @@
     <string name="flow_monitor_tone">tone %1$s · anchor %2$s · cover %3$s</string>
     <string name="flow_monitor_state">flow %1$s · page %2$s · loops %3$s</string>
     <string name="flow_monitor_frame">frame %1$s · viewport %2$s</string>
+    <string name="flow_monitor_lyric_render">draws %1$s f/s · interval %2$s ms · draw %3$s ms</string>
+    <string name="flow_monitor_lyric_paint">paint %1$s ms · frame age %2$s</string>
+    <string name="flow_monitor_lyric_phase">position %1$s · line %2$s/%3$s · advance %4$s</string>
+    <string name="flow_monitor_lyric_workload">fill %1$s · %2$s chars · %3$s words</string>
+    <string name="flow_monitor_lyric_style">%1$s sp · %2$s dp · slot %3$s px</string>
+    <string name="flow_monitor_lyric_viewport">viewport %1$s · %2$s rows · loops %3$s</string>
     <string name="flow_monitor_decoder">decoder %1$s</string>
     <string name="flow_monitor_source_file">source %1$s</string>
     <string name="flow_monitor_decoded_stream">decoded %1$s</string>
@@ -557,5 +565,13 @@
     <string name="flow_monitor_buffering">buffering</string>
     <string name="flow_monitor_ended">ended</string>
     <string name="flow_monitor_stopped">idle</string>
+    <string name="flow_monitor_still">still</string>
+    <string name="flow_monitor_fill_word">words</string>
+    <string name="flow_monitor_fill_line">even</string>
+    <string name="flow_monitor_fill_whole">whole</string>
+    <string name="flow_monitor_fill_empty">none</string>
+    <string name="flow_monitor_advance_following">following</string>
+    <string name="flow_monitor_advance_paused">paused</string>
+    <string name="flow_monitor_advance_hidden">offscreen</string>
     <string name="flow_monitor_none">—</string>
 </resources>
