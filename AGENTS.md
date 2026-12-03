@@ -80,6 +80,7 @@ UI → ViewModel → Repository → DataStore                事件自下而上
 - 版本号提升单独一笔 `build: 升级版本号至 x.y.z`。
 - 多行消息用 Bash heredoc（`git commit -F - <<'MSG'`）；本机是 Git Bash，不要用 PowerShell here-string。未推送时用 `git commit --amend -F -` 改正，已推送不改写历史。
 - 改动落地并验证后构建 `./gradlew :app:assembleRelease`，把 `app/build/outputs/apk/release/EchoTideMusic-<versionName>-arm64-v8a.apk` 作为对话内附件卡片直接交付；交付前确认产物修改时间晚于最后一次代码改动。
+- 用户要求推送时，先推代码，再问一句是否顺带发 GitHub Release。发版照既有档：tag 用版本号（先 `git tag -a` 并推 tag 再建 Release；短 SHA 传给 `target_commitish` 会被判为无效 tag），标题 `EchoTideMusic-<versionName>`，正文一两句中文，附件就是同一份 arm64 APK。
 
 ## 历史笔记
 
