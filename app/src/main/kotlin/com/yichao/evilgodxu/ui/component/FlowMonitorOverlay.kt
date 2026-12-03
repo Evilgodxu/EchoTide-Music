@@ -1,9 +1,13 @@
 package com.yichao.evilgodxu.ui.component
 
+import android.os.SystemClock
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -66,11 +70,15 @@ private enum class MonitorPage(@StringRes val label: Int) {
 /**
  * 全链路监控面板：渲染、播放链路、输出设备与缓存占用分页展示
  * 只接管竖向拖动以便避开顶部按钮，点击仍照常下传
+ * 双击面板空白处关闭监控，与设置里的开关同一写入口
  * 挂在应用根容器最上层，才不会被封面等大块内容盖住
  * 开启期间每 500ms 覆盖写一份日志，供 adb 拉取比对
  */
 @Composable
-internal fun FlowMonitorOverlay(modifier: Modifier = Modifier) {
+internal fun FlowMonitorOverlay(
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     val playback = LocalPlaybackState.current
     // 面板刷新率取实际显示模式，与帧间隔互为印证
@@ -124,6 +132,20 @@ internal fun FlowMonitorOverlay(modifier: Modifier = Modifier) {
                 detectVerticalDragGestures { change, dragAmount ->
                     change.consume()
                     dragOffsetY = (dragOffsetY + dragAmount).coerceIn(0f, maxOffsetY)
+                }
+            }
+            // 双击关闭：只观察不消费，面板压着的顶部按钮照常可点
+            // 抬手被下层消费（比如点中页签）时不计为一次轻点
+            .pointerInput(onClose) {
+                var lastTapUptimeMs = 0L
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    if (waitForUpOrCancellation() == null) return@awaitEachGesture
+                    val now = SystemClock.uptimeMillis()
+                    val isDouble =
+                        now - lastTapUptimeMs <= viewConfiguration.doubleTapTimeoutMillis
+                    lastTapUptimeMs = if (isDouble) 0L else now
+                    if (isDouble) onClose()
                 }
             }
             .padding(horizontal = 10.dp, vertical = 8.dp),
