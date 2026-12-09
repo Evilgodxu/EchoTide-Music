@@ -5,6 +5,7 @@ import androidx.media3.common.Player
 import com.yichao.evilgodxu.data.music.model.PlayMode
 import com.yichao.evilgodxu.data.music.analysis.TrackAudioInfoReader
 import com.yichao.evilgodxu.data.music.analysis.formatDisplayName
+import com.yichao.evilgodxu.data.music.panel.retryQualityPlayback
 import com.yichao.evilgodxu.data.music.playback.engine.EngineAudioTrackInfo
 import com.yichao.evilgodxu.R
 import kotlinx.coroutines.Dispatchers
@@ -215,6 +216,27 @@ internal fun handlePlaybackStateChanged(state: MusicPlaybackState, playbackState
 }
 
 internal fun handlePlayerError(state: MusicPlaybackState) {
+    // 试播逐档：仍有未尝试的档位时换档续试，全部档位不可用才收尾判失败
+    if (shouldRetryQualityPlayback(state)) {
+        state.searchPanel.qualityRetryJob = state.playbackScope.launch {
+            if (!retryQualityPlayback(state)) finishPlaybackFailure(state)
+        }
+        return
+    }
+    finishPlaybackFailure(state)
+}
+
+// 仅当前试播曲目自身失败才换档，已切歌则按普通失败处理
+private fun shouldRetryQualityPlayback(state: MusicPlaybackState): Boolean {
+    if (state.searchPanel.qualityAttempt == null) return false
+    val pendingId = state.pendingQualityPlayTrackId ?: return false
+    if (state.currentTrack?.id != pendingId) return false
+    // 续档解析进行中，重复的失败回调不再触发
+    return state.searchPanel.qualityRetryJob?.isActive != true
+}
+
+// 播放失败收尾：移除试播曲目、写入失败文案并停表
+private fun finishPlaybackFailure(state: MusicPlaybackState) {
     // 试播失败：移除试播曲目并保留对话框
     state.searchPanel.onPlaybackFailed(state.appContext.getString(R.string.music_panel_quality_failed))
         ?.let(state::removeTrack)

@@ -4,10 +4,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.yichao.evilgodxu.data.music.api.MusicQuality
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.data.music.model.RecentCover
 import kotlinx.coroutines.Job
+
+/** 试播逐档上下文：目标曲目与尚未尝试的档位 */
+internal data class OnlineQualityAttempt(
+    val target: NeteaseSongSearchResult,
+    val remaining: List<MusicQuality>,
+)
 
 /** 首页搜索与在线匹配的界面状态，含协程句柄 */
 internal class SearchPanelState {
@@ -41,6 +48,10 @@ internal class SearchPanelState {
     var qualityError by mutableStateOf<String?>(null)
     // 试播曲目 ID，READY 后清空
     var pendingQualityPlayTrackId by mutableStateOf<Long?>(null)
+    // 试播逐档：目标曲目与尚未尝试的档位，播放失败后据此换档续试
+    var qualityAttempt: OnlineQualityAttempt? = null
+    // 续档协程句柄，重复的失败回调不再触发换档
+    var qualityRetryJob: Job? = null
     // 无损升级进行中，阻止重复触发
     var losslessUpgradeBusy by mutableStateOf(false)
     // 最近一次无损升级失败提示
@@ -84,6 +95,7 @@ internal class SearchPanelState {
         }
         if (pendingQualityPlayTrackId != null) {
             pendingQualityPlayTrackId = null
+            qualityAttempt = null
             qualityBusy = false
             qualityPickTrack = null
             qualityError = null
@@ -95,6 +107,7 @@ internal class SearchPanelState {
         val pendingId = pendingQualityPlayTrackId
         if (pendingId == null || qualityPickTrack == null) return null
         pendingQualityPlayTrackId = null
+        qualityAttempt = null
         qualityBusy = false
         qualityError = qualityFailureMessage
         return pendingId
@@ -105,5 +118,6 @@ internal class SearchPanelState {
         closeSearchResultsOnReady = false
         pendingSearchResults = emptyList()
         returnToPlayerRequested = false
+        qualityAttempt = null
     }
 }

@@ -10,7 +10,7 @@
 
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Android-brightgreen)
-![Version](https://img.shields.io/badge/version-6.5.1-informational)
+![Version](https://img.shields.io/badge/version-6.5.3-informational)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-purple)
 ![AGP](https://img.shields.io/badge/AGP-9.5.3-blue)
 ![Gradle](https://img.shields.io/badge/Gradle-9.9.3-blue)

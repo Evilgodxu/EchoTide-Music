@@ -1,7 +1,9 @@
 package com.yichao.evilgodxu.data.music.api
 
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -48,5 +50,37 @@ class MusicQualityTest {
         assertTrue(MusicQuality.LOSSLESS.userSelectable)
         assertTrue(MusicQuality.HIGH.userSelectable)
         assertTrue(MusicQuality.STANDARD.userSelectable)
+    }
+
+    @Test
+    fun `逐档解析跳过非直链档位并保留后续候选`() = runTest {
+        val resolved = listOf(MusicQuality.HI_RES, MusicQuality.LOSSLESS, MusicQuality.HIGH)
+            .firstPlayableUrl { quality ->
+                when (quality) {
+                    MusicQuality.HI_RES -> "ftp://example.com/a.flac"
+                    MusicQuality.LOSSLESS -> "https://example.com/a.flac"
+                    else -> "https://example.com/a.mp3"
+                }
+            }
+
+        // 非 http 地址视为该档不可用，命中的档位之后的档位留作续试
+        assertEquals("https://example.com/a.flac", resolved?.url)
+        assertEquals(listOf(MusicQuality.HIGH), resolved?.remaining)
+    }
+
+    @Test
+    fun `末位档位命中后无剩余候选`() = runTest {
+        val resolved = listOf(MusicQuality.STANDARD)
+            .firstPlayableUrl { "https://example.com/a.mp3" }
+
+        assertEquals("https://example.com/a.mp3", resolved?.url)
+        assertEquals(emptyList<MusicQuality>(), resolved?.remaining)
+    }
+
+    @Test
+    fun `全部档位无可用直链时解析为空`() = runTest {
+        assertNull(
+            listOf(MusicQuality.LOSSLESS, MusicQuality.HIGH).firstPlayableUrl { null },
+        )
     }
 }

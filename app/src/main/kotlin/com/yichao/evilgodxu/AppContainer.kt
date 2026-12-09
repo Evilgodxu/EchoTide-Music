@@ -58,6 +58,7 @@ class AppContainer(val application: Application) {
             metadataEnricher = metadataEnricher,
             playlistStore = playlistStore,
             proxySourceStore = proxySourceStore,
+            playlistRefresher = playlistRefresher,
         )
     }
 

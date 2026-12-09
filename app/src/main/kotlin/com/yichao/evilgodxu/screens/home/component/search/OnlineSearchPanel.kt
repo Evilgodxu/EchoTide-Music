@@ -69,8 +69,6 @@ import com.yichao.evilgodxu.data.music.panel.tryPlayLocalMatch
 import com.yichao.evilgodxu.data.music.playback.HighlightExitReason
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.LocalMetadataEnricher
-import com.yichao.evilgodxu.LocalPlaylistRefresher
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import com.yichao.evilgodxu.ui.component.AppDialog
 import com.yichao.evilgodxu.ui.component.DialogOption
@@ -434,8 +432,6 @@ private fun SearchQualityDialog(
     scope: CoroutineScope,
 ) {
     val track = playbackState.qualityPickTrack ?: return
-    val metadataEnricher = LocalMetadataEnricher.current
-    val playlistRefresher = LocalPlaylistRefresher.current
     // 尝试中的档位，加载指示挂在该行
     var pendingQuality by remember { mutableStateOf<MusicQuality?>(null) }
     // 尝试中不响应收起，避免丢失宿主
@@ -475,7 +471,6 @@ private fun SearchQualityDialog(
                         playbackState.qualityError = null
                         val started = playSearchResultWithQuality(
                             track, quality, playbackState, context,
-                            metadataEnricher, playlistRefresher,
                         )
                         // 解析失败即提示；成功则等播放器回调结算
                         if (!started) {

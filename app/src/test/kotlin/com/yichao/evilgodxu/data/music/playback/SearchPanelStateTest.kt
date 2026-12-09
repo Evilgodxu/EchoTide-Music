@@ -1,5 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback
 
+import com.yichao.evilgodxu.data.music.api.MusicQuality
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -62,5 +63,32 @@ class SearchPanelStateTest {
         assertFalse(state.returnToPlayerRequested)
         assertFalse(state.closeSearchResultsOnReady)
         assertTrue(state.pendingSearchResults.isEmpty())
+    }
+
+    @Test
+    fun `试播就绪后清空续档上下文`() {
+        val state = SearchPanelState()
+        state.qualityPickTrack = song(1L)
+        state.pendingQualityPlayTrackId = 1L
+        state.qualityAttempt = OnlineQualityAttempt(song(1L), listOf(MusicQuality.HIGH))
+
+        state.onPlaybackReady()
+
+        assertNull(state.qualityAttempt)
+    }
+
+    @Test
+    fun `试播失败清空续档上下文并保留对话框`() {
+        val state = SearchPanelState()
+        state.qualityPickTrack = song(1L)
+        state.pendingQualityPlayTrackId = 1L
+        state.qualityAttempt = OnlineQualityAttempt(song(1L), listOf(MusicQuality.HIGH))
+
+        val failedTrackId = state.onPlaybackFailed("音质不可用")
+
+        assertEquals(1L, failedTrackId)
+        assertNull(state.qualityAttempt)
+        assertEquals("音质不可用", state.qualityError)
+        assertEquals(song(1L), state.qualityPickTrack)
     }
 }

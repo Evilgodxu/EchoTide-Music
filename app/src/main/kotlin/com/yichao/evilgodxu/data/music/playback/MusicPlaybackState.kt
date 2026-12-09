@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import com.yichao.evilgodxu.data.music.PlaylistRefresher
 import com.yichao.evilgodxu.data.music.metadata.CurrentCoverCache
 import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
 import com.yichao.evilgodxu.data.music.metadata.MusicMetadataCache
@@ -32,9 +33,10 @@ import kotlinx.coroutines.sync.withLock
 class MusicPlaybackState(
     val appContext: Context,
     private val persistenceScope: CoroutineScope,
-    private val metadataEnricher: MetadataEnricher,
+    internal val metadataEnricher: MetadataEnricher,
     internal val playlistStore: PlaylistStore,
     internal val proxySourceStore: ProxySourceStore,
+    internal val playlistRefresher: PlaylistRefresher,
 ) {
 
     companion object {

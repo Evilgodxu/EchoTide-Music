@@ -24,3 +24,20 @@ fun MusicQuality.adaptiveCandidates(): List<MusicQuality> = when (this) {
         MusicQuality.STANDARD, MusicQuality.HIGH, MusicQuality.LOSSLESS, MusicQuality.HI_RES,
     )
 }
+
+// 命中的直链与该档之后尚未尝试的档位，供播放失败后继续换档
+internal class ResolvedQualityPlayUrl(val url: String, val remaining: List<MusicQuality>)
+
+// 按候选顺序逐档解析，取首个合法直链；无直链或非 http 地址都算该档不可用
+internal suspend fun List<MusicQuality>.firstPlayableUrl(
+    resolve: suspend (MusicQuality) -> String?,
+): ResolvedQualityPlayUrl? {
+    for (index in indices) {
+        val url = resolve(this[index])?.takeIf { it.isHttpUrl() } ?: continue
+        return ResolvedQualityPlayUrl(url, drop(index + 1))
+    }
+    return null
+}
+
+private fun String.isHttpUrl(): Boolean =
+    startsWith("http://", ignoreCase = true) || startsWith("https://", ignoreCase = true)

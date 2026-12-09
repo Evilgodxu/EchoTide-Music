@@ -1,14 +1,15 @@
 package com.yichao.evilgodxu.data.music.panel
 
 import android.content.Context
-import com.yichao.evilgodxu.data.music.PlaylistRefresher
 import com.yichao.evilgodxu.data.music.api.KugouMusicApi
 import com.yichao.evilgodxu.data.music.api.KuwoMusicApi
 import com.yichao.evilgodxu.data.music.api.MusicQuality
 import com.yichao.evilgodxu.data.music.api.NeteaseMusicApi
 import com.yichao.evilgodxu.data.music.api.QQMusicApi
+import com.yichao.evilgodxu.data.music.api.ResolvedQualityPlayUrl
 import com.yichao.evilgodxu.data.music.api.adaptiveCandidates
 import com.yichao.evilgodxu.data.music.api.fetchPlatformLyrics
+import com.yichao.evilgodxu.data.music.api.firstPlayableUrl
 import com.yichao.evilgodxu.data.music.download.cacheToDownloads
 import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
 import com.yichao.evilgodxu.data.music.metadata.MusicMetadataCache
@@ -17,11 +18,13 @@ import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.data.music.model.playlistTrackId
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
+import com.yichao.evilgodxu.data.music.playback.OnlineQualityAttempt
 import com.yichao.evilgodxu.data.music.playback.TrackSwitchKind
 import com.yichao.evilgodxu.data.music.playback.playTrackAt
 import com.yichao.evilgodxu.data.music.proxy.ProxySourceEngine
 import com.yichao.evilgodxu.log.CrashLogManager
 import kotlinx.coroutines.async
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -31,8 +34,56 @@ internal suspend fun downloadAndPlay(
     playbackState: MusicPlaybackState,
     result: NeteaseSongSearchResult,
     url: String,
-    metadataEnricher: MetadataEnricher,
-    playlistRefresher: PlaylistRefresher,
+) {
+    playOnlineTrack(playbackState, result, url)
+
+    val trackId = result.playlistTrackId
+    // 后台取歌词，返回增强 LRC；异常返回 null
+    val lyricsJob = playbackState.playbackScope.async(Dispatchers.IO) {
+        try {
+            val lines = ProxySourceEngine.lyricLines(playbackState.proxySourceStore, result)
+                ?: fetchPlatformLyrics(result)
+            if (lines.isEmpty()) return@async null
+            val lyricPath = MusicMetadataCache.saveLyrics(context, result.title, result.artist, lines).orEmpty()
+            withContext(Dispatchers.Main) {
+                // updateTrack 同步持久化引用，否则重启丢失缓存
+                val track = playbackState.playlist.firstOrNull { it.id == trackId } ?: return@withContext
+                // 清掉失败标记，否则缓存被删不再重建
+                playbackState.updateTrack(
+                    track.copy(lyricCachePath = lyricPath, lyricLines = lines, lyricFailed = false)
+                )
+            }
+            // 与缓存同一份增强 LRC，内嵌后可解析回来
+            MusicMetadataCache.encodeLyrics(lines)
+        } catch (e: Exception) {
+            CrashLogManager.logException("OnlineSearchPlayback", "获取在线歌词失败", e)
+            null
+        }
+    }
+
+    // 同步下载封面字节，由缓存流程内嵌进音频文件
+    val coverJob = playbackState.playbackScope.async(Dispatchers.IO) {
+        try {
+            // 代理优先按 coverId 换封面，失败回退直链
+            ProxySourceEngine.coverBytes(playbackState.proxySourceStore, result)
+                ?: run {
+                    val coverUrl = result.coverUrl?.takeIf { it.isNotBlank() } ?: return@run null
+                    NeteaseMusicApi.loadCoverBytes(coverUrl)
+                }
+        } catch (e: Exception) {
+            CrashLogManager.logException("OnlineSearchPlayback", "下载在线封面失败: 歌曲=${result.title}", e)
+            null
+        }
+    }
+
+    startOnlineCaching(context, playbackState, result, url, coverJob, lyricsJob)
+}
+
+// 写入队列并交给播放器；首次起播与换档续试共用
+private suspend fun playOnlineTrack(
+    playbackState: MusicPlaybackState,
+    result: NeteaseSongSearchResult,
+    url: String,
 ) {
     val trackId = result.playlistTrackId
     val track = MusicTrack(
@@ -83,47 +134,20 @@ internal suspend fun downloadAndPlay(
         playbackState.currentIndex = targetIndex
         playbackState.currentTrack = playbackState.playlist[targetIndex]
         playbackState.persistPlaylist()
-        playTrackAt(context, playbackState, targetIndex)
+        playTrackAt(playbackState.appContext, playbackState, targetIndex)
     }
+}
 
-    // 后台取歌词，返回增强 LRC；异常返回 null
-    val lyricsJob = playbackState.playbackScope.async(Dispatchers.IO) {
-        try {
-            val lines = ProxySourceEngine.lyricLines(playbackState.proxySourceStore, result)
-                ?: fetchPlatformLyrics(result)
-            if (lines.isEmpty()) return@async null
-            val lyricPath = MusicMetadataCache.saveLyrics(context, result.title, result.artist, lines).orEmpty()
-            withContext(Dispatchers.Main) {
-                // updateTrack 同步持久化引用，否则重启丢失缓存
-                val track = playbackState.playlist.firstOrNull { it.id == trackId } ?: return@withContext
-                // 清掉失败标记，否则缓存被删不再重建
-                playbackState.updateTrack(
-                    track.copy(lyricCachePath = lyricPath, lyricLines = lines, lyricFailed = false)
-                )
-            }
-            // 与缓存同一份增强 LRC，内嵌后可解析回来
-            MusicMetadataCache.encodeLyrics(lines)
-        } catch (e: Exception) {
-            CrashLogManager.logException("OnlineSearchPlayback", "获取在线歌词失败", e)
-            null
-        }
-    }
-
-    // 同步下载封面字节，由缓存流程内嵌进音频文件
-    val coverJob = playbackState.playbackScope.async(Dispatchers.IO) {
-        try {
-            // 代理优先按 coverId 换封面，失败回退直链
-            ProxySourceEngine.coverBytes(playbackState.proxySourceStore, result)
-                ?: run {
-                    val coverUrl = result.coverUrl?.takeIf { it.isNotBlank() } ?: return@run null
-                    NeteaseMusicApi.loadCoverBytes(coverUrl)
-                }
-        } catch (e: Exception) {
-            CrashLogManager.logException("OnlineSearchPlayback", "下载在线封面失败: 歌曲=${result.title}", e)
-            null
-        }
-    }
-
+// 缓存到下载目录；换档续试只带音频，歌词与封面沿用首次尝试
+private fun startOnlineCaching(
+    context: Context,
+    playbackState: MusicPlaybackState,
+    result: NeteaseSongSearchResult,
+    url: String,
+    coverJob: Deferred<ByteArray?>? = null,
+    lyricsJob: Deferred<String?>? = null,
+) {
+    val trackId = result.playlistTrackId
     playbackState.playbackScope.launch(Dispatchers.IO) {
         // 按 ID 去重缓存任务，重复起播不再下载
         val started = synchronized(playbackState.cacheInProgressIds) {
@@ -133,7 +157,7 @@ internal suspend fun downloadAndPlay(
         try {
             cacheToDownloads(
                 context, result, url, trackId, playbackState,
-                metadataEnricher, playlistRefresher, coverJob, lyricsJob,
+                playbackState.metadataEnricher, playbackState.playlistRefresher, coverJob, lyricsJob,
             )
         } finally {
             playbackState.cacheInProgressIds.remove(trackId)
@@ -220,29 +244,42 @@ internal suspend fun resolvePlayUrlByQuality(
     }
 }
 
-// 自适应解析：选定档→更高档→更低档，全无则 null
+// 自适应解析：选定档→更高档→更低档，逐档取首个可用直链，全无则 null
 private suspend fun resolveAdaptivePlayUrl(
     sourceStore: com.yichao.evilgodxu.data.music.proxy.ProxySourceStore,
     target: NeteaseSongSearchResult,
-    requested: MusicQuality,
-): String? = requested.adaptiveCandidates().firstNotNullOfOrNull { candidate ->
-    resolvePlayUrlByQuality(sourceStore, target, candidate)?.takeIf { url ->
-        url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
-    }
+    candidates: List<MusicQuality>,
+): ResolvedQualityPlayUrl? = candidates.firstPlayableUrl { candidate ->
+    resolvePlayUrlByQuality(sourceStore, target, candidate)
 }
 
-// 按选定音质起播，标记待确认曲目供回调判成败
+// 按选定音质起播，标记待确认曲目供回调判成败；剩余档位留作播放失败后续试
 internal suspend fun playSearchResultWithQuality(
     target: NeteaseSongSearchResult,
     quality: MusicQuality,
     playbackState: MusicPlaybackState,
     context: Context,
-    metadataEnricher: MetadataEnricher,
-    playlistRefresher: PlaylistRefresher,
 ): Boolean {
-    val url = resolveAdaptivePlayUrl(playbackState.proxySourceStore, target, quality) ?: return false
+    val resolved = resolveAdaptivePlayUrl(
+        playbackState.proxySourceStore, target, quality.adaptiveCandidates(),
+    ) ?: return false
     playbackState.pendingQualityPlayTrackId = target.playlistTrackId
+    playbackState.searchPanel.qualityAttempt = OnlineQualityAttempt(target, resolved.remaining)
     playbackState.closeSearchResultsOnReady = true
-    downloadAndPlay(context, playbackState, target, url, metadataEnricher, playlistRefresher)
+    downloadAndPlay(context, playbackState, target, resolved.url)
     return true
 }
+
+// 试播失败后换档续试：解析剩余档位并重新起播，无可用档位返回 false 交回收尾
+internal suspend fun retryQualityPlayback(playbackState: MusicPlaybackState): Boolean {
+    val attempt = playbackState.searchPanel.qualityAttempt ?: return false
+    val resolved = resolveAdaptivePlayUrl(
+        playbackState.proxySourceStore, attempt.target, attempt.remaining,
+    ) ?: return false
+    playbackState.searchPanel.qualityAttempt = attempt.copy(remaining = resolved.remaining)
+    playOnlineTrack(playbackState, attempt.target, resolved.url)
+    // 歌词与封面已在首次尝试取得，换档只重下音频
+    startOnlineCaching(playbackState.appContext, playbackState, attempt.target, resolved.url)
+    return true
+}
+
