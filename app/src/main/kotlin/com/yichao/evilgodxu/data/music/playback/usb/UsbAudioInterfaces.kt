@@ -12,7 +12,6 @@ import android.hardware.usb.UsbInterface
  */
 internal object UsbAudioInterfaces {
 
-    private const val CLASS_AUDIO = 0x01
     private const val SUBCLASS_CONTROL = 0x01
     private const val SUBCLASS_STREAMING = 0x02
 

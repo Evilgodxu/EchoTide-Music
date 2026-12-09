@@ -523,8 +523,5 @@ private fun LyricsMenuItem(
     }
 }
 
-// 歌词微调单次步长（毫秒）
-private const val LyricFineTuneStepMs = 100L
-
 // 固定底部留白 24dp，兼作小窗控制条避让；留白恒定
 private val BottomBarClearance = 24.dp
