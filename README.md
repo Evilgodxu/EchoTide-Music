@@ -11,10 +11,10 @@
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Android-brightgreen)
 ![Version](https://img.shields.io/badge/version-6.4.9-informational)
-![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-purple)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-purple)
 ![AGP](https://img.shields.io/badge/AGP-9.5.3-blue)
 ![Gradle](https://img.shields.io/badge/Gradle-9.9.3-blue)
-![Compose BOM](https://img.shields.io/badge/Compose%20BOM-2026.11.01-blue)
+![Compose BOM](https://img.shields.io/badge/Compose%20BOM-2026.12.00-blue)
 ![minSdk](https://img.shields.io/badge/minSdk-34-orange)
 ![targetSdk](https://img.shields.io/badge/targetSdk-37-orange)
 
@@ -36,8 +36,8 @@ Portrait or landscape, immersion is the only goal.
 
 | Layer | Technology |
 | --- | --- |
-| Language | Kotlin 2.4.21 |
-| UI | Jetpack Compose (BOM 2026.11.01) + Material 3 |
+| Language | Kotlin 2.5.0 |
+| UI | Jetpack Compose (BOM 2026.12.00) + Material 3 |
 | Playback | Media3 ExoPlayer 1.11.1 + MediaSessionService (USB exclusive output goes through the native isochronous layer) |
 | Navigation | In-house layered overlays (persistent player + overlay pages, no routing library) |
 | Dependency injection | Manual DI (singletons held on Application) |

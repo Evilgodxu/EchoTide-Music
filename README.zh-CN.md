@@ -11,10 +11,10 @@
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Android-brightgreen)
 ![Version](https://img.shields.io/badge/version-6.4.9-informational)
-![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-purple)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-purple)
 ![AGP](https://img.shields.io/badge/AGP-9.5.3-blue)
 ![Gradle](https://img.shields.io/badge/Gradle-9.9.3-blue)
-![Compose BOM](https://img.shields.io/badge/Compose%20BOM-2026.11.01-blue)
+![Compose BOM](https://img.shields.io/badge/Compose%20BOM-2026.12.00-blue)
 ![minSdk](https://img.shields.io/badge/minSdk-34-orange)
 ![targetSdk](https://img.shields.io/badge/targetSdk-37-orange)
 
@@ -36,8 +36,8 @@
 
 | 层次 | 技术 |
 | --- | --- |
-| 语言 | Kotlin 2.4.21 |
-| UI | Jetpack Compose(BOM 2026.11.01)+ Material 3 |
+| 语言 | Kotlin 2.5.0 |
+| UI | Jetpack Compose(BOM 2026.12.00)+ Material 3 |
 | 播放 | Media3 ExoPlayer 1.11.1 + MediaSessionService（USB 独占另走原生等时层） |
 | 导航 | 自建分层覆盖层（播放页常驻 + 覆盖层，无导航库） |
 | 依赖注入 | 手动 DI（单例挂在 Application） |
