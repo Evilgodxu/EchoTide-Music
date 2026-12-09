@@ -7,7 +7,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
 import android.os.PowerManager
+import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowInsets
@@ -122,6 +124,8 @@ class MiniPlayerViewManager(
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             y = topOffsetPx()
+            // 悬浮窗不投票时系统按默认帧率供给 vsync，旋转封面与歌词会被截到 60Hz
+            preferredRefreshRate = peakRefreshRate()
         }
 
         val view = ComposeView(context).apply {
@@ -242,6 +246,13 @@ class MiniPlayerViewManager(
                 .getInsets(WindowInsets.Type.statusBars()).top
         }.getOrDefault(0)
         return max(topInset, dpToPx(MIN_TOP_GAP_DP))
+    }
+
+    // 屏幕峰值帧率；取不到时返回 0，交由系统决定
+    private fun peakRefreshRate(): Float {
+        val display = context.getSystemService(DisplayManager::class.java)
+            ?.getDisplay(Display.DEFAULT_DISPLAY) ?: return 0f
+        return display.supportedModes.maxOfOrNull { it.refreshRate } ?: 0f
     }
 
     private fun dpToPx(value: Int): Int = (value * context.resources.displayMetrics.density).roundToInt()

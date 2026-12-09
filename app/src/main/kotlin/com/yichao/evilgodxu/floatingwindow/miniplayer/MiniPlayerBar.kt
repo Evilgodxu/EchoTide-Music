@@ -1,8 +1,5 @@
 package com.yichao.evilgodxu.floatingwindow.miniplayer
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -31,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
@@ -116,39 +114,58 @@ internal fun MiniPlayerBar(
         controlsVisible = false
     }
     // 歌词进度跟随当前曲目，切曲重置；起步取状态层时间轴
-    var lyricPosition by remember(playbackState.currentTrack?.id) {
-        mutableLongStateOf(playbackState.seedLyricPosition(playbackState.currentTrack?.id))
+    val seedPosition = remember(playbackState.currentTrack?.id) {
+        playbackState.seedLyricPosition(playbackState.currentTrack?.id)
     }
-    // 跟踪随曲目常驻，避免隐藏期进度落后
-    LaunchedEffect(playbackState.currentTrack?.id) {
+    // 逐帧位置只供当前行绘制读取；切行与回写按固定间隔取样
+    val framePosition = remember(playbackState.currentTrack?.id) { mutableLongStateOf(seedPosition) }
+    var lyricPosition by remember(playbackState.currentTrack?.id) { mutableLongStateOf(seedPosition) }
+    val livePosition = remember(framePosition) { { framePosition.longValue } }
+    // 控件显示期间歌词不渲染，不逐帧推进
+    val lyricVisible = !controlsVisible
+    LaunchedEffect(playbackState.currentTrack?.id, playbackState.isPlaying, lyricVisible) {
         // 本次跟随所属曲目，切曲不沿用
         val trackId = playbackState.currentTrack?.id
         var lastSyncMs = 0L
+        var lastPublishMs = 0L
         while (isActive) {
+            if (!playbackState.isPlaying || !lyricVisible) {
+                // 暂停或歌词不可见时不占 vsync：位置冻结，仅跟外部跳转
+                lastSyncMs = 0L
+                delay(MINI_LYRIC_IDLE_POLL_MS)
+                val candidate = playbackState.lyricPositionMs
+                val held = framePosition.longValue
+                framePosition.longValue = when {
+                    candidate >= held -> candidate
+                    held - candidate > MINI_LYRIC_SEEK_TOLERANCE_MS -> candidate
+                    else -> held
+                }
+                lyricPosition = framePosition.longValue
+                continue
+            }
+            // 与设备刷新率同拍推进，点亮不再靠固定时长补间
+            withFrameNanos { }
+            val now = System.currentTimeMillis()
+            val elapsed = if (lastSyncMs == 0L) 0L else (now - lastSyncMs).coerceAtLeast(0L)
+            lastSyncMs = now
             // 锚点取即时位置，已换算为整曲绝对时间
             val candidate = playbackState.lyricPositionMs
-            val now = System.currentTimeMillis()
-            if (playbackState.isPlaying) {
-                val elapsed = if (lastSyncMs == 0L) 0L else (now - lastSyncMs).coerceAtLeast(0L)
+            val held = framePosition.longValue
+            framePosition.longValue = when {
+                // 长空档（息屏、帧钟停摆）不外推，直接改用锚点
+                elapsed > MINI_LYRIC_STALL_MS -> candidate
+                candidate >= held -> candidate
                 // 大幅回退视为回卷或拖动，直接锚定
-                lyricPosition = when {
-                    candidate >= lyricPosition -> candidate
-                    lyricPosition - candidate > MINI_LYRIC_SEEK_TOLERANCE_MS -> candidate
-                    else -> lyricPosition + elapsed
-                }
-                lastSyncMs = now
-            } else {
-                // 暂停时保留本地进度，只跟随前移或大幅回退
-                lyricPosition = when {
-                    candidate >= lyricPosition -> candidate
-                    lyricPosition - candidate > MINI_LYRIC_SEEK_TOLERANCE_MS -> candidate
-                    else -> lyricPosition
-                }
-                lastSyncMs = 0L
+                held - candidate > MINI_LYRIC_SEEK_TOLERANCE_MS -> candidate
+                else -> held + elapsed
             }
-            // 回写进度，供首页重建接续
-            playbackState.recordLyricPosition(trackId, lyricPosition)
-            delay(if (playbackState.isPlaying) 50L else 200L)
+            // 切行与回写进度按固定间隔取样，不跟随逐帧抖动
+            if (lastPublishMs == 0L || now - lastPublishMs >= MINI_LYRIC_PUBLISH_MS) {
+                lyricPosition = framePosition.longValue
+                lastPublishMs = now
+                // 回写进度，供首页重建接续
+                playbackState.recordLyricPosition(trackId, framePosition.longValue)
+            }
         }
     }
 
@@ -379,19 +396,22 @@ internal fun MiniPlayerBar(
                             // 行尾提前量：切行前完成点亮
                             val endLeadMs = lyricEndLeadMs(lyricLine, lineEndMs)
                             // 逐字按词时序；普通歌词按行时长均分
-                            val progress = if (wordByWordEnabled && lyricLine.words.isNotEmpty()) {
-                                val wordEnds = remember(lyricLine.words, lineEndMs, endLeadMs) {
-                                    lyricWordEnds(lyricLine.words, lineEndMs, tailLeadMs = endLeadMs)
-                                }
-                                lyricWordFillFraction(lyricLine.words, wordEnds, lyricPosition)
-                            } else {
-                                ((lyricPosition - lyricLine.timeMs).toFloat() /
-                                    (lineDuration - endLeadMs).toFloat())
-                                    .coerceIn(0f, 1f)
+                            val wordEnds = remember(lyricLine.words, lineEndMs, endLeadMs) {
+                                lyricWordEnds(lyricLine.words, lineEndMs, tailLeadMs = endLeadMs)
                             }
+                            val fillSpanMs = (lineDuration - endLeadMs).toFloat()
                             MiniPlayerLyricText(
                                 text = lyricLine.text,
-                                progress = progress,
+                                // 逐帧位置在绘制期读取，进度不经过补间与重组
+                                progress = {
+                                    val positionMs = livePosition()
+                                    if (wordByWordEnabled && lyricLine.words.isNotEmpty()) {
+                                        lyricWordFillFraction(lyricLine.words, wordEnds, positionMs)
+                                    } else {
+                                        ((positionMs - lyricLine.timeMs).toFloat() / fillSpanMs)
+                                            .coerceIn(0f, 1f)
+                                    }
+                                },
                                 wordByWordEnabled = wordByWordEnabled,
                                 activeColor = MaterialTheme.colorScheme.primary,
                                 pendingColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
@@ -400,7 +420,6 @@ internal fun MiniPlayerBar(
                                     lineHeight = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                 ),
-                                lineKey = info.id to lyricIndex,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
@@ -412,35 +431,27 @@ internal fun MiniPlayerBar(
 }
 
 // 歌词行自左向右点亮；超宽时随点亮边缘平移
+// progress 在绘制期读取逐帧位置：只失效绘制，不触发重组
 @Composable
 private fun MiniPlayerLyricText(
     text: String,
-    progress: Float,
+    progress: () -> Float,
     wordByWordEnabled: Boolean,
     activeColor: Color,
     pendingColor: Color,
     style: TextStyle,
-    lineKey: Any,
     modifier: Modifier = Modifier,
 ) {
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val layout = remember(text, style) { textMeasurer.measure(AnnotatedString(text), style) }
-    // 进度平滑推进；换行归零防闪烁
-    val revealProgress = remember(lineKey) { Animatable(progress) }
-    LaunchedEffect(lineKey, progress) {
-        revealProgress.animateTo(
-            targetValue = progress,
-            animationSpec = tween(durationMillis = MINI_LYRIC_REVEAL_SMOOTH_MS, easing = LinearEasing),
-        )
-    }
     Box(
         modifier = modifier
             .height(with(density) { layout.size.height.toDp() })
             .drawWithContent {
                 val textWidth = layout.size.width.toFloat()
                 if (textWidth <= 0f || size.width <= 0f) return@drawWithContent
-                val progressValue = revealProgress.value.coerceIn(0f, 1f)
+                val progressValue = progress().coerceIn(0f, 1f)
                 // 逐字按进度，整行恒为全宽
                 val revealEdge = if (wordByWordEnabled) progressValue * textWidth else textWidth
                 // 文字宽于视口时向左平移，让唱到的字始终可见
@@ -495,7 +506,11 @@ private fun MiniControlButton(
     }
 }
 
-// 歌词揭示平滑时长
-private const val MINI_LYRIC_REVEAL_SMOOTH_MS = 60
+// 切行与回写取样的间隔；点亮另有逐帧通道
+private const val MINI_LYRIC_PUBLISH_MS = 50L
+// 暂停或歌词不可见时的低频跟随间隔，不占 vsync
+private const val MINI_LYRIC_IDLE_POLL_MS = 200L
+// 超过此帧间隔视为帧钟停摆，位置改用锚点
+private const val MINI_LYRIC_STALL_MS = 1_000L
 // 超过此回退视为回卷或拖动
 private const val MINI_LYRIC_SEEK_TOLERANCE_MS = 1500L
