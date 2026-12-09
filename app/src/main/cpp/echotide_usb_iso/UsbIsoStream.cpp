@@ -6,16 +6,16 @@
 #include <pthread.h>
 #include <poll.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/ioctl.h>
 #include <sys/resource.h>
 #include <sys/types.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <algorithm>
-#include <chrono>
-#include <cstring>
-#include <string>
-#include <thread>
+#include <new>
 
 namespace {
 
@@ -78,35 +78,59 @@ constexpr int kReapThreadRtPriority = 2;
 /** 线程调度策略：SCHED_FIFO，0x00000001（与 AOSP libcutils 的 SetSchedFifo 同源） */
 constexpr int kSchedFifo = 0x00000001;
 
+int64_t NowMs() {
+    timespec now{};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return int64_t(now.tv_sec) * 1000 + int64_t(now.tv_nsec) / 1000000;
+}
+
+/** 单调时钟的绝对截止点 [ms] 毫秒之后：条件量的等待一律按它计时，墙钟被拨动也不影响超时 */
+timespec MonotonicAt(int ms) {
+    timespec ts{};
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    ts.tv_sec += ms / 1000;
+    ts.tv_nsec += long(ms % 1000) * 1000000L;
+    if (ts.tv_nsec >= 1000000000L) {
+        ts.tv_sec += 1;
+        ts.tv_nsec -= 1000000000L;
+    }
+    return ts;
+}
+
 /**
- * 本线程所在 cpuset 组的组名；读不到返回空串。
+ * 本线程所在 cpuset 组的组名；读不到返回 false。
  *
  * cpuset 子系统挂在 /dev/cpuset 下（Android 一向如此，版本差别只在是否按 uid 再分层）。低版本每层是
  * 普通目录、接口叫 `tasks`，高版本是符号链接、接口叫 `cgroup.threads`，故两种都试一次。
  */
-std::string CurrentCpusetGroup() {
+bool CurrentCpusetGroup(char* group, size_t size) {
     const char* entries[] = {"/dev/cpuset/cgroup.threads", "/dev/cpuset/tasks"};
     char link[256];
     for (const char* entry : entries) {
-        const ssize_t length = readlink(entry, link, sizeof(link) - 1);
+        ssize_t length = readlink(entry, link, sizeof(link) - 1);
         if (length <= 0) continue;
         link[length] = '\0';
-        std::string path = link;
-        while (!path.empty() && path.back() == '/') path.pop_back();
-        const size_t slash = path.rfind('/');
-        return slash == std::string::npos ? path : path.substr(slash + 1);
+        // 去掉尾部的分隔符，组名才是最后一段目录名
+        while (length > 0 && link[length - 1] == '/') link[--length] = '\0';
+        const char* name = strrchr(link, '/');
+        name = name != nullptr ? name + 1 : link;
+        const size_t nameBytes = strlen(name);
+        if (nameBytes == 0 || nameBytes >= size) continue;
+        memcpy(group, name, nameBytes);
+        group[nameBytes] = '\0';
+        return true;
     }
-    return {};
+    return false;
 }
 
 /** 所在组是否为后台组：是则线程被限制在小核与后台配额上 */
 bool IsBackgroundCpuset() {
-    const std::string group = CurrentCpusetGroup();
-    if (group.empty()) return false;
+    char group[64];
+    if (!CurrentCpusetGroup(group, sizeof(group))) return false;
     // Android 的白名单组：前台、可见、顶部应用（厂商常在名字里再带 rt、reserved 之类的后缀）
-    return group.find("top-app") == std::string::npos &&
-           group.find("foreground") == std::string::npos &&
-           group.find("visible") == std::string::npos;
+    return strstr(group, "top-app") == nullptr &&
+           strstr(group, "foreground") == nullptr &&
+           strstr(group, "visible") == nullptr;
 }
 
 /**
@@ -117,10 +141,12 @@ bool IsBackgroundCpuset() {
  * 写的是线程号，故只动本线程，进程其余线程留在原组。
  */
 bool MoveSelfToCpuset(const char* group) {
-    const std::string dir = std::string("/dev/cpuset/") + group;
+    char path[128];
     const char* threadFiles[] = {"/cgroup.threads", "/tasks"};
     for (const char* name : threadFiles) {
-        FILE* file = fopen((dir + name).c_str(), "we");
+        const int length = snprintf(path, sizeof(path), "/dev/cpuset/%s%s", group, name);
+        if (length <= 0 || size_t(length) >= sizeof(path)) continue;
+        FILE* file = fopen(path, "we");
         if (file == nullptr) continue;
         const bool written = fprintf(file, "%d", gettid()) > 0;
         if (written && fclose(file) == 0) return true;
@@ -158,12 +184,6 @@ uint32_t readU24(const uint8_t* p) {
     return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16);
 }
 
-int64_t NowMs() {
-    return std::chrono::duration_cast<std::chrono::milliseconds>(
-               std::chrono::steady_clock::now().time_since_epoch())
-        .count();
-}
-
 uint32_t readU32(const uint8_t* p) {
     return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
 }
@@ -178,19 +198,45 @@ bool isFatalSubmitError(int code) {
     return code == ENODEV || code == ESHUTDOWN || code == EBADF || code == ENOENT || code == ENXIO;
 }
 
-/** 把 usbdevfs_urb 及其尾部柔性数组成员安置进给定的存储块 */
-usbdevfs_urb* placeUrb(std::vector<uint64_t>& storage, int packetCount) {
+/** 安置 usbdevfs_urb 及其尾部柔性数组成员：整块按 8 字节对齐、清零 */
+usbdevfs_urb* allocUrb(int packetCount) {
     const size_t bytes = sizeof(usbdevfs_urb) + sizeof(usbdevfs_iso_packet_desc) * size_t(packetCount);
-    storage.assign((bytes + sizeof(uint64_t) - 1) / sizeof(uint64_t), 0);
-    return reinterpret_cast<usbdevfs_urb*>(storage.data());
+    return static_cast<usbdevfs_urb*>(calloc(1, bytes));
+}
+
+/** [ms] 毫秒的睡眠，供回收线程在断开后短等一次 */
+void SleepMs(int ms) {
+    timespec ts{ms / 1000, long(ms % 1000) * 1000000L};
+    nanosleep(&ts, nullptr);
 }
 
 }  // namespace
 
-std::unique_ptr<UsbIsoStream> UsbIsoStream::create(const Config& config) {
-    auto stream = std::unique_ptr<UsbIsoStream>(new UsbIsoStream());
-    if (!stream->start(config)) return nullptr;
+UsbIsoStream::UsbIsoStream() {
+    pthread_mutex_init(&ringWaitMutex_, nullptr);
+    pthread_condattr_t attributes;
+    pthread_condattr_init(&attributes);
+    // 按单调时钟计时：墙钟被拨动不该让等待提前返回或拖长
+    pthread_condattr_setclock(&attributes, CLOCK_MONOTONIC);
+    pthread_cond_init(&ringCv_, &attributes);
+    pthread_condattr_destroy(&attributes);
+}
+
+UsbIsoStream* UsbIsoStream::create(const Config& config) {
+    void* storage = malloc(sizeof(UsbIsoStream));
+    if (storage == nullptr) return nullptr;
+    UsbIsoStream* stream = new (storage) UsbIsoStream();
+    if (!stream->start(config)) {
+        destroy(stream);
+        return nullptr;
+    }
     return stream;
+}
+
+void UsbIsoStream::destroy(UsbIsoStream* stream) {
+    if (stream == nullptr) return;
+    stream->~UsbIsoStream();
+    free(stream);
 }
 
 UsbIsoStream::~UsbIsoStream() {
@@ -200,16 +246,37 @@ UsbIsoStream::~UsbIsoStream() {
     // 停机超时与回收通道已断都由回收线程标记放弃，另有一条它根本没收到的情形——建流中途抛异常时
     // 在飞数已经非零、却没人再回收——故这里按在飞数再兜一次
     if (inFlightCount_.load() > 0) abandoned_ = true;
-    if (abandoned_.load()) {
-        for (auto& urb : urbs_) {
-            (void) urb.release();
-        }
-        if (feedback_) (void) feedback_.release();
+    // 环不吃内核指针，任何时候都能还；URB 则只在未被放弃时才释放
+    if (ring_ != nullptr) {
+        free(ring_);
+        ring_ = nullptr;
+        ringBytes_ = 0;
     }
+    if (!abandoned_.load()) freeStorage();
     // 关闭本层自己复制的那份 fd（见 start）。停机后回收线程已 join，此时不再有 ioctl 在飞
     if (fd_ >= 0) {
         ::close(fd_);
         fd_ = -1;
+    }
+    pthread_cond_destroy(&ringCv_);
+    pthread_mutex_destroy(&ringWaitMutex_);
+}
+
+void UsbIsoStream::freeStorage() {
+    for (int i = 0; i < urbCapacity_; ++i) {
+        free(urbs_[i].buffer);
+        free(urbs_[i].urb);
+        urbs_[i].~Urb();
+    }
+    free(urbs_);
+    urbs_ = nullptr;
+    urbCapacity_ = 0;
+    if (feedback_ != nullptr) {
+        free(feedback_->buffer);
+        free(feedback_->urb);
+        feedback_->~FeedbackUrb();
+        free(feedback_);
+        feedback_ = nullptr;
     }
 }
 
@@ -218,7 +285,7 @@ bool UsbIsoStream::start(const Config& config) {
     // 失败原因不分类上报：调用方只按 nullptr 判失败，把原因细分出来没有消费者
     if (config_.fd < 0 || config_.frameBytes <= 0 || config_.maxPacketBytes <= 0 ||
         config_.sampleRate <= 0 || config_.packetsPerUrb <= 0 || config_.urbCount <= 0 ||
-        config_.subslotBytes <= 0 || config_.subslotBytes > 4 ||
+        config_.ringBytes <= 0 || config_.subslotBytes <= 0 || config_.subslotBytes > 4 ||
         config_.frameBytes % config_.subslotBytes != 0) {
         return false;
     }
@@ -261,7 +328,9 @@ bool UsbIsoStream::start(const Config& config) {
     const int targetUrbs = (config_.inFlightTargetMs * 1000 + usPerUrb - 1) / usPerUrb;
     urbCount_ = std::max(config_.urbCount, targetUrbs);
 
-    ring_.assign(size_t(config_.ringBytes), 0);
+    ringBytes_ = size_t(config_.ringBytes);
+    ring_ = static_cast<uint8_t*>(calloc(ringBytes_, 1));
+    if (ring_ == nullptr) return false;
     ringWrite_.store(0);
     ringRead_.store(0);
     lastReadSeen_ = 0;
@@ -269,40 +338,55 @@ bool UsbIsoStream::start(const Config& config) {
     // 环长由调用方按延迟预算给定，且不得短于整段在飞——环比它短时播放线程写不进、回收线程也腾不出，
     // 表现为周期性停顿，该下限由 UsbIsoOutput 在调用前保证
 
-    urbs_.reserve(size_t(urbCount_));
+    urbs_ = static_cast<Urb*>(calloc(size_t(urbCount_), sizeof(Urb)));
+    if (urbs_ == nullptr) return false;
     for (int i = 0; i < urbCount_; ++i) {
-        auto urb = std::make_unique<Urb>();
-        urb->urb = placeUrb(urb->descriptor, config_.packetsPerUrb);
-        urb->buffer.assign(size_t(config_.packetsPerUrb) * size_t(packetBytesPerPacket_), 0);
-        urbs_.push_back(std::move(urb));
+        // 槽里有原子量，不能用 calloc 的零字节当构造；数量按已构造的记，失败时析构才收得干净
+        new (urbs_ + i) Urb();
+        urbCapacity_ = i + 1;
+        urbs_[i].urb = allocUrb(config_.packetsPerUrb);
+        urbs_[i].buffer = static_cast<uint8_t*>(
+                calloc(size_t(config_.packetsPerUrb) * size_t(packetBytesPerPacket_), 1));
+        if (urbs_[i].urb == nullptr || urbs_[i].buffer == nullptr) return false;
     }
     if (config_.feedbackEndpoint != 0) {
-        feedback_ = std::make_unique<FeedbackUrb>();
-        feedback_->urb = placeUrb(feedback_->descriptor, 1);
+        feedback_ = static_cast<FeedbackUrb*>(calloc(1, sizeof(FeedbackUrb)));
+        if (feedback_ == nullptr) return false;
+        new (feedback_) FeedbackUrb();
         const int packetBytes =
             config_.feedbackMaxPacketBytes > 0 ? config_.feedbackMaxPacketBytes : (highSpeed_ ? 4 : 3);
-        feedback_->buffer.assign(size_t(packetBytes), 0);
+        feedback_->urb = allocUrb(1);
+        feedback_->bufferBytes = packetBytes;
+        feedback_->buffer = static_cast<uint8_t*>(calloc(size_t(packetBytes), 1));
+        if (feedback_->urb == nullptr || feedback_->buffer == nullptr) return false;
     }
 
     running_ = true;
     // 先把所有 URB 投出去再起回收线程：投递与回收分处两线程，回收线程阻塞等待完成事件
-    for (auto& urb : urbs_) fillAndSubmit(urb->urb);
+    for (int i = 0; i < urbCount_; ++i) fillAndSubmit(urbs_[i].urb);
     // 一个 URB 都没进内核：端点不在当前备用设置上（被另一方复位过），或设备已不可用。此时若照常交出
     // 句柄，写侧要等到第一次 write 才失败，而它拿到的只是"这条流写不进去"——分不清是设备没了还是
     // 备用设置没了，也就无从补救。故如实判建流失败，由调用方重设备用设置后再建一次
     if (inFlightCount_.load() == 0) {
         return false;
     }
-    if (feedback_) submitFeedback();
-    reapThread_ = std::thread([this] { reapLoop(); });
+    if (feedback_ != nullptr) submitFeedback();
+    if (pthread_create(&reapThread_, nullptr, &UsbIsoStream::threadEntry, this) != 0) {
+        // 线程起不来就没有回收方：在飞的那些只能交给内核在关闭 fd 时撤掉，析构据此放弃释放
+        return false;
+    }
+    reapThreadStarted_ = true;
     return true;
 }
 
+void* UsbIsoStream::threadEntry(void* self) {
+    static_cast<UsbIsoStream*>(self)->reapLoop();
+    return nullptr;
+}
+
 long UsbIsoStream::write(const uint8_t* data, size_t bytes, int waitBudgetMs) {
-    using SteadyClock = std::chrono::steady_clock;
     size_t written = 0;
-    const auto budgetDeadline =
-        SteadyClock::now() + std::chrono::milliseconds(std::max(0, waitBudgetMs));
+    const int64_t deadline = NowMs() + int64_t(waitBudgetMs > 0 ? waitBudgetMs : 0);
     while (written < bytes) {
         if (!running_.load() || disconnected_.load()) {
             return written > 0 ? long(written) : -1;
@@ -312,40 +396,44 @@ long UsbIsoStream::write(const uint8_t* data, size_t bytes, int waitBudgetMs) {
         const size_t write = ringWrite_.load(std::memory_order_relaxed);
         const size_t read = ringRead_.load(std::memory_order_acquire);
         const size_t resident = write > read ? write - read : 0;
-        const size_t free = resident < ring_.size() ? ring_.size() - resident : 0;
+        const size_t free = resident < ringBytes_ ? ringBytes_ - resident : 0;
         if (free == 0) {
             // 读位置推进即说明设备仍在取数，停滞计时从这一刻重新起算
             const int64_t now = NowMs();
             if (read != lastReadSeen_) {
                 lastReadSeen_ = read;
-                lastProgressMs_ = now;
-            } else if (now - lastProgressMs_ >= kWriteStallTimeoutMs) {
+                lastProgressMs_.store(now, std::memory_order_relaxed);
+            }
+            // 暂停期间环只进不出，读位置本就不会动：这段静默不是停滞，判在它前面会让暂停超过一秒就
+            // 被当成设备失联，恢复播放时第一笔写入拿到 -1，上层随即退回平台路径（表现是"一暂停就掉独占"）。
+            // 暂停与恢复都会重置计时基准，见 setPaused
+            if (paused_.load()) break;
+            if (now - lastProgressMs_.load(std::memory_order_relaxed) >= kWriteStallTimeoutMs) {
                 // 设备不再消费：如实终止这条流，让写侧拿到失败并退回平台路径，播放线程不陪葬
                 disconnected_ = true;
                 running_ = false;
-                ringCv_.notify_all();
+                pthread_cond_broadcast(&ringCv_);
                 return written > 0 ? long(written) : -1;
             }
-            // 暂停期间环只进不出，继续等就是永久阻塞——而暂停与恢复都走调用方那一条线程。
-            // 故就地把已接纳的部分交回去，余量由调用方按"下游已满"自行重试
-            if (paused_.load()) break;
             // 预算内等到空间就继续写；到点交回余量，调用方下一轮再喂（见 kWriteStallTimeoutMs）
-            if (SteadyClock::now() >= budgetDeadline) break;
+            if (now >= deadline) break;
             // 等回收线程腾出空间。等待设施只有本线程会用（回收线程取数据时并不进锁），故不存在
             // "高位线程卡在低位线程持锁的临界区里"那种倒挂。腾出空间的一方都会发通知，见
             // readRing / flushRing / setPaused
-            std::unique_lock<std::mutex> lock(ringWaitMutex_);
-            ringCv_.wait_for(lock, std::chrono::milliseconds(2));
+            timespec until = MonotonicAt(2);
+            pthread_mutex_lock(&ringWaitMutex_);
+            pthread_cond_timedwait(&ringCv_, &ringWaitMutex_, &until);
+            pthread_mutex_unlock(&ringWaitMutex_);
             continue;
         }
-        const size_t head = write % ring_.size();
+        const size_t head = write % ringBytes_;
         // 整帧才能进环：半帧进了环，回收线程按包长取数就会错位
         const size_t frameBytes = size_t(config_.frameBytes);
         const size_t chunk = std::min(free, bytes - written) / frameBytes * frameBytes;
         if (chunk == 0) break;
-        const size_t first = std::min(chunk, ring_.size() - head);
-        std::memcpy(ring_.data() + head, data + written, first);
-        if (chunk > first) std::memcpy(ring_.data(), data + written + first, chunk - first);
+        const size_t first = std::min(chunk, ringBytes_ - head);
+        memcpy(ring_ + head, data + written, first);
+        if (chunk > first) memcpy(ring_, data + written + first, chunk - first);
         // 释放语义：先把数据写完再发布写位置，回收线程据写位置取数据时才看得到这一段
         ringWrite_.store(write + chunk, std::memory_order_release);
         written += chunk;
@@ -357,15 +445,16 @@ long UsbIsoStream::write(const uint8_t* data, size_t bytes, int waitBudgetMs) {
 }
 
 void UsbIsoStream::drain() {
-    using SteadyClock = std::chrono::steady_clock;
     // 环空即已写入的数据全部装进了 URB。存量归零由回收线程推进读位置达成，故等它的通知；
     // 但上限必须有：设备不再消费时，无限等下去就是拿整条播放线程换最后那几十毫秒的尾巴。
     // 在飞的那一段已由内核按服务间隔送出，不必在本层再等一遍（停机走 stop 的 join 即可）
-    const auto deadline = SteadyClock::now() + std::chrono::milliseconds(kDataDrainTimeoutMs);
+    const int64_t deadline = NowMs() + kDataDrainTimeoutMs;
     while (ringUsed() > 0 && running_.load() && !disconnected_.load()) {
-        if (SteadyClock::now() >= deadline) break;
-        std::unique_lock<std::mutex> lock(ringWaitMutex_);
-        ringCv_.wait_for(lock, std::chrono::milliseconds(10));
+        if (NowMs() >= deadline) break;
+        timespec until = MonotonicAt(10);
+        pthread_mutex_lock(&ringWaitMutex_);
+        pthread_cond_timedwait(&ringCv_, &ringWaitMutex_, &until);
+        pthread_mutex_unlock(&ringWaitMutex_);
     }
 }
 
@@ -379,7 +468,7 @@ void UsbIsoStream::flushRing() {
     framesPlayed_.store(0);
     // 新的一段声音尚未写入：起播前的空环不该记成欠载
     primed_ = false;
-    ringCv_.notify_all();
+    pthread_cond_broadcast(&ringCv_);
 }
 
 /**
@@ -397,7 +486,10 @@ void UsbIsoStream::flushRing() {
 void UsbIsoStream::setPaused(bool paused) {
     const bool resumed = !paused && paused_.load();
     paused_.store(paused);
-    if (resumed) ringCv_.notify_all();
+    // 暂停期间读位置不动是既定行为（[fillAndSubmit] 不取环），停滞计时不能把它累计进去：
+    // 否则暂停一秒以上，恢复后的第一笔写入就会把设备判成失联。两个方向都重置基准，见 write
+    lastProgressMs_.store(NowMs(), std::memory_order_relaxed);
+    if (resumed) pthread_cond_broadcast(&ringCv_);
 }
 
 void UsbIsoStream::stop() {
@@ -407,11 +499,14 @@ void UsbIsoStream::stop() {
     running_ = false;
     // join 返回即保证在飞 URB 已全部回收（或已标记放弃）。析构路径与关闭 fd 都以此为前提：
     // 内核持有未回收 URB 的指针，早一刻释放就是 use-after-free
-    if (reapThread_.joinable()) reapThread_.join();
+    if (reapThreadStarted_) {
+        pthread_join(reapThread_, nullptr);
+        reapThreadStarted_ = false;
+    }
     // 回收线程已 join，此刻环上没有并发读写者，直接归零
     ringWrite_.store(0);
     ringRead_.store(0);
-    ringCv_.notify_all();
+    pthread_cond_broadcast(&ringCv_);
 }
 
 UsbIsoStream::Stats UsbIsoStream::stats() const {
@@ -422,20 +517,19 @@ UsbIsoStream::Stats UsbIsoStream::stats() const {
 }
 
 void UsbIsoStream::reapLoop() {
-    using SteadyClock = std::chrono::steady_clock;
     // 本线程按音频档运行（见 ApplyAudioScheduling）：提交与回收都在这条线上，误期即断流。
     // 被拒不是致命错误——照常送流，只是回到了默认档位下更脆弱的状态
     ApplyAudioScheduling();
-    SteadyClock::time_point drainDeadline{};
+    int64_t drainDeadline = 0;
     while (true) {
         const bool running = running_.load();
         const int pending = inFlightCount_.load();
         if (!running) {
             // 停机后只回收、不再投递：在飞的那些必须全部收回来，否则析构路径就不敢释放它们的内存
             if (pending == 0) break;
-            if (drainDeadline == SteadyClock::time_point{}) {
-                drainDeadline = SteadyClock::now() + std::chrono::milliseconds(kDrainTimeoutMs);
-            } else if (SteadyClock::now() > drainDeadline) {
+            if (drainDeadline == 0) {
+                drainDeadline = NowMs() + kDrainTimeoutMs;
+            } else if (NowMs() > drainDeadline) {
                 abandoned_ = true;
                 break;
             }
@@ -459,7 +553,7 @@ void UsbIsoStream::reapLoop() {
                 // 免得在"再也等不到完成事件"的状态下空转
                 if (ready > 0 && (waiting.revents & (POLLHUP | POLLERR)) != 0 &&
                     (waiting.revents & POLLOUT) == 0) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                    SleepMs(1);
                 }
                 continue;
             }
@@ -471,13 +565,13 @@ void UsbIsoStream::reapLoop() {
         }
         if (completed == nullptr) continue;
 
-        if (feedback_ && completed == feedback_->urb) {
+        if (feedback_ != nullptr && completed == feedback_->urb) {
             inFlightCount_.fetch_sub(1);
             const int received = completed->iso_frame_desc[0].actual_length != 0
                                      ? int(completed->iso_frame_desc[0].actual_length)
                                      : int(completed->actual_length);
             if (completed->status == 0 && received > 0) {
-                onFeedback(feedback_->buffer.data(), received);
+                onFeedback(feedback_->buffer, received);
             }
             if (running_.load()) submitFeedback();
             continue;
@@ -519,8 +613,8 @@ void UsbIsoStream::reapLoop() {
 
 UsbIsoStream::Urb* UsbIsoStream::findSlot(usbdevfs_urb* urb) {
     // 回收返回的就是提交时那个指针
-    for (auto& candidate : urbs_) {
-        if (candidate->urb == urb) return candidate.get();
+    for (int i = 0; i < urbCount_; ++i) {
+        if (urbs_[i].urb == urb) return urbs_ + i;
     }
     return nullptr;
 }
@@ -534,7 +628,7 @@ void UsbIsoStream::fillAndSubmit(usbdevfs_urb* urb) {
     const bool paused = paused_.load();
     // 暂停期间不从环里取数据：环里攒着的正是"已写出而未播出"的部分，取走它等于把待播量抹平
     const bool consuming = !paused;
-    uint8_t* buffer = slot->buffer.data();
+    uint8_t* buffer = slot->buffer;
     size_t offset = 0;
     size_t realBytes = 0;
     bool famished = false;
@@ -588,7 +682,7 @@ bool UsbIsoStream::submitUrb(Urb* slot) {
             disconnected_ = true;
             running_ = false;
             // 反向的一次唤醒：本线程是回收线程，而等在环上的是播放线程。终止后写不进去，等下去没有意义
-            ringCv_.notify_all();
+            pthread_cond_broadcast(&ringCv_);
             return false;
         }
         // 非致命失败没有完成事件可等，留下的空槽只能靠这里补交；连续失败到上限按不可用终止
@@ -596,7 +690,7 @@ bool UsbIsoStream::submitUrb(Urb* slot) {
         if (slot->submitAttempts >= kMaxSubmitRetries) {
             disconnected_ = true;
             running_ = false;
-            ringCv_.notify_all();
+            pthread_cond_broadcast(&ringCv_);
             return false;
         }
         slot->pendingSubmit = true;
@@ -611,29 +705,30 @@ bool UsbIsoStream::submitUrb(Urb* slot) {
 
 void UsbIsoStream::retryPendingSlots() {
     if (!running_.load()) return;
-    for (auto& slot : urbs_) {
+    for (int i = 0; i < urbCount_; ++i) {
+        Urb* slot = urbs_ + i;
         if (!slot->pendingSubmit.load()) continue;
         if (slot->inFlight.load()) continue;
-        submitUrb(slot.get());
+        submitUrb(slot);
     }
 }
 
 void UsbIsoStream::submitFeedback() {
-    if (!feedback_ || feedbackDisabled_.load()) return;
+    if (feedback_ == nullptr || feedbackDisabled_.load()) return;
     usbdevfs_urb* urb = feedback_->urb;
     urb->type = USBDEVFS_URB_TYPE_ISO;
     urb->endpoint = config_.feedbackEndpoint;
     urb->status = 0;
     urb->flags = USBDEVFS_URB_ISO_ASAP;
-    urb->buffer = feedback_->buffer.data();
-    urb->buffer_length = static_cast<int>(feedback_->buffer.size());
+    urb->buffer = feedback_->buffer;
+    urb->buffer_length = feedback_->bufferBytes;
     urb->actual_length = 0;
     urb->start_frame = 0;
     urb->number_of_packets = 1;
     urb->error_count = 0;
     urb->signr = 0;
     urb->usercontext = nullptr;
-    urb->iso_frame_desc[0].length = static_cast<unsigned int>(feedback_->buffer.size());
+    urb->iso_frame_desc[0].length = static_cast<unsigned int>(urb->buffer_length);
     urb->iso_frame_desc[0].actual_length = 0;
     urb->iso_frame_desc[0].status = 0;
     if (ioctl(fd_, USBDEVFS_SUBMITURB, urb) < 0) {
@@ -711,16 +806,16 @@ size_t UsbIsoStream::readRing(uint8_t* destination, size_t bytes) {
     if (write <= read) return 0;
     const size_t take = std::min(bytes, write - read);
     if (take == 0) return 0;
-    const size_t tail = read % ring_.size();
-    const size_t first = std::min(take, ring_.size() - tail);
-    std::memcpy(destination, ring_.data() + tail, first);
+    const size_t tail = read % ringBytes_;
+    const size_t first = std::min(take, ringBytes_ - tail);
+    memcpy(destination, ring_ + tail, first);
     const size_t second = take - first;
-    if (second > 0) std::memcpy(destination + first, ring_.data(), second);
+    if (second > 0) memcpy(destination + first, ring_, second);
     // 释放语义：先把数据取完再推进读位置，生产者据此判断哪一段已经可以覆盖
     advanceRingRead(read + take);
     // 腾出了空间，唤醒可能在等环的播放线程。通知**不加锁**：回收线程一次也不该碰播放线程的等待设施，
     // 那正是本层去锁的目的；调用方的等待带超时，偶发漏通知至多让它多等一个超时
-    ringCv_.notify_one();
+    pthread_cond_signal(&ringCv_);
     return take;
 }
 

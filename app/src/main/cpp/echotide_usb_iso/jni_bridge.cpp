@@ -39,9 +39,8 @@ Java_com_yichao_evilgodxu_data_music_playback_usb_UsbIsoNative_open(
     config.inFlightTargetMs = inFlightTargetMs;
     config.ringBytes = ringBytes;
 
-    std::unique_ptr<UsbIsoStream> stream = UsbIsoStream::create(config);
-    if (stream == nullptr) return 0;
-    return reinterpret_cast<jlong>(stream.release());
+    UsbIsoStream* stream = UsbIsoStream::create(config);
+    return reinterpret_cast<jlong>(stream);
 }
 
 extern "C" JNIEXPORT jint JNICALL
@@ -95,7 +94,7 @@ Java_com_yichao_evilgodxu_data_music_playback_usb_UsbIsoNative_close(
     (void) env;
     (void) clazz;
     // 析构中会停止送流并收回在飞 URB，故关闭无需先调 stop
-    delete fromHandle(handle);
+    UsbIsoStream::destroy(fromHandle(handle));
 }
 
 extern "C" JNIEXPORT void JNICALL
