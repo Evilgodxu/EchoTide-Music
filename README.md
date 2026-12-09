@@ -49,8 +49,10 @@ Portrait or landscape, immersion is the only goal.
 | Icons | Local Material Symbols paths inlined as ImageVector, no material-icons-extended |
 | Adaptive layout | In-house window size classes (`windowsize/`), no third-party adaptive library |
 | Lifecycle | androidx.lifecycle 2.11.1, activity-compose 1.13.0 |
-| Native layer | NDK 30.0.16248370, CMake 3.22.1 (usbfs isochronous transfer for USB exclusive output) |
+| Native layer | NDK 30.0.16248370, CMake 3.22.1 (usbfs isochronous transfer for USB exclusive output; pthread and platform headers only, no C++ runtime) |
 | Build | AGP 9.5.3, Gradle 9.9.3, refreshVersions |
+
+The isochronous layer is deliberately small: about 19 KB with no dependency beyond the usbfs headers in the platform sysroot and libc. It exports exactly eight JNI entry points, uses pthread directly for threads, mutexes and condition variables, and keeps URBs and the ring buffer in raw memory. Every failure path returns an error code, so no C++ exception runtime is needed — pulling one in would drag along libunwind and libc++abi and roughly quadruple the size.
 
 ## Project Structure
 

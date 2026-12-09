@@ -49,8 +49,10 @@
 | 图标 | 本地 Material Symbols 路径内联为 ImageVector，不引 material-icons-extended |
 | 自适应布局 | 自研窗口尺寸类（`windowsize/`），不引第三方自适应库 |
 | 生命周期 | androidx.lifecycle 2.11.1、activity-compose 1.13.0 |
-| 原生层 | NDK 30.0.16248370、CMake 3.22.1（USB 独占的 usbfs 等时传输） |
+| 原生层 | NDK 30.0.16248370、CMake 3.22.1（USB 独占的 usbfs 等时传输；只用 pthread 与平台头，不链接 C++ 运行时） |
 | 构建 | AGP 9.5.3、Gradle 9.9.3、refreshVersions |
+
+等时传输那一层刻意做得很小：约 19 KB，除平台 sysroot 里的 usbfs 头与 libc 外不带任何依赖。它只导出 8 个 JNI 入口，线程、互斥量与条件量直接用 pthread，URB 与环形缓冲用裸内存；失败路径一律返回错误码，因此不需要 C++ 异常运行时——带上它就要一路拖进 libunwind 与 libc++abi 两整套栈展开逻辑，体积会是现在的四倍。
 
 ## 项目结构
 
