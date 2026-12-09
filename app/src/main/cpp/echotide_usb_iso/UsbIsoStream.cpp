@@ -375,9 +375,8 @@ void UsbIsoStream::flushRing() {
     // 无法撤回，仍会送出——这是一个在飞段的时长，本层没有更强的手段（等时 URB 一旦进了内核就由内核
     // 按服务间隔逐个送出）
     advanceRingRead(ringWrite_.load(std::memory_order_acquire));
-    // 两个帧计数跟着归零：调用方的记账同一步归零，两边基准必须一致，否则"待播量 = 已写出 − 已送出"会
+    // 送出帧计数跟着归零：调用方的记账同一步归零，两边基准必须一致，否则"待播量 = 已写出 − 已送出"会
     // 长期为负，媒体3 据此判输出已空
-    framesSent_.store(0);
     framesPlayed_.store(0);
     // 新的一段声音尚未写入：起播前的空环不该记成欠载
     primed_ = false;
@@ -418,13 +417,8 @@ void UsbIsoStream::stop() {
 
 UsbIsoStream::Stats UsbIsoStream::stats() const {
     Stats result;
-    result.framesSent = framesSent_.load();
     result.framesPlayed = framesPlayed_.load();
     result.underruns = underruns_.load();
-    result.transferErrors = transferErrors_.load();
-    result.disconnected = disconnected_.load();
-    result.lastSubmitErrno = lastSubmitErrno_.load();
-    result.paused = paused_.load();
     return result;
 }
 
@@ -498,7 +492,6 @@ void UsbIsoStream::reapLoop() {
         inFlightCount_.fetch_sub(1);
 
         if (completed->status != 0 && completed->status != kStatusPartial) {
-            ++transferErrors_;
             if (completed->status == -ENODEV || completed->status == -ESHUTDOWN) {
                 // 设备已不可用：不再投递，但**继续回收**——剩下的那些仍在内核手里，
                 // 此刻退出会让它们永远收不回来，析构路径就只能放弃释放
@@ -561,7 +554,6 @@ void UsbIsoStream::fillAndSubmit(usbdevfs_urb* urb) {
             if (!paused && primed_.load()) famished = true;
         }
         realBytes += got;
-        framesSent_ += got / size_t(config_.frameBytes);
         urb->iso_frame_desc[i].length = static_cast<unsigned int>(want);
         urb->iso_frame_desc[i].actual_length = 0;
         urb->iso_frame_desc[i].status = 0;
@@ -591,8 +583,6 @@ void UsbIsoStream::fillAndSubmit(usbdevfs_urb* urb) {
 bool UsbIsoStream::submitUrb(Urb* slot) {
     if (ioctl(fd_, USBDEVFS_SUBMITURB, slot->urb) < 0) {
         const int code = errno;
-        lastSubmitErrno_.store(code);
-        ++transferErrors_;
         slot->inFlight = false;
         // 提交失败若是设备已不在或接口已被归还，则这条流再无可能恢复：不判定终止的话环再也腾不出空间，
         // 播放线程会一直等在那里——表现为整曲卡死而不是安静地失败
@@ -650,7 +640,6 @@ void UsbIsoStream::submitFeedback() {
     urb->iso_frame_desc[0].status = 0;
     if (ioctl(fd_, USBDEVFS_SUBMITURB, urb) < 0) {
         const int code = errno;
-        ++transferErrors_;
         feedback_->inFlight = false;
         // 反馈端点提交不上不必终止整条流：它只是自适应时钟的跟随手段，缺了包长退回标称值而已。
         // 但**不能就此释放它**——停机路径可能正拿它的指针去撤 URB，故只作废、留着内存

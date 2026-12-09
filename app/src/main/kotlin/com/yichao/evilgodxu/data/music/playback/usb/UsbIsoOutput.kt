@@ -51,7 +51,7 @@ internal object UsbIsoNative {
 
     external fun close(handle: Long)
 
-    /** 填入复用数组：已装入帧数、已送出帧数、欠载、错误、是否断开、最近失败码、是否暂停 */
+    /** 填入复用数组：已送出帧数、欠载次数 */
     external fun stats(handle: Long, out: LongArray)
 }
 
@@ -135,17 +135,12 @@ internal class UsbIsoOutput private constructor(
     }
 
     fun stats(): Stats {
-        if (closed) return Stats(0, 0, 0, 0, true)
+        if (closed) return Stats(framesPlayed = 0, underruns = 0)
         UsbIsoNative.stats(handle, statsValues)
         val values = statsValues
         return Stats(
-            framesSent = values[0],
-            framesPlayed = values[1],
-            underruns = values[2],
-            transferErrors = values[3],
-            disconnected = values[4] != 0L,
-            lastSubmitErrno = values[5].toInt(),
-            paused = values[6] != 0L,
+            framesPlayed = values[0],
+            underruns = values[1],
         )
     }
 
@@ -157,17 +152,9 @@ internal class UsbIsoOutput private constructor(
     }
 
     data class Stats(
-        /** 已装入 URB 的帧数 */
-        val framesSent: Long,
-        /** 已由主机侧送出的帧数，与 framesSent 差在飞 URB 一段 */
+        /** 已由主机侧送出的帧数，播放位置与欠载判定都取它 */
         val framesPlayed: Long,
         val underruns: Long,
-        val transferErrors: Long,
-        val disconnected: Boolean,
-        /** 最近一次 URB 提交失败的 errno，0 表示没有失败过 */
-        val lastSubmitErrno: Int = 0,
-        /** 原生层是否处于暂停：暂停时不从环里取数 */
-        val paused: Boolean = false,
     )
 
     companion object {
@@ -188,7 +175,7 @@ internal class UsbIsoOutput private constructor(
         private const val WRITE_BUDGET_MS = 8
 
         /** 原生统计回填的字段数 */
-        private const val STATS_VALUE_COUNT = 7
+        private const val STATS_VALUE_COUNT = 2
 
         /**
          * 按格式与采样率建流，失败返回 null。

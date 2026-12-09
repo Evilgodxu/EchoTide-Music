@@ -48,23 +48,14 @@ public:
     };
 
     struct Stats {
-        /** 已装入 URB 的帧数：提交即计入 */
-        uint64_t framesSent = 0;
         /**
          * 已由主机侧送出的帧数：URB 回收时按各包实际长度累计。
          *
-         * 与 framesSent 差着在飞 URB 那一整段（本层按目标时长折算，两种总线速度下都是 64ms）。
          * 播放位置只能取自本值——按提交量报位置会让进度条与曲末判定整体偏前，而设备内部缓冲的那点余量
          * 已小到不必再管。
          */
         uint64_t framesPlayed = 0;
         uint64_t underruns = 0;
-        uint64_t transferErrors = 0;
-        bool disconnected = false;
-        /** 最近一次 URB 提交失败的 errno，0 表示没有失败过 */
-        int lastSubmitErrno = 0;
-        /** 原生层是否处于暂停，暂停时不从环里取数 */
-        bool paused = false;
     };
 
     /**
@@ -248,10 +239,6 @@ private:
     std::atomic<int> inFlightCount_{0};
     /** 停机时未能回收的 URB 数大于零：此时必须放弃释放，见析构 */
     std::atomic<bool> abandoned_{false};
-    std::atomic<uint64_t> framesSent_{0};
     std::atomic<uint64_t> framesPlayed_{0};
     std::atomic<uint64_t> underruns_{0};
-    std::atomic<uint64_t> transferErrors_{0};
-    /** 最近一次提交失败的 errno：端点不在当前档、设备挂起、接口被归还，三者修法完全不同 */
-    std::atomic<int> lastSubmitErrno_{0};
 };
