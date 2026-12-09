@@ -13,7 +13,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <cmath>
 #include <cstring>
 #include <string>
 #include <thread>
@@ -473,7 +472,6 @@ void UsbIsoStream::reapLoop() {
         if (completed == nullptr) continue;
 
         if (feedback_ && completed == feedback_->urb) {
-            feedback_->inFlight = false;
             inFlightCount_.fetch_sub(1);
             const int received = completed->iso_frame_desc[0].actual_length != 0
                                      ? int(completed->iso_frame_desc[0].actual_length)
@@ -640,7 +638,6 @@ void UsbIsoStream::submitFeedback() {
     urb->iso_frame_desc[0].status = 0;
     if (ioctl(fd_, USBDEVFS_SUBMITURB, urb) < 0) {
         const int code = errno;
-        feedback_->inFlight = false;
         // 反馈端点提交不上不必终止整条流：它只是自适应时钟的跟随手段，缺了包长退回标称值而已。
         // 但**不能就此释放它**——停机路径可能正拿它的指针去撤 URB，故只作废、留着内存
         if (isFatalSubmitError(code)) {
@@ -648,7 +645,6 @@ void UsbIsoStream::submitFeedback() {
         }
         return;
     }
-    feedback_->inFlight = true;
     inFlightCount_.fetch_add(1);
 }
 

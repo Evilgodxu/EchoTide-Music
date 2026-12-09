@@ -1,0 +1,8 @@
+/* 本库只对 Kotlin 暴露 JNI 入口。其余符号一律本地化：
+ * 静态 libc++/libunwind 的实现若保持默认可见性，会被当作 --gc-sections 的根而无法回收。 */
+{
+  global:
+    Java_com_yichao_evilgodxu_data_music_playback_usb_UsbIsoNative_*;
+  local:
+    *;
+};

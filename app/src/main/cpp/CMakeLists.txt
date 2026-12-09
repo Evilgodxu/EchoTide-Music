@@ -11,3 +11,13 @@ add_library(echotide_usb_iso SHARED
         echotide_usb_iso/jni_bridge.cpp)
 
 target_compile_options(echotide_usb_iso PRIVATE -Wall -Wextra)
+
+# 静态 libc++ 的符号默认随本库一起导出，而导出符号是 --gc-sections 的根：不隐藏就等于
+# 把 to_string、promise、timed_mutex 这些从未被调用的实现全部留进包里（实测占七成体积）。
+# 故只导出 JNI 入口，其余本地化交给段回收；libm 实际一个符号都不引用，一并从依赖里去掉。
+set_target_properties(echotide_usb_iso PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON)
+target_link_options(echotide_usb_iso PRIVATE
+        -Wl,--as-needed
+        -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/echotide_usb_iso/export.map)

@@ -31,7 +31,6 @@ data class UsbAudioOutputFormat(
     /** 反馈端点地址，0 表示没有 */
     val feedbackEndpoint: Int,
     val feedbackMaxPacketBytes: Int,
-    val feedbackInterval: Int,
     /** 格式标签，1 为 PCM，非 PCM 不参与独占写出 */
     val formatTag: Int,
     val channels: Int,
@@ -510,7 +509,6 @@ internal object UsbAudioDescriptorParser {
         private var syncType = UsbAudioSyncType.NONE
         private var feedbackEndpoint = 0
         private var feedbackMaxPacketBytes = 0
-        private var feedbackInterval = 0
         private var hasOutEndpoint = false
 
         /**
@@ -541,7 +539,6 @@ internal object UsbAudioDescriptorParser {
             } else if (directionIn && (isFeedback || address == feedbackEndpoint)) {
                 feedbackEndpoint = address
                 feedbackMaxPacketBytes = packetBytes
-                feedbackInterval = interval
             }
         }
 
@@ -600,7 +597,6 @@ internal object UsbAudioDescriptorParser {
                 syncType = syncType,
                 feedbackEndpoint = feedbackEndpoint,
                 feedbackMaxPacketBytes = feedbackMaxPacketBytes,
-                feedbackInterval = feedbackInterval,
                 formatTag = formatTag,
                 channels = channels,
                 subslotBytes = subslotBytes,

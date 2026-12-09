@@ -172,7 +172,6 @@ class UsbOutputPlanTest {
         syncType = UsbAudioSyncType.ASYNCHRONOUS,
         feedbackEndpoint = 0x81,
         feedbackMaxPacketBytes = 4,
-        feedbackInterval = 1,
         formatTag = formatTag,
         channels = channels,
         subslotBytes = subslotBytes,

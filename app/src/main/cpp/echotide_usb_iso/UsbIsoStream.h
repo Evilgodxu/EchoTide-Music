@@ -158,7 +158,6 @@ private:
         std::vector<uint64_t> descriptor;
         std::vector<uint8_t> buffer;
         usbdevfs_urb* urb = nullptr;
-        std::atomic<bool> inFlight{false};
     };
 
     Config config_;
