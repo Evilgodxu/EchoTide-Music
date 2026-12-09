@@ -22,6 +22,7 @@ import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.playback.OutputEncoding
 import com.yichao.evilgodxu.data.music.playback.UsbExclusiveDeviceInfo
 import com.yichao.evilgodxu.data.music.playback.usb.UsbAudioCapabilities
+import com.yichao.evilgodxu.utils.ignoreFailure
 import java.util.Locale
 
 // 采样周期与结算窗口同频，面板与日志都是这一档
@@ -233,7 +234,7 @@ internal fun captureMonitorSample(
 internal fun writeMonitorLog(context: Context, sample: MonitorSample) {
     val root = context.getExternalFilesDir(null) ?: context.filesDir
     val file = java.io.File(root, "monitor/flow_monitor.log")
-    runCatching {
+    ignoreFailure {
         file.parentFile?.mkdirs()
         file.writeText(sample.toLogText())
     }

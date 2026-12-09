@@ -11,6 +11,7 @@ import android.provider.Settings
 import android.webkit.MimeTypeMap
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.log.CrashLogManager
+import com.yichao.evilgodxu.utils.ignoreFailure
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -89,7 +90,7 @@ private fun publishForSystem(context: Context, source: Uri, title: String, usage
     } ?: false
     // 写入失败会留下空文件，就地回收
     if (!written) {
-        runCatching { resolver.delete(uri, null, null) }
+        ignoreFailure { resolver.delete(uri, null, null) }
         return null
     }
     // 写入成功再清旧产物，只清本应用目录
@@ -119,7 +120,7 @@ private fun deleteExistingEntry(
             if (cursor.getString(pathColumn)?.trimEnd('/') != relativePath.trimEnd('/')) continue
             val existing = collection.buildUpon().appendPath(cursor.getLong(idColumn).toString()).build()
             if (existing == keepUri) continue
-            runCatching {
+            ignoreFailure {
                 resolver.delete(
                     collection.buildUpon().appendPath(cursor.getLong(idColumn).toString()).build(),
                     null,

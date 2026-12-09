@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.ui.component.rememberSyncedTextFieldState
+import com.yichao.evilgodxu.utils.ignoreFailure
 
 // 行水平内边距 10dp，与行底色对齐
 internal val ROW_HORIZONTAL_PADDING = 10.dp
@@ -278,12 +279,12 @@ internal fun EntryTextField(
     val textState = rememberSyncedTextFieldState(value, onValueChange)
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
-        runCatching { bringIntoViewRequester.bringIntoView() }
+        ignoreFailure { focusRequester.requestFocus() }
+        ignoreFailure { bringIntoViewRequester.bringIntoView() }
     }
     // 键盘可见后再滚动一次，避免被下缘截断
     LaunchedEffect(imeVisible) {
-        if (imeVisible) runCatching { bringIntoViewRequester.bringIntoView() }
+        if (imeVisible) ignoreFailure { bringIntoViewRequester.bringIntoView() }
     }
     BasicTextField(
         state = textState,

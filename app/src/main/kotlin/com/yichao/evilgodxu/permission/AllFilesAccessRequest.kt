@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import com.yichao.evilgodxu.utils.ignoreFailure
 
 /** 全部文件访问申请：打开授权页，同栈往返；授权后不自关 */
 @Composable
@@ -16,7 +17,7 @@ fun rememberAllFilesAccessRequest(onReturn: () -> Unit = {}): () -> Unit {
     return remember(context, launcher) {
         {
             PermissionReturnMonitor.watch(context, PermissionType.MANAGE_EXTERNAL_STORAGE)
-            runCatching { launcher.launch(allFilesAccessIntent(context)) }
+            ignoreFailure { launcher.launch(allFilesAccessIntent(context)) }
         }
     }
 }

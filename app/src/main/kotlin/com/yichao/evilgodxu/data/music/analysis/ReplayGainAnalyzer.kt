@@ -7,6 +7,7 @@ import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.playback.alac.AlacFrameDecoder
 import com.yichao.evilgodxu.data.music.playback.alac.AlacSpecificConfig
 import com.yichao.evilgodxu.log.CrashLogManager
+import com.yichao.evilgodxu.utils.ignoreFailure
 import java.nio.ByteBuffer
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
@@ -57,9 +58,9 @@ internal object ReplayGainAnalyzer {
             CrashLogManager.logException("ReplayGainAnalyzer", "响度分析失败: 歌曲=${track.title}", e)
             null
         } finally {
-            runCatching { decoder?.stop() }
-            runCatching { decoder?.release() }
-            runCatching { extractor.release() }
+            ignoreFailure { decoder?.stop() }
+            ignoreFailure { decoder?.release() }
+            ignoreFailure { extractor.release() }
         }
     }
 
@@ -75,7 +76,7 @@ internal object ReplayGainAnalyzer {
             codec.start()
             codec
         } catch (e: Exception) {
-            runCatching { codec.release() }
+            ignoreFailure { codec.release() }
             if (mime == MIME_ALAC) null else throw e
         }
     }

@@ -6,6 +6,7 @@ import androidx.core.net.toUri
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.playback.AudioSignalPathFormat
 import com.yichao.evilgodxu.log.CrashLogManager
+import com.yichao.evilgodxu.utils.ignoreFailure
 import com.yichao.evilgodxu.R
 import java.io.File
 import java.io.FileInputStream
@@ -39,7 +40,7 @@ internal object TrackAudioInfoReader {
         } catch (e: Exception) {
             CrashLogManager.logException("TrackAudioInfoReader", "读取曲目比特率失败", e)
         } finally {
-            runCatching { retriever.release() }
+            ignoreFailure { retriever.release() }
         }
         return estimateAverageBitrateKbps(context, track)
     }
@@ -117,7 +118,7 @@ internal object TrackAudioInfoReader {
             CrashLogManager.logException("TrackAudioInfoReader", "读取采样率失败", e)
             null
         } finally {
-            runCatching { retriever.release() }
+            ignoreFailure { retriever.release() }
         }
     }
 
@@ -130,7 +131,7 @@ internal object TrackAudioInfoReader {
             CrashLogManager.logException("TrackAudioInfoReader", "读取音频类型失败", e)
             null
         } finally {
-            runCatching { retriever.release() }
+            ignoreFailure { retriever.release() }
         }
     }
 

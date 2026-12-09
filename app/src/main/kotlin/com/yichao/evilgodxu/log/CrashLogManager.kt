@@ -3,6 +3,7 @@ package com.yichao.evilgodxu.log
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import com.yichao.evilgodxu.utils.ignoreFailure
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileReader
@@ -104,7 +105,7 @@ object CrashLogManager : Thread.UncaughtExceptionHandler {
 
     private fun headerVersionOutdated(logFile: File): Boolean {
         val expected = "版本: $appVersion"
-        runCatching {
+        ignoreFailure {
             BufferedReader(FileReader(logFile)).use { reader ->
                 while (true) {
                     val line = reader.readLine() ?: break

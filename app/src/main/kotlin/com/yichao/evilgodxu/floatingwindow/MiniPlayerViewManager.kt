@@ -41,6 +41,7 @@ import com.yichao.evilgodxu.floatingwindow.miniplayer.MINI_PLAYLIST_ROW_HEIGHT_D
 import com.yichao.evilgodxu.floatingwindow.miniplayer.MINI_PLAYLIST_ROW_SPACING_DP
 import com.yichao.evilgodxu.floatingwindow.miniplayer.MINI_PLAYLIST_VISIBLE_ROWS
 import com.yichao.evilgodxu.floatingwindow.miniplayer.MiniPlayerOverlay
+import com.yichao.evilgodxu.utils.ignoreFailure
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -198,7 +199,7 @@ class MiniPlayerViewManager(
         if (targetY == params.y && targetHeight == params.height) return
         params.y = targetY
         params.height = targetHeight
-        runCatching { windowManager.updateViewLayout(view, params) }
+        ignoreFailure { windowManager.updateViewLayout(view, params) }
     }
 
     /** 展开/收起播放列表：对窗口高度做补间 */
@@ -215,7 +216,7 @@ class MiniPlayerViewManager(
             interpolator = DecelerateInterpolator()
             addUpdateListener { animator ->
                 params.height = animator.animatedValue as Int
-                runCatching { windowManager.updateViewLayout(view, params) }
+                ignoreFailure { windowManager.updateViewLayout(view, params) }
             }
             start()
         }

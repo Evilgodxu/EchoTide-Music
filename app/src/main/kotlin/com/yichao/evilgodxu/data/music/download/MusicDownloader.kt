@@ -32,6 +32,7 @@ import com.yichao.evilgodxu.data.music.playback.replaceLoadedTrackSource
 import com.yichao.evilgodxu.data.music.playback.swapCurrentSourceToUri
 import com.yichao.evilgodxu.data.persistence.StoragePaths
 import com.yichao.evilgodxu.log.CrashLogManager
+import com.yichao.evilgodxu.utils.ignoreFailure
 import java.io.File
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Deferred
@@ -117,7 +118,7 @@ internal suspend fun cacheToDownloads(
                     )
                     audioUri = uri.toString()
                 } catch (e: Exception) {
-                    runCatching { context.contentResolver.delete(uri, null, null) }
+                    ignoreFailure { context.contentResolver.delete(uri, null, null) }
                     throw e
                 }
             }
@@ -224,7 +225,7 @@ private fun cleanupStaleTempFiles(context: Context) {
     val now = System.currentTimeMillis()
     if (now - lastTempCleanupAt < TEMP_CLEANUP_INTERVAL_MS) return
     lastTempCleanupAt = now
-    runCatching {
+    ignoreFailure {
         context.cacheDir.listFiles { f -> StoragePaths.TEMP_FILE_PREFIXES.any { f.name.startsWith(it) } }
             ?.forEach { f -> if (now - f.lastModified() > TEMP_STALE_MS) f.delete() }
     }
@@ -254,7 +255,7 @@ private fun isLosslessAudioFile(file: File): Boolean {
     } catch (e: Exception) {
         false
     } finally {
-        runCatching { retriever.release() }
+        ignoreFailure { retriever.release() }
     }
 }
 
@@ -526,7 +527,7 @@ private suspend fun downloadLosslessToDownloads(
                     null,
                 )
             } catch (e: Exception) {
-                runCatching { context.contentResolver.delete(uri, null, null) }
+                ignoreFailure { context.contentResolver.delete(uri, null, null) }
                 throw e
             }
             uri.toString()
@@ -545,11 +546,11 @@ private suspend fun deleteOldAudioFile(context: Context, track: MusicTrack, newU
     val scheme = runCatching { track.audioUri.toUri().scheme }.getOrNull()
     if (scheme != "content" && scheme != "file") return
     withContext(Dispatchers.IO) {
-        runCatching {
+        ignoreFailure {
             track.audioUri.toUri().let { context.contentResolver.delete(it, null, null) }
         }
         track.path.takeIf { it.isNotBlank() }?.let { path ->
-            runCatching { File(path).delete() }
+            ignoreFailure { File(path).delete() }
             MediaScannerConnection.scanFile(context, arrayOf(path), null, null)
         }
     }

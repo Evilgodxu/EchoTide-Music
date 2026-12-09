@@ -13,6 +13,7 @@ import com.yichao.evilgodxu.data.music.model.LyricLine
 import com.yichao.evilgodxu.data.music.model.LyricWord
 import com.yichao.evilgodxu.data.music.download.sanitizeFileName
 import com.yichao.evilgodxu.log.CrashLogManager
+import com.yichao.evilgodxu.utils.ignoreFailure
 import java.io.File
 import org.json.JSONArray
 
@@ -298,7 +299,7 @@ internal object MusicMetadataCache {
         if (file.parentFile?.absolutePath !in lyricRoots(context)) return
         val uri = downloadsUriForFile(context, file)
         if (uri != null && deleteEntry(context, uri)) return
-        runCatching { file.delete() }
+        ignoreFailure { file.delete() }
     }
 
     // 歌词两处落点：公共目录与私有目录

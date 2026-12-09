@@ -14,6 +14,7 @@ import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
 import com.yichao.evilgodxu.data.settings.miniPlayerEnabledFlow
 import com.yichao.evilgodxu.permission.bringAppToFront
 import com.yichao.evilgodxu.service.MusicPlaybackService
+import com.yichao.evilgodxu.utils.ignoreFailure
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -128,7 +129,7 @@ class MiniPlayerController(
         context.stopService(Intent(context, MusicPlaybackService::class.java))
         exitScope.launch {
             // 清理失败也要结束进程
-            runCatching { CacheInventory.reclaimOnExit(context) }
+            ignoreFailure { CacheInventory.reclaimOnExit(context) }
             Process.killProcess(Process.myPid())
         }
     }

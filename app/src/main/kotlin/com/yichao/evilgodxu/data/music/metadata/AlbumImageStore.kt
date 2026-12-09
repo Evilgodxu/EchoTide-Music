@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import com.yichao.evilgodxu.log.CrashLogManager
+import com.yichao.evilgodxu.utils.ignoreFailure
 
 // 相册图：pending 插入后转正
 internal object AlbumImageStore {
@@ -33,7 +34,7 @@ internal object AlbumImageStore {
             ) ?: return null
             val written = resolver.openOutputStream(uri, "w")?.use { it.write(bytes) } != null
             if (!written) {
-                runCatching { resolver.delete(uri, null, null) }
+                ignoreFailure { resolver.delete(uri, null, null) }
                 return null
             }
             // 转正失败视为未保存，删除条目
@@ -44,7 +45,7 @@ internal object AlbumImageStore {
                 null,
             ) > 0
             if (!published) {
-                runCatching { resolver.delete(uri, null, null) }
+                ignoreFailure { resolver.delete(uri, null, null) }
                 return null
             }
             uri

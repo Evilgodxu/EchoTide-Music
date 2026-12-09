@@ -7,6 +7,7 @@ import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.playback.alac.AlacFrameDecoder
 import com.yichao.evilgodxu.data.music.playback.alac.AlacSpecificConfig
 import com.yichao.evilgodxu.log.CrashLogManager
+import com.yichao.evilgodxu.utils.ignoreFailure
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.coroutines.coroutineContext
@@ -142,9 +143,9 @@ internal object SpectrogramDecoder {
             CrashLogManager.logException("SpectrogramDecoder", "频谱图解码失败", e)
             null
         } finally {
-            runCatching { decoder?.stop() }
-            runCatching { decoder?.release() }
-            runCatching { extractor.release() }
+            ignoreFailure { decoder?.stop() }
+            ignoreFailure { decoder?.release() }
+            ignoreFailure { extractor.release() }
         }
     }
 
@@ -161,7 +162,7 @@ internal object SpectrogramDecoder {
             codec
         } catch (e: Exception) {
             // 配置或启动失败，先释放再按缺失处理
-            runCatching { codec.release() }
+            ignoreFailure { codec.release() }
             if (mime == MIME_ALAC) null else throw e
         }
     }

@@ -6,6 +6,7 @@ import android.hardware.usb.UsbManager
 import com.yichao.evilgodxu.data.music.playback.UsbExclusiveDeviceInfo
 import com.yichao.evilgodxu.data.music.playback.outputEncodingOfBitDepth
 import com.yichao.evilgodxu.log.CrashLogManager
+import com.yichao.evilgodxu.utils.ignoreFailure
 
 // 异常日志类名前缀：只在读描述符出错时记录
 private const val LOG_TAG = "UsbAudioCapabilities"
@@ -214,7 +215,7 @@ internal object UsbAudioCapabilities {
             CrashLogManager.logException(LOG_TAG, "读取 ${device.deviceName} 的声明能力失败", t)
             null
         } finally {
-            runCatching { connection.close() }
+            ignoreFailure { connection.close() }
         }
     }
 }

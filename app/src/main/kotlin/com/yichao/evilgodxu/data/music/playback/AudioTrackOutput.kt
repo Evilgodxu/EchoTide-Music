@@ -3,6 +3,7 @@ package com.yichao.evilgodxu.data.music.playback
 import android.media.AudioTrack
 import android.media.VolumeShaper
 import com.yichao.evilgodxu.log.CrashLogManager
+import com.yichao.evilgodxu.utils.ignoreFailure
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -101,7 +102,7 @@ internal class AudioTrackOutput(
 
     fun pause() {
         if (!isUsable) return
-        runCatching { audioTrack.pause() }
+        ignoreFailure { audioTrack.pause() }
     }
 
     /** 标记流结束：记下停止位置并停轨 */
@@ -111,12 +112,12 @@ internal class AudioTrackOutput(
         stoppedAtNanos = System.nanoTime()
         endOfStreamUs = framesToDurationUs(writtenFrames)
         stopped = true
-        runCatching { audioTrack.stop() }
+        ignoreFailure { audioTrack.stop() }
     }
 
     fun flush() {
         if (released) return
-        runCatching { audioTrack.flush() }
+        ignoreFailure { audioTrack.flush() }
         resetPositionTracking()
     }
 
@@ -148,17 +149,17 @@ internal class AudioTrackOutput(
         val fading = shaper != null && runCatching { shaper.apply(VolumeShaper.Operation.PLAY) }.isSuccess
         if (!fading) {
             // 斜坡没起来就当场回收，免得把 shaper 留在关闭路径外面
-            shaper?.let { runCatching { it.close() } }
-            runCatching { track.setVolume(0f) }
+            shaper?.let { ignoreFailure { it.close() } }
+            ignoreFailure { track.setVolume(0f) }
         }
         val activeShaper = shaper.takeIf { fading }
         releaseExecutor.schedule(
             {
                 // flush 只在暂停或停止态生效，不先 pause 就是空操作
-                runCatching { track.pause() }
-                runCatching { track.flush() }
-                runCatching { activeShaper?.close() }
-                runCatching { track.release() }
+                ignoreFailure { track.pause() }
+                ignoreFailure { track.flush() }
+                ignoreFailure { activeShaper?.close() }
+                ignoreFailure { track.release() }
             },
             RELEASE_DELAY_MS,
             TimeUnit.MILLISECONDS,

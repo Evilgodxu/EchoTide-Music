@@ -8,6 +8,7 @@ import com.yichao.evilgodxu.data.settings.settingsDataStore
 import com.yichao.evilgodxu.data.settings.usbExclusiveOutputModeFlow
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.service.setUsbAttachEntryEnabled
+import com.yichao.evilgodxu.utils.ignoreFailure
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -28,7 +29,7 @@ class App : Application() {
         }
         // 提前恢复播放列表，使首帧歌单与曲目就绪
         appScope.launch {
-            runCatching { playbackState.restoreSavedState(applicationContext) }
+            ignoreFailure { playbackState.restoreSavedState(applicationContext) }
         }
         // 预热设置并同步系统应用语言，冷启动首帧即正确
         appScope.launch {
@@ -41,13 +42,13 @@ class App : Application() {
         }
         // USB 入口跟随独占开关；订阅落盘值，设置页外写入亦生效
         appScope.launch {
-            runCatching {
+            ignoreFailure {
                 usbExclusiveOutputModeFlow().collect { setUsbAttachEntryEnabled(it) }
             }
         }
         // 冷启动清理上次遗留的中转文件
         appScope.launch {
-            runCatching { CacheInventory.reclaimOnColdStart(this@App) }
+            ignoreFailure { CacheInventory.reclaimOnColdStart(this@App) }
         }
     }
 }

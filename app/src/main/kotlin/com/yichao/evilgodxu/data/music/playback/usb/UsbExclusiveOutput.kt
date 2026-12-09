@@ -9,6 +9,7 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import androidx.core.content.ContextCompat
 import com.yichao.evilgodxu.log.CrashLogManager
+import com.yichao.evilgodxu.utils.ignoreFailure
 import java.io.Closeable
 
 // 日志类名：接管与归还的每次决策都记在此名下
@@ -209,7 +210,7 @@ internal class UsbExclusiveOutput(
         }
         claim = opened
         // 独占期间只有此处读得到设备声明，留一份给诊断报告
-        runCatching { opened.declaredCapabilities() }
+        ignoreFailure { opened.declaredCapabilities() }
         publish(UsbExclusiveState.Active(opened.deviceName))
     }
 

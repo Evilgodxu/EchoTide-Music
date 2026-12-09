@@ -6,6 +6,7 @@ import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import com.yichao.evilgodxu.data.music.playback.UsbExclusiveDeviceInfo
 import com.yichao.evilgodxu.log.CrashLogManager
+import com.yichao.evilgodxu.utils.ignoreFailure
 import java.io.Closeable
 import java.util.concurrent.locks.ReentrantLock
 
@@ -228,9 +229,9 @@ internal class UsbExclusiveDac private constructor(
             } catch (t: Throwable) {
                 CrashLogManager.logException(LOG_TAG, "接管 ${device.deviceName} 失败，已回滚", t)
                 for (intf in claimed.asReversed()) {
-                    runCatching { connection.releaseInterface(intf) }
+                    ignoreFailure { connection.releaseInterface(intf) }
                 }
-                runCatching { connection.close() }
+                ignoreFailure { connection.close() }
                 return null
             }
         }
