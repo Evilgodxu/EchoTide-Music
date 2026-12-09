@@ -6,7 +6,6 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -15,7 +14,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -74,9 +72,6 @@ private const val COVER_BACKGROUND_BLUR_RADIUS = 11
 
 // 帧间隔上限 1s，超出视为停滞不计入相位
 private const val FLOW_FRAME_MAX_GAP_MS = 1_000L
-
-// 从未出过帧时的时刻哨兵，面板据此显示「—」而不是一个巨大的帧龄
-internal const val NO_FRAME_UPTIME = 0L
 
 // 压暗下限：保证前景文字与状态栏对比
 private const val DIM_MIN_ALPHA = 0.15f
@@ -143,7 +138,7 @@ private fun dimScaleOf(color: Color?): Float {
     return 1f - overLight.coerceIn(0f, 1f) * (1f - DIM_LIGHT_SCALE)
 }
 
-/** 帧尺寸：视口按固定比例缩小，至少 1px；渲染与监控同一口径 */
+/** 帧尺寸：视口按固定比例缩小，至少 1px */
 private fun flowFrameSize(viewport: IntSize) = IntSize(
     (viewport.width / COVER_BACKGROUND_DOWNSAMPLE).coerceAtLeast(1),
     (viewport.height / COVER_BACKGROUND_DOWNSAMPLE).coerceAtLeast(1),
@@ -334,22 +329,12 @@ internal fun SongImmersiveBackground(
         switching = null
     }
 
-    // 链路记账：逐帧结算，满一窗交监控
-    val sampler = remember { FlowSampler() }
-    // 上报权令牌：多条背景同时在场时，只有最上层那条说话，读数不会互相覆盖
-    val monitorToken = remember { Any() }
-    DisposableEffect(monitorToken) {
-        FlowMonitor.claim(monitorToken)
-        onDispose { FlowMonitor.release(monitorToken) }
-    }
     // 流动时间轴：相位按帧累加，只在本曲可见且页面活跃时推进
     // 不取系统时间，避免回前台一次性跳变；随曲目重置，循环重建时接着走
     var phaseNanos by remember(audioUri) { mutableLongStateOf(0L) }
-    // 循环启动次数只作读数，不进组合
-    val loopStarts = remember { intArrayOf(0) }
     val screenActive = LocalScreenActive.current
-    // 一条循环同时负责推进相位与出帧：谁快谁慢都落在同一个结算窗口里
-    // 相位发布与渲染串成一条流水线，渲染超过一帧就自然掉到下一档刷新率，读数即事实
+    // 一条循环同时负责推进相位与出帧
+    // 相位发布与渲染串成一条流水线，渲染超过一帧就自然掉到下一档刷新率
     LaunchedEffect(
         audioUri,
         track,
@@ -361,53 +346,18 @@ internal fun SongImmersiveBackground(
         flowEnabled,
         screenActive,
     ) {
-        loopStarts[0]++
-        val frameSize = flowFrameSize(viewportSize)
-        fun publishMetrics(window: FlowWindow?, cover: CoverReadiness) {
-            // 被盖住的层不上报，否则多层读数互踩，看起来就是停摆
-            if (!FlowMonitor.isOwner(monitorToken)) return
-            FlowMonitor.publish(
-                FlowMetrics(
-                    flowEnabled = flowEnabled,
-                    pageActive = screenActive,
-                    cover = cover,
-                    viewport = viewportSize,
-                    frameSize = frameSize,
-                    tone = base.tone,
-                    dimScale = dimScale,
-                    anchorHueDeg = base.tone?.anchorHueOrNull(),
-                    blurRadius = blurRadiusOf(frameSize),
-                    window = window,
-                    loopStarts = loopStarts[0],
-                ),
-            )
-        }
-        // 封面进度单独上报：无封面时不出帧，停摆原因须能自证
-        val readiness = when {
-            thumbnail != null -> CoverReadiness.Ready
-            thumbnailState.pending -> CoverReadiness.Loading
-            else -> CoverReadiness.Missing
-        }
         // 无曲目或确认无封面时撤帧，只留底色
         if (track == null || CoverSkipRegistry.isSkipped(track)) {
             drawnFrame.value = null
             frameOwner = null
-            FlowMonitor.markFrame(monitorToken, NO_FRAME_UPTIME)
-            publishMetrics(null, CoverReadiness.Skipped)
             return@LaunchedEffect
         }
         // 底色未落位先不算帧
-        if (!baseApplied) {
-            FlowMonitor.markFrame(monitorToken, NO_FRAME_UPTIME)
-            publishMetrics(null, readiness)
-            return@LaunchedEffect
-        }
+        if (!baseApplied) return@LaunchedEffect
         // 封面取图中保留旧帧，避免换帧窗口露底色
         val cover = thumbnail?.asAndroidBitmap()
         // 尺寸未定或页被压住都不出帧：停摆期间不占工作线程
         if (cover == null || viewportSize.width <= 0 || viewportSize.height <= 0 || !screenActive) {
-            FlowMonitor.markFrame(monitorToken, NO_FRAME_UPTIME)
-            publishMetrics(null, readiness)
             return@LaunchedEffect
         }
         // 换曲先用代现算帧垫底，现算首帧落地即替换
@@ -418,31 +368,14 @@ internal fun SongImmersiveBackground(
         // 缓冲只在本条循环内复用；重启时旧循环可能仍在收尾，故随循环重建
         val frameRenderer = CoverFlowFrameRenderer()
         suspend fun renderPhase(phase: Long) {
-            val startedNanos = System.nanoTime()
-            var renderNanos = 0L
             drawnFrame.value = withContext(Dispatchers.Default) {
-                val renderStart = System.nanoTime()
                 frameRenderer.render(cover, viewportSize, base.tone, phase / 1_000_000L)
-                    .also { renderNanos = System.nanoTime() - renderStart }
             }
-            val finishedUptimeMs = SystemClock.uptimeMillis()
-            val window = sampler.recordFrame(
-                renderNanos = renderNanos,
-                pipelineNanos = System.nanoTime() - startedNanos,
-                phaseMillis = phase / 1_000_000L,
-                nowNanos = System.nanoTime(),
-            )
-            // 帧时刻逐帧更新，帧龄才不会滞后一个结算窗
-            FlowMonitor.markFrame(monitorToken, finishedUptimeMs)
-            // 满一个窗口才刷新面板，避免逐帧重组
-            if (window != null) publishMetrics(window, readiness)
         }
         // 静止：相位归零，只留首帧，不再占用帧时钟
         if (!flowEnabled) {
             phaseNanos = 0L
             renderPhase(0L)
-            FlowMonitor.markFrame(monitorToken, SystemClock.uptimeMillis())
-            publishMetrics(null, readiness)
             return@LaunchedEffect
         }
         var previousNanos = 0L

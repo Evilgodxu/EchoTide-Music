@@ -194,9 +194,6 @@ class MusicPlaybackState(
     var audioSignalPathTrackId by audioSignal::audioSignalPathTrackId
     var audioSignalPathSourceUri by audioSignal::audioSignalPathSourceUri
 
-    /** 平台解码器名，供监控标注实际解码者 */
-    var audioDecoderName by audioSignal::audioDecoderName
-
     var usbExclusiveRoute by audioSignal::usbExclusiveRoute
 
     var usbExclusiveClaimed by audioSignal::usbExclusiveClaimed

@@ -44,7 +44,6 @@ internal fun SettingsAssembly(
     onWordByWordRenderingChange: (Boolean) -> Unit,
     onSwipeToChangeTrackChange: (Boolean) -> Unit,
     onBackgroundFlowChange: (Boolean) -> Unit,
-    onFlowMonitorChange: (Boolean) -> Unit,
     onUsbExclusiveOutputChange: (Boolean) -> Unit,
     onVolumeGainChange: (Boolean) -> Unit,
     onVersionClick: () -> Unit,
@@ -111,13 +110,11 @@ internal fun SettingsAssembly(
                             language = uiState.language,
                             wordByWordRendering = uiState.playback.wordByWordRendering,
                             backgroundFlow = uiState.playback.backgroundFlow,
-                            flowMonitor = uiState.flowMonitor,
                             innerPadding = innerPadding,
                             onThemeClick = onThemeClick,
                             onShowLanguageDialog = onShowLanguageDialog,
                             onWordByWordRenderingChange = onWordByWordRenderingChange,
                             onBackgroundFlowChange = onBackgroundFlowChange,
-                            onFlowMonitorChange = onFlowMonitorChange,
                         )
 
                         SettingsPage.PLAYBACK_MODE -> PlaybackModePane(

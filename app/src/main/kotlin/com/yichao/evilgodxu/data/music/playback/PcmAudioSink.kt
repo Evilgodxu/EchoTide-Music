@@ -143,15 +143,6 @@ internal class PcmAudioSink(
         lastReportedUnderruns = 0
         checkpointPending = true
         checkpoints.clear()
-        AudioChainLedger.recordPath(
-            OutputPathSnapshot(
-                exclusive = false,
-                decodedRate = format.sampleRate,
-                decodedChannels = format.channelCount,
-                decodedEncoding = format.pcmEncoding,
-                writtenEncoding = outputEncoding,
-            ),
-        )
     }
 
     /** 按编码器延迟与填充准备裁剪，按输入帧换算字节 */
@@ -196,7 +187,6 @@ internal class PcmAudioSink(
         }
         pendingOutput = converted.takeIf { it.hasRemaining() }
         reportUnderruns(output)
-        recordBufferLevel(output)
         // 余量未清空即返回 false，让 media3 再调用
         return pendingOutput == null
     }
@@ -242,7 +232,6 @@ internal class PcmAudioSink(
         releaseOutput()
         inputFormat = null
         playRequested = false
-        AudioChainLedger.recordPath(null)
     }
 
     override fun playToEndOfStream() {
@@ -607,25 +596,10 @@ internal class PcmAudioSink(
         lastReportedUnderruns = count
         val bufferSizeMs = trackBufferSizeMs()
         val sinceLastFeedMs = clock.elapsedRealtime() - lastAcceptedWriteMs
-        AudioChainLedger.recordUnderrun((count - previous).toLong(), bufferSizeMs, sinceLastFeedMs)
         listener.onUnderrun(
             /* bufferSize= */ trackBufferBytes,
             /* bufferSizeMs= */ bufferSizeMs,
             /* elapsedSinceLastFeedMs= */ sinceLastFeedMs,
-        )
-    }
-
-    /** 环内已写未播的水位：欠载前它会先掉到零，是比欠载计数更早的信号 */
-    private fun recordBufferLevel(output: AudioTrackOutput) {
-        if (!output.isUsable || outputFrameSize <= 0) return
-        val sampleRate = output.audioTrack.sampleRate.takeIf { it > 0 } ?: return
-        val capacityFrames = output.bufferSizeInFrames.toLong().takeIf { it > 0 } ?: return
-        val bufferedFrames = (writtenPcmBytesAsFrames() - output.consumedFrameCount)
-            .coerceIn(0L, capacityFrames)
-        AudioChainLedger.recordBuffer(
-            bufferedMs = PcmConversion.sampleCountToDurationUs(bufferedFrames, sampleRate) / 1000,
-            capacityMs = PcmConversion.sampleCountToDurationUs(capacityFrames, sampleRate) / 1000,
-            feedAgoMs = clock.elapsedRealtime() - lastAcceptedWriteMs,
         )
     }
 

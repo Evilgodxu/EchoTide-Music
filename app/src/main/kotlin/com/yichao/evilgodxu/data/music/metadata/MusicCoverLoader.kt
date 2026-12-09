@@ -45,10 +45,7 @@ internal object MusicCoverLoader {
                 .also { inflight[key] = it } to true
         }
         return try {
-            val startNanos = System.nanoTime()
             val loaded = pending.await()
-            // 只由发起方计时，同一张图的共享等待不重复计数
-            if (owner) CoverLoadLedger.recordDecode(System.nanoTime() - startNanos)
             if (loaded == null) {
                 // 全部来源失败则记入跳过标记
                 CoverSkipRegistry.markSkipped(track)
@@ -73,7 +70,6 @@ internal object MusicCoverLoader {
         } else {
             EmbeddedCoverCache.peek(track.id, sizePx)
         }
-        if (cached != null) CoverLoadLedger.recordCacheHit()
         return cached
     }
 

@@ -188,10 +188,6 @@ class MusicPlaybackService : MediaSessionService() {
                 handleTracksChanged(applicationContext, info, playbackState)
             }
 
-            override fun onAudioDecoderInitialized(decoderName: String) {
-                playbackState.audioDecoderName = decoderName
-            }
-
             // 起播意图由入口决定，避免 seek 或换列表自动起播
         })
         mediaSession = MediaSession.Builder(this, SkipProxyPlayer(exclusiveVolumePlayer))

@@ -21,13 +21,11 @@ internal fun AppearanceLanguagePane(
     language: AppLanguage,
     wordByWordRendering: Boolean,
     backgroundFlow: Boolean,
-    flowMonitor: Boolean,
     innerPadding: PaddingValues,
     onThemeClick: (Offset) -> Unit,
     onShowLanguageDialog: () -> Unit,
     onWordByWordRenderingChange: (Boolean) -> Unit,
     onBackgroundFlowChange: (Boolean) -> Unit,
-    onFlowMonitorChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     SettingsScrollColumn(innerPadding = innerPadding, modifier = modifier) {
@@ -65,12 +63,6 @@ internal fun AppearanceLanguagePane(
                 description = stringResource(R.string.settings_background_flow_desc),
                 checked = backgroundFlow,
                 onCheckedChange = onBackgroundFlowChange,
-            )
-            SettingsSwitchRow(
-                title = stringResource(R.string.settings_flow_monitor_title),
-                description = stringResource(R.string.settings_flow_monitor_desc),
-                checked = flowMonitor,
-                onCheckedChange = onFlowMonitorChange,
             )
         }
     }

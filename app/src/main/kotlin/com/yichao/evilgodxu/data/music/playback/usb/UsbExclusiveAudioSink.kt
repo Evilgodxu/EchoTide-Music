@@ -12,13 +12,11 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.util.Clock
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioSink
-import com.yichao.evilgodxu.data.music.playback.AudioChainLedger
-import com.yichao.evilgodxu.data.music.playback.OutputPathSnapshot
 import com.yichao.evilgodxu.data.music.playback.PcmConversion
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-// 统计轮询间隔：水位要密于监控的 500ms 采样，否则读数看着不动；欠载计数同一拍读
+// 欠载计数按此节拍轮询，避免每次写入都取一遍原生统计
 private const val STATS_INTERVAL_MS = 250L
 
 /** 进度快照的复用间隔：比渲染侧的 10ms 唤醒更短，界面上看不到滞后 */
@@ -200,7 +198,6 @@ internal class UsbExclusiveAudioSink(
             subslotBytes = selected.subslotBytes
             outputFrameBytes = selected.frameBytes
             outputChannelMask = channelMask
-            recordPath(format, selected)
             // 复用不重建，原生暂停态须在此显式落一次：曲末静音留下的暂停没有别的出口会清掉
             output?.setPaused(paused)
             return
@@ -222,7 +219,6 @@ internal class UsbExclusiveAudioSink(
         subslotBytes = selected.subslotBytes
         outputFrameBytes = selected.frameBytes
         outputChannelMask = channelMask
-        recordPath(format, selected)
         // 端点一使能就得有人喂：等第一批真实数据到了再建流，中间的这段空档设备按欠载处理，
         // 输出的是一段无从预期的电平——听感就是起播或换档时那一声"啪"。建流即送静音，空档因此不存在
         ensureOutput()
@@ -387,20 +383,6 @@ internal class UsbExclusiveAudioSink(
         dac = null
         plan = null
         inputFormat = null
-        AudioChainLedger.recordPath(null)
-    }
-
-    /** 登记本路径的解码与写出编码，监控据此判断是否经过转换 */
-    private fun recordPath(format: Format, selected: UsbAudioOutputFormat) {
-        AudioChainLedger.recordPath(
-            OutputPathSnapshot(
-                exclusive = true,
-                decodedRate = format.sampleRate,
-                decodedChannels = format.channelCount,
-                decodedEncoding = format.pcmEncoding,
-                writtenEncoding = encodingForSubslot(selected.subslotBytes),
-            ),
-        )
     }
 
     /** 拆流并交还零带宽，接管由上层持有，此处不碰 */
@@ -667,10 +649,7 @@ internal class UsbExclusiveAudioSink(
     private fun capacityMillis(output: UsbIsoOutput): Long =
         PcmConversion.sampleCountToDurationUs(output.capacityFrames.toLong(), output.sampleRate) / 1000
 
-    /**
-     * 按秒读欠载计数并上报，同时刷新进度快照。
-     * 与平台路径走同一个 onUnderrun。
-     */
+    /** 按秒读欠载计数并上报，与平台路径走同一个 onUnderrun */
     private fun reportUnderruns(output: UsbIsoOutput) {
         val nowMs = clock.elapsedRealtime()
         if (lastStatsMs != 0L && nowMs - lastStatsMs < STATS_INTERVAL_MS) return
@@ -684,22 +663,9 @@ internal class UsbExclusiveAudioSink(
             listener.onPositionAdvancing(nowMs)
         }
 
-        // 水位每拍刷新一次：原生读数不宜按块取，一拍一次足够看出欠载前是否见底。
-        // 存量取「装入环 − 已送出」：framesSent 只到「从环搬进 URB」，与 framesPlayed 之差是在飞段，
-        // 被在飞时长顶成常数，看不出环里积压了多少
-        AudioChainLedger.recordBuffer(
-            bufferedMs = PcmConversion.sampleCountToDurationUs(
-                (writtenFrames - stats.framesPlayed).coerceAtLeast(0),
-                output.sampleRate,
-            ) / 1000,
-            capacityMs = capacityMillis(output),
-            feedAgoMs = (nowMs - lastFedMs).coerceAtLeast(0),
-        )
-
         if (stats.underruns != lastReportedUnderruns) {
             val bufferSizeMs = capacityMillis(output)
             val sinceLastFeedMs = (nowMs - lastFedMs).coerceAtLeast(0)
-            AudioChainLedger.recordUnderrun(stats.underruns - lastReportedUnderruns, bufferSizeMs, sinceLastFeedMs)
             lastReportedUnderruns = stats.underruns
             listener.onUnderrun(
                 /* bufferSize= */ output.capacityFrames * outputFrameBytes,

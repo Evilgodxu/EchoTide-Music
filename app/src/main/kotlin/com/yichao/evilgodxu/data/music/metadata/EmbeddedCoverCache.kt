@@ -89,11 +89,4 @@ internal object EmbeddedCoverCache {
     fun clear() {
         cache.evictAll()
     }
-
-    /** 驻留封面张数与占用字节，供监控面板显示 */
-    fun stats(): CoverCacheStats {
-        val snapshot = cache.snapshot()
-        // 同一首按多档尺寸各存一份，张数按曲目去重
-        return CoverCacheStats(count = snapshot.keys.map { it.trackId }.toSet().size, bytes = cache.size())
-    }
 }

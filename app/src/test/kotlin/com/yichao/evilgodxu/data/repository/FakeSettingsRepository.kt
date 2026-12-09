@@ -28,10 +28,6 @@ class FakeSettingsRepository(
         settingsState.value = settingsState.value.copy(themeMode = mode)
     }
 
-    override suspend fun saveFlowMonitor(enabled: Boolean) {
-        settingsState.value = settingsState.value.copy(flowMonitor = enabled)
-    }
-
     override suspend fun getAppLanguage(): AppLanguage = languageState.value
 
     override suspend fun setAppLanguage(language: AppLanguage) {

@@ -13,8 +13,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -23,10 +21,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -34,21 +30,16 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
-import com.yichao.evilgodxu.LocalAppUiState
 import com.yichao.evilgodxu.LocalPlaybackState
-import com.yichao.evilgodxu.LocalSettingsRepository
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.screens.home.HomeScreen
 import com.yichao.evilgodxu.screens.metadata.MetadataScreen
 import com.yichao.evilgodxu.screens.settings.SettingsScreen
 import com.yichao.evilgodxu.screens.spectrum.SpectrumScreen
 import com.yichao.evilgodxu.theme.AppMotion
-import com.yichao.evilgodxu.theme.AppSpacing
 import com.yichao.evilgodxu.theme.SystemBarAppearance
-import com.yichao.evilgodxu.ui.component.FlowMonitorOverlay
 import com.yichao.evilgodxu.windowsize.rememberWindowLandscape
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /** 应用根容器：播放页常驻底层，覆盖层自右滑入滑出 */
 @Composable
@@ -60,9 +51,6 @@ fun AppRoot(
     var overlay by rememberSaveable { mutableStateOf<AppDestination?>(null) }
     val context = LocalContext.current
     val playbackState = LocalPlaybackState.current
-    // 监控开关的写入口：作用域挂在根容器上，面板消失不会连带取消落盘
-    val settingsRepository = LocalSettingsRepository.current
-    val monitorScope = rememberCoroutineScope()
     // 关闭即回顶层；沉浸须即时撤销，否则标题栏先嵌入再下移
     val isHomeOnTop = overlay == null
     val isPortrait = !rememberWindowLandscape()
@@ -144,19 +132,6 @@ fun AppRoot(
                 // 留空，底层播放页自显
                 Box(Modifier.fillMaxSize())
             }
-        }
-        // 监控面板挂在最后，压在首页、封面与覆盖层之上
-        if (LocalAppUiState.current.flowMonitor) {
-            FlowMonitorOverlay(
-                onClose = {
-                    // 与设置里的开关同一写入口，落盘后由 AppUiState 收回面板
-                    monitorScope.launch { settingsRepository.saveFlowMonitor(false) }
-                },
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .statusBarsPadding()
-                    .padding(AppSpacing.Gap),
-            )
         }
     }
 }

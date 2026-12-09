@@ -246,7 +246,7 @@ internal fun wrapLyricText(
 // 滚动过渡 400ms，点亮须先完成
 internal const val LYRIC_SCROLL_TRANSITION_MS = 400
 
-// 末行没有下一行时的时长兜底，渲染与监控同一口径
+// 末行没有下一行时的时长兜底
 internal const val LYRIC_LAST_LINE_FALLBACK_MS = 3_000L
 
 // 无时长时末字按平均字时长的 1.2 倍估收尾
