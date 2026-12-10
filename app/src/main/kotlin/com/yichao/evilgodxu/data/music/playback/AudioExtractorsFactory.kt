@@ -24,8 +24,9 @@ import com.yichao.evilgodxu.data.music.playback.wav.WavExtractor
 internal class AudioExtractorsFactory : ExtractorsFactory {
 
     override fun createExtractors(): Array<Extractor> = arrayOf(
-        // 裸 AAC 流（.aac）
-        AdtsExtractor(),
+        // 裸 AAC 流（.aac）：ADTS 自身不带时长，不按码率估算就只能报不可定位，
+        // 播放器随之给不出时长、seek 落回起点，进度条与歌词拖拽定位一并失效
+        AdtsExtractor(AdtsExtractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING),
         // .amr
         AmrExtractor(),
         // .flac

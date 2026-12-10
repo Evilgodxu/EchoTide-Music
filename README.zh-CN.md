@@ -10,10 +10,10 @@
 
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Android-brightgreen)
-![Version](https://img.shields.io/badge/version-6.5.3-informational)
+![Version](https://img.shields.io/badge/version-6.6.0-informational)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-purple)
 ![AGP](https://img.shields.io/badge/AGP-9.5.3-blue)
-![Gradle](https://img.shields.io/badge/Gradle-9.9.3-blue)
+![Gradle](https://img.shields.io/badge/Gradle-9.9.4-blue)
 ![Compose BOM](https://img.shields.io/badge/Compose%20BOM-2026.12.00-blue)
 ![minSdk](https://img.shields.io/badge/minSdk-34-orange)
 ![targetSdk](https://img.shields.io/badge/targetSdk-37-orange)
@@ -50,7 +50,7 @@
 | 自适应布局 | 自研窗口尺寸类（`windowsize/`），不引第三方自适应库 |
 | 生命周期 | androidx.lifecycle 2.11.1、activity-compose 1.13.0 |
 | 原生层 | NDK 30.0.16248370、CMake 4.1.2、**C++23**（`-std=c++23`，关 GNU 扩展）：USB 独占的 usbfs 等时传输在 `libechotide_usb_iso`，进程内解码器在 `libechotide_codec`（ALAC、FLAC） |
-| 构建 | AGP 9.5.3、Gradle 9.9.3、refreshVersions |
+| 构建 | AGP 9.5.3、Gradle 9.9.4、refreshVersions |
 
 等时传输那一层刻意做得很小：约 15 KB，除平台 sysroot 里的 usbfs 头与 libc 外不带任何依赖。它只导出 8 个 JNI 入口，线程、互斥量与条件量直接用 pthread，URB 与环形缓冲用裸内存；失败路径一律返回错误码，因此不需要 C++ 异常运行时——带上它就要一路拖进 libunwind 与 libc++abi 两整套栈展开逻辑，体积会是现在的四倍。
 

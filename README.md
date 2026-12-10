@@ -10,10 +10,10 @@
 
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Android-brightgreen)
-![Version](https://img.shields.io/badge/version-6.5.3-informational)
+![Version](https://img.shields.io/badge/version-6.6.0-informational)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-purple)
 ![AGP](https://img.shields.io/badge/AGP-9.5.3-blue)
-![Gradle](https://img.shields.io/badge/Gradle-9.9.3-blue)
+![Gradle](https://img.shields.io/badge/Gradle-9.9.4-blue)
 ![Compose BOM](https://img.shields.io/badge/Compose%20BOM-2026.12.00-blue)
 ![minSdk](https://img.shields.io/badge/minSdk-34-orange)
 ![targetSdk](https://img.shields.io/badge/targetSdk-37-orange)
@@ -50,7 +50,7 @@ Portrait or landscape, immersion is the only goal.
 | Adaptive layout | In-house window size classes (`windowsize/`), no third-party adaptive library |
 | Lifecycle | androidx.lifecycle 2.11.1, activity-compose 1.13.0 |
 | Native layer | NDK 30.0.16248370, CMake 4.1.2, **C++23** (`-std=c++23`, GNU extensions off): usbfs isochronous output in `libechotide_usb_iso`, in-process decoders in `libechotide_codec` (ALAC, FLAC) |
-| Build | AGP 9.5.3, Gradle 9.9.3, refreshVersions |
+| Build | AGP 9.5.3, Gradle 9.9.4, refreshVersions |
 
 The isochronous layer is deliberately small: about 15 KB with no dependency beyond the usbfs headers in the platform sysroot and libc. It exports exactly eight JNI entry points, uses pthread directly for threads, mutexes and condition variables, and keeps URBs and the ring buffer in raw memory. Every failure path returns an error code, so no C++ exception runtime is needed — pulling one in would drag along libunwind and libc++abi and roughly quadruple the size.
 

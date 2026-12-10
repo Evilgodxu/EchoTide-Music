@@ -72,9 +72,11 @@ internal class PlaybackProgressTracker(
     val lyricPositionMs: Long
         get() = livePositionMs + highlightPositionOffsetMs
 
-    /** 整曲绝对时间换算到当前项坐标 */
-    fun toPlayerPosition(absoluteMs: Long): Long =
-        (absoluteMs - highlightPositionOffsetMs).coerceIn(0L, duration.coerceAtLeast(0L))
+    /** 整曲绝对时间换算到当前项坐标；时长未知时只下钳，不把目标压回起点 */
+    fun toPlayerPosition(absoluteMs: Long): Long {
+        val relative = (absoluteMs - highlightPositionOffsetMs).coerceAtLeast(0L)
+        return if (duration > 0L) relative.coerceAtMost(duration) else relative
+    }
 
     /** 可落盘位置：换算回整曲绝对时间 */
     val persistablePositionMs: Long
@@ -123,8 +125,11 @@ internal class PlaybackProgressTracker(
             val mediaId = controller.currentMediaItem?.mediaId?.toLongOrNull()
             val controllerDuration = controller.duration
             val controllerPosition = controller.currentPosition
-            if (controllerPosition >= 0L && controllerDuration > 0L) {
-                val raw = controllerPosition.coerceIn(0L, controllerDuration)
+            if (controllerPosition >= 0L) {
+                // 容器报不出时长（裸 ADTS 等）时退回已知时长限幅，不能让进度停更
+                val knownDuration = controllerDuration.takeIf { it > 0L }
+                val limit = knownDuration ?: duration.takeIf { it > 0L }
+                val raw = limit?.let { controllerPosition.coerceIn(0L, it) } ?: controllerPosition
                 // 未 READY 时控制器可能报 0，防清 0 再回填
                 if (!isPrepared() && currentPosition > 0L &&
                     raw < currentPosition - MONO_REBASELINE_JUMP_MS
@@ -137,10 +142,10 @@ internal class PlaybackProgressTracker(
                 if (reset) {
                     lastMonoMediaId = mediaId
                     lastMonoPosition = raw
-                    duration = controllerDuration
+                    if (knownDuration != null) duration = knownDuration
                     currentPosition = raw
                 } else {
-                    duration = maxOf(duration, controllerDuration)
+                    if (knownDuration != null) duration = maxOf(duration, knownDuration)
                     currentPosition = maxOf(lastMonoPosition, raw).also { lastMonoPosition = it }
                 }
             }
