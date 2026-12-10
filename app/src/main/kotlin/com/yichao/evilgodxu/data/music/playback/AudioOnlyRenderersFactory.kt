@@ -16,6 +16,7 @@ import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import com.yichao.evilgodxu.data.music.playback.alac.AlacAudioRenderer
 import com.yichao.evilgodxu.data.music.playback.flac.FlacAudioRenderer
+import com.yichao.evilgodxu.data.music.playback.mp3.Mp3AudioRenderer
 
 /** 纯音频渲染器装配：只产出音频渲染器，其余类可被 R8 裁掉 */
 @OptIn(UnstableApi::class)
@@ -35,6 +36,7 @@ internal class AudioOnlyRenderersFactory(
         // supportsFormatInternal 返回不支持，轨道自动落到下面的系统解码器
         FlacAudioRenderer(eventHandler, audioRendererEventListener, audioSink),
         AlacAudioRenderer(eventHandler, audioRendererEventListener, audioSink),
+        Mp3AudioRenderer(eventHandler, audioRendererEventListener, audioSink),
         MediaCodecAudioRenderer(
             context,
             DefaultMediaCodecAdapterFactory(context),
