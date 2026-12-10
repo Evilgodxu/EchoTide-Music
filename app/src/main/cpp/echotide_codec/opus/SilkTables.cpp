@@ -45,7 +45,7 @@ const uint8_t kNlsfInterpolationFactorIcdf[5] = {
 };
 
 const int16_t kQuantizationOffsetsQ10[4] = {
-    10, 10, 10, 10,
+    100, 240, 32, 100,
 };
 
 const int16_t kLtpscalesTableQ14[3] = {

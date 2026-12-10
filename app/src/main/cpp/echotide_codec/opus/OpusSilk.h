@@ -30,6 +30,21 @@ enum SilkSignalType : int32_t {
 };
 
 /** 一个声道（mid 或 side）的解码状态 */
+struct SilkResampler {
+    static constexpr int32_t kMaxTaps = 24;
+
+    int32_t fsKhz = 0;
+    int32_t factor = 0;
+    int32_t taps = kMaxTaps;
+    double coefficients[6][kMaxTaps] = {};
+    double history[kMaxTaps] = {};
+    int32_t historyCount = 0;
+
+    void configure(int32_t fsKhz);
+    /** 把 count 个 16 位内部样本重采样到 48 kHz，按 stride 交错写进 out */
+    void process(const int16_t* input, int32_t count, float* out, int32_t stride);
+};
+
 struct SilkChannelState {
     int32_t fsKhz = 16;
     int32_t lpcOrder = 16;
@@ -76,6 +91,7 @@ struct SilkChannelState {
     // 合成状态
     int16_t outBuf[2 * kSilkMaxFrameLength] = {};
     int32_t lpcHistoryQ14[kSilkMaxLpcOrder] = {};
+    SilkResampler resampler;
 };
 
 class OpusSilkDecoder {
@@ -100,13 +116,20 @@ private:
                        bool decodeLbrr, int32_t condCoding);
     void decodePulses(OpusRangeDecoder& ec, int16_t* pulses, int32_t signalType,
                       int32_t quantOffsetType, int32_t frameLength);
+    void decodeParameters(SilkChannelState& channel, int32_t condCoding);
+    /** 激励 → LTP → LPC，输出本帧 16 位样本，并推进 LTP/LPC/outBuf 状态 */
+    void decodeCore(SilkChannelState& channel, const int16_t* pulses, int16_t* out);
+    /** mid/side → left/right，带 2 样本状态与 5 ms 预测插值 */
+    void stereoMsToLr(int16_t* left, int16_t* right, const int32_t* predQ13, int32_t fsKhz,
+                      int32_t frameLength);
     void decodeStereoPred(OpusRangeDecoder& ec, int32_t* predQ13);
     int32_t decodeMidOnly(OpusRangeDecoder& ec);
-    void decodeParameters(SilkChannelState& channel, int32_t condCoding);
 
     SilkChannelState channels_[2];
     int32_t outputChannels_;
     int32_t stereoPredQ13_[2] = {};
+    int16_t stereoMid_[2] = {};
+    int16_t stereoSide_[2] = {};
     bool previousMidOnly_ = false;
     int32_t previousInternalChannels_ = 0;
 };
