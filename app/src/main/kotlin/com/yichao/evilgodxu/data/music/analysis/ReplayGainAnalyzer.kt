@@ -4,6 +4,9 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import com.yichao.evilgodxu.data.music.model.MusicTrack
+import android.annotation.SuppressLint
+import com.yichao.evilgodxu.data.music.playback.aac.AacNativeDecoder
+import com.yichao.evilgodxu.data.music.playback.aac.AacSpecificConfig
 import com.yichao.evilgodxu.data.music.playback.alac.AlacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.alac.AlacSpecificConfig
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
@@ -24,6 +27,7 @@ import kotlinx.coroutines.withContext
  * 进程内解码优先，自建核不接管时才回退平台解码器。
  * 无有效音频时返回 null。
  */
+@SuppressLint("UnsafeOptInUsageError")
 internal object ReplayGainAnalyzer {
 
     private const val MIME_ALAC = "audio/alac"
@@ -105,6 +109,9 @@ internal object ReplayGainAnalyzer {
         }
         val buffer = format.getByteBuffer("csd-0") ?: return null
         val csd = ByteArray(buffer.remaining()).also { buffer.duplicate().get(it) }
+        if (MediaFormat.MIMETYPE_AUDIO_AAC.equals(mime, ignoreCase = true)) {
+            return AacSpecificConfig.parse(csd)?.let { AacNativeDecoder(it) }
+        }
         AlacSpecificConfig.parse(csd)?.let { return AlacNativeDecoder(it) }
         FlacSpecificConfig.parse(csd)?.let { return FlacNativeDecoder(it) }
         return null

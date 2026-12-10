@@ -27,6 +27,13 @@ public:
 
     int32_t position() const { return pos_; }
 
+    int32_t sizeBits() const { return sizeBits_; }
+
+    int32_t bitsLeft() const { return sizeBits_ - pos_; }
+
+    /** 对齐到下一个字节边界，用于 ADTS 之类的字节对齐字段 */
+    void align() { pos_ = (pos_ + 7) & ~7; }
+
     /** 可为负，用于归还已读位 */
     void seek(int32_t position) { pos_ = position; }
 

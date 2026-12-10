@@ -4,6 +4,9 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import com.yichao.evilgodxu.data.music.model.MusicTrack
+import android.annotation.SuppressLint
+import com.yichao.evilgodxu.data.music.playback.aac.AacNativeDecoder
+import com.yichao.evilgodxu.data.music.playback.aac.AacSpecificConfig
 import com.yichao.evilgodxu.data.music.playback.alac.AlacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.alac.AlacSpecificConfig
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
@@ -33,6 +36,7 @@ import kotlinx.coroutines.launch
 // 进程内优先：自建核不接管时才回退平台解码器
 // 两条解码路径都只交交错 PCM 给投递口
 // 计算摊到多核，输出与串行逐位一致
+@SuppressLint("UnsafeOptInUsageError")
 internal object SpectrogramDecoder {
 
     // ALAC MIME，系统无组件时自研接管
@@ -191,6 +195,9 @@ internal object SpectrogramDecoder {
         }
         val buffer = format.getByteBuffer("csd-0") ?: return null
         val csd = ByteArray(buffer.remaining()).also { buffer.duplicate().get(it) }
+        if (MediaFormat.MIMETYPE_AUDIO_AAC.equals(mime, ignoreCase = true)) {
+            return AacSpecificConfig.parse(csd)?.let { AacNativeDecoder(it) }
+        }
         AlacSpecificConfig.parse(csd)?.let { return AlacNativeDecoder(it) }
         FlacSpecificConfig.parse(csd)?.let { return FlacNativeDecoder(it) }
         return null

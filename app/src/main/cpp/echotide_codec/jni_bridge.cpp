@@ -16,6 +16,7 @@
 #include "alac/AlacDecoderCore.h"
 #include "flac/FlacDecoderCore.h"
 #include "mp3/Mp3DecoderCore.h"
+#include "aac/AacDecoderCore.h"
 
 namespace {
 
@@ -230,6 +231,56 @@ Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_createMp3(
     config.sampleRate = sampleRate;
     config.channelCount = channelCount;
     return reinterpret_cast<jlong>(AllocDecoder<echotide::Mp3DecoderCore>(config));
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_createAac(
+        JNIEnv* env, jobject thiz, jint sampleRate, jint channelCount) {
+    (void) env;
+    (void) thiz;
+    echotide::AacConfig config;
+    config.sampleRate = sampleRate;
+    config.channelCount = channelCount;
+    return reinterpret_cast<jlong>(AllocDecoder<echotide::AacDecoderCore>(config));
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_decodeAac(
+        JNIEnv* env, jobject thiz, jlong handle, jbyteArray data, jint offset, jint length) {
+    (void) thiz;
+    auto* decoder = fromHandle<echotide::AacDecoderCore>(handle);
+    if (decoder == nullptr) return echotide::kInvalidHandle;
+    if (length <= 0 || offset < 0) return echotide::kEmptyFrame;
+    const uint8_t* frame = CopyToScratch(env, data, offset, length);
+    if (frame == nullptr) return echotide::kOutputTooSmall;
+    return decoder->decode(frame, length);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_writePcmAac(
+        JNIEnv* env, jobject thiz, jlong handle, jobject out, jint encoding) {
+    (void) thiz;
+    auto* decoder = fromHandle<echotide::AacDecoderCore>(handle);
+    if (decoder == nullptr) return echotide::kInvalidHandle;
+    const int32_t samples = decoder->sampleCount();
+    if (samples <= 0) return echotide::kStateMismatch;
+    auto* destination = static_cast<uint8_t*>(env->GetDirectBufferAddress(out));
+    if (destination == nullptr) return echotide::kOutputTooSmall;
+    const auto pcmEncoding = static_cast<echotide::PcmEncoding>(encoding);
+    const int32_t channelCount = decoder->channelCount();
+    const int32_t byteCount =
+            echotide::PcmFrameByteCount(samples, channelCount, pcmEncoding);
+    if (env->GetDirectBufferCapacity(out) < byteCount) return echotide::kOutputTooSmall;
+    echotide::WritePcmFloat(decoder->channels(), samples, channelCount, pcmEncoding, destination);
+    return byteCount;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_destroyAac(
+        JNIEnv* env, jobject thiz, jlong handle) {
+    (void) env;
+    (void) thiz;
+    FreeDecoder(fromHandle<echotide::AacDecoderCore>(handle));
 }
 
 extern "C" JNIEXPORT jint JNICALL

@@ -58,7 +58,9 @@ add_library(echotide_codec SHARED
         echotide_codec/alac/AlacDecoderCore.cpp
         echotide_codec/flac/FlacDecoderCore.cpp
         echotide_codec/mp3/Mp3DecoderCore.cpp
-        echotide_codec/mp3/Mp3Tables.cpp)
+        echotide_codec/mp3/Mp3Tables.cpp
+        echotide_codec/aac/AacDecoderCore.cpp
+        echotide_codec/aac/AacTables.cpp)
 
 # 体积优先：-Os 而不是 -O2；不开异常与 RTTI 即不生成 .eh_frame 与类型信息；
 # JVM 的 Int 溢出即回绕，解码算术要逐位对齐，故显式打开回绕。
