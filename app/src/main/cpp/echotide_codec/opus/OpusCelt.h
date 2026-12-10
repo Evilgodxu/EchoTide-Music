@@ -29,6 +29,10 @@ public:
     void setEndBand(int32_t end);
     int32_t endBand() const { return end_; }
 
+    /** Hybrid 模式下 CELT 从 band 17 开始，前面留给 SILK */
+    void setStartBand(int32_t start) { start_ = start; }
+    int32_t startBand() const { return start_; }
+
     void setStreamChannels(int32_t channels) { streamChannels_ = channels; }
 
     /**
@@ -36,6 +40,12 @@ public:
      * 成功返回样本数，失败返回 Status 负值；pcm 按 streamChannels_ 交错。
      */
     int32_t decode(const uint8_t* data, int32_t length, int32_t frameSamples, float* pcm);
+
+    /**
+     * 与 decode 相同，但复用调用方的区间解码器（Hybrid 模式下 SILK 与 CELT 共用一条流）。
+     * length 是 CELT 可用的字节数，须不大于解码器当前 storage。
+     */
+    int32_t decodeWith(OpusRangeDecoder& ec, int32_t length, int32_t frameSamples, float* pcm);
 
     int32_t channels() const { return channels_; }
     int32_t streamChannels() const { return streamChannels_; }

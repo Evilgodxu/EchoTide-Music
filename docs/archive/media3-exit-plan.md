@@ -274,7 +274,7 @@ WAV → AIFF → MP3 → AAC-LC → Opus → Vorbis，一个格式一个对话�
 
 ## 十、Opus 当前状态（2026-12-11，未接入播放）
 
-结论：CELT 层（音乐与 FB/SWB 主体）已按 RFC 6716 自建完成并通过官方一致性向量；SILK 与 Hybrid 尚未做，因此还没有 JNI 入口、media3 适配与渲染器，版本号未动。
+结论：CELT 与 SILK 的**位流层**、包分派与模式过渡冗余帧已完成并通过官方一致性向量；SILK 的合成、立体声解混与重采样尚未接，SILK/Hybrid 的 PCM 输出仍是静音，因此还没有 JNI 入口、media3 适配与渲染器，版本号未动。
 
 已完成（`app/src/main/cpp/echotide_codec/opus/`）：
 
@@ -283,12 +283,17 @@ WAV → AIFF → MP3 → AAC-LC → Opus → Vorbis，一个格式一个对话�
 - `OpusMdct`：3/5/2 混合基 FFT + CELT 反向 MDCT（预旋转/后旋转/镜像加窗），旋转因子按 `cos(2π(i+0.125)/N)` 生成。
 - `OpusCelt`：能量包络（Laplace 粗能量 + fine + finalise）、动态提升、分配 trim、静态分配表插值、PVQ（U(n,k) 递推 + cwrs 索引）、spread、时频重排（Haar/Hadamard）、anti-collapse、反归一化、后置滤波、去加重。
 - `OpusTables`：RFC 规范常量表（窗、频带边界、静态分配、脉冲缓存、能量概率模型、trim/spread/tapset icdf、eMeans），由开发机脚本从规范表抽取生成，不进脚本。
-- 解码顺序与参考实现一致：`celt_decode_with_ec` 的全部符号序列逐条对齐。
+- `OpusSilk`：SILK LP 层的参数解码——VAD/LBRR 头、立体声预测与 mid-only、帧类型、子帧增益、两级 NLSF VQ（含 EXT）、NLSF 反量化/稳定化、LSF→LPC、音高滞后与 LTP 系数、壳编码激励（脉冲/LSB/符号）；LBRR 数据按参考实现的同样顺序跳过。
+- `SilkTables`：SILK 规范常量表 62 张（NLSF 码本、增益/音高/LTP 的 iCDF、壳编码表、余弦表等），同样由脚本生成。
+- `OpusDecoderCore`：TOC 分派、SILK/CELT/Hybrid、模式切换时的 5 ms 冗余帧解析与最终区间异或（`主解码器 rng ^ 冗余帧 rng`）。
+- 解码顺序与参考实现一致：`celt_decode_with_ec` 与 `silk_Decode` 的符号序列逐条对齐。
 
 验收（开发机，Xiaomi 之外）：
 
-- 官方测试向量 **testvector01 / 07 / 11（纯 CELT）**：5524 / 4186 / 1501 帧全部解出，**每个包最终区间与 .bit 中记录值完全一致（0 处不符）**；与 libopus 浮点版逐样本对拍 SNR 135.4 / 134.4 / 135.2 dB，最大误差 2.4e-7（FFT 舍入级）。
-- 自造的 CELT 256k 立体声文件：151 帧、区间一致、SNR 137 dB。
+- 官方 12 份测试向量全部解完，ASan 下无越界；其中 **11 份每包最终区间与 .bit 记录值完全一致**，tv08 仅 1/1247 包不符（纯 CELT 多帧包的第二帧，待查）。
+- 分模式看：纯 CELT（01/07/11）、纯 SILK（02/03/04）、纯 Hybrid（05/06）均 0 处不符；混合模式（08/09/10/12）除 tv08 外均 0 处不符。
+- 与 libopus 浮点版逐样本对拍（纯 CELT）：SNR 134–135 dB，最大误差 2.4e-7（FFT 舍入级）。
+- 开发期用 libopus 逐包 trace 对拍中间状态（tell、半径、各符号值），CELT 与 SILK 的解码路径都能对上。
 
 踩过的坑（下一层直接照做）：
 
@@ -297,13 +302,19 @@ WAV → AIFF → MP3 → AAC-LC → Opus → Vorbis，一个格式一个对话�
 3. `interp_bits2pulses` 里 `ebits` 的计算必须先 `IMAX(0, …)` 再做除法，负数直接除再右移会得到负 ebits。
 4. 多帧包的最终区间只在**整包最后一帧**后核对；逐帧核对会把正常的多帧包误报成不一致。
 5. `setStreamChannels` 每包都要设，不能只在“与输出声道不同”时设——单声道包之后切回立体声会漏设。
+6. SILK 壳解码的符号顺序是固定的深度优先顺序（3→2[0]→1[0]→0[0..1]→1[1]→…），不是先解完 2 层再解第 1 层；顺序错了只会让含脉冲的帧整段错位，静音帧照常。
+7. 立体声 side 声道的条件编码下标等于**当前区间号**（mid 先处理并把计数自增了），写成 i−1 会让 side 从第二个区间起用错 cond。
+8. 过渡冗余帧的 CELT end band 用**本包带宽**（NB/MB/WB 对应 13/17），不是 21；CELT reset 还会把 stream channels 清回输出声道数，reset 后必须重设。
+9. CELT PVQ 的脉冲暂存要按最大频带宽度开（LM=3 时 176），按 128 开会越过栈（ASan 抓到）。
+10. 多帧包的最终区间只取最后一帧；过渡包是 `主解码器 rng ^ 冗余帧 rng`，两者不能混。
 
 未完成：
 
-1. SILK：LP 层（LSF/LTP/pulses/立体声解混）、8/12/16 kHz 到 48 kHz 的重采样；Hybrid 模式 CELT 从 band 17 起解、SILK 走 WB。
-2. 容器层：OpusHead 的 pre-skip、output gain、声道映射；media3 `OpusDecoder` 适配与 `OpusAudioRenderer`（排在 `MediaCodecAudioRenderer` 之前）；分析链 `SpectrogramDecoder` / `ReplayGainAnalyzer`。
-3. 真机 instrumented 测试：CELT 向量摘要 + 最终区间、SILK 对拍、播放冒烟。
-4. 体积：CELT 层进 so 后要重新量 stripped 大小并按增量抬 `checkNativeSize` 预算。
-5. 开发期对拍工具只留在本机 `Tmp/opus/`（libopus 参考实现、官方向量、`.bit`/Ogg 解析脚本、逐包 trace），不进仓库。
+1. SILK 合成：LTP + LPC 重建、立体声 MS→LR、8/12/16 kHz → 48 kHz 重采样。现在 SILK/Hybrid 只解参数与激励，PCM 仍是静音，不能接入播放。
+2. tv08 那一个纯 CELT 多帧包的最终区间残留差（1/1247），待与 libopus 逐带对拍定位。
+3. `OpusDecoderCore` 的 pre-skip、output gain、声道映射（容器层）；JNI 入口、media3 `OpusDecoder` 适配与 `OpusAudioRenderer`（排在 `MediaCodecAudioRenderer` 之前）；分析链 `SpectrogramDecoder` / `ReplayGainAnalyzer`。
+4. 真机 instrumented 测试：官方向量最终区间、SILK/CELT PCM 对拍、播放冒烟。
+5. 体积：CELT + SILK 进 so 后要重新量 stripped 大小并按增量抬 `checkNativeSize` 预算。
+6. 开发期对拍工具只留在本机 `Tmp/opus/`（libopus 参考实现、官方向量、`.bit`/Ogg 解析脚本、逐包 trace），不进仓库。
 
 

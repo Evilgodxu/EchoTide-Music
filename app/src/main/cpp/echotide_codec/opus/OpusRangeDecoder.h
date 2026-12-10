@@ -54,6 +54,15 @@ public:
     /** 帧的字节数（tell 的预算按 8 倍计算） */
     int32_t storage() const { return storage_; }
 
+    /**
+     * 过渡包尾部带冗余帧时，主层只能读到剩余字节：raw bits 与越界补零都按收缩后的长度算。
+     */
+    void shrinkStorage(int32_t bytes) {
+        storage_ -= bytes;
+        if (storage_ < 0) storage_ = 0;
+        if (offset_ > storage_) offset_ = storage_;
+    }
+
     /** 静音帧把已用位数直接推到帧尾，后续的原始位读取仍按实际数据 */
     void forceTell(int32_t bits) { totalBits_ += bits - tell(); }
 

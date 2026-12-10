@@ -292,7 +292,7 @@ float DecodePulses(int32_t* y, int32_t n, int32_t k, OpusRangeDecoder& ec) {
 
 uint32_t AlgUnquant(float* x, int32_t n, int32_t k, int32_t spread, int32_t blocks,
                     OpusRangeDecoder& ec, float gain) {
-    int32_t iy[128];
+    int32_t iy[256];
     const float ryy = DecodePulses(iy, n, k, ec);
     NormaliseResidual(iy, x, n, ryy, gain);
     ExpRotation(x, n, -1, blocks, k, spread);
@@ -1395,6 +1395,12 @@ int32_t OpusCeltDecoder::decode(const uint8_t* data, int32_t length, int32_t fra
     return result;
 }
 
+int32_t OpusCeltDecoder::decodeWith(OpusRangeDecoder& ec, int32_t length,
+                                    int32_t frameSamples, float* pcm) {
+    if (frameSamples < 120 || frameSamples > 960) return kHeaderOutOfRange;
+    return decodeInternal(nullptr, length, frameSamples, &ec, pcm);
+}
+
 int32_t OpusCeltDecoder::decodeInternal(const uint8_t* data, int32_t length,
                                         int32_t frameSamples, OpusRangeDecoder* ec,
                                         float* pcm) {
@@ -1591,6 +1597,7 @@ int32_t OpusCeltDecoder::decodeInternal(const uint8_t* data, int32_t length,
 }
 
 }  // namespace echotide
+
 
 
 
