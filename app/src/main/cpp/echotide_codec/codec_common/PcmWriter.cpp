@@ -1,6 +1,7 @@
 #include "PcmWriter.h"
 
 #include <cstring>
+#include <utility>
 
 namespace echotide {
 
@@ -16,7 +17,8 @@ int32_t BytesPerSample(PcmEncoding encoding) {
         case PcmEncoding::kInt32:
             return 4;
     }
-    return 0;
+    // 枚举已穷举；C++23 的 unreachable 让编译器直接按此优化，不留静默的兜底值
+    std::unreachable();
 }
 
 /** 两种字长间平移：源更宽截断，更窄补齐 */

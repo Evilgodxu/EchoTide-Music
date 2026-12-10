@@ -7,6 +7,8 @@
 - 单 Activity + Jetpack Compose（Material 3），MVVM + 单向数据流。
 - 依赖版本只在 `gradle/libs.versions.toml` 维护，用 `./gradlew refreshVersions` 巡检，不手写版本号。巡检插件从 `~/.m2` 消费，`settings.gradle.kts` 的版本须与 `../refreshVersions/plugins/version.txt` 一致；改动插件源码后先在其 `plugins/` 执行 `publishToMavenLocal`。只接受正式版，不要绕过 `rejectVersionIf` 的连字符过滤。
 - Release 优化走 AGP 9.3+ 的 `optimization { enable = true }`，不再写 `isMinifyEnabled` / `isShrinkResources` / `getDefaultProguardFile`。额外保留规则放 `app/src/main/keepRules/*.keep`，只保留仍被依赖的库所需条目。
+- 原生层：NDK 30.0.16248370、CMake 4.1.2（Gradle 里 `version` 须与 SDK 已装版本一致）、C++23（`cxx_std_23` + `CXX_EXTENSIONS OFF`）。解码器共用一个 `libechotide_codec`，USB 等时层单独一个 so；新增库一律调 `echotide_configure_shared_library()`。
+- 整条技术栈只取当前最新稳定版，不为旧工具链或旧语言级别写兼容层：不支持就让构建失败。C++ 停在 26 之前——C++26 草案投票被否且无编译器完整实现，见 README 的版本基准一节。
 
 ## 架构与状态
 

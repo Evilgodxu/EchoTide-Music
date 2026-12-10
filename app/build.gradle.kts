@@ -48,7 +48,7 @@ android {
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.22.1"
+            version = "4.1.2"
         }
     }
 
@@ -184,7 +184,7 @@ val nativeSizeBudget = mapOf(
     "libechotide_usb_iso.so" to 24 * 1024,
 )
 
-val checkNativeSize by tasks.registering {
+val checkNativeSize = tasks.register("checkNativeSize") {
     description = "校验 strip 后的原生库体积未超出预算"
     val strippedLibDir = layout.buildDirectory.dir(
         "intermediates/stripped_native_libs/release/stripReleaseDebugSymbols/out/lib",

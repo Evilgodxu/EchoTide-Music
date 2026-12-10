@@ -49,10 +49,20 @@
 | 图标 | 本地 Material Symbols 路径内联为 ImageVector，不引 material-icons-extended |
 | 自适应布局 | 自研窗口尺寸类（`windowsize/`），不引第三方自适应库 |
 | 生命周期 | androidx.lifecycle 2.11.1、activity-compose 1.13.0 |
-| 原生层 | NDK 30.0.16248370、CMake 3.22.1（USB 独占的 usbfs 等时传输；只用 pthread 与平台头，不链接 C++ 运行时） |
+| 原生层 | NDK 30.0.16248370、CMake 4.1.2、**C++23**（`-std=c++23`，关 GNU 扩展）：USB 独占的 usbfs 等时传输在 `libechotide_usb_iso`，进程内解码器在 `libechotide_codec`（ALAC、FLAC） |
 | 构建 | AGP 9.5.3、Gradle 9.9.3、refreshVersions |
 
 等时传输那一层刻意做得很小：约 19 KB，除平台 sysroot 里的 usbfs 头与 libc 外不带任何依赖。它只导出 8 个 JNI 入口，线程、互斥量与条件量直接用 pthread，URB 与环形缓冲用裸内存；失败路径一律返回错误码，因此不需要 C++ 异常运行时——带上它就要一路拖进 libunwind 与 libc++abi 两整套栈展开逻辑，体积会是现在的四倍。
+
+### 版本基准
+
+上表每一项都是 2026-12 时的最新稳定版，预览版与 RC 由 `settings.gradle.kts` 的
+`rejectVersionIf` 过滤掉。本项目刻意**不写兼容层**：代码一律按当前版本的写法写，工具链不支持
+就让构建失败，而不是悄悄回落到更旧的语言级别或 API。
+
+原生层取 **C++23**——它是当前实际可用的最新已发布标准：C++26 的国际标准草案投票在 2026-10
+被否（赞成 60%，需 66.67%），且没有编译器完整实现它。`CXX_EXTENSIONS OFF` 让源码只用标准语法，
+换编译器不改语义。
 
 ## 项目结构
 

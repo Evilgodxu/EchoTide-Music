@@ -49,10 +49,23 @@ Portrait or landscape, immersion is the only goal.
 | Icons | Local Material Symbols paths inlined as ImageVector, no material-icons-extended |
 | Adaptive layout | In-house window size classes (`windowsize/`), no third-party adaptive library |
 | Lifecycle | androidx.lifecycle 2.11.1, activity-compose 1.13.0 |
-| Native layer | NDK 30.0.16248370, CMake 3.22.1 (usbfs isochronous transfer for USB exclusive output; pthread and platform headers only, no C++ runtime) |
+| Native layer | NDK 30.0.16248370, CMake 4.1.2, **C++23** (`-std=c++23`, GNU extensions off): usbfs isochronous output in `libechotide_usb_iso`, in-process decoders in `libechotide_codec` (ALAC, FLAC) |
 | Build | AGP 9.5.3, Gradle 9.9.3, refreshVersions |
 
 The isochronous layer is deliberately small: about 19 KB with no dependency beyond the usbfs headers in the platform sysroot and libc. It exports exactly eight JNI entry points, uses pthread directly for threads, mutexes and condition variables, and keeps URBs and the ring buffer in raw memory. Every failure path returns an error code, so no C++ exception runtime is needed — pulling one in would drag along libunwind and libc++abi and roughly quadruple the size.
+
+### Version policy
+
+Every version in the table above is the newest stable release as of 2026-12; previews and release
+candidates are filtered out by `rejectVersionIf` in `settings.gradle.kts`. There is deliberately
+**no compatibility layer**: sources are written the way the current version wants them, and an
+unsupported toolchain fails the build instead of silently falling back to an older language level
+or API.
+
+The native layer targets **C++23**, the newest published standard in practice: the C++26 DIS ballot
+was rejected in October 2026 (60% in favour, 66.67% required) and no compiler implements it
+completely. `CXX_EXTENSIONS OFF` keeps the sources on plain standard C++, so swapping compilers does
+not change semantics.
 
 ## Project Structure
 
