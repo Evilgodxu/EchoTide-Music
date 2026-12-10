@@ -52,7 +52,7 @@
 | 原生层 | NDK 30.0.16248370、CMake 4.1.2、**C++23**（`-std=c++23`，关 GNU 扩展）：USB 独占的 usbfs 等时传输在 `libechotide_usb_iso`，进程内解码器在 `libechotide_codec`（ALAC、FLAC） |
 | 构建 | AGP 9.5.3、Gradle 9.9.3、refreshVersions |
 
-等时传输那一层刻意做得很小：约 19 KB，除平台 sysroot 里的 usbfs 头与 libc 外不带任何依赖。它只导出 8 个 JNI 入口，线程、互斥量与条件量直接用 pthread，URB 与环形缓冲用裸内存；失败路径一律返回错误码，因此不需要 C++ 异常运行时——带上它就要一路拖进 libunwind 与 libc++abi 两整套栈展开逻辑，体积会是现在的四倍。
+等时传输那一层刻意做得很小：约 15 KB，除平台 sysroot 里的 usbfs 头与 libc 外不带任何依赖。它只导出 8 个 JNI 入口，线程、互斥量与条件量直接用 pthread，URB 与环形缓冲用裸内存；失败路径一律返回错误码，因此不需要 C++ 异常运行时——带上它就要一路拖进 libunwind 与 libc++abi 两整套栈展开逻辑，体积会是现在的四倍。
 
 ### 版本基准
 

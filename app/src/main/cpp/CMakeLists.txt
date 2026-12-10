@@ -9,6 +9,11 @@ project(echotide_native LANGUAGES CXX)
 function(echotide_configure_shared_library target export_map)
     # C++23 是当前已发布的稳定标准：C++26 的 ISO 草案投票 2026-10 被否，
     # 且没有编译器完整实现，不跟。关掉扩展只写标准写法，不写任何兼容层。
+    # -Qn：不写编译器版本横幅（.comment），进包体积里纯属元数据。
+    # Clang 对 armv8-a（非 LSE）基线默认开 outline atomics（LLVM D93585），
+    # 会把 compiler-rt 的 outline_atomic_* 与 LSE 探测（含一个载入期构造函数）
+    # 链进每个用到原子操作的 so；这两层只有环形缓冲的几个索引，内联 LL/SC 足够。
+    target_compile_options(${target} PRIVATE -Qn -mno-outline-atomics)
     target_compile_features(${target} PRIVATE cxx_std_23)
     set_target_properties(${target} PROPERTIES
             CXX_EXTENSIONS OFF
@@ -29,8 +34,15 @@ add_library(echotide_usb_iso SHARED
 
 # 异常关闭：本层所有失败路径都返回错误码，线程与等待设施直接用 pthread，不再引入 std 容器与
 # std::thread——保留异常就得连带 libunwind 与 libc++abi 两整套栈展开逻辑（实测占最终产物三成）。
-target_compile_options(echotide_usb_iso PRIVATE -Wall -Wextra -fno-exceptions)
-echotide_configure_shared_library(echotide_usb_iso echotide_usb_iso/export.map)
+# 与解码库同一套精简策略：不开异常与 RTTI、不生成栈回溯表（这一层没有异常，
+# 也就不需要 .eh_frame）；实测这两项占本库进包体积的一成。
+target_compile_options(echotide_usb_iso PRIVATE
+        -Wall -Wextra
+        -fno-exceptions -fno-rtti
+        -fno-unwind-tables -fno-asynchronous-unwind-tables)
+echotide_configure_shared_library(echotide_usb_iso echotide_usb_iso/export.map
+        LINKER:--gc-sections
+        LINKER:--exclude-libs,ALL)
 
 # —— 解码库 ——
 #

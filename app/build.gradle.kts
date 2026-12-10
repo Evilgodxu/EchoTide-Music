@@ -181,7 +181,7 @@ val apkVersionName = android.defaultConfig.versionName ?: "0.0.0"
 // 这样体积只会因为确实增加了功能而变化，不会被悄悄带大。
 val nativeSizeBudget = mapOf(
     "libechotide_codec.so" to 24 * 1024,
-    "libechotide_usb_iso.so" to 24 * 1024,
+    "libechotide_usb_iso.so" to 18 * 1024,
 )
 
 val checkNativeSize = tasks.register("checkNativeSize") {

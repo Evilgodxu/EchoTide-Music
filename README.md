@@ -52,7 +52,7 @@ Portrait or landscape, immersion is the only goal.
 | Native layer | NDK 30.0.16248370, CMake 4.1.2, **C++23** (`-std=c++23`, GNU extensions off): usbfs isochronous output in `libechotide_usb_iso`, in-process decoders in `libechotide_codec` (ALAC, FLAC) |
 | Build | AGP 9.5.3, Gradle 9.9.3, refreshVersions |
 
-The isochronous layer is deliberately small: about 19 KB with no dependency beyond the usbfs headers in the platform sysroot and libc. It exports exactly eight JNI entry points, uses pthread directly for threads, mutexes and condition variables, and keeps URBs and the ring buffer in raw memory. Every failure path returns an error code, so no C++ exception runtime is needed — pulling one in would drag along libunwind and libc++abi and roughly quadruple the size.
+The isochronous layer is deliberately small: about 15 KB with no dependency beyond the usbfs headers in the platform sysroot and libc. It exports exactly eight JNI entry points, uses pthread directly for threads, mutexes and condition variables, and keeps URBs and the ring buffer in raw memory. Every failure path returns an error code, so no C++ exception runtime is needed — pulling one in would drag along libunwind and libc++abi and roughly quadruple the size.
 
 ### Version policy
 
