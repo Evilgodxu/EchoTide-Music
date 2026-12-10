@@ -29,14 +29,14 @@ void WritePcm(const int32_t* const* samples, int32_t sampleCount, int32_t channe
 
 /**
  * 同上，但源是 [-1, 1] 的浮点样本（MP3 之类天然浮点输出的核）。
- * 整数输出按满量程截断到对应字长，不做舍入。
+ * 整数输出先夹到 ±1，再按满量程缩放并四舍五入到对应字长。
  */
 void WritePcmFloat(const float* const* samples, int32_t sampleCount, int32_t channelCount,
                    PcmEncoding encoding, uint8_t* dst);
 
 /**
  * 同上，但源是交错存放的浮点样本（Opus 解码核直接产出交错 PCM）。
- * 整数输出按满量程截断到对应字长，不做舍入。
+ * 整数输出先夹到 ±1，再按满量程缩放并四舍五入到对应字长。
  */
 void WritePcmFloatInterleaved(const float* samples, int32_t sampleCount, int32_t channelCount,
                               PcmEncoding encoding, uint8_t* dst);
