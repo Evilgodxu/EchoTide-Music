@@ -86,7 +86,7 @@
 
 | 格式 | 状态 | 规模 | 难点 | 验收方式 |
 |---|---|---|---|---|
-| FLAC | **已完成** | 约 900 行 | 帧头 CRC-8、FIXED/LPC 预测、Rice 分区、立体声三种分配 | 官方一致性测试集 MD5 + 平台解码器双向比对 |
+| FLAC | **解码已完成，播放适配待验（见第八节）** | 约 900 行 | 帧头 CRC-8、FIXED/LPC 预测、Rice 分区、立体声三种分配 | 官方一致性测试集 MD5 + 平台解码器双向比对 |
 | WAV / AIFF | 待做 | 各约 200 行 | 只是容器与 PCM 直通，无熵解码 | 与源文件 PCM 逐字节比对 |
 | MP3（Layer III） | 待做 | 约 2–2.5 千行 | Huffman 表、IMDCT、混合滤波器组、位储池 | 与平台 `c2.android.mp3.decoder` 比对；LAME 延迟与 padding 由容器层补 |
 | AAC-LC | 待做 | 约 3–4 千行 | 窗切换、TNS、PNS、耦合；SBR 不做 | 与平台 `c2.android.aac.decoder` 比对；HE-AAC 遇到即回退 |
@@ -165,8 +165,51 @@ FLAC 落地记录（2026-12-10）：
 
 - [x] S0 基线与计划
 - [x] S1 ALAC 原生解码核（含删 Kotlin 核、PCM 进 native、单 so 与体积门禁）
-- [ ] S2 其余格式的进程内解码（FLAC ✅ / WAV / AIFF / MP3 / AAC-LC / Opus / Vorbis）
+- [ ] S2 其余格式的进程内解码（FLAC 解码 ✅ / 播放适配待验；WAV / AIFF / MP3 / AAC-LC / Opus / Vorbis）
 - [ ] S3 输出层脱钩
 - [ ] S4 自建播放引擎
 - [ ] S5 会话层替换
 - [ ] S6 删除依赖
+
+## 八、下一轮任务：接通 FLAC 的进程内播放（S2 收尾）
+
+冷启动也能直接开工，不需要读历史对话。
+
+### 现状
+
+- **解码核已完成并验证**：`app/src/main/cpp/echotide_codec/flac/FlacDecoderCore.{h,cpp}`；官方一致性测试集四份文件（分区 / LPC / escaped 分区 / wasted bits）的 STREAMINFO MD5 全部吻合；真机 `FlacNativeDecoderTest` 4 项通过。
+- **播放链路已接好但排在后面**：`AudioOnlyRenderersFactory` 里 `FlacAudioRenderer` 位于 `MediaCodecAudioRenderer` **之后**，等于只当兜底。原因唯一：它的 media3 适配层 `playback/flac/FlacDecoder` 没跑通冒烟。
+
+### 要解决的问题
+
+曾经有一个临时 instrumented 测试（已删除），按真实帧边界逐帧喂 `FlacDecoder`：
+
+- 用 `FlacNativeDecoderTest.frameSizes()` 同源的切分拿到每帧字节数，`dequeueInputBuffer()` → `ensureSpaceForWrite(size)` → 写入 → `flip()` → `timeUs = 0` → `queueInputBuffer()`；
+- 紧接着 `dequeueOutputBuffer()` 返回 **null**，报"第 0 帧没有解出输出"；
+- 之前修过一处：`DecoderInputBuffer.data` 在 `ensureSpaceForWrite(size)` 之前是 null，已补。
+
+参照物：`playback/alac/AlacDecoder` 是**同一形状**的适配层，且在真机上工作正常（ALAC 播放已上线），可逐行对比。
+
+### 排查路径（建议顺序）
+
+1. 读 media3 1.11.1 里 `SimpleDecoder.queueInputBuffer` / `dequeueOutputBuffer` 的契约：输出是在 dequeue 时才解出来的，注意 `queuedInputBufferCount`、`inputBuffer.timeUs`、`flags`（别误设 END_OF_STREAM）。
+2. 在 `FlacDecoder.decode()` 开头临时 `throw RuntimeException("hit")`，确认它到底有没有被调用：若没被调用，问题在排队契约；若被调用，问题在输出缓冲。
+3. 检查 `frameByteCount(outputEncoding)` 是否为 0——`sampleCount` 为 0 时 `outputBuffer.init(timeUs, 0)` 等于什么都不写。
+4. 若还不通，绕开适配层直接验：测试里手工调 `NativeCodec.decodeFlac` + `writePcmFlac`，确认内核没问题再回头查 media3 层。
+
+### 验收标准（全部满足才算完成）
+
+1. 恢复 `FlacNativeDecoderTest` 里被删掉的 `media3 适配层逐帧喂入与参考 PCM 一致` 测试并让它通过（按真实帧长喂入，输出与 `flac-lpc1-mono16.pcm` 逐字节一致）。
+2. 把 `FlacAudioRenderer` 移到 `MediaCodecAudioRenderer` **之前**（进程内优先），保留注释说明"解不了时由 `supportsFormatInternal` 返回不支持来自动回退"。
+3. 真机播放冒烟：用 `app/src/test/resources/audio/conformance-lpc.flac` 等真实文件实际播放；无法做 UI 冒烟时，至少用 instrumented 测试驱动播放器跑 2 秒并断言状态进入 READY、`currentPosition` 在推进。
+4. 四件套（`assembleDebug` / `testDebugUnitTest` / `lintDebug` / `assembleRelease`）全绿、lint 0 issue、`FlacNativeDecoderTest` 与 `AlacNativeDecoderTest` 各 4 项仍全过。
+
+### 不要做
+
+- 不要为了通过测试把断言放宽（比如只比长度不比内容）。
+- 不要在冒烟通过之前把渲染器提到最前：`supportsFormatInternal` 返回 HANDLED 后没有回退，等于拿 FLAC 播放赌一条未验证的路径。
+- 不要改解码核的算术：MD5 已对齐，任何改动都要重跑一致性测试集。
+
+### 之后（不在本轮）
+
+WAV → AIFF → MP3 → AAC-LC → Opus → Vorbis，一个格式一个对话。WAV/AIFF 是纯 PCM 直通，最适合用来把"播放冒烟"这套流程固化下来。
