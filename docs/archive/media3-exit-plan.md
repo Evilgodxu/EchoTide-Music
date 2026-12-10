@@ -196,7 +196,7 @@ MP3 落地记录（2026-12-10）：
 
 - [x] S0 基线与计划
 - [x] S1 ALAC 原生解码核（含删 Kotlin 核、PCM 进 native、单 so 与体积门禁）
-- [ ] S2 其余格式的进程内解码（FLAC ✅；WAV / AIFF ✅；MP3 ✅；AAC-LC 🔶 稳态通过、首帧过渡待修；Opus / Vorbis）
+- [ ] S2 其余格式的进程内解码（FLAC ✅；WAV / AIFF ✅；MP3 ✅；AAC-LC 🔶 稳态通过、首帧过渡待修；Opus 🔶 CELT 已通过官方向量、SILK/Hybrid 待做；Vorbis）
 - [ ] S3 输出层脱钩
 - [ ] S4 自建播放引擎
 - [ ] S5 会话层替换
@@ -271,4 +271,39 @@ WAV → AIFF → MP3 → AAC-LC → Opus → Vorbis，一个格式一个对话�
 3. 修完、去掉测试里的跳过、真机播放无爆音后，才升级版本号并出包。
 
 之后：Opus（新对话）→ Vorbis。Opus 只做解码，SILK + CELT、pre-skip 交给容器层。
+
+## 十、Opus 当前状态（2026-12-11，未接入播放）
+
+结论：CELT 层（音乐与 FB/SWB 主体）已按 RFC 6716 自建完成并通过官方一致性向量；SILK 与 Hybrid 尚未做，因此还没有 JNI 入口、media3 适配与渲染器，版本号未动。
+
+已完成（`app/src/main/cpp/echotide_codec/opus/`）：
+
+- `OpusRangeDecoder`：区间解码器，含 raw bits、`ec_dec_uint`、1/8 位 `tell`；所有算术按规范逐位复现。
+- `OpusPacket`：TOC、四种帧打包（code 0–3）、长度与时长校验、OpusHead 解析。
+- `OpusMdct`：3/5/2 混合基 FFT + CELT 反向 MDCT（预旋转/后旋转/镜像加窗），旋转因子按 `cos(2π(i+0.125)/N)` 生成。
+- `OpusCelt`：能量包络（Laplace 粗能量 + fine + finalise）、动态提升、分配 trim、静态分配表插值、PVQ（U(n,k) 递推 + cwrs 索引）、spread、时频重排（Haar/Hadamard）、anti-collapse、反归一化、后置滤波、去加重。
+- `OpusTables`：RFC 规范常量表（窗、频带边界、静态分配、脉冲缓存、能量概率模型、trim/spread/tapset icdf、eMeans），由开发机脚本从规范表抽取生成，不进脚本。
+- 解码顺序与参考实现一致：`celt_decode_with_ec` 的全部符号序列逐条对齐。
+
+验收（开发机，Xiaomi 之外）：
+
+- 官方测试向量 **testvector01 / 07 / 11（纯 CELT）**：5524 / 4186 / 1501 帧全部解出，**每个包最终区间与 .bit 中记录值完全一致（0 处不符）**；与 libopus 浮点版逐样本对拍 SNR 135.4 / 134.4 / 135.2 dB，最大误差 2.4e-7（FFT 舍入级）。
+- 自造的 CELT 256k 立体声文件：151 帧、区间一致、SNR 137 dB。
+
+踩过的坑（下一层直接照做）：
+
+1. 带宽枚举别混用：CELT-only 的 config 只映射 NB/WB/SWB/FB（没有 MB），Harness 曾把 FB 当成 SWB，解码上限少两带，整帧错位。
+2. `tf_change` 在 `quant_band` 里是**局部副本**，改写它不能影响同一频带的 side/后续调用；直接改上下文会让块数翻倍错位。
+3. `interp_bits2pulses` 里 `ebits` 的计算必须先 `IMAX(0, …)` 再做除法，负数直接除再右移会得到负 ebits。
+4. 多帧包的最终区间只在**整包最后一帧**后核对；逐帧核对会把正常的多帧包误报成不一致。
+5. `setStreamChannels` 每包都要设，不能只在“与输出声道不同”时设——单声道包之后切回立体声会漏设。
+
+未完成：
+
+1. SILK：LP 层（LSF/LTP/pulses/立体声解混）、8/12/16 kHz 到 48 kHz 的重采样；Hybrid 模式 CELT 从 band 17 起解、SILK 走 WB。
+2. 容器层：OpusHead 的 pre-skip、output gain、声道映射；media3 `OpusDecoder` 适配与 `OpusAudioRenderer`（排在 `MediaCodecAudioRenderer` 之前）；分析链 `SpectrogramDecoder` / `ReplayGainAnalyzer`。
+3. 真机 instrumented 测试：CELT 向量摘要 + 最终区间、SILK 对拍、播放冒烟。
+4. 体积：CELT 层进 so 后要重新量 stripped 大小并按增量抬 `checkNativeSize` 预算。
+5. 开发期对拍工具只留在本机 `Tmp/opus/`（libopus 参考实现、官方向量、`.bit`/Ogg 解析脚本、逐包 trace），不进仓库。
+
 
