@@ -1,6 +1,6 @@
 package com.yichao.evilgodxu.data.music.analysis
 
-import com.yichao.evilgodxu.data.music.playback.alac.AlacFrameDecoder
+import com.yichao.evilgodxu.data.music.playback.alac.AlacCoreDecoder
 import com.yichao.evilgodxu.data.music.playback.alac.AlacOutputEncoding
 import com.yichao.evilgodxu.data.music.playback.alac.AlacPcmEncoder
 import com.yichao.evilgodxu.data.music.playback.alac.AlacSpecificConfig
@@ -22,7 +22,7 @@ internal class AlacFramePcm(private val config: AlacSpecificConfig) {
      * 写入当前帧，返回本帧视图。
      * 缓冲逐帧复用，下次 encode 前有效。
      */
-    fun encode(decoder: AlacFrameDecoder): ByteBuffer {
+    fun encode(decoder: AlacCoreDecoder): ByteBuffer {
         val samples = decoder.sampleCount
         buffer.clear()
         AlacPcmEncoder.encode(

@@ -26,7 +26,7 @@ internal class AlacDecoder(
 
     val sampleRate: Int = config.sampleRate
 
-    private val frameDecoder = AlacFrameDecoder(config)
+    private val frameDecoder: AlacCoreDecoder = AlacNativeDecoder(config)
 
     private val bitDepth: Int = config.bitDepth
 
@@ -90,6 +90,7 @@ internal class AlacDecoder(
 
     /** 无线程与跨帧状态，释放即交回基类 */
     override fun release() {
+        frameDecoder.close()
         super.release()
         inputScratch = ByteArray(0)
     }

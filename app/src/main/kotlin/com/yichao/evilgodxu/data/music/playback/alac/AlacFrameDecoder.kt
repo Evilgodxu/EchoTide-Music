@@ -5,14 +5,19 @@ package com.yichao.evilgodxu.data.music.playback.alac
  * 元素与帧不共享状态，可随机定位，每次从零起算
  * 输出为按源码字宽取补码的整数样本，落盘由输出编码决定。
  * 本类不做线程安全保证：实例由单个解码线程独占。
+ *
+ * native 核上线后保留为实现对照：两者输出必须逐字节一致。
  */
-internal class AlacFrameDecoder(private val config: AlacSpecificConfig) {
+internal class AlacFrameDecoder(private val config: AlacSpecificConfig) : AlacCoreDecoder {
 
     /** 逐声道样本缓冲，有效长度见 sampleCount */
-    val channels: Array<IntArray> = Array(config.channelCount) { IntArray(config.frameLength) }
+    override val channels: Array<IntArray> =
+        Array(config.channelCount) { IntArray(config.frameLength) }
+
+    override val channelCount: Int = config.channelCount
 
     /** 本次解码得到的每声道样本数 */
-    var sampleCount: Int = 0
+    override var sampleCount: Int = 0
         private set
 
     /** 熵解码残差缓冲；二阶模式下原地复用为预测器输入 */
@@ -33,7 +38,7 @@ internal class AlacFrameDecoder(private val config: AlacSpecificConfig) {
      * 解一帧；length 为本帧在 data 中的字节数。
      * 帧不完整或参数越界即抛异常，不补零。
      */
-    fun decode(data: ByteArray, length: Int) {
+    override fun decode(data: ByteArray, length: Int) {
         require(length > 0) { "空样本" }
         val reader = AlacBitReader(data, length)
         var channelIndex = 0

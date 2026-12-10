@@ -4,7 +4,7 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import com.yichao.evilgodxu.data.music.model.MusicTrack
-import com.yichao.evilgodxu.data.music.playback.alac.AlacFrameDecoder
+import com.yichao.evilgodxu.data.music.playback.alac.AlacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.alac.AlacSpecificConfig
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.utils.ignoreFailure
@@ -284,29 +284,30 @@ internal object SpectrogramDecoder {
         config: AlacSpecificConfig,
         sink: PcmSink,
     ) {
-        val frameDecoder = AlacFrameDecoder(config)
-        val pcm = AlacFramePcm(config)
-        // 按 cookie 上限预置帧缓冲，超出即扩容
-        var frame = ByteArray(config.maxFrameBytes)
-        // 采样率取 cookie，ALAC 是线性 PCM 无 SBR
-        sink.sampleRate = config.sampleRate
-        while (true) {
-            coroutineContext.ensureActive()
-            // -1 表示样本表已读完
-            val sampleSize = extractor.sampleSize.toInt()
-            if (sampleSize < 0) break
-            if (sampleSize > frame.size) frame = ByteArray(sampleSize)
-            if (extractor.readSampleData(ByteBuffer.wrap(frame), 0) < 0) break
-            frameDecoder.decode(frame, sampleSize)
-            val decoded = pcm.encode(frameDecoder)
-            sink.accept(
-                buffer = decoded,
-                offset = 0,
-                size = decoded.limit(),
-                channels = config.channelCount,
-                encoding = PcmFormat.ENCODING_FLOAT,
-            )
-            extractor.advance()
+        AlacNativeDecoder(config).use { frameDecoder ->
+            val pcm = AlacFramePcm(config)
+            // 按 cookie 上限预置帧缓冲，超出即扩容
+            var frame = ByteArray(config.maxFrameBytes)
+            // 采样率取 cookie，ALAC 是线性 PCM 无 SBR
+            sink.sampleRate = config.sampleRate
+            while (true) {
+                coroutineContext.ensureActive()
+                // -1 表示样本表已读完
+                val sampleSize = extractor.sampleSize.toInt()
+                if (sampleSize < 0) break
+                if (sampleSize > frame.size) frame = ByteArray(sampleSize)
+                if (extractor.readSampleData(ByteBuffer.wrap(frame), 0) < 0) break
+                frameDecoder.decode(frame, sampleSize)
+                val decoded = pcm.encode(frameDecoder)
+                sink.accept(
+                    buffer = decoded,
+                    offset = 0,
+                    size = decoded.limit(),
+                    channels = config.channelCount,
+                    encoding = PcmFormat.ENCODING_FLOAT,
+                )
+                extractor.advance()
+            }
         }
         sink.flush()
     }
