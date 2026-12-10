@@ -9,6 +9,7 @@ import com.yichao.evilgodxu.data.music.playback.alac.AlacSpecificConfig
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
 import com.yichao.evilgodxu.data.music.playback.flac.FlacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.flac.FlacSpecificConfig
+import com.yichao.evilgodxu.data.music.playback.mp3.Mp3NativeDecoder
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.utils.ignoreFailure
 import java.nio.ByteBuffer
@@ -51,7 +52,7 @@ internal object ReplayGainAnalyzer {
 
             val sink = DecodingSink(sampleRate)
             // 进程内优先，自建核不接管（无 csd 或参数不支持）才回退平台解码器
-            val selfDecoder = inProcessDecoder(mediaFormat)
+            val selfDecoder = inProcessDecoder(mediaFormat, mime)
             decoder = if (selfDecoder == null) openDecoder(mediaFormat, mime) else null
             when {
                 selfDecoder != null -> drainInProcess(extractor, selfDecoder, sampleRate, sink)
@@ -88,8 +89,20 @@ internal object ReplayGainAnalyzer {
         }
     }
 
-    /** 按容器下发的 csd 选解码核；不认识的格式返回 null，由上层放弃接管 */
-    private fun inProcessDecoder(format: MediaFormat): InProcessDecoder? {
+    /**
+     * 按容器参数选解码核；不认识的格式返回 null，由上层放弃接管。
+     * MP3 没有 csd，参数就在 Format 里；其余格式从 csd-0 解析。
+     */
+    private fun inProcessDecoder(format: MediaFormat, mime: String): InProcessDecoder? {
+        if (MediaFormat.MIMETYPE_AUDIO_MPEG.equals(mime, ignoreCase = true)) {
+            val sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE, 0)
+            val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT, 0)
+            return if (Mp3NativeDecoder.isSupported(sampleRate, channels)) {
+                Mp3NativeDecoder(sampleRate, channels)
+            } else {
+                null
+            }
+        }
         val buffer = format.getByteBuffer("csd-0") ?: return null
         val csd = ByteArray(buffer.remaining()).also { buffer.duplicate().get(it) }
         AlacSpecificConfig.parse(csd)?.let { return AlacNativeDecoder(it) }
