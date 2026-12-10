@@ -831,7 +831,6 @@ void OpusSilkDecoder::decodeCore(SilkChannelState& ch, const int16_t* pulses, in
     std::memcpy(sLpcQ14, ch.lpcHistoryQ14, sizeof(int32_t) * kSilkMaxLpcOrder);
     int16_t sLtp[kSilkMaxFrameLength + kSilkMaxSubFrameLength] = {};
     int32_t sLtpQ15[2 * kSilkMaxFrameLength + 16] = {};
-    int32_t residualQ14[kSilkMaxSubFrameLength];
     int32_t prevGain = ch.prevGainQ16;
     int32_t sLtpIndex = ch.ltpMemLength;
     const int32_t* excitationPtr = excitation;
@@ -1135,6 +1134,63 @@ int32_t OpusSilkDecoder::decodeFrame(OpusRangeDecoder& ec, int32_t frameSamples4
         for (int32_t n = 0; n < internalChannels; ++n) channels_[n].nFramesDecoded = i + 1;
     }
     previousMidOnly_ = prevMidOnly;
+    lossCount_ = 0;
+    return frameSamples48k;
+}
+
+int32_t OpusSilkDecoder::conceal(int32_t frameSamples48k, bool stereo, float* pcm) {
+    // 与 libopus 的 silk_PLC 对应：保持上一帧的线性预测滤波与增益，用历史激励做外推；
+    // 连续丢包时逐帧衰减，避免一直"嗡嗡"响。时间轴照常推进。
+    (void) stereo;
+    if (frameSamples48k <= 0) return kHeaderOutOfRange;
+    ++lossCount_;
+    const int32_t length = channels_[0].frameLength;
+    if (length <= 0) {
+        for (int32_t i = 0; i < frameSamples48k * outputChannels_; ++i) pcm[i] = 0.0f;
+        return frameSamples48k;
+    }
+    SilkChannelState& channel = channels_[0];
+    const int32_t order = channel.lpcOrder;
+    const int32_t subframeLength = channel.subframeLength;
+    const int32_t subframes = channel.nbSubframes;
+    // 每多丢一帧，增益再降一档，最长连续丢 5 帧衰减到几乎静音
+    const float fade = lossCount_ > 1 ? (lossCount_ > 5 ? 0.0f : std::pow(0.8f, static_cast<float>(lossCount_ - 1))) : 1.0f;
+    int16_t out[kSilkMaxFrameLength];
+    int32_t sLpcQ14[kSilkMaxLpcOrder + kSilkMaxSubFrameLength] = {};
+    std::memcpy(sLpcQ14, channel.lpcHistoryQ14, sizeof(int32_t) * kSilkMaxLpcOrder);
+    for (int32_t k = 0; k < subframes; ++k) {
+        // 用上一帧最后一个子帧的 LPC 与增益做外推
+        const int32_t* lpcCoef = channel.lpcQ12[1];
+        const int32_t gain = channel.gainsQ16[k < subframes ? k : subframes - 1];
+        const float gainScale = static_cast<float>(gain) / 65536.0f;
+        int16_t* outPtr = out + k * subframeLength;
+        for (int32_t n = 0; n < subframeLength; ++n) {
+            int32_t acc = 0;
+            for (int32_t i = 0; i < order; ++i) {
+                acc += static_cast<int32_t>(
+                        (static_cast<int64_t>(lpcCoef[i]) * sLpcQ14[n + i]) >> 12);
+            }
+            const int32_t value = static_cast<int32_t>(acc * gainScale * fade);
+            const int32_t clamped = value > 32767 ? 32767 : (value < -32768 ? -32768 : value);
+            sLpcQ14[n + order] = clamped << 14;
+            outPtr[n] = static_cast<int16_t>(clamped);
+        }
+        std::memcpy(sLpcQ14, sLpcQ14 + subframeLength, sizeof(int32_t) * order);
+    }
+    std::memcpy(channel.lpcHistoryQ14, sLpcQ14, sizeof(int32_t) * order);
+    const int32_t perInterval = frameSamples48k;
+    float* dst = pcm;
+    if (outputChannels_ == 2) {
+        channel.resampler.process(out, length, dst, 2);
+        for (int32_t j = 0; j < perInterval; ++j) dst[2 * j + 1] = dst[2 * j];
+    } else {
+        channel.resampler.process(out, length, dst, 1);
+    }
+    // 推进 LTP 历史，连续丢包时外推才不会读到过期样本
+    std::memmove(channel.outBuf, channel.outBuf + length,
+                 sizeof(int16_t) * (channel.ltpMemLength - length));
+    std::memcpy(channel.outBuf + channel.ltpMemLength - length, out,
+                sizeof(int16_t) * length);
     return frameSamples48k;
 }
 

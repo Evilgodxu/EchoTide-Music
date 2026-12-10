@@ -425,6 +425,38 @@ Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_decodeOpus(
 }
 
 extern "C" JNIEXPORT jint JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_concealOpus(
+        JNIEnv* env, jobject thiz, jlong handle, jint frameSamples) {
+    (void) env;
+    (void) thiz;
+    auto* decoder = fromHandle<OpusHandle>(handle);
+    if (decoder == nullptr) return echotide::kInvalidHandle;
+    // 丢包补多长由调用方定，与 libopus 的 opus_decode(NULL) 一致
+    decoder->core.setConcealSamples(frameSamples);
+    int32_t samples = decoder->core.concealPacket(decoder->pcm);
+    if (samples < 0) return samples;
+    const int32_t channelCount = decoder->channels;
+    if (decoder->gain != 1.0f) {
+        const int32_t total = samples * channelCount;
+        for (int32_t i = 0; i < total; ++i) decoder->pcm[i] *= decoder->gain;
+    }
+    if (decoder->preSkipRemaining > 0) {
+        if (decoder->preSkipRemaining >= samples) {
+            decoder->preSkipRemaining -= samples;
+            samples = 0;
+        } else {
+            const int32_t skip = decoder->preSkipRemaining;
+            std::memmove(decoder->pcm, decoder->pcm + skip * channelCount,
+                         sizeof(float) * static_cast<size_t>((samples - skip) * channelCount));
+            samples -= skip;
+            decoder->preSkipRemaining = 0;
+        }
+    }
+    decoder->samples = samples;
+    return samples;
+}
+
+extern "C" JNIEXPORT jint JNICALL
 Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_writePcmOpus(
         JNIEnv* env, jobject thiz, jlong handle, jobject out, jint encoding) {
     (void) thiz;

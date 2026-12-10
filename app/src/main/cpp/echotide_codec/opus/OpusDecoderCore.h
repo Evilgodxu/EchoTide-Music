@@ -29,6 +29,16 @@ public:
      */
     int32_t decodePacket(const uint8_t* data, int32_t length, float* pcm);
 
+    /**
+     * 丢包隐藏：按 concealSamples（默认与上一包等长）外推，时间轴照常推进。
+     * 还没收到过任何包时返回静音帧。
+     */
+    int32_t concealPacket(float* pcm);
+    /** 设置丢包时要补的样本数，0 表示按上一包长度补 */
+    void setConcealSamples(int32_t samples) { concealSamples_ = samples > 0 ? samples : 0; }
+    /** 是否已经收到过至少一个正常包（丢包外推依赖它判断有无历史） */
+    bool hasStreamHistory() const { return previousMode_ >= 0; }
+
     uint32_t finalRange() const { return finalRange_; }
     int32_t channels() const { return channels_; }
 
@@ -54,6 +64,15 @@ private:
     int32_t previousMode_ = -1;
     bool previousRedundancy_ = false;
     uint32_t finalRange_ = 0;
+    // 上一包的帧长与模式，丢包时按它外推同样长度的一帧
+    int32_t previousFrameSamples_ = 960;
+    int32_t previousFrameCount_ = 1;
+    int32_t concealSamples_ = 0;
+    bool previousStereo_ = false;
+    // SILK 丢包外推：上一包解析出的 LBRR 帧（FEC）与其是否存在
+    bool fecAvailable_ = false;
+    int32_t fecFrameSamples_ = 960;
+    bool fecStereo_ = false;
 
     float silkPcm_[2 * kMaxFrameSamples];
     float celtPcm_[2 * kMaxFrameSamples];

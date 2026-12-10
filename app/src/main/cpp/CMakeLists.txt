@@ -65,6 +65,7 @@ add_library(echotide_codec SHARED
         echotide_codec/opus/OpusDecoderCore.cpp
         echotide_codec/opus/OpusMdct.cpp
         echotide_codec/opus/OpusPacket.cpp
+        echotide_codec/opus/OpusPlc.cpp
         echotide_codec/opus/OpusRangeDecoder.cpp
         echotide_codec/opus/OpusSilk.cpp
         echotide_codec/opus/OpusTables.cpp

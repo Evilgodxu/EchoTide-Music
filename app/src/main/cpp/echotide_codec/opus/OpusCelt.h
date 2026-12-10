@@ -52,6 +52,14 @@ public:
     /** 上一帧结束时区间解码器的状态，规范要求与参考实现一致 */
     uint32_t finalRange() const { return rng_; }
 
+    /**
+     * 丢包隐藏：用已解出的历史外推一帧，时间轴照常推进。
+     * 连续丢包超过 40 ms、首帧即丢或不在全带起始时按噪声填充，否则按基音周期外推。
+     */
+    int32_t conceal(int32_t frameSamples, float* pcm);
+    /** 复位丢包隐藏的历史；收到正常包后必须调用，让下一段丢包重新搜索基音 */
+    void resetPlcState();
+
 private:
     struct SplitContext {
         int32_t inv;
@@ -161,6 +169,14 @@ private:
     int32_t postfilterTapsetOld_;
 
     uint32_t rng_;
+
+    // 丢包隐藏状态：连续丢包累计的样本数、上次基音、是否已做过周期外推
+    int32_t plcLossDuration_ = 0;
+    int32_t plcPitchIndex_ = 0;
+    bool plcPeriodic_ = false;
+    bool plcPrefilterAndFold_ = false;
+    float plcLpc_[2 * 24] = {};
+    float plcOldBandE_[2 * kBandCount] = {};
 
     // 帧内工作区：按 20 ms 最大帧预留，构造时一次分配
     float x_[2 * kMaxBins];

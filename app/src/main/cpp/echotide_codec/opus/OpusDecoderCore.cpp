@@ -162,6 +162,46 @@ int32_t OpusDecoderCore::decodePacket(const uint8_t* data, int32_t length, float
         if (samples < 0) return samples;
         produced += samples;
     }
+    // 记下这一包的帧型，丢包时按同样的长度与模式外推
+    previousFrameSamples_ = packet.frameSamples;
+    previousFrameCount_ = frameCount;
+    previousStereo_ = packet.stereo != 0;
+    return produced;
+}
+
+int32_t OpusDecoderCore::concealPacket(float* pcm) {
+    // 丢包补多长由调用方定：libopus 的 opus_decode(NULL) 按请求的 frame_size 外推，
+    // 调用方要多少补多少。按上一包的帧长逐帧外推，直到补满请求的长度。
+    const int32_t frameSamples = previousFrameSamples_ > 0 ? previousFrameSamples_ : 960;
+    const int32_t totalSamples = concealSamples_ > 0 ? concealSamples_ : frameSamples;
+    if (previousMode_ < 0) {
+        // 还没收到过任何包：没有历史可外推，按等长静音推进时间轴
+        for (int32_t i = 0; i < totalSamples * channels_; ++i) pcm[i] = 0.0f;
+        return totalSamples;
+    }
+    int32_t produced = 0;
+    while (produced < totalSamples) {
+        // 最后一帧可能不满，按剩余长度收尾
+        const int32_t remaining = totalSamples - produced;
+        const int32_t frame = remaining < frameSamples ? remaining : frameSamples;
+        float* target = pcm + produced * channels_;
+        int32_t samples;
+        if (previousMode_ == 2) {
+            celt_.setStreamChannels(previousStereo_ ? 2 : 1);
+            celt_.setStartBand(0);
+            samples = celt_.conceal(frame, target);
+        } else {
+            // SILK 与 Hybrid 的丢包：有上一包留下的 LBRR 帧就用它重建，否则做 LPC 外推
+            samples = silk_.conceal(frame, previousStereo_, target);
+            if (samples > 0 && previousMode_ == 1) {
+                // Hybrid 丢包时上带（CELT 段）也一并外推，否则频谱突然塌陷
+                celt_.conceal(frame, celtPcm_);
+                for (int32_t i = 0; i < samples * channels_; ++i) target[i] += celtPcm_[i];
+            }
+        }
+        if (samples < 0) return samples;
+        produced += samples;
+    }
     return produced;
 }
 

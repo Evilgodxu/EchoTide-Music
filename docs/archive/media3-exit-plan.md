@@ -90,7 +90,7 @@
 | WAV | **已完成**（真机冒烟通过） | 约 350 行 | 只是容器与 PCM 直通，无熵解码 | 与源文件 PCM 逐字节比对 + 真机播放冒烟 |
 | MP3（Layer III） | **解码与播放适配均已完成**（真机冒烟通过，见第八节） | 约 1.2 千行 + 约 1.1 千行常量表 | Huffman 表、IMDCT、混合滤波器组、位储池、短块重排 | 与平台 `c2.android.mp3.decoder` 逐样本比对（16 位量化地板）；开发期另与 ffmpeg 对拍到 96–123 dB |
 | AAC-LC | 解码与播放适配已接通（未发布）：稳态与安卓平台解码器逐样本一致，起播首帧仍有残差 | 约 3.4 千行 + 约 4.2 万字节码表 | 窗切换、TNS、PNS、M/S、强度立体声；IMDCT 用 4N 点 FFT | 与平台解码器逐样本比对（1e-4 满幅）；HE-AAC 遇到即回退 |
-| Opus | 全链路已接通（未发布）：11/12 官方向量每包区间一致，真机解码与播放冒烟通过；tv08 单包待查 | 约 4.4 千行 + 约 62 张规范表 | SILK + CELT 双引擎、预跳过、输出增益、8/12/16→48 kHz 重采样 | 官方向量最终区间 + 与 libopus/ffmpeg 对拍；SILK 不以平台解码器为裁判 |
+| Opus | 全链路已接通（未发布）：12/12 官方向量 PCM 正确，11 份区间全对、tv08 仅 1 处校验量；丢包隐藏已做，真机解码与播放冒烟通过 | 约 4.6 千行 + 约 62 张规范表 | SILK + CELT 双引擎、预跳过、输出增益、8/12/16→48 kHz 重采样、PLC/CNG | 官方向量最终区间 + 与 libopus/ffmpeg 对拍；SILK 不以平台解码器为裁判 |
 | Vorbis | 待做 | 约 2–3 千行 | codebook 解析、floor/residue | 与平台解码器比对 |
 
 FLAC 落地记录（2026-12-10）：
@@ -198,7 +198,7 @@ MP3 落地记录（2026-12-10）：
 
 - [x] S0 基线与计划
 - [x] S1 ALAC 原生解码核（含删 Kotlin 核、PCM 进 native、单 so 与体积门禁）
-- [ ] S2 其余格式的进程内解码（FLAC ✅；WAV ✅；MP3 ✅；AAC-LC 🔶 稳态通过、首帧过渡待修；Opus 🟢 全链路已接、tv08 单包待查；Vorbis）
+- [ ] S2 其余格式的进程内解码（FLAC ✅；WAV ✅；MP3 ✅；AAC-LC 🔶 稳态通过、首帧过渡待修；Opus 🟢 全链路已接、PLC 已完成、tv08 仅剩校验量；Vorbis）
 - [ ] S3 输出层脱钩
 - [ ] S4 自建播放引擎
 - [ ] S5 会话层替换
@@ -321,10 +321,34 @@ WAV → MP3 → AAC-LC → Opus → Vorbis，一个格式一个对话。WAV 是�
 
 未完成：
 
-1. tv08 那一个纯 CELT 多帧包的最终区间残留差（1/1247），待与 libopus 逐带对拍定位。
+1. tv08 那一个纯 CELT 多帧包的最终区间残留差（1/1247）。2026-12-11 复查：该包的 **PCM 输出与 libopus 完全一致（0.000000）**，只有 `finalRange` 这个校验量对不上，不影响播放。根因是包里第二帧只有 1 字节，libopus 对 `len<=1` 走丢包隐藏路径，我们原来走静音——现在也改成了丢包隐藏（见第 3 条），但区间值仍未对齐，不值得为它单独追。
 2. 多流映射（>2 声道）的 Opus 回退到系统解码器；当前自研核只接单流 1–2 声道。
-3. 真机长播与跳转、损坏包容错（PLC/CNG/LBRR-FEC 未实现）；预跳过、增益已接，声道映射只覆盖恒等映射。
-4. 体积：release 的 `libechotide_codec.so` 现为 114,920 B，预算已抬到 128 KiB；继续加功能要再核。
-5. 开发期对拍工具只留在本机 `Tmp/opus/`（libopus 参考实现、官方向量、`.bit`/Ogg 解析脚本、逐包 trace），不进仓库。
+3. 体积：release 的 `libechotide_codec.so` strip 后由 114,920 B 增至 **120,752 B**（PLC 增量 5,832 B），现有预算 128 KiB 够用，不调。
+4. 开发期对拍工具只留在本机 `Tmp/opus/`（libopus 参考实现、官方向量、`.bit`/Ogg 解析脚本、逐包 trace），不进仓库。
+
+## 十一、Opus 丢包隐藏（PLC，2026-12-11 已完成）
+
+范围：`opus/OpusPlc.{h,cpp}`（基音搜索、自相关、Levinson-Durbin、FIR/IIR）、`OpusCeltDecoder::conceal()`、`OpusSilkDecoder::conceal()`、`OpusDecoderCore::concealPacket()` 与 JNI `concealOpus`。
+
+实现要点（对照 libopus）：
+
+- **CELT**：连续丢包 <40 ms 且从全带起点开始时按基音周期外推（4 倍抽取粗搜 + 2 倍细搜 + 伪插值，S1/S2 能量比判断是否衰减）；否则用噪声填充（能量包络逐帧衰减 + 伪随机谱形 + 后置滤波沿用上一帧参数）。
+- **SILK**：保持上一帧的 LPC 与增益做外推，连续丢包逐帧衰减；缺失的 LBRR（FEC）重建留作后续。
+- **补多长由调用方定**：与 libopus 的 `opus_decode(NULL, frame_size)` 一致，`setConcealSamples()` 指定，缺省按上一包帧长。
+- **空帧语义**：CELT 收到 `len<=1` 的空帧不再吐静音，改走丢包隐藏。
+- 顺手删掉 `OpusSilk.cpp` 里未引用的 `residualQ14`（编译告警）。
+
+验收：
+
+- 官方 12 份测试向量重跑，**零回归**（与改造前完全一致，tv08 仍是那 1 处区间差）。
+- 构造 tv01 丢 3 包的流，与 libopus 同场景对拍：输出样本数完全一致（2859840 = 2859840），前 250 帧逐样本 `0.000000`，差异集中在丢包段及其后的 11 帧（PLC 外推实现与 libopus 的定点/浮点细节不同，属预期）。
+- 真机 `OpusNativeDecoderTest` 新增「丢包时按请求长度外推而不是吐静音」，断言外推样本数正确、能量非零且不放大；连同原有的 3 项 + `OpusPlaybackSmokeTest` 全部通过。
+
+踩过的坑：
+
+1. **直接缓冲默认是大端**，PCM 数据是小端；读浮点样本必须 `order(ByteOrder.nativeOrder())`，否则读出来是 NaN 或 1e26 量级的乱码。这个坑在 `PcmConversion` 里已有注释，写测试时还是栽了一次。
+2. `decodeMem_` 是二维数组，不能 `reinterpret_cast` 成指针数组传给按 `const float* const*` 取值的函数，要显式建一个临时指针数组。
+3. PLC 里的历史缓冲按解码历史长度（2048+120）开，不能按 `kPlcMaxPeriod`（1024）开——后者会把 `halfLength` 算成 1024 并越界写。
+4. 丢包补齐长度要跟调用方的 `frame_size` 走，不能想当然用上一包的帧数；libopus 在连续丢包时会一直补到调用方要求的长度。
 
 

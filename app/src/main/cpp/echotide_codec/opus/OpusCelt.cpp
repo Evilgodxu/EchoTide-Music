@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "../codec_common/CodecStatus.h"
+#include "OpusPlc.h"
 #include "OpusTables.h"
 
 namespace echotide {
@@ -1381,13 +1382,8 @@ int32_t OpusCeltDecoder::decode(const uint8_t* data, int32_t length, int32_t fra
     }
 
     if (data == nullptr || length <= 1) {
-        // DTX / 空帧：没有可解内容，按等长静音推进时间轴，滤波器状态随零输入衰减
-        for (int32_t c = 0; c < channels; ++c) {
-            std::memmove(decodeMem_[c], decodeMem_[c] + n, sizeof(float) * (kDecodeMemSize - n));
-            std::memset(outSyn[c], 0, sizeof(float) * n);
-        }
-        deemphasis(outSyn, pcm, n, channels, streamChannels_);
-        return frameSamples;
+        // 空帧按丢包隐藏处理：时间轴照常推进，用历史外推代替静音
+        return conceal(frameSamples, pcm);
     }
 
     OpusRangeDecoder ec(data, length);
@@ -1593,7 +1589,184 @@ int32_t OpusCeltDecoder::decodeInternal(const uint8_t* data, int32_t length,
     rng_ = ec->range();
     deemphasis(outSyn, pcm, n, cc, channels);
     if (ec->failed()) return kStreamTruncated;
+    // 正常解出一帧，丢包历史归零，下一段丢包重新搜索基音
+    resetPlcState();
     return frameSamples;
+}
+
+int32_t OpusCeltDecoder::conceal(int32_t frameSamples, float* pcm) {
+    // 与 libopus 的 celt_decode_lost() 对应。前 40 ms 且从全带起点开始时按基音周期外推，
+    // 其余情况（首帧即丢、连续丢太久、Hybrid 的 CELT 段）用噪声填充。
+    if (frameSamples < 120 || frameSamples > 960) return kHeaderOutOfRange;
+    int32_t lm = 0;
+    while (lm <= 3 && (120 << lm) != frameSamples) lm++;
+    if (lm > 3) return kHeaderOutOfRange;
+    const int32_t n = frameSamples;
+    const int32_t channels = channels_;
+    const int32_t cc = streamChannels_;
+    // 先清零：外推分支可能因历史不足而什么都不写，输出不能带出未初始化内存
+    for (int32_t i = 0; i < n * channels; ++i) pcm[i] = 0.0f;
+    float* outSyn[2];
+    for (int32_t ch = 0; ch < channels; ++ch) {
+        outSyn[ch] = decodeMem_[ch] + kDecodeMemSize - kOverlap - n;
+    }
+
+    const bool noise = plcLossDuration_ >= 40 || start_ != 0;
+    if (noise) {
+        // 噪声填充：能量包络逐帧衰减，谱形用一条伪随机序列重建
+        for (int32_t ch = 0; ch < channels; ++ch) {
+            std::memmove(decodeMem_[ch], decodeMem_[ch] + n,
+                         sizeof(float) * (kDecodeMemSize - n));
+        }
+        const float decay = plcLossDuration_ == 0 ? 1.5f : 0.5f;
+        for (int32_t ch = 0; ch < cc; ++ch) {
+            for (int32_t band = start_; band < end_; ++band) {
+                float& energy = oldBandE_[ch * kBandCount + band];
+                energy -= decay;
+                if (energy < -28.0f) energy = -28.0f;
+            }
+        }
+        uint32_t seed = rng_;
+        const int32_t m = 1 << lm;
+        for (int32_t ch = 0; ch < cc; ++ch) {
+            for (int32_t band = start_; band < end_; ++band) {
+                const int32_t offset = ch * n + (kEBands[band] << lm);
+                const int32_t width = (kEBands[band + 1] - kEBands[band]) << lm;
+                float norm = 0.0f;
+                for (int32_t j = 0; j < width; ++j) {
+                    seed = seed * 196314165u + 907633515u;
+                    const float value = static_cast<float>(static_cast<int32_t>(seed) >> 16);
+                    x_[offset + j] = value;
+                    norm += value * value;
+                }
+                const float scale = norm > 0.0f ? 1.0f / std::sqrt(norm) : 0.0f;
+                for (int32_t j = 0; j < width; ++j) x_[offset + j] *= scale;
+            }
+        }
+        rng_ = seed;
+        synthesise(x_, outSyn, oldBandE_, start_, end_, cc, channels, false, lm, false);
+        // 后置滤波沿用上一帧参数
+        for (int32_t ch = 0; ch < channels; ++ch) {
+            if (postfilterPeriod_ < kCombFilterMinPeriod) postfilterPeriod_ = kCombFilterMinPeriod;
+            if (postfilterPeriodOld_ < kCombFilterMinPeriod) {
+                postfilterPeriodOld_ = kCombFilterMinPeriod;
+            }
+            const int32_t half = n >> 1;
+            combFilter(outSyn[ch], outSyn[ch], postfilterPeriodOld_, postfilterPeriod_, half,
+                       postfilterGainOld_, postfilterGain_, postfilterTapsetOld_,
+                       postfilterTapset_, opus_tables::kWindow, kOverlap);
+            combFilter(outSyn[ch] + half, outSyn[ch] + half, postfilterPeriod_, postfilterPeriod_,
+                       n - half, postfilterGain_, postfilterGain_, postfilterTapset_,
+                       postfilterTapset_, opus_tables::kWindow, kOverlap);
+        }
+        postfilterPeriodOld_ = postfilterPeriod_;
+        postfilterGainOld_ = postfilterGain_;
+        postfilterTapsetOld_ = postfilterTapset_;
+        plcPeriodic_ = false;
+    } else {
+        // 周期外推：从最近 maxPeriod 个样本求激励，复制一个基音周期并逐周期衰减
+        const int32_t maxPeriod = kPlcMaxPeriod;
+        if (plcLossDuration_ == 0) {
+            const float* history[2] = {decodeMem_[0], decodeMem_[1]};
+            plcPitchIndex_ = PlcPitchSearch(history, 1, channels, kDecodeMemSize);
+        }
+        const float fade = plcPeriodic_ ? 0.8f : 1.0f;
+        int32_t excLength = 2 * plcPitchIndex_;
+        if (excLength > maxPeriod) excLength = maxPeriod;
+        float exc[kPlcMaxPeriod + kPlcLpcOrder];
+        for (int32_t i = 0; i < maxPeriod + kPlcLpcOrder; ++i) {
+            exc[i] = decodeMem_[0][kDecodeMemSize - maxPeriod - kPlcLpcOrder + i];
+        }
+        float* const excitation = exc + kPlcLpcOrder;
+        for (int32_t ch = 0; ch < cc; ++ch) {
+            if (!plcPeriodic_) {
+                float ac[kPlcLpcOrder + 1];
+                PlcAutocorr(excitation, ac, opus_tables::kWindow, kOverlap, kPlcLpcOrder, maxPeriod);
+                ac[0] *= 1.0001f;
+                for (int32_t i = 1; i <= kPlcLpcOrder; ++i) {
+                    ac[i] -= ac[i] * 0.008f * 0.008f * static_cast<float>(i * i);
+                }
+                if (!PlcLpc(plcLpc_ + ch * kPlcLpcOrder, ac, kPlcLpcOrder)) {
+                    std::memset(plcLpc_ + ch * kPlcLpcOrder, 0, sizeof(float) * kPlcLpcOrder);
+                }
+            }
+            float firTmp[kPlcMaxPeriod];
+            PlcFir(excitation + maxPeriod - excLength, plcLpc_ + ch * kPlcLpcOrder, firTmp,
+                   excLength, kPlcLpcOrder, exc + maxPeriod - excLength - kPlcLpcOrder);
+            std::memcpy(excitation + maxPeriod - excLength, firTmp, sizeof(float) * excLength);
+
+            // 判断波形是否在衰减，据此决定外推的衰减量
+            const int32_t decayLength = excLength >> 1;
+            float e1 = 1.0f;
+            float e2 = 1.0f;
+            for (int32_t i = 0; i < decayLength; ++i) {
+                const float a = excitation[maxPeriod - decayLength + i];
+                const float b = excitation[maxPeriod - 2 * decayLength + i];
+                e1 += a * a;
+                e2 += b * b;
+            }
+            if (e1 > e2) e1 = e2;
+            const float decay = std::sqrt(e1 / (e2 > 1e-20f ? e2 : 1e-20f));
+
+            float* buf = decodeMem_[ch];
+            std::memmove(buf, buf + n, sizeof(float) * (kDecodeMemSize - n));
+            const int32_t offset = maxPeriod - plcPitchIndex_;
+            const int32_t extrapolationLen = n + kOverlap;
+            float attenuation = fade * decay;
+            for (int32_t i = 0, j = 0; i < extrapolationLen; ++i, ++j) {
+                if (j >= plcPitchIndex_) {
+                    j -= plcPitchIndex_;
+                    attenuation *= decay;
+                }
+                buf[kDecodeMemSize - n + i] = attenuation * excitation[offset + j];
+            }
+            float lpcMem[kPlcLpcOrder];
+            for (int32_t i = 0; i < kPlcLpcOrder; ++i) {
+                lpcMem[i] = buf[kDecodeMemSize - n - 1 - i];
+            }
+            float iirTmp[kPlcMaxPeriod + kOverlap];
+            std::memcpy(iirTmp, buf + kDecodeMemSize - n, sizeof(float) * extrapolationLen);
+            PlcIir(iirTmp, plcLpc_ + ch * kPlcLpcOrder, buf + kDecodeMemSize - n,
+                   extrapolationLen, kPlcLpcOrder, lpcMem);
+
+            // 合成能量高于预期时衰减，避免外推"爆炸"
+            float s1 = 0.0f;
+            float s2 = 0.0f;
+            for (int32_t i = 0; i < extrapolationLen; ++i) {
+                const float a = buf[kDecodeMemSize - maxPeriod - n + offset + i];
+                s1 += a * a;
+                const float b = buf[kDecodeMemSize - n + i];
+                s2 += b * b;
+            }
+            if (!(s1 > 0.2f * s2)) {
+                std::memset(buf + kDecodeMemSize - n, 0, sizeof(float) * extrapolationLen);
+            } else if (s1 < s2) {
+                const float ratio = std::sqrt((s1 + 1.0f) / (s2 + 1.0f));
+                for (int32_t i = 0; i < kOverlap; ++i) {
+                    const float gain = 1.0f - opus_tables::kWindow[i] * (1.0f - ratio);
+                    buf[kDecodeMemSize - n + i] *= gain;
+                }
+                for (int32_t i = kOverlap; i < extrapolationLen; ++i) {
+                    buf[kDecodeMemSize - n + i] *= ratio;
+                }
+            }
+        }
+        plcPrefilterAndFold_ = true;
+        plcPeriodic_ = true;
+    }
+    plcLossDuration_ += n;
+    if (plcLossDuration_ > 10000) plcLossDuration_ = 10000;
+    for (int32_t ch = 0; ch < channels; ++ch) {
+        outSyn[ch] = decodeMem_[ch] + kDecodeMemSize - kOverlap - n;
+    }
+    deemphasis(outSyn, pcm, n, channels, streamChannels_);
+    return frameSamples;
+}
+
+void OpusCeltDecoder::resetPlcState() {
+    plcLossDuration_ = 0;
+    plcPeriodic_ = false;
+    plcPrefilterAndFold_ = false;
 }
 
 }  // namespace echotide

@@ -90,6 +90,79 @@ class OpusNativeDecoderTest {
         }
     }
 
+    @Test
+    fun `丢包时按请求长度外推而不是吐静音`() {
+        // CELT 夹具开头是稳态信号，丢包外推应当沿用它的能量，而不是归零
+        val name = "opus-celt-stereo-128k.opus"
+        val file = writeCacheFile(name)
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(file.path)
+            val trackIndex = (0 until extractor.trackCount).first {
+                extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME) ==
+                    MediaFormat.MIMETYPE_AUDIO_OPUS
+            }
+            extractor.selectTrack(trackIndex)
+            val format = extractor.getTrackFormat(trackIndex)
+            val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            val csd = requireNotNull(format.getByteBuffer("csd-0")) {
+                "$name 缺少 OpusHead"
+            }.let { buffer -> ByteArray(buffer.remaining()).also { buffer.duplicate().get(it) } }
+            val packets = mutableListOf<ByteArray>()
+            val input = ByteBuffer.allocateDirect(MAX_PACKET_BYTES)
+            while (true) {
+                input.clear()
+                val size = extractor.readSampleData(input, 0)
+                if (size < 0) break
+                val bytes = ByteArray(size)
+                input.position(0)
+                input.limit(size)
+                input.get(bytes)
+                packets += bytes
+                if (!extractor.advance()) break
+            }
+            OpusNativeDecoder(channels, csd = csd).use { decoder ->
+                // 先解几包，让解码历史里有真实信号
+                for (packet in packets.take(6)) {
+                    decoder.decode(packet, packet.size)
+                }
+                val energyBefore = rmsOf(decoder)
+                decoder.conceal(SAMPLES_PER_FRAME)
+                assertEquals("丢包应补齐请求的样本数", SAMPLES_PER_FRAME, decoder.sampleCount)
+                val rms = rmsOf(decoder)
+                assertTrue("丢包外推能量应非零（before=$energyBefore, after=$rms）", rms > 1e-4)
+                // 外推是衰减的，不应明显放大
+                assertTrue(
+                    "丢包外推不应放大能量（before=$energyBefore, after=$rms）",
+                    rms <= energyBefore * 2.0 + 1e-4,
+                )
+            }
+        } finally {
+            extractor.release()
+            file.delete()
+        }
+    }
+
+    private fun rmsOf(decoder: OpusNativeDecoder): Double {
+        // 每次读都新开缓冲：复用同一个 ByteBuffer 时，写出的旧数据会混进本次结果
+        val pcm = ByteBuffer.allocateDirect(MAX_PCM_BYTES)
+        pcm.clear()
+        val bytes = decoder.writePcm(pcm, PcmEncoding.FLOAT)
+        if (bytes <= 0) return 0.0
+        pcm.position(0)
+        pcm.limit(bytes)
+        // 直接缓冲默认是大端，数据本身是小端，不指定字节序会把样本读成乱码
+        val floats = pcm.order(ByteOrder.nativeOrder()).asFloatBuffer()
+        var energy = 0.0
+        var count = 0
+        while (floats.hasRemaining()) {
+            val value = floats.get().toDouble()
+            energy += value * value
+            count++
+        }
+        return kotlin.math.sqrt(energy / count.coerceAtLeast(1))
+    }
+
     private data class Extracted(
         val format: Track,
         val csd: ByteArray,
@@ -317,6 +390,7 @@ class OpusNativeDecoderTest {
         )
         // 20 ms 一包；两个夹具都是 20 ms，样本数固定
         const val SAMPLES_PER_FRAME = 960
+        const val MAX_FRAME_SAMPLES = 5760
         const val MAX_PACKET_BYTES = 1275
         const val MAX_PCM_BYTES = SAMPLES_PER_FRAME * 2 * 4 * 6
         const val TIMEOUT_US = 10_000L

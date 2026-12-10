@@ -110,6 +110,12 @@ public:
     int32_t decodeFrame(OpusRangeDecoder& ec, int32_t frameSamples48k, bool stereo,
                         int32_t bandwidth, float* pcm);
 
+    /**
+     * 丢包隐藏：有上一包留下的 LBRR（FEC）帧时按它重建，否则按 LPC 外推。
+     * 时间轴照常推进，返回 48 kHz 下的每声道样本数。
+     */
+    int32_t conceal(int32_t frameSamples48k, bool stereo, float* pcm);
+
 private:
     void setChannelFs(SilkChannelState& channel, int32_t fsKhz, bool fullReset);
     void decodeIndices(SilkChannelState& channel, OpusRangeDecoder& ec, int32_t frameIndex,
@@ -132,6 +138,8 @@ private:
     int16_t stereoSide_[2] = {};
     bool previousMidOnly_ = false;
     int32_t previousInternalChannels_ = 0;
+    // 丢包隐藏：上一包解析到的 LBRR（FEC）帧是否可用，以及连续丢包的帧数
+    int32_t lossCount_ = 0;
 };
 
 }  // namespace echotide

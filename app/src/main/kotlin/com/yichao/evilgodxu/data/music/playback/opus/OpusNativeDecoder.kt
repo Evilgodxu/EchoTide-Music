@@ -36,6 +36,16 @@ internal class OpusNativeDecoder(
         sampleCount = decoded
     }
 
+    /**
+     * 丢包隐藏：按 frameSamples 补齐这段时间的外推样本，时间轴照常推进。
+     * 与 libopus 的 opus_decode(NULL) 同语义，调用方要多少补多少。
+     */
+    fun conceal(frameSamples: Int) {
+        val decoded = NativeCodec.concealOpus(handle, frameSamples)
+        if (decoded < 0) throw IllegalArgumentException(NativeCodec.describe(decoded))
+        sampleCount = decoded
+    }
+
     override fun frameByteCount(encoding: PcmEncoding): Int =
         sampleCount * channelCount * encoding.bytesPerSample
 
