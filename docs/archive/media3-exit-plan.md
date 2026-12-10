@@ -88,7 +88,7 @@
 |---|---|---|---|---|
 | FLAC | **解码与播放适配均已完成**（真机冒烟通过，见第八节） | 约 900 行 | 帧头 CRC-8、FIXED/LPC 预测、Rice 分区、立体声三种分配 | 官方一致性测试集 MD5 + 平台解码器双向比对 |
 | WAV / AIFF | **已完成**（真机冒烟通过） | 约 550 行 | 只是容器与 PCM 直通，无熵解码 | 与源文件 PCM 逐字节比对 + 真机播放冒烟 |
-| MP3（Layer III） | 待做 | 约 2–2.5 千行 | Huffman 表、IMDCT、混合滤波器组、位储池 | 与平台 `c2.android.mp3.decoder` 比对；LAME 延迟与 padding 由容器层补 |
+| MP3（Layer III） | **解码与播放适配均已完成**（真机冒烟通过，见第八节） | 约 1.2 千行 + 约 1.1 千行常量表 | Huffman 表、IMDCT、混合滤波器组、位储池、短块重排 | 与平台 `c2.android.mp3.decoder` 逐样本比对（16 位量化地板）；开发期另与 ffmpeg 对拍到 96–123 dB |
 | AAC-LC | 待做 | 约 3–4 千行 | 窗切换、TNS、PNS、耦合；SBR 不做 | 与平台 `c2.android.aac.decoder` 比对；HE-AAC 遇到即回退 |
 | Opus | 待做 | 约 6 千行 | SILK + CELT 双引擎、预跳过、重采样 | 与平台解码器比对；只做解码不做编码 |
 | Vorbis | 待做 | 约 2–3 千行 | codebook 解析、floor/residue | 与平台解码器比对 |
@@ -112,6 +112,20 @@ WAV / AIFF 落地记录（2026-12-10）：
 - 踩过的坑：`ExtractorInput.peekFully` 自身推进 peek 位置，不能再补 `advancePeekPosition`；`PcmAudioStream` 建完轨道必须调 `ExtractorOutput.endTracks()`，否则 `ProgressiveMediaPeriod` 会以「Loading finished before preparation is complete」判源错误——单测的假输出不校验这一步，只有真机会暴露。
 - 验收：JVM 单测 17 项（WAV 8、AIFF 9）覆盖直通、块对齐、EXTENSIBLE、data 长度虚高、SSND 偏移、seek 与不支持类型不接管；`sample.aiff`（与 `sample.wav` 同源样本、Python 生成）逐字节对拍，AIFC `sowt` 与源载荷完全相同；真机 `PcmPlaybackSmokeTest` 播 2.5 秒夹具，断言 READY、输出格式为 `audio/raw` 且 PCM 编码正确、进度推进。
 - 夹具：`sample.aiff`、`sample-aifc-sowt.aiff`、`conformance-tone.wav`、`conformance-tone.aiff`（立体声 22050Hz 16 位 2.5 秒）。
+
+MP3 落地记录（2026-12-10）：
+
+- 实现：`echotide_codec/mp3/Mp3DecoderCore.{h,cpp}`（帧头 → 侧信息 → 位储池 → Huffman → 反量化 → 立体声 → 短块重排 → 混叠消除 → 混合滤波器组 → 多相合成）、`mp3/Mp3Tables.{h,cpp}`（由 `tools/mp3_fixture/gen_tables.py` 从 ISO 表生成，不手抄）、`playback/mp3/`（`Mp3NativeDecoder`、media3 的 `Mp3Decoder` 与 `Mp3AudioRenderer`，排在 FLAC/ALAC 之后、`MediaCodecAudioRenderer` 之前）；分析链路 `SpectrogramDecoder` / `ReplayGainAnalyzer` 走 `inProcessDecoder`。解码核只出样本，**延迟与填充一概不裁**，由接收器侧的 `playback/PcmTrimmer`（`PcmAudioSink` 与 `UsbExclusiveAudioSink` 共用）按 `Format` 的 encoder delay / padding 处理。
+- 验收：开发期在真机上把 11 份夹具（MPEG-1/2/2.5 三版本、单/双声道、32–320 kbps、CBR/VBR、瞬态、联合立体声、gapless）逐样本对拍 ffmpeg，信噪比 96–123 dB、峰值误差 3×10⁻⁵；`Mp3NativeDecoderTest` 3 项（与平台 `c2.android.mp3.decoder` 对齐后跳前 3 帧，阈值 60 dB / 5×10⁻³；逐帧推进消费整份文件且每帧样本数为版本定值；media3 适配层逐帧喂入与内核直出逐字节一致）+ `Mp3PlaybackSmokeTest`（进程内渲染器接管、进度推进）。分析链路沿用 FLAC 的 `drainInProcess`，MP3 的 LAME 延迟在 `MediaExtractor` 侧拿不到，故分析不做裁剪（只有几毫秒的填充，对频谱与 ReplayGain 无影响）。
+- 踩过的坑：
+  1. **scfsi 的语义是「同一帧第二个粒度复用第一个粒度的比例因子」**，不是跨帧复用。写反会让所有含第二个粒度的帧全错，且错误呈"音量忽大忽小"状（最大的一处，修好前噪声类夹具只有 -14 dB）。
+  2. count1 四元组的符号位按 bit3→bit0 读，顺序就是四元组内四个样本的先后。
+  3. `pretab` 只在 `preflag=1` 时叠加；表本身是 0–7 的无符号量。
+  4. **短块重排必须借临时区**：位流里是「窗优先」连续三段，滤波器组要「逐行三窗交错」；原地交错会在第二行读到自己刚写下的值，频域线整体错乱——表现为只有瞬态帧（start/short/stop）炸掉，平滑内容完好，很容易误判成滤波器组的归一化问题。
+  5. 窗切换块的 Huffman 区间边界随块型变：短块 18 对；起始/终止块在 44.1/48/32 kHz 为 18 对，其余为 27 对，8 kHz 为 54 对。
+  6. 混合块只有**前两条子带**走长窗（长块带区间到第 8 带 = 36 条线），短块带从第 3 带起算、位置从第 36 条线开始。
+  7. 起播 Info/Xing 帧的重叠窗历史与参照侧本就不同，比对一律跳过前 3 帧。
+- 体积：`libechotide_codec.so` 15 968 → 36 992 字节（增量 21 024 字节），预算抬到 38 KB。
 
 共同约定：
 
@@ -173,7 +187,7 @@ WAV / AIFF 落地记录（2026-12-10）：
 
 - [x] S0 基线与计划
 - [x] S1 ALAC 原生解码核（含删 Kotlin 核、PCM 进 native、单 so 与体积门禁）
-- [ ] S2 其余格式的进程内解码（FLAC ✅；WAV / AIFF ✅；MP3 / AAC-LC / Opus / Vorbis）
+- [ ] S2 其余格式的进程内解码（FLAC ✅；WAV / AIFF ✅；MP3 ✅；AAC-LC / Opus / Vorbis）
 - [ ] S3 输出层脱钩
 - [ ] S4 自建播放引擎
 - [ ] S5 会话层替换
