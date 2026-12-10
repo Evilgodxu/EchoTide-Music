@@ -35,6 +35,21 @@ public:
      */
     int32_t decode(const uint8_t* data, int32_t length);
 
+    /**
+     * 容错解码：从 from 起解一帧，失败就逐字节找下一个帧头重试，跳过中间损坏字节。
+     * 找到即按该帧解码，返回样本数；整段都找不到可解帧时返回 kFrameSyncLost。
+     */
+    int32_t decodeResynced(const uint8_t* data, int32_t length, int32_t from);
+
+    /** 上一次 decodeResynced 为对齐帧头跳过的字节数 */
+    int32_t skippedBytes() const { return skippedBytes_; }
+
+    /**
+     * 把通道缓冲清零，作为坏帧的等长静音；块长未知（首帧即坏）返回 kStateMismatch。
+     * 之后照常调用写出接口即可。
+     */
+    int32_t prepareSilence();
+
     /** 上一帧实际消耗的字节数，用于在流里逐帧前进 */
     int32_t consumedBytes() const { return consumed_; }
 
@@ -47,6 +62,8 @@ public:
 
 private:
     int32_t readFrameHeader(const uint8_t* data);
+    /** 从 from 起找下一个帧头完整且 CRC-8 通过的帧；找不到返回 -1 */
+    int32_t findNextFrame(const uint8_t* data, int32_t length, int32_t from);
     int32_t readCodedNumber();
     int32_t resolveBlockSize(int32_t code);
     int32_t resolveSampleRate(int32_t code);
@@ -75,6 +92,7 @@ private:
     int32_t frameBits_;
     int32_t assignment_;
     int32_t consumed_;
+    int32_t skippedBytes_;
 };
 
 }  // namespace echotide

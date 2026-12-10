@@ -15,8 +15,10 @@ namespace {
 
 constexpr uint32_t kSyncCode = 0x3FFE;
 constexpr int32_t kMaxLpcOrder = 32;
-/** 一元前缀的上限，防坏流把解码拖死 */
-constexpr int32_t kMaxUnaryRun = 32;
+/** wasted bits 的一元前缀上限；合法值不超过位深减一 */
+constexpr int32_t kMaxWastedBits = 32;
+/** 最短帧头：定长字段 4 字节 + 帧号 1 字节 + CRC-8 1 字节 */
+constexpr int32_t kMinFrameHeaderBytes = 6;
 
 uint8_t Crc8(const uint8_t* data, int32_t length) {
     uint8_t crc = 0;
@@ -44,7 +46,8 @@ FlacDecoderCore::FlacDecoderCore(const FlacConfig& config)
       blockSize_(0),
       frameBits_(config.bitsPerSample),
       assignment_(0),
-      consumed_(0) {
+      consumed_(0),
+      skippedBytes_(0) {
     channels_ = static_cast<int32_t**>(std::calloc(static_cast<size_t>(channelCount_),
                                                    sizeof(int32_t*)));
     channelSamples_ = AllocSamples(maxBlockSize_ * channelCount_);
@@ -75,6 +78,7 @@ void FlacDecoderCore::ensureCapacity(int32_t blockSize) {
 }
 
 int32_t FlacDecoderCore::decode(const uint8_t* data, int32_t length) {
+    consumed_ = 0;
     if (data == nullptr || length <= 0) return kEmptyFrame;
     reader_.reset(data, length * 8);
     int32_t status = readFrameHeader(data);
@@ -84,7 +88,52 @@ int32_t FlacDecoderCore::decode(const uint8_t* data, int32_t length) {
 
     // 子帧结束补齐到字节，再跟两字节 CRC-16
     consumed_ = (reader_.position() + 7) / 8 + 2;
-    if (consumed_ > length) return kStreamTruncated;
+    if (consumed_ > length) {
+        consumed_ = 0;
+        return kStreamTruncated;
+    }
+    return blockSize_;
+}
+
+int32_t FlacDecoderCore::decodeResynced(const uint8_t* data, int32_t length, int32_t from) {
+    skippedBytes_ = 0;
+    if (data == nullptr || length <= 0 || from < 0 || from >= length) return kEmptyFrame;
+    int32_t cursor = from;
+    while (cursor < length) {
+        const int32_t decoded = decode(data + cursor, length - cursor);
+        if (decoded >= 0) {
+            skippedBytes_ = cursor - from;
+            return decoded;
+        }
+        cursor = findNextFrame(data, length, cursor + 1);
+        if (cursor < 0) break;
+    }
+    return kFrameSyncLost;
+}
+
+int32_t FlacDecoderCore::findNextFrame(const uint8_t* data, int32_t length, int32_t from) {
+    // 探测帧头会改写块长/位深/分配方式；没找到时恢复，静音帧还要靠上一帧的块长
+    const int32_t savedBlockSize = blockSize_;
+    const int32_t savedFrameBits = frameBits_;
+    const int32_t savedAssignment = assignment_;
+    for (int32_t offset = from; offset + kMinFrameHeaderBytes <= length; ++offset) {
+        if (data[offset] != 0xFF || (data[offset + 1] & 0xFE) != 0xF8) continue;
+        reader_.reset(data + offset, (length - offset) * 8);
+        if (readFrameHeader(data + offset) == kOk) return offset;
+    }
+    blockSize_ = savedBlockSize;
+    frameBits_ = savedFrameBits;
+    assignment_ = savedAssignment;
+    return -1;
+}
+
+int32_t FlacDecoderCore::prepareSilence() {
+    if (blockSize_ <= 0) return kStateMismatch;
+    const size_t bytes = static_cast<size_t>(blockSize_) * sizeof(int32_t);
+    for (int32_t channel = 0; channel < channelCount_; ++channel) {
+        std::memset(channels_[channel], 0, bytes);
+    }
+    consumed_ = 0;
     return blockSize_;
 }
 
@@ -249,7 +298,7 @@ int32_t FlacDecoderCore::readSubframe(int32_t channel, int32_t channelBits) {
     int32_t wasted = 0;
     if (reader_.read(1) != 0) {
         while (reader_.read(1) == 0) {
-            if (++wasted > kMaxUnaryRun) return kHeaderOutOfRange;
+            if (++wasted > kMaxWastedBits) return kHeaderOutOfRange;
         }
         wasted += 1;
     }
@@ -300,6 +349,8 @@ int32_t FlacDecoderCore::readResidual(int32_t* out, int32_t count, int32_t order
     const int32_t partitions = 1 << partitionOrder;
     const int32_t partitionSize = blockSize_ >> partitionOrder;
     if (partitionSize == 0) return kHeaderOutOfRange;
+    // 首分区要先扣掉预测阶数；阶数大于分区长度是自相矛盾的码流，继续写会越界
+    if (partitionSize < order) return kHeaderOutOfRange;
     if (partitionSize * partitions - order != count) return kHeaderOutOfRange;
 
     const int32_t parameterBits = method == 0 ? 4 : 5;
@@ -307,6 +358,8 @@ int32_t FlacDecoderCore::readResidual(int32_t* out, int32_t count, int32_t order
     int32_t produced = 0;
     for (int32_t partition = 0; partition < partitions; ++partition) {
         const int32_t length = partition == 0 ? partitionSize - order : partitionSize;
+        // 分区长度之和已由上面的等式核定，这里再守一道，坏流不得越过输出缓冲
+        if (produced + length > count) return kHeaderOutOfRange;
         const uint32_t parameter = reader_.read(parameterBits);
         if (parameter == escape) {
             const int32_t rawBits = static_cast<int32_t>(reader_.read(5));
@@ -316,9 +369,8 @@ int32_t FlacDecoderCore::readResidual(int32_t* out, int32_t count, int32_t order
             continue;
         }
         for (int32_t index = 0; index < length; ++index) {
-            const int32_t quotient = reader_.leadingZeros();
-            if (quotient >= kMaxUnaryRun) return kStreamTruncated;
-            reader_.skip(quotient + 1);
+            const int32_t quotient = reader_.readUnaryZeros();
+            if (quotient < 0) return kStreamTruncated;
             const uint64_t unsignedValue =
                     (static_cast<uint64_t>(quotient) << parameter) | reader_.read(parameter);
             out[produced++] = (unsignedValue & 1u) != 0

@@ -47,6 +47,18 @@ internal object NativeCodec {
     /** 解一帧；返回本帧每声道样本数，为负即失败码 */
     external fun decodeFlac(handle: Long, data: ByteArray, offset: Int, length: Int): Int
 
+    /**
+     * 容错解一帧：坏帧先跳到下一个帧头再解，找不到可解帧返回负值。
+     * [offset]、[length] 是 data 里的窗口。
+     */
+    external fun decodeFlacResynced(handle: Long, data: ByteArray, offset: Int, length: Int): Int
+
+    /** 上一次 decodeFlacResynced 为对齐帧头跳过的字节数 */
+    external fun flacSkippedBytes(handle: Long): Int
+
+    /** 用上一帧块长把样本清零作等长静音；块长未知返回负值 */
+    external fun flacPrepareSilence(handle: Long): Int
+
     /** 上一次 decodeFlac 消耗的字节数 */
     external fun flacConsumedBytes(handle: Long): Int
 
@@ -78,6 +90,7 @@ internal object NativeCodec {
         STATUS_OUTPUT_TOO_SMALL -> "输出缓冲不足以容纳本帧"
         STATUS_STATE_MISMATCH -> "解码器状态与流不匹配"
         STATUS_INVALID_HANDLE -> "解码器句柄无效"
+        STATUS_FRAME_SYNC_LOST -> "区间内找不到可解的帧"
         else -> "解码失败（$status）"
     }
 
@@ -88,6 +101,7 @@ internal object NativeCodec {
     private const val STATUS_OUTPUT_TOO_SMALL = -5
     private const val STATUS_STATE_MISMATCH = -6
     private const val STATUS_INVALID_HANDLE = -7
+    private const val STATUS_FRAME_SYNC_LOST = -8
 }
 
 /** 与 native 侧 PcmEncoding 的序数一一对应 */

@@ -318,7 +318,8 @@ internal object SpectrogramDecoder {
                 if (sampleSize < 0) break
                 if (sampleSize > frame.size) frame = ByteArray(sampleSize)
                 if (extractor.readSampleData(ByteBuffer.wrap(frame), 0) < 0) break
-                frameDecoder.decode(frame, sampleSize)
+                // 坏帧跳过而不是整首分析失败：单帧静音对频谱统计影响可忽略
+                frameDecoder.decodeSkippingCorrupt(frame, sampleSize)
                 val decoded = pcm.encode(frameDecoder)
                 sink.accept(
                     buffer = decoded,

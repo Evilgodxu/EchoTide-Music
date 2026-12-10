@@ -12,6 +12,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.security.MessageDigest
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -143,6 +144,139 @@ class FlacNativeDecoderTest {
                 firstDifference(expected, actual),
             expected.contentEquals(actual),
         )
+    }
+
+    /** 适配层是播放实际走的那条路：坏帧不得变成 DecoderException，而要交出一段静音 */
+    @Test
+    fun `media3 适配层遇到损坏帧补静音而不报错`() {
+        val file = readAsset("conformance-wasted.flac")
+        val config = requireNotNull(FlacSpecificConfig.parse(file)) { "STREAMINFO 应能解析" }
+        val ranges = frameRanges(file, config)
+        val decoder = FlacDecoder(
+            config = config,
+            outputEncoding = PcmEncoding.INT16,
+            numInputBuffers = 4,
+            numOutputBuffers = 4,
+            maxInputBufferSize = ranges.maxOf { (_, size) -> size },
+        )
+        try {
+            feed(decoder, file, ranges[0], timeUs = 0)
+            val first = awaitOutput(decoder, 0)
+            val firstBytes = first.readBytes()
+            assertTrue("首帧应有 PCM 输出", firstBytes.isNotEmpty())
+
+            val garbage = ByteArray(ranges[1].second) { 0x11 }
+            feed(decoder, garbage, 0, garbage.size, timeUs = 20_000)
+            val second = awaitOutput(decoder, 1)
+            val secondBytes = second.readBytes()
+            assertEquals("坏帧应补上一帧块长的静音", firstBytes.size, secondBytes.size)
+            assertTrue("补出来的应是静音", secondBytes.all { it == 0.toByte() })
+        } finally {
+            decoder.release()
+        }
+    }
+
+    private fun feed(
+        decoder: FlacDecoder,
+        data: ByteArray,
+        range: Pair<Int, Int>,
+        timeUs: Long,
+    ) {
+        feed(decoder, data, range.first, range.second, timeUs)
+    }
+
+    private fun feed(
+        decoder: FlacDecoder,
+        data: ByteArray,
+        offset: Int,
+        size: Int,
+        timeUs: Long,
+    ) {
+        val input = requireNotNull(decoder.dequeueInputBuffer()) { "没有可用的输入缓冲" }
+        input.ensureSpaceForWrite(size)
+        requireNotNull(input.data).apply {
+            put(data, offset, size)
+            flip()
+        }
+        input.timeUs = timeUs
+        decoder.queueInputBuffer(input)
+    }
+
+    private fun SimpleDecoderOutputBuffer.readBytes(): ByteArray = try {
+        val view = requireNotNull(data) { "没有输出缓冲" }
+        ByteArray(view.remaining()).also { view.get(it) }
+    } finally {
+        release()
+    }
+
+    /**
+     * 坏帧容错：解码失败时先找下一个帧头，找不到就用上一帧块长补静音。
+     * 播放侧靠这条继续出样本，而不是让 ExoPlayer 把整首停下来。
+     */
+    @Test
+    fun `整段没有可解帧时补上一帧块长的静音`() {
+        val file = readAsset("conformance-wasted.flac")
+        val config = requireNotNull(FlacSpecificConfig.parse(file)) { "STREAMINFO 应能解析" }
+        val ranges = frameRanges(file, config)
+        FlacNativeDecoder(config).use { decoder ->
+            decoder.decode(file, ranges[0].first, ranges[0].second)
+            val blockSize = decoder.sampleCount
+            // 不含同步码的一块垃圾：既解不出，也找不到下一个帧头
+            val garbage = ByteArray(ranges[1].second) { 0x11 }
+            decoder.decodeSkippingCorrupt(garbage, garbage.size)
+
+            assertEquals("块长未知前应沿用上一帧", blockSize, decoder.sampleCount)
+            assertEquals("整段都该跳过", garbage.size, decoder.skippedBytes)
+            assertTrue("应留下失败原因", decoder.lastFailure != null)
+            val bytes = framePcm(decoder)
+            assertEquals(blockSize * config.channelCount * Short.SIZE_BYTES, bytes.size)
+            assertTrue("补出来的应是静音", bytes.all { it == 0.toByte() })
+        }
+    }
+
+    @Test
+    fun `损坏帧后续解对齐到下一个有效帧`() {
+        val file = readAsset("conformance-wasted.flac")
+        val config = requireNotNull(FlacSpecificConfig.parse(file)) { "STREAMINFO 应能解析" }
+        val ranges = frameRanges(file, config)
+        val target = ranges.size / 2
+        val corrupted = file.copyOf()
+        // 保留帧头，破坏子帧数据：帧头坏掉的话容器层会把这段并进上一帧
+        for (index in 0 until 16) {
+            val at = ranges[target].first + 12 + index
+            corrupted[at] = (corrupted[at].toInt() xor 0x5A).toByte()
+        }
+        val nextOffset = ranges[target + 1].first
+        val window = corrupted.copyOfRange(
+            ranges[target].first,
+            nextOffset + ranges[target + 1].second,
+        )
+
+        val expectedNext = FlacNativeDecoder(config).use { decoder ->
+            decoder.decode(corrupted, nextOffset, ranges[target + 1].second)
+            framePcm(decoder)
+        }
+
+        FlacNativeDecoder(config).use { decoder ->
+            decoder.decodeSkippingCorrupt(window, window.size)
+            assertEquals("应跳过整帧坏数据", ranges[target].second, decoder.skippedBytes)
+            assertEquals("应解出下一帧", ranges[target + 1].second, decoder.consumedBytes)
+            assertArrayEquals("续解的应是下一帧 PCM", expectedNext, framePcm(decoder))
+        }
+    }
+
+    /** 把刚解出的一帧写成 INT16 PCM 字节 */
+    private fun framePcm(decoder: FlacNativeDecoder): ByteArray {
+        val byteCount = decoder.frameByteCount(PcmEncoding.INT16)
+        val out = ByteBuffer.allocateDirect(byteCount)
+        val written = decoder.writePcm(out, PcmEncoding.INT16)
+        assertEquals(byteCount, written)
+        return ByteArray(written).also { bytes ->
+            out.duplicate().apply {
+                position(0)
+                limit(written)
+            }.get(bytes)
+        }
     }
 
     /** 用内核逐帧前进取每帧的偏移与字节数：适配层按真实帧长喂入才与播放一致 */
@@ -297,6 +431,7 @@ class FlacNativeDecoderTest {
             "flac-fixed2-mono16.flac",
             "flac-lpc1-mono16.flac",
             "flac-stereo16-leftside.flac",
+            "flac-fixed1-impulse-mono16.flac",
         )
 
         val CONFORMANCE = listOf(
@@ -312,6 +447,7 @@ class FlacNativeDecoderTest {
             "flac-fixed2-mono16.flac",
             "flac-lpc1-mono16.flac",
             "flac-stereo16-leftside.flac",
+            "flac-fixed1-impulse-mono16.flac",
         )
         const val TIMEOUT_US = 10_000L
 

@@ -6,6 +6,7 @@ import androidx.media3.decoder.DecoderInputBuffer
 import androidx.media3.decoder.SimpleDecoder
 import androidx.media3.decoder.SimpleDecoderOutputBuffer
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
+import com.yichao.evilgodxu.log.CrashLogManager
 import java.nio.ByteBuffer
 
 /**
@@ -36,6 +37,9 @@ internal class FlacDecoder(
     /** 输出缓冲若是堆缓冲，先写这块再整体拷过去；native 只认直接地址 */
     private var pcmScratch: ByteBuffer = ByteBuffer.allocateDirect(0)
 
+    /** 跳过坏帧只报一次，损坏区间往往连着一片 */
+    private var skipReported = false
+
     init {
         setInitialInputBufferSize(maxInputBufferSize)
     }
@@ -64,9 +68,17 @@ internal class FlacDecoder(
         data.duplicate().get(bytes, 0, size)
 
         try {
-            frameDecoder.decode(bytes, size)
+            frameDecoder.decodeSkippingCorrupt(bytes, size)
         } catch (e: RuntimeException) {
             return FlacDecoderException("FLAC 帧解码失败", e)
+        }
+        if (!skipReported && frameDecoder.skippedBytes > 0) {
+            skipReported = true
+            CrashLogManager.logException(
+                TAG,
+                "FLAC 坏帧已跳过：${frameDecoder.skippedBytes} 字节，" +
+                    (frameDecoder.lastFailure ?: "已对齐到下一个帧头"),
+            )
         }
 
         val byteCount = frameDecoder.frameByteCount(outputEncoding)
@@ -107,6 +119,9 @@ internal class FlacDecoder(
 
     private companion object {
         const val NAME = "echotide.flac.decoder"
+
+        /** 日志标签，与渲染器同名便于定位 */
+        const val TAG = "FlacDecoder"
     }
 }
 

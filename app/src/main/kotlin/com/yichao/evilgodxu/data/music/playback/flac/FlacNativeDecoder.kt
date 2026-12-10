@@ -32,6 +32,14 @@ internal class FlacNativeDecoder(private val config: FlacSpecificConfig) : InPro
     var consumedBytes: Int = 0
         private set
 
+    /** 上一次容错解码为对齐帧头跳过的字节数；整帧即坏时为整帧长度 */
+    var skippedBytes: Int = 0
+        private set
+
+    /** 上一次容错解码的失败原因，供上层记日志 */
+    var lastFailure: String? = null
+        private set
+
     override fun decode(data: ByteArray, length: Int) {
         decode(data, offset = 0, length = length)
     }
@@ -44,6 +52,36 @@ internal class FlacNativeDecoder(private val config: FlacSpecificConfig) : InPro
         val consumed = NativeCodec.flacConsumedBytes(handle)
         if (consumed < 0) throw IllegalArgumentException(NativeCodec.describe(consumed))
         consumedBytes = consumed
+    }
+
+    /**
+     * 容错解一帧：先按给定位置解，失败就跳到下一个有效帧头再解。
+     * 一段里连一个可解帧都没有，就用上一帧的块长补静音，让时间轴继续往前走。
+     */
+    override fun decodeSkippingCorrupt(data: ByteArray, length: Int) {
+        decodeSkippingCorrupt(data, offset = 0, length = length)
+    }
+
+    /** 从 data 的 offset 起读 length 字节，容错规则同 [decodeSkippingCorrupt] */
+    fun decodeSkippingCorrupt(data: ByteArray, offset: Int, length: Int) {
+        sampleCount = 0
+        consumedBytes = 0
+        skippedBytes = 0
+        lastFailure = null
+        val decoded = NativeCodec.decodeFlacResynced(handle, data, offset, length)
+        if (decoded > 0) {
+            sampleCount = decoded
+            consumedBytes = NativeCodec.flacConsumedBytes(handle)
+            skippedBytes = NativeCodec.flacSkippedBytes(handle)
+            return
+        }
+        val failure = NativeCodec.describe(decoded)
+        val silence = NativeCodec.flacPrepareSilence(handle)
+        lastFailure = failure
+        skippedBytes = length
+        if (silence <= 0) throw IllegalArgumentException("$failure，且没有可用的块长补静音")
+        sampleCount = silence
+        consumedBytes = length
     }
 
     override fun frameByteCount(encoding: PcmEncoding): Int =

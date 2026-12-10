@@ -24,6 +24,8 @@ enum Status : int32_t {
     kStateMismatch = -6,
     /** 句柄无效或已销毁 */
     kInvalidHandle = -7,
+    /** 整个输入区间里找不到可解的帧 */
+    kFrameSyncLost = -8,
 };
 
 }  // namespace echotide

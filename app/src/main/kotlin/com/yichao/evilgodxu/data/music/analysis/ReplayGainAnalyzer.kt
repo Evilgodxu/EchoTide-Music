@@ -184,7 +184,8 @@ internal object ReplayGainAnalyzer {
                 if (sampleSize < 0) break
                 if (sampleSize > frame.size) frame = ByteArray(sampleSize)
                 if (extractor.readSampleData(ByteBuffer.wrap(frame), 0) < 0) break
-                it.decode(frame, sampleSize)
+                // 坏帧跳过而不是整首分析失败：单帧静音对响度积分影响可忽略
+                it.decodeSkippingCorrupt(frame, sampleSize)
                 val decoded = pcm.encode(it)
                 sink.accept(decoded, 0, decoded.limit(), it.channelCount, PcmFormat.ENCODING_FLOAT)
                 extractor.advance()

@@ -19,6 +19,12 @@ internal interface InProcessDecoder : Closeable {
     /** 解一帧；length 为本帧字节数，失败抛 [IllegalArgumentException] */
     fun decode(data: ByteArray, length: Int)
 
+    /**
+     * 解一帧，损坏帧由实现自行处置（跳过、补静音等），仍解不出才抛。
+     * 默认不提供容错，与 [decode] 相同。
+     */
+    fun decodeSkippingCorrupt(data: ByteArray, length: Int) = decode(data, length)
+
     /** 一帧写成 [encoding] 后的字节数 */
     fun frameByteCount(encoding: PcmEncoding): Int
 

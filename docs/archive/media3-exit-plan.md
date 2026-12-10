@@ -105,6 +105,15 @@ FLAC 落地记录（2026-12-10）：
   5. 常量夹具只有几十字节，平台的容器嗅探认不出轨道，这类夹具只由本核验证。
 - 体积：`libechotide_codec.so` 10 528 → 16 136 字节，预算抬到 24 KB。
 
+FLAC 坏帧容错（2026-12-10 真机反馈）：
+
+- 现象：真机播 FLAC 中途 `ERROR_CODE_DECODING_FAILED`，栈里是 `FLAC 帧解码失败 / 位流在解出预期内容之前结束`；点进度条换个位置又能续播。日志里 19 首、多种采样率都出现过。
+- 根因一（误判合法流）：`readResidual` 把 Rice 一元商超过 32 当坏流。FLAC 的一元码长度没有上限，"整块静音夹一个满幅脉冲"这类真实瞬态会把商推到数百，旧实现直接返回 `kStreamTruncated`。用 ffmpeg 生成同构信号在桌面逐帧复现（旧代码第 121 帧 status -2，新代码与 ffmpeg PCM 逐字节一致）。修复：`MsbBitReader::readUnaryZeros` 按位流边界读一元码，只有剩余位里确实没有结尾的 1 才报截断。
+- 根因二（坏流越界）：帧头 CRC-8 只有 8 位，坏数据里可能碰巧通过；若同时 `partitionSize < order`，首分区长度为负，后续分区继续写会越过通道缓冲（MSVC ASan 在容错扫描时复现 heap-buffer-overflow）。修复：`readResidual` 增加 `partitionSize < order` 与分区长度总和的守卫。
+- 容错策略：坏帧先逐字节找 CRC-8 校验通过的帧头续解；整段找不到可解帧时，用上一帧块长补等长静音，时间轴不塌。播放适配层与分析链路（频谱、响度）都走 `decodeSkippingCorrupt`；播放侧每个解码器实例只记一条跳过日志，避免损坏区间刷屏。
+- 验收：桌面 ASan + ffmpeg 对拍 16/24bit、44.1–96k、噪声/脉冲/静音/官方一致性夹具；真机 `FlacNativeDecoderTest` 8 项 + `FlacPlaybackSmokeTest` 全过。新增手写回归夹具 `flac-fixed1-impulse-mono16`（脉冲块的商远超 32，旧代码必失败，平台解码器认可）。
+- 经验：一元码别设固定上限，边界只由位流决定。
+
 WAV / AIFF 落地记录（2026-12-10）：
 
 - 实现：`playback/wav/WavExtractor`（RIFF/WAVE，含 `WAVE_FORMAT_EXTENSIBLE` 子格式）、`playback/aiff/AiffExtractor`（AIFF/AIFC，80 位扩展浮点采样率、`NONE`/`twos`/`sowt`/`in24`/`in32`/`fl32`/`fl64`/`raw `）、共用 `playback/pcm/`（`PeekCursor` 只 peek 不消费、`PcmAudioStream` 切块与定长帧 seek）。字节序交给 media3 的 PCM 编码表达，样本一个字节不改，输出层照旧走 `PcmAudioSink`。

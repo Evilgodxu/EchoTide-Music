@@ -70,10 +70,27 @@ public:
         return result;
     }
 
-    /** 当前位起连续 0 的个数（FLAC 的 Rice 商）；满 32 位返回 32 */
-    int32_t leadingZeros() const {
-        const uint32_t value = peek(32);
-        return value == 0 ? 32 : __builtin_clz(value);
+    /**
+     * 读一元码并返回 0 的个数（FLAC 的 Rice 商），位置越过结尾的 1。
+     * 剩余位里没有 1 时返回 -1，位置不动：这类码字长度没有上限，
+     * 只能由位流边界判定结束，不能拿固定阈值把合法的大商当坏流。
+     */
+    int32_t readUnaryZeros() {
+        int32_t zeros = 0;
+        while (true) {
+            const int32_t remaining = sizeBits_ - pos_;
+            if (remaining <= 0) return -1;
+            // 越界位按 0 补，故窗口为 0 且不足 32 位即说明剩下的位全是 0
+            const uint32_t window = peek(32);
+            if (window != 0) {
+                const int32_t run = __builtin_clz(window);
+                pos_ += run + 1;
+                return zeros + run;
+            }
+            if (remaining < 32) return -1;
+            pos_ += 32;
+            zeros += 32;
+        }
     }
 
     /** 当前位起连续 1 的个数（ALAC 的 Golomb 前缀）；满 32 位返回 32 */
