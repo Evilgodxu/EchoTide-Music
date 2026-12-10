@@ -1,6 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.pcm
 
-/** 容器头字段的字节读取：RIFF 系小端，AIFF 系大端 */
+/** RIFF 容器的头字段读取：小端 */
 internal object ContainerBytes {
 
     fun matches(bytes: ByteArray, at: Int, text: String): Boolean {
@@ -24,13 +24,4 @@ internal object ContainerBytes {
             ((bytes[at + 1].toLong() and 0xFF) shl 8) or
             ((bytes[at + 2].toLong() and 0xFF) shl 16) or
             ((bytes[at + 3].toLong() and 0xFF) shl 24)
-
-    fun u16be(bytes: ByteArray, at: Int): Int =
-        ((bytes[at].toInt() and 0xFF) shl 8) or (bytes[at + 1].toInt() and 0xFF)
-
-    fun u32be(bytes: ByteArray, at: Int): Long =
-        ((bytes[at].toLong() and 0xFF) shl 24) or
-            ((bytes[at + 1].toLong() and 0xFF) shl 16) or
-            ((bytes[at + 2].toLong() and 0xFF) shl 8) or
-            (bytes[at + 3].toLong() and 0xFF)
 }

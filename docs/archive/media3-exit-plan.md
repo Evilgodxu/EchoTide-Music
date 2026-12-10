@@ -80,14 +80,14 @@
 
 为什么必须自建：Android 17 才把 Opus/AAC（API 37）、FLAC/MP3（API 37.2）做成进程内解码器，A14–16 上这些格式只能走 `MediaCodec`（`mediaswcodec` 进程 + IPC + 独立进程功耗），而本项目 minSdk 34。也就是说 A14–16 想"进程内解码"，除 ALAC 外每个格式都得自己写。
 
-目标格式（用户已定，其余格式不做）：**FLAC、MP3、Opus、AAC、WAV、AIFF、Vorbis**。一次对话落一个，全部完成后才进入 S3。
+目标格式（用户已定，其余格式不做）：**FLAC、MP3、Opus、AAC、WAV、Vorbis**。一次对话落一个，全部完成后才进入 S3。
 
 接管策略（用户已定）：**进程内优先**，自建核失败（缺 csd、参数不支持、接收器不收该输出格式）再回退系统解码器。故 `FlacAudioRenderer` 排在 `MediaCodecAudioRenderer` 之前。
 
 | 格式 | 状态 | 规模 | 难点 | 验收方式 |
 |---|---|---|---|---|
 | FLAC | **解码与播放适配均已完成**（真机冒烟通过，见第八节） | 约 900 行 | 帧头 CRC-8、FIXED/LPC 预测、Rice 分区、立体声三种分配 | 官方一致性测试集 MD5 + 平台解码器双向比对 |
-| WAV / AIFF | **已完成**（真机冒烟通过） | 约 550 行 | 只是容器与 PCM 直通，无熵解码 | 与源文件 PCM 逐字节比对 + 真机播放冒烟 |
+| WAV | **已完成**（真机冒烟通过） | 约 350 行 | 只是容器与 PCM 直通，无熵解码 | 与源文件 PCM 逐字节比对 + 真机播放冒烟 |
 | MP3（Layer III） | **解码与播放适配均已完成**（真机冒烟通过，见第八节） | 约 1.2 千行 + 约 1.1 千行常量表 | Huffman 表、IMDCT、混合滤波器组、位储池、短块重排 | 与平台 `c2.android.mp3.decoder` 逐样本比对（16 位量化地板）；开发期另与 ffmpeg 对拍到 96–123 dB |
 | AAC-LC | 解码与播放适配已接通（未发布）：稳态逐样本 ≤8 LSB，首帧长/短窗过渡区仍有残差 | 约 3.4 千行 + 约 4.2 万字节码表 | 窗切换、TNS、PNS、M/S、强度立体声；IMDCT 用 4N 点 FFT | 与 ffmpeg 参考 PCM 比对；HE-AAC 遇到即回退 |
 | Opus | 全链路已接通（未发布）：11/12 官方向量每包区间一致，真机解码与播放冒烟通过；tv08 单包待查 | 约 4.4 千行 + 约 62 张规范表 | SILK + CELT 双引擎、预跳过、输出增益、8/12/16→48 kHz 重采样 | 官方向量最终区间 + 与 libopus/ffmpeg 对拍；SILK 不以平台解码器为裁判 |
@@ -114,13 +114,15 @@ FLAC 坏帧容错（2026-12-10 真机反馈）：
 - 验收：桌面 ASan + ffmpeg 对拍 16/24bit、44.1–96k、噪声/脉冲/静音/官方一致性夹具；真机 `FlacNativeDecoderTest` 8 项 + `FlacPlaybackSmokeTest` 全过。新增手写回归夹具 `flac-fixed1-impulse-mono16`（脉冲块的商远超 32，旧代码必失败，平台解码器认可）。
 - 经验：一元码别设固定上限，边界只由位流决定。
 
-WAV / AIFF 落地记录（2026-12-10）：
+WAV 落地记录（2026-12-10，AIFF 已于 2026-12-11 移除）：
 
-- 实现：`playback/wav/WavExtractor`（RIFF/WAVE，含 `WAVE_FORMAT_EXTENSIBLE` 子格式）、`playback/aiff/AiffExtractor`（AIFF/AIFC，80 位扩展浮点采样率、`NONE`/`twos`/`sowt`/`in24`/`in32`/`fl32`/`fl64`/`raw `）、共用 `playback/pcm/`（`PeekCursor` 只 peek 不消费、`PcmAudioStream` 切块与定长帧 seek）。字节序交给 media3 的 PCM 编码表达，样本一个字节不改，输出层照旧走 `PcmAudioSink`。
-- 接管范围收窄：两个提取器嗅探阶段就校验编码，A-law / µ-law / ADPCM / IMA4 / 有符号 8 位一律不认领；WAV 的压缩变体仍由列表里的 media3 `WavExtractor` 保底（G.711 直通）。
+- 实现：`playback/wav/WavExtractor`（RIFF/WAVE，含 `WAVE_FORMAT_EXTENSIBLE` 子格式）、共用 `playback/pcm/`（`PeekCursor` 只 peek 不消费、`PcmAudioStream` 切块与定长帧 seek）。字节序交给 media3 的 PCM 编码表达，样本一个字节不改，输出层照旧走 `PcmAudioSink`。
+- 接管范围收窄：提取器嗅探阶段就校验编码，A-law / µ-law / ADPCM 一律不认领；WAV 的压缩变体仍由列表里的 media3 `WavExtractor` 保底（G.711 直通）。
 - 踩过的坑：`ExtractorInput.peekFully` 自身推进 peek 位置，不能再补 `advancePeekPosition`；`PcmAudioStream` 建完轨道必须调 `ExtractorOutput.endTracks()`，否则 `ProgressiveMediaPeriod` 会以「Loading finished before preparation is complete」判源错误——单测的假输出不校验这一步，只有真机会暴露。
-- 验收：JVM 单测 17 项（WAV 8、AIFF 9）覆盖直通、块对齐、EXTENSIBLE、data 长度虚高、SSND 偏移、seek 与不支持类型不接管；`sample.aiff`（与 `sample.wav` 同源样本、Python 生成）逐字节对拍，AIFC `sowt` 与源载荷完全相同；真机 `PcmPlaybackSmokeTest` 播 2.5 秒夹具，断言 READY、输出格式为 `audio/raw` 且 PCM 编码正确、进度推进。
-- 夹具：`sample.aiff`、`sample-aifc-sowt.aiff`、`conformance-tone.wav`、`conformance-tone.aiff`（立体声 22050Hz 16 位 2.5 秒）。
+- 验收：JVM 单测覆盖直通、块对齐、EXTENSIBLE、data 长度虚高、seek 与不支持类型不接管；真机 `PcmPlaybackSmokeTest` 播 2.5 秒夹具，断言 READY、输出格式为 `audio/raw` 且 PCM 编码正确、进度推进。
+- 夹具：`conformance-tone.wav`（立体声 22050Hz 16 位 2.5 秒）。
+
+AIFF 移除记录（2026-12-11）：`AiffExtractor`、`AiffExtractorTest`（9 项）与三份 AIFF 夹具一并删除，扫描白名单去掉 `aiff`/`aif`/`aifc`，`PcmPlaybackSmokeTest` 只留 WAV 用例；`ContainerBytes` 的大端读取随 AIFF 一起删。理由：AIFF 在曲库里几乎不出现，维护一套大端容器解析与对应夹具不划算。
 
 MP3 落地记录（2026-12-10）：
 
@@ -196,7 +198,7 @@ MP3 落地记录（2026-12-10）：
 
 - [x] S0 基线与计划
 - [x] S1 ALAC 原生解码核（含删 Kotlin 核、PCM 进 native、单 so 与体积门禁）
-- [ ] S2 其余格式的进程内解码（FLAC ✅；WAV / AIFF ✅；MP3 ✅；AAC-LC 🔶 稳态通过、首帧过渡待修；Opus 🟢 全链路已接、tv08 单包待查；Vorbis）
+- [ ] S2 其余格式的进程内解码（FLAC ✅；WAV ✅；MP3 ✅；AAC-LC 🔶 稳态通过、首帧过渡待修；Opus 🟢 全链路已接、tv08 单包待查；Vorbis）
 - [ ] S3 输出层脱钩
 - [ ] S4 自建播放引擎
 - [ ] S5 会话层替换
@@ -251,7 +253,7 @@ MP3 落地记录（2026-12-10）：
 
 ### 之后（不在本轮）
 
-WAV → AIFF → MP3 → AAC-LC → Opus → Vorbis，一个格式一个对话。WAV/AIFF 是纯 PCM 直通，最适合用来把"播放冒烟"这套流程固化下来。
+WAV → MP3 → AAC-LC → Opus → Vorbis，一个格式一个对话。WAV 是纯 PCM 直通，最适合用来把"播放冒烟"这套流程固化下来。
 
 ## 九、AAC-LC 当前状态（2026-12-10，未发布）
 

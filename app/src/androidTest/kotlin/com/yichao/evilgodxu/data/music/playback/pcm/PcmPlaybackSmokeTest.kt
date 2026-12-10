@@ -28,7 +28,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * WAV / AIFF 真机冒烟：装配与线上同一条，夹具是 2.5 秒的 16 位立体声正弦。
+ * WAV 真机冒烟：装配与线上同一条，夹具是 2.5 秒的 16 位立体声正弦。
  *
  * 判定三件事：进入 READY、解析结果确为线性 PCM（不被系统解码器接管）、观察窗内进度推进。
  */
@@ -43,14 +43,6 @@ class PcmPlaybackSmokeTest {
         playAndVerify(
             asset = "audio/conformance-tone.wav",
             expectedPcmEncoding = C.ENCODING_PCM_16BIT,
-        )
-    }
-
-    @Test
-    fun `AIFF 直通播放并推进进度`() {
-        playAndVerify(
-            asset = "audio/conformance-tone.aiff",
-            expectedPcmEncoding = C.ENCODING_PCM_16BIT_BIG_ENDIAN,
         )
     }
 
