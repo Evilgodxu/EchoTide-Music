@@ -13,6 +13,8 @@ import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
 import com.yichao.evilgodxu.data.music.playback.flac.FlacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.flac.FlacSpecificConfig
 import com.yichao.evilgodxu.data.music.playback.mp3.Mp3NativeDecoder
+import com.yichao.evilgodxu.data.music.playback.opus.OpusNativeDecoder
+import com.yichao.evilgodxu.data.music.playback.opus.OpusSpecificConfig
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.utils.ignoreFailure
 import java.nio.ByteBuffer
@@ -111,6 +113,11 @@ internal object ReplayGainAnalyzer {
         val csd = ByteArray(buffer.remaining()).also { buffer.duplicate().get(it) }
         if (MediaFormat.MIMETYPE_AUDIO_AAC.equals(mime, ignoreCase = true)) {
             return AacSpecificConfig.parse(csd)?.let { AacNativeDecoder(it) }
+        }
+        if (MediaFormat.MIMETYPE_AUDIO_OPUS.equals(mime, ignoreCase = true)) {
+            return OpusSpecificConfig.parse(csd)?.let {
+                OpusNativeDecoder(it.channelCount, csd = csd)
+            }
         }
         AlacSpecificConfig.parse(csd)?.let { return AlacNativeDecoder(it) }
         FlacSpecificConfig.parse(csd)?.let { return FlacNativeDecoder(it) }

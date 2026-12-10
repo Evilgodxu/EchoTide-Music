@@ -18,6 +18,7 @@ import com.yichao.evilgodxu.data.music.playback.aac.AacAudioRenderer
 import com.yichao.evilgodxu.data.music.playback.alac.AlacAudioRenderer
 import com.yichao.evilgodxu.data.music.playback.flac.FlacAudioRenderer
 import com.yichao.evilgodxu.data.music.playback.mp3.Mp3AudioRenderer
+import com.yichao.evilgodxu.data.music.playback.opus.OpusAudioRenderer
 
 /** 纯音频渲染器装配：只产出音频渲染器，其余类可被 R8 裁掉 */
 @OptIn(UnstableApi::class)
@@ -39,6 +40,7 @@ internal class AudioOnlyRenderersFactory(
         AlacAudioRenderer(eventHandler, audioRendererEventListener, audioSink),
         Mp3AudioRenderer(eventHandler, audioRendererEventListener, audioSink),
         AacAudioRenderer(eventHandler, audioRendererEventListener, audioSink),
+        OpusAudioRenderer(eventHandler, audioRendererEventListener, audioSink),
         MediaCodecAudioRenderer(
             context,
             DefaultMediaCodecAdapterFactory(context),

@@ -89,6 +89,17 @@ internal object NativeCodec {
 
     external fun destroyMp3(handle: Long)
 
+    /** 建 Opus 解码核；csd 为 OpusHead，返回句柄，0 表示头部不受支持 */
+    external fun createOpus(csd: ByteArray, fallbackChannels: Int): Long
+
+    /** 解一个 Opus 包；返回本包每声道样本数，为负即失败码 */
+    external fun decodeOpus(handle: Long, data: ByteArray, offset: Int, length: Int): Int
+
+    /** 把刚解出的那一包写成 PCM，直接写进 out（须为直接缓冲） */
+    external fun writePcmOpus(handle: Long, out: ByteBuffer, encoding: Int): Int
+
+    external fun destroyOpus(handle: Long)
+
     /** 负返回码的说明，与 native 侧 Status 一一对应 */
     fun describe(status: Int): String = when (status) {
         STATUS_EMPTY_FRAME -> "空样本"

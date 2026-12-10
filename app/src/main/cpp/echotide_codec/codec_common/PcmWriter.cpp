@@ -136,4 +136,32 @@ void WritePcmFloat(const float* const* samples, int32_t sampleCount, int32_t cha
     }
 }
 
+void WritePcmFloatInterleaved(const float* samples, int32_t sampleCount, int32_t channelCount,
+                              PcmEncoding encoding, uint8_t* dst) {
+    const int32_t total = sampleCount * channelCount;
+    switch (encoding) {
+        case PcmEncoding::kFloat: {
+            std::memcpy(dst, samples, sizeof(float) * static_cast<size_t>(total));
+            return;
+        }
+        case PcmEncoding::kInt16: {
+            auto* out = reinterpret_cast<int16_t*>(dst);
+            for (int32_t i = 0; i < total; ++i) out[i] = static_cast<int16_t>(Quantize(samples[i], 16));
+            return;
+        }
+        case PcmEncoding::kInt24: {
+            for (int32_t i = 0; i < total; ++i) {
+                PutInt24(dst, Quantize(samples[i], 24));
+                dst += 3;
+            }
+            return;
+        }
+        case PcmEncoding::kInt32: {
+            auto* out = reinterpret_cast<int32_t*>(dst);
+            for (int32_t i = 0; i < total; ++i) out[i] = Quantize(samples[i], 32);
+            return;
+        }
+    }
+}
+
 }  // namespace echotide

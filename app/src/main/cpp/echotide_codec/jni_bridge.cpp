@@ -5,6 +5,7 @@
 // 多格式扩展方式：新增一个解码器类，加一组入口或按格式分派，Kotlin 侧共用同一份状态码表。
 #include <jni.h>
 
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -17,6 +18,8 @@
 #include "flac/FlacDecoderCore.h"
 #include "mp3/Mp3DecoderCore.h"
 #include "aac/AacDecoderCore.h"
+#include "opus/OpusDecoderCore.h"
+#include "opus/OpusPacket.h"
 
 namespace {
 
@@ -24,6 +27,19 @@ template <typename T>
 T* fromHandle(jlong handle) {
     return reinterpret_cast<T*>(handle);
 }
+
+/**
+ * Opus 解码句柄：解码核输出交错浮点，另存增益、预跳过与上一帧结果。
+ * 预跳过在这里扣掉，Kotlin 侧拿到的就是可直接播放的 PCM。
+ */
+struct OpusHandle {
+    echotide::OpusDecoderCore core;
+    int32_t channels = 2;
+    float gain = 1.0f;
+    int32_t preSkipRemaining = 0;
+    int32_t samples = 0;
+    float pcm[2 * echotide::OpusDecoderCore::kMaxFrameSamples];
+};
 
 /**
  * 在 malloc 的存储上就地构造。
@@ -330,4 +346,107 @@ Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_destroyMp3(
     (void) env;
     (void) thiz;
     FreeDecoder(fromHandle<echotide::Mp3DecoderCore>(handle));
+}
+
+// —— Opus ——
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_createOpus(
+        JNIEnv* env, jobject thiz, jbyteArray csd, jint fallbackChannels) {
+    (void) thiz;
+    int32_t channels = fallbackChannels;
+    int32_t preSkip = 0;
+    int32_t outputGainQ8 = 0;
+    if (csd != nullptr) {
+        const jsize length = env->GetArrayLength(csd);
+        if (length > 0) {
+            // OpusHead 最长 19 + 2 + 8 字节，留一点余量
+            uint8_t headBytes[32];
+            if (length > static_cast<jsize>(sizeof(headBytes))) return 0;
+            env->GetByteArrayRegion(csd, 0, length, reinterpret_cast<jbyte*>(headBytes));
+            echotide::OpusHead head{};
+            if (echotide::ParseOpusHead(headBytes, length, &head) != 0) return 0;
+            if (head.channelCount < 1 || head.channelCount > 2) return 0;
+            if (head.mappingFamily == 1) {
+                // 只接单流、声道映射为恒等的 1–2 声道；其余交给系统解码器
+                if (head.streamCount != 1 || head.coupledCount != head.channelCount - 1) {
+                    return 0;
+                }
+                for (int32_t i = 0; i < head.channelCount; ++i) {
+                    if (head.channelMapping[i] != i) return 0;
+                }
+            }
+            channels = head.channelCount;
+            preSkip = head.preSkip;
+            outputGainQ8 = head.outputGain;
+        }
+    }
+    if (channels < 1 || channels > 2) return 0;
+    auto* handle = AllocDecoder<OpusHandle>();
+    if (handle == nullptr) return 0;
+    handle->channels = channels;
+    handle->core.reset(channels);
+    handle->gain = static_cast<float>(std::pow(10.0, outputGainQ8 / (20.0 * 256.0)));
+    handle->preSkipRemaining = preSkip;
+    return reinterpret_cast<jlong>(handle);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_decodeOpus(
+        JNIEnv* env, jobject thiz, jlong handle, jbyteArray data, jint offset, jint length) {
+    (void) thiz;
+    auto* decoder = fromHandle<OpusHandle>(handle);
+    if (decoder == nullptr) return echotide::kInvalidHandle;
+    if (length <= 0 || offset < 0) return echotide::kEmptyFrame;
+    uint8_t* packet = CopyToScratch(env, data, offset, length);
+    if (packet == nullptr) return echotide::kOutputTooSmall;
+
+    int32_t samples = decoder->core.decodePacket(packet, length, decoder->pcm);
+    if (samples < 0) return samples;
+    const int32_t channelCount = decoder->channels;
+    if (decoder->gain != 1.0f) {
+        const int32_t total = samples * channelCount;
+        for (int32_t i = 0; i < total; ++i) decoder->pcm[i] *= decoder->gain;
+    }
+    if (decoder->preSkipRemaining > 0) {
+        if (decoder->preSkipRemaining >= samples) {
+            decoder->preSkipRemaining -= samples;
+            samples = 0;
+        } else {
+            const int32_t skip = decoder->preSkipRemaining;
+            std::memmove(decoder->pcm, decoder->pcm + skip * channelCount,
+                         sizeof(float) * static_cast<size_t>((samples - skip) * channelCount));
+            samples -= skip;
+            decoder->preSkipRemaining = 0;
+        }
+    }
+    decoder->samples = samples;
+    return samples;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_writePcmOpus(
+        JNIEnv* env, jobject thiz, jlong handle, jobject out, jint encoding) {
+    (void) thiz;
+    auto* decoder = fromHandle<OpusHandle>(handle);
+    if (decoder == nullptr) return echotide::kInvalidHandle;
+    auto* destination = static_cast<uint8_t*>(env->GetDirectBufferAddress(out));
+    if (destination == nullptr) return echotide::kOutputTooSmall;
+    const auto pcmEncoding = static_cast<echotide::PcmEncoding>(encoding);
+    const int32_t byteCount = echotide::PcmFrameByteCount(decoder->samples, decoder->channels,
+                                                          pcmEncoding);
+    if (byteCount > 0 && env->GetDirectBufferCapacity(out) < byteCount) {
+        return echotide::kOutputTooSmall;
+    }
+    echotide::WritePcmFloatInterleaved(decoder->pcm, decoder->samples, decoder->channels,
+                                       pcmEncoding, destination);
+    return byteCount;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_destroyOpus(
+        JNIEnv* env, jobject thiz, jlong handle) {
+    (void) env;
+    (void) thiz;
+    FreeDecoder(fromHandle<OpusHandle>(handle));
 }

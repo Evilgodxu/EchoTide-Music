@@ -180,8 +180,8 @@ val apkVersionName = android.defaultConfig.versionName ?: "0.0.0"
 // 解码器共用一个 so，新增格式必然长个：抬预算要与新增格式同一笔提交，并在提交信息里写明增量，
 // 这样体积只会因为确实增加了功能而变化，不会被悄悄带大。
 val nativeSizeBudget = mapOf(
-    // AAC-LC 的 FFT/IMDCT 核约占 55 KB，预算相应上调
-    "libechotide_codec.so" to 96 * 1024,
+    // AAC-LC 的 FFT/IMDCT 核约占 55 KB；Opus 的 CELT/SILK 核与规范表约占 48 KB
+    "libechotide_codec.so" to 128 * 1024,
     "libechotide_usb_iso.so" to 18 * 1024,
 )
 

@@ -1,0 +1,60 @@
+package com.yichao.evilgodxu.data.music.playback.opus
+
+import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
+import com.yichao.evilgodxu.data.music.playback.codec.NativeCodec
+import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
+import java.nio.ByteBuffer
+
+/**
+ * Opus 包解码，解算在 native。
+ *
+ * 一个输入缓冲是一个完整的 Opus 包（可含多帧）；解码核输出固定 48 kHz。
+ * 预跳过与输出增益在 native 内处理，这里拿到的就是可直接播放的样本。
+ * 本类不做线程安全保证：实例由单个解码线程独占。
+ */
+internal class OpusNativeDecoder(
+    override val channelCount: Int,
+    override val sampleRate: Int = OUTPUT_SAMPLE_RATE,
+    csd: ByteArray,
+) : InProcessDecoder {
+
+    private val handle: Long = NativeCodec.createOpus(csd, channelCount).also {
+        require(it != 0L) { "Opus 头部不受支持" }
+    }
+
+    override var sampleCount: Int = 0
+        private set
+
+    override fun decode(data: ByteArray, length: Int) {
+        decode(data, offset = 0, length = length)
+    }
+
+    /** 从 data 的 offset 起解一个包；length 是本包字节数 */
+    fun decode(data: ByteArray, offset: Int, length: Int) {
+        val decoded = NativeCodec.decodeOpus(handle, data, offset, length)
+        if (decoded < 0) throw IllegalArgumentException(NativeCodec.describe(decoded))
+        sampleCount = decoded
+    }
+
+    override fun frameByteCount(encoding: PcmEncoding): Int =
+        sampleCount * channelCount * encoding.bytesPerSample
+
+    override fun writePcm(out: ByteBuffer, encoding: PcmEncoding): Int {
+        val written = NativeCodec.writePcmOpus(handle, out, encoding.ordinal)
+        if (written < 0) throw IllegalArgumentException(NativeCodec.describe(written))
+        return written
+    }
+
+    override fun close() {
+        NativeCodec.destroyOpus(handle)
+    }
+
+    companion object {
+        /** 解码核固定输出 48 kHz；Opus 的 TOC 与采样率无关 */
+        const val OUTPUT_SAMPLE_RATE = 48_000
+
+        /** 支持单流 1–2 声道、映射族 0/1（恒等映射） */
+        fun isSupported(channelCount: Int, csd: ByteArray): Boolean =
+            channelCount in 1..2 && OpusSpecificConfig.parse(csd) != null
+    }
+}

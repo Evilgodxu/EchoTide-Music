@@ -274,7 +274,7 @@ WAV → AIFF → MP3 → AAC-LC → Opus → Vorbis，一个格式一个对话�
 
 ## 十、Opus 当前状态（2026-12-11，未接入播放）
 
-结论：CELT、SILK、Hybrid 三种模式的**解码到 PCM 全链路**已打通（含 SILK 合成、立体声 MS→LR、8/12/16 kHz → 48 kHz 重采样），位流与内部 16 kHz 输出都能和参考实现对上；尚未接 JNI 入口、media3 适配与渲染器，版本号未动。
+结论：CELT、SILK、Hybrid 三种模式的**解码到 PCM 全链路**已打通，并接进了 JNI、media3 渲染器与分析链；真机 instrumented 测试通过（解码对拍、播放冒烟）。版本号未动。
 
 已完成（`app/src/main/cpp/echotide_codec/opus/`）：
 
@@ -286,6 +286,7 @@ WAV → AIFF → MP3 → AAC-LC → Opus → Vorbis，一个格式一个对话�
 - `OpusSilk`：SILK LP 层的参数解码——VAD/LBRR 头、立体声预测与 mid-only、帧类型、子帧增益、两级 NLSF VQ（含 EXT）、NLSF 反量化/稳定化、NLSF→LPC（定点多项式构造）、音高滞后与 LTP 系数、壳编码激励（脉冲/LSB/符号）；以及合成——激励、LTP 再白化/缩放、LPC 重建、立体声 MS→LR、自带的多相重采样到 48 kHz。
 - `SilkTables`：SILK 规范常量表 62 张（NLSF 码本、增益/音高/LTP 的 iCDF、壳编码表、余弦表等），同样由脚本生成。
 - `OpusDecoderCore`：TOC 分派、SILK/CELT/Hybrid、模式切换时的 5 ms 冗余帧解析与最终区间异或（`主解码器 rng ^ 冗余帧 rng`）。
+- **接入**：JNI `createOpus/decodeOpus/writePcmOpus/destroyOpus`（解析 OpusHead、扣 pre-skip、应用 output gain）；`OpusNativeDecoder`、media3 `OpusDecoder`、`OpusAudioRenderer`（排在 `MediaCodecAudioRenderer` 之前）；频谱与响度两条分析链也接上同一解码核。
 - 解码顺序与参考实现一致：`celt_decode_with_ec` 与 `silk_Decode` 的符号序列逐条对齐。
 
 验收（开发机，Xiaomi 之外）：
@@ -295,6 +296,7 @@ WAV → AIFF → MP3 → AAC-LC → Opus → Vorbis，一个格式一个对话�
 - SILK 内部 16 kHz PCM 与 libopus 逐样本比对：抽查第 0–16 帧、300–305 帧（含 voiced 与状态切换）**误差为 0**。
 - 与 ffmpeg 解码同一文件对拍：CELT 131.8 dB、单声道 SILK 31.8 dB、立体声 SILK 11.7 dB、Hybrid 13.0 dB；SILK/Hybrid 的差距主要来自参考解码器自身的浮点 SILK 与不同重采样器，不是位流或合成错误。
 - 与 libopus 的 48 kHz 输出对拍：CELT 134–135 dB；SILK/Hybrid 7–12 dB——差异集中在重采样器（我们的是线性相位多相 FIR，libopus 是它的多级重采样），内部 16 kHz 信号本身一致。
+- 真机 instrumented：`OpusNativeDecoderTest` 覆盖纯 CELT 与纯 SILK 夹具——CELT 与平台解码器逐样本一致，SILK 的 10 ms 能量包络平均相对误差 < 1%，包数与预跳过扣减正确；`OpusPlaybackSmokeTest` 确认 `OpusAudioRenderer` 接管播放且进度推进。
 - 开发期用 libopus 逐包 trace 对拍中间状态（tell、半径、各符号值），CELT 与 SILK 的解码路径都能对上。
 
 踩过的坑（下一层直接照做）：
@@ -312,13 +314,14 @@ WAV → AIFF → MP3 → AAC-LC → Opus → Vorbis，一个格式一个对话�
 11. WB 的 NLSF 量化步长是 0.15（9830），NB/MB 是 0.18（11796）；共用一个常量会让 16 阶码本的第一个 NLSF 偏掉，早期只在窄带下看不出来。
 12. NLSF→LPC 里已经做了稳定性带宽扩展，**别再在外面补一次** StabiliseLpc：会把本来合法的系数再扩一遍，第 2 个子帧起就开始偏。
 13. 立体声 MS→LR 的缓冲比输出多两个样本（历史 2 样本、解码帧从下标 2 起、输出从下标 1 起），照搬时漏掉这个偏移会整体错一位。
+14. 平台的 Opus 解码器（MediaCodec）在 SILK 上与 ffmpeg/libopus 参考并不一致（NCC 约 0.96）；真机对拍 SILK 别拿平台当裁判，用 10 ms 能量包络或回开发机对拍，CELT 才适合逐样本比。
 
 未完成：
 
 1. tv08 那一个纯 CELT 多帧包的最终区间残留差（1/1247），待与 libopus 逐带对拍定位。
-2. `OpusDecoderCore` 的 pre-skip、output gain、声道映射（容器层）；JNI 入口、media3 `OpusDecoder` 适配与 `OpusAudioRenderer`（排在 `MediaCodecAudioRenderer` 之前）；分析链 `SpectrogramDecoder` / `ReplayGainAnalyzer`。
-3. 真机 instrumented 测试：官方向量最终区间、SILK/CELT PCM 对拍、播放冒烟。
-4. 体积：目前还没被 JNI 引用，release 的 `libechotide_codec.so` 仍是 66,344 B（链接器 GC 掉了）；接上入口后要重新量并按增量抬 `checkNativeSize` 预算。
+2. 多流映射（>2 声道）的 Opus 回退到系统解码器；当前自研核只接单流 1–2 声道。
+3. 真机长播与跳转、损坏包容错（PLC/CNG/LBRR-FEC 未实现）；预跳过、增益已接，声道映射只覆盖恒等映射。
+4. 体积：release 的 `libechotide_codec.so` 现为 114,920 B，预算已抬到 128 KiB；继续加功能要再核。
 5. 开发期对拍工具只留在本机 `Tmp/opus/`（libopus 参考实现、官方向量、`.bit`/Ogg 解析脚本、逐包 trace），不进仓库。
 
 

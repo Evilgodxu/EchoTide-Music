@@ -34,6 +34,13 @@ void WritePcm(const int32_t* const* samples, int32_t sampleCount, int32_t channe
 void WritePcmFloat(const float* const* samples, int32_t sampleCount, int32_t channelCount,
                    PcmEncoding encoding, uint8_t* dst);
 
+/**
+ * 同上，但源是交错存放的浮点样本（Opus 解码核直接产出交错 PCM）。
+ * 整数输出按满量程截断到对应字长，不做舍入。
+ */
+void WritePcmFloatInterleaved(const float* samples, int32_t sampleCount, int32_t channelCount,
+                              PcmEncoding encoding, uint8_t* dst);
+
 }  // namespace echotide
 
 #endif  // ECHOTIDE_CODEC_PCM_WRITER_H_
