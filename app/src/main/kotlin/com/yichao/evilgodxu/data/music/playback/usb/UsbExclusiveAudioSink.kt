@@ -13,6 +13,7 @@ import androidx.media3.common.util.Clock
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioSink
 import com.yichao.evilgodxu.data.music.playback.PcmConversion
+import com.yichao.evilgodxu.data.music.playback.PcmTrimmer
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -108,6 +109,9 @@ internal class UsbExclusiveAudioSink(
     /** 转换缓冲，按需增长复用，避免每次分配直接缓冲 */
     private var scratch: ByteBuffer? = null
 
+    /** 首尾裁剪，随解码格式重建；无延迟与填充时不做搬运 */
+    private var trimmer: PcmTrimmer? = null
+
     private var handledEndOfStream = false
 
     /** 曲末已排空，待播判定转为无 */
@@ -180,6 +184,12 @@ internal class UsbExclusiveAudioSink(
         val channelMask = channelMaskOf(format)
 
         inputFormat = format
+        val inputFrameSize = PcmConversion.frameSize(format.pcmEncoding, format.channelCount)
+        trimmer = if (inputFrameSize > 0) {
+            PcmTrimmer(inputFrameSize, format.encoderDelay, format.encoderPadding)
+        } else {
+            null
+        }
         handledEndOfStream = false
         drained = false
         positionAdvancingReported = false
@@ -298,7 +308,12 @@ internal class UsbExclusiveAudioSink(
         }
         val output = ensureOutput()
         // 余量优先：上一块没送进去的那一段先送完，再换算新数据
-        val converted = pendingOutput ?: convert(buffer, format)
+        val converted = pendingOutput ?: convertTrimmed(buffer, format)
+        // 整块被首尾裁剪吃光：没有要送的数据，视为已接纳
+        if (converted.remaining() == 0) {
+            pendingOutput = null
+            return true
+        }
         // 环按帧接纳：不足一帧的尾巴写不进去，留下会让余量永远清不掉（0 帧即原地返回），直接丢掉
         val frames = converted.remaining() / outputFrameBytes
         if (frames * outputFrameBytes != converted.remaining()) {
@@ -367,6 +382,8 @@ internal class UsbExclusiveAudioSink(
         positionAdvancingReported = false
         checkpointPending = true
         checkpoints.clear()
+        // 跳转后末段不再是文件尾，放弃尾裁照常播出
+        trimmer?.flush()
     }
 
     /**
@@ -398,7 +415,8 @@ internal class UsbExclusiveAudioSink(
             drained = true
             return
         }
-        val remaining = pendingOutput
+        val released = if (pendingOutput == null) trimmer?.onEndOfStream() else null
+        val remaining = pendingOutput ?: released?.let { convert(it, checkNotNull(inputFormat)) }
         if (remaining != null) {
             val accepted = output.write(remaining, remaining.remaining() / outputFrameBytes)
             if (accepted < 0) {
@@ -588,6 +606,16 @@ internal class UsbExclusiveAudioSink(
         current.close()
         output = null
         listener.onAudioTrackReleased(trackConfigOf(current))
+    }
+
+    /**
+     * 裁剪后再按设备子槽打包。
+     * 无编码器延迟与填充时裁剪原样返回入参，整型零拷贝直送不受影响。
+     */
+    private fun convertTrimmed(source: ByteBuffer, format: Format): ByteBuffer {
+        val trimmed = trimmer?.trim(source) ?: return convert(source, format)
+        if (!trimmed.hasRemaining()) return trimmed
+        return convert(trimmed, format)
     }
 
     /**

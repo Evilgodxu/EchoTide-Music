@@ -15,7 +15,6 @@ import androidx.media3.exoplayer.audio.AudioSink
 import com.yichao.evilgodxu.log.CrashLogManager
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.min
 
 // 音频输出诊断的类名前缀
 private const val LOG_TAG = "PcmAudioSink"
@@ -53,9 +52,6 @@ internal class PcmAudioSink(
     @Volatile
     private var outputFrameSize = 0
 
-    /** 解码每帧字节数，裁剪按输入帧计 */
-    private var inputFrameSize = 0
-
     private var output: AudioTrackOutput? = null
     private var audioTrackConfig: AudioSink.AudioTrackConfig? = null
 
@@ -72,21 +68,11 @@ internal class PcmAudioSink(
     /** 转换缓冲，按需增长复用 */
     private var scratch: ByteBuffer? = null
 
-    /** 裁剪装配缓冲，按需增长复用 */
-    private var assembly: ByteBuffer? = null
-
     /** 空写出缓冲，避免误清复用缓冲 */
     private val emptyOutput: ByteBuffer = ByteBuffer.allocateDirect(0)
 
-    /** 起裁余量（字节），延迟样本不属于媒体时间 */
-    private var trimStartBytesLeft = 0
-
-    /** 尾裁滞留区，留够填充字节待曲末判定 */
-    private var endTrimBuffer: ByteArray = EMPTY_BYTES
-    private var endTrimSize = 0
-
-    /** 尾裁是否成立，跳转后作废 */
-    private var endTrimArmed = false
+    /** 首尾裁剪，随解码格式重建；无延迟与填充时为 null */
+    private var trimmer: PcmTrimmer? = null
 
     /** 已交给输出的字节数，采集线程读故 volatile */
     @Volatile
@@ -133,9 +119,13 @@ internal class PcmAudioSink(
         // 轨道掩码按声道数折算：源格式的 channelMask 可能是位置位口径（立体声 0x3），
         // 直接交给 AudioFormat.Builder 会建不起轨
         outputChannelMask = PcmConversion.audioTrackChannelConfig(format.channelCount)
-        inputFrameSize = PcmConversion.frameSize(format.pcmEncoding, format.channelCount)
+        val inputFrameSize = PcmConversion.frameSize(format.pcmEncoding, format.channelCount)
         outputFrameSize = PcmConversion.frameSize(outputEncoding, format.channelCount)
-        setupTrimming(format)
+        trimmer = if (inputFrameSize > 0) {
+            PcmTrimmer(inputFrameSize, format.encoderDelay, format.encoderPadding)
+        } else {
+            null
+        }
         releaseOutput()
         handledEndOfStream = false
         pendingOutput = null
@@ -143,17 +133,6 @@ internal class PcmAudioSink(
         lastReportedUnderruns = 0
         checkpointPending = true
         checkpoints.clear()
-    }
-
-    /** 按编码器延迟与填充准备裁剪，按输入帧换算字节 */
-    private fun setupTrimming(format: Format) {
-        trimStartBytesLeft = (format.encoderDelay.takeIf { it > 0 } ?: 0) * inputFrameSize
-        val endTrimBytes = (format.encoderPadding.takeIf { it > 0 } ?: 0) * inputFrameSize
-        if (endTrimBuffer.size != endTrimBytes) {
-            endTrimBuffer = if (endTrimBytes > 0) ByteArray(endTrimBytes) else EMPTY_BYTES
-        }
-        endTrimSize = 0
-        endTrimArmed = true
     }
 
     override fun handleBuffer(
@@ -219,8 +198,7 @@ internal class PcmAudioSink(
         checkpointPending = true
         checkpoints.clear()
         // 跳转后末段不再是文件尾，放弃尾裁照常播出
-        endTrimSize = 0
-        endTrimArmed = false
+        trimmer?.flush()
     }
 
     override fun reset() {
@@ -242,17 +220,7 @@ internal class PcmAudioSink(
         }
         val format = checkNotNull(inputFormat)
         // 余量写完才算结束
-        val remaining = pendingOutput ?: when {
-            // 跳转过：滞留区照常播出
-            !endTrimArmed -> consumeEndTrim(format)
-            // 曲末：滞留区即填充，丢弃
-            endTrimSize > 0 -> {
-                endTrimSize = 0
-                null
-            }
-
-            else -> null
-        }
+        val remaining = pendingOutput ?: trimmer?.onEndOfStream()?.let { convert(it, format) }
         if (remaining != null) {
             val accepted = try {
                 output.write(remaining)
@@ -495,57 +463,12 @@ internal class PcmAudioSink(
         audioTrackConfig = null
     }
 
-    /** 按编码器延迟与填充裁剪并转换一块输入 */
+    /** 裁剪后转换一块输入：裁剪交出的字节为空即本块无可播内容 */
     private fun convertTrimmed(source: ByteBuffer, format: Format): ByteBuffer {
-        if (inputFrameSize <= 0) return emptyOutput
-        if (trimStartBytesLeft > 0) {
-            val skip = min(source.remaining(), trimStartBytesLeft)
-            source.position(source.position() + skip)
-            trimStartBytesLeft -= skip
-            if (trimStartBytesLeft > 0) return emptyOutput
-        }
-        val remaining = source.remaining()
-        // 可写字节数＝滞留区腾出的量
-        val releaseBytes = endTrimSize + remaining - endTrimBuffer.size
-        val fromEnd = releaseBytes.coerceIn(0, endTrimSize)
-        val fromSource = (releaseBytes - fromEnd).coerceIn(0, remaining)
-        val assemblyBytes = fromEnd + fromSource
-        val assembled = if (assemblyBytes > 0) {
-            val target = assemblyBuffer(assemblyBytes)
-            target.put(endTrimBuffer, 0, fromEnd)
-            if (fromSource > 0) {
-                val chunk = source.duplicate()
-                chunk.limit(source.position() + fromSource)
-                target.put(chunk)
-                source.position(source.position() + fromSource)
-            }
-            target.flip()
-            target
-        } else {
-            emptyOutput
-        }
-        // 左移滞留区，再接本次输入的剩余
-        val kept = endTrimSize - fromEnd
-        if (kept > 0) System.arraycopy(endTrimBuffer, fromEnd, endTrimBuffer, 0, kept)
-        endTrimSize = kept
-        val tail = source.remaining()
-        if (tail > 0) {
-            source.get(endTrimBuffer, endTrimSize, tail)
-            endTrimSize += tail
-        }
-        if (assembled === emptyOutput) return emptyOutput
-        return convert(assembled, format)
-    }
-
-    /** 曲末整块交出滞留区（仅跳转后） */
-    private fun consumeEndTrim(format: Format): ByteBuffer? {
-        val size = endTrimSize
-        if (size <= 0) return null
-        val target = assemblyBuffer(size)
-        target.put(endTrimBuffer, 0, size)
-        target.flip()
-        endTrimSize = 0
-        return convert(target, format)
+        val trimmer = trimmer ?: return emptyOutput
+        val trimmed = trimmer.trim(source)
+        if (!trimmed.hasRemaining()) return emptyOutput
+        return convert(trimmed, format)
     }
 
     /** 把整块输入转成所设编码，余字节跳过 */
@@ -566,17 +489,6 @@ internal class PcmAudioSink(
         return ByteBuffer.allocateDirect(size)
             .order(ByteOrder.nativeOrder())
             .also { scratch = it }
-    }
-
-    private fun assemblyBuffer(size: Int): ByteBuffer {
-        val current = assembly
-        if (current != null && current.capacity() >= size) {
-            current.clear()
-            return current
-        }
-        return ByteBuffer.allocateDirect(size)
-            .order(ByteOrder.nativeOrder())
-            .also { assembly = it }
     }
 
     private fun writtenPcmBytesAsFrames(): Long =
@@ -618,8 +530,6 @@ internal class PcmAudioSink(
     )
 
     private companion object {
-
-        val EMPTY_BYTES = ByteArray(0)
 
         /** 默认监听器，事件不外泄 */
         val SILENT_LISTENER = object : AudioSink.Listener {
