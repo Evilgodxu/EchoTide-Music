@@ -2,7 +2,7 @@
  * 静态 libc++/libunwind 的实现若保持默认可见性，会被当作 --gc-sections 的根而无法回收。 */
 {
   global:
-    Java_com_yichao_evilgodxu_data_music_playback_alac_AlacNative_*;
+    Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_*;
   local:
     *;
 };

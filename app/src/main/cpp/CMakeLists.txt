@@ -24,19 +24,34 @@ target_link_options(echotide_usb_iso PRIVATE
         -Wl,--as-needed
         -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/echotide_usb_iso/export.map)
 
-# ALAC 解码核：纯整数运算，帧间无状态，供播放与整轨分析两路复用
-add_library(echotide_alac SHARED
-        echotide_alac/AlacDecoderCore.cpp
-        echotide_alac/jni_bridge.cpp)
+# —— 解码库 ——
+#
+# 全部解码器共用一个 so：libc++ 的 new/delete、异常表、符号表这些固定开销只付一次，
+# 新增格式只需往源码列表里加文件，不新增库、不重复这些开销。
+# 新增解码器约定：
+#   1. 解码实现放 echotide_codec/<format>/，只依赖 codec_common 里的位流、PCM 写出与状态码；
+#   2. 不用 new/delete、异常、RTTI、std 容器与 iostream，内存走 malloc/free；
+#   3. JNI 入口加在 echotide_codec/jni_bridge.cpp，导出范围由 export.map 限定。
+add_library(echotide_codec SHARED
+        echotide_codec/jni_bridge.cpp
+        echotide_codec/codec_common/PcmWriter.cpp
+        echotide_codec/alac/AlacDecoderCore.cpp)
 
-# JVM 的 Int 溢出即回绕、shr 即算术右移，解码核与 Kotlin 实现逐位比对，故显式打开回绕；
-# 调试配置默认 -O0，解码慢到影响试听与基准对照，这一核在调试包里也按 -O2 编译
-target_compile_options(echotide_alac PRIVATE -Wall -Wextra -fno-exceptions -fwrapv
+# 体积优先：-Os 而不是 -O2；不开异常与 RTTI 即不生成 .eh_frame 与类型信息；
+# JVM 的 Int 溢出即回绕，解码算术要逐位对齐，故显式打开回绕。
+# 调试配置默认 -O0，解码慢到影响试听与基准对照，这一库在调试包里也按 -O2 编译。
+target_compile_options(echotide_codec PRIVATE
+        -Wall -Wextra -Os
+        -fno-exceptions -fno-rtti
+        -fno-unwind-tables -fno-asynchronous-unwind-tables
+        -fwrapv
         $<$<CONFIG:Debug>:-O2>)
 
-set_target_properties(echotide_alac PROPERTIES
+set_target_properties(echotide_codec PROPERTIES
         CXX_VISIBILITY_PRESET hidden
         VISIBILITY_INLINES_HIDDEN ON)
-target_link_options(echotide_alac PRIVATE
+target_link_options(echotide_codec PRIVATE
         -Wl,--as-needed
-        -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/echotide_alac/export.map)
+        -Wl,--gc-sections
+        -Wl,--exclude-libs,ALL
+        -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/echotide_codec/export.map)

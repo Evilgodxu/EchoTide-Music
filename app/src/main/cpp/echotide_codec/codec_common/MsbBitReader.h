@@ -1,0 +1,79 @@
+// MSB 在前的位流读取器，一次取位不超过 32 位。
+//
+// 越界读按 0 补齐而不是读残留字节：同一条流不会因前一条数据而解出不同结果。
+// 缓冲尾部须留出 kPadding 字节的零，取位窗口才不需要逐位判断边界。
+#ifndef ECHOTIDE_CODEC_MSB_BIT_READER_H_
+#define ECHOTIDE_CODEC_MSB_BIT_READER_H_
+
+#include <cstdint>
+#include <cstring>
+
+namespace echotide {
+
+class MsbBitReader {
+public:
+    /** 取位窗口最多越过数据末尾的字节数，调用方须在尾部补齐这么多 0 */
+    static constexpr int32_t kPadding = 8;
+
+    MsbBitReader() : data_(nullptr), sizeBits_(0), pos_(0) {}
+
+    MsbBitReader(const uint8_t* data, int32_t sizeBits) { reset(data, sizeBits); }
+
+    void reset(const uint8_t* data, int32_t sizeBits) {
+        data_ = data;
+        sizeBits_ = sizeBits;
+        pos_ = 0;
+    }
+
+    int32_t position() const { return pos_; }
+
+    /** 可为负，用于归还已读位 */
+    void seek(int32_t position) { pos_ = position; }
+
+    void skip(int32_t count) { pos_ += count; }
+
+    uint32_t read(int32_t count) {
+        const uint32_t value = peek(count);
+        pos_ += count;
+        return value;
+    }
+
+    uint32_t peek(int32_t count) const {
+        if (count <= 0) return 0;
+        const int32_t bitOffset = pos_ & 7;
+        if (pos_ >= 0 && pos_ + count <= sizeBits_) {
+            // 尾部补齐 8 字节，0..7 位偏移下的 32 位取位都落在缓冲内
+            uint64_t word;
+            std::memcpy(&word, data_ + (pos_ >> 3), sizeof(word));
+            word = __builtin_bswap64(word);
+            const uint32_t mask = count == 32 ? 0xFFFFFFFFu : ((1u << count) - 1u);
+            return static_cast<uint32_t>(word >> (64 - bitOffset - count)) & mask;
+        }
+        // 越界与尾部：逐位取，缺失的位按 0 补
+        uint32_t result = 0;
+        for (int32_t index = 0; index < count; ++index) {
+            const int32_t bit = pos_ + index;
+            uint32_t bitValue = 0;
+            if (bit >= 0 && bit < sizeBits_) {
+                bitValue = (data_[bit >> 3] >> (7 - (bit & 7))) & 1u;
+            }
+            result = (result << 1) | bitValue;
+        }
+        return result;
+    }
+
+    /** 当前位起连续 1 的个数，即一元前缀；满 32 位返回 32 */
+    int32_t leadingOnes() const {
+        const uint32_t inverted = ~peek(32);
+        return inverted == 0 ? 32 : __builtin_clz(inverted);
+    }
+
+private:
+    const uint8_t* data_;
+    int32_t sizeBits_;
+    int32_t pos_;
+};
+
+}  // namespace echotide
+
+#endif  // ECHOTIDE_CODEC_MSB_BIT_READER_H_

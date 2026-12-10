@@ -1,0 +1,98 @@
+// 解码库的 JNI 桥：只做参数搬运与句柄转换，解码与 PCM 写出都在 native。
+//
+// 句柄即解码器对象的指针，由 Kotlin 侧持有；destroy 之后句柄立即失效，
+// 调用方必须在同一处保证不会再使用它。
+// 多格式扩展方式：新增一个解码器类，加一组入口或按格式分派，Kotlin 侧共用同一份状态码表。
+#include <jni.h>
+
+#include <cstdint>
+#include <cstdlib>
+#include <new>
+
+#include "codec_common/CodecStatus.h"
+#include "codec_common/PcmWriter.h"
+#include "alac/AlacDecoderCore.h"
+
+namespace {
+
+template <typename T>
+T* fromHandle(jlong handle) {
+    return reinterpret_cast<T*>(handle);
+}
+
+/**
+ * 在 malloc 的存储上就地构造。
+ * 不用全局 operator new：那会把 libc++ 的 new/delete、terminate 与异常表整套拖进包里。
+ */
+template <typename T, typename... Args>
+T* AllocDecoder(Args&&... args) {
+    void* storage = std::malloc(sizeof(T));
+    if (storage == nullptr) return nullptr;
+    return new (storage) T(args...);
+}
+
+template <typename T>
+void FreeDecoder(T* decoder) {
+    if (decoder == nullptr) return;
+    decoder->~T();
+    std::free(decoder);
+}
+
+}  // namespace
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_createAlac(
+        JNIEnv* env, jobject thiz, jint frameLength, jint bitDepth, jint pb, jint mb, jint kb,
+        jint channelCount) {
+    (void) env;
+    (void) thiz;
+    echotide::AlacConfig config;
+    config.frameLength = frameLength;
+    config.bitDepth = bitDepth;
+    config.pb = pb;
+    config.mb = mb;
+    config.kb = kb;
+    config.channelCount = channelCount;
+    return reinterpret_cast<jlong>(AllocDecoder<echotide::AlacDecoderCore>(config));
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_decodeAlac(
+        JNIEnv* env, jobject thiz, jlong handle, jbyteArray data, jint length) {
+    (void) thiz;
+    auto* decoder = fromHandle<echotide::AlacDecoderCore>(handle);
+    if (decoder == nullptr) return echotide::kInvalidHandle;
+    if (length <= 0) return echotide::kEmptyFrame;
+    // 直接写入解码核的帧缓冲，免去一次中转拷贝
+    env->GetByteArrayRegion(data, 0, length,
+                            reinterpret_cast<jbyte*>(decoder->writableInput(length)));
+    return decoder->decodeInput(length);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_writePcmAlac(
+        JNIEnv* env, jobject thiz, jlong handle, jobject out, jint encoding) {
+    (void) thiz;
+    auto* decoder = fromHandle<echotide::AlacDecoderCore>(handle);
+    if (decoder == nullptr) return echotide::kInvalidHandle;
+    const int32_t samples = decoder->sampleCount();
+    if (samples <= 0) return echotide::kStateMismatch;
+    auto* destination = static_cast<uint8_t*>(env->GetDirectBufferAddress(out));
+    if (destination == nullptr) return echotide::kOutputTooSmall;
+
+    const auto pcmEncoding = static_cast<echotide::PcmEncoding>(encoding);
+    const int32_t channelCount = decoder->channelCount();
+    const int32_t byteCount = echotide::PcmFrameByteCount(samples, channelCount, pcmEncoding);
+    if (env->GetDirectBufferCapacity(out) < byteCount) return echotide::kOutputTooSmall;
+    echotide::WritePcm(decoder->channels(), samples, channelCount, decoder->bitDepth(),
+                       pcmEncoding, destination);
+    return byteCount;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_destroyAlac(
+        JNIEnv* env, jobject thiz, jlong handle) {
+    (void) env;
+    (void) thiz;
+    FreeDecoder(fromHandle<echotide::AlacDecoderCore>(handle));
+}

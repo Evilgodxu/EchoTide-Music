@@ -11,6 +11,7 @@ import androidx.media3.decoder.CryptoConfig
 import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DecoderAudioRenderer
+import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
 
 // 编解码缓冲各 8 帧，解码与输出互不等待
 private const val NUM_INPUT_BUFFERS = 8
@@ -69,19 +70,19 @@ internal class AlacAudioRenderer(
      * 浮点优先且须接收器直接受理，同 MediaCodec
      * 不受理则按源码位深取整型；20 位按 24 位写。
      */
-    private fun outputEncodingFor(config: AlacSpecificConfig): AlacOutputEncoding {
+    private fun outputEncodingFor(config: AlacSpecificConfig): PcmEncoding {
         val floatFormat = Util.getPcmFormat(
             C.ENCODING_PCM_FLOAT,
             config.channelCount,
             config.sampleRate,
         )
         if (getSinkFormatSupport(floatFormat) == AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY) {
-            return AlacOutputEncoding.FLOAT
+            return PcmEncoding.FLOAT
         }
         return when (config.bitDepth) {
-            32 -> AlacOutputEncoding.INT32
-            24, 20 -> AlacOutputEncoding.INT24
-            else -> AlacOutputEncoding.INT16
+            32 -> PcmEncoding.INT32
+            24, 20 -> PcmEncoding.INT24
+            else -> PcmEncoding.INT16
         }
     }
 
@@ -94,9 +95,9 @@ internal class AlacAudioRenderer(
     }
 }
 
-private fun AlacOutputEncoding.pcmEncoding(): Int = when (this) {
-    AlacOutputEncoding.FLOAT -> C.ENCODING_PCM_FLOAT
-    AlacOutputEncoding.INT16 -> C.ENCODING_PCM_16BIT
-    AlacOutputEncoding.INT24 -> C.ENCODING_PCM_24BIT
-    AlacOutputEncoding.INT32 -> C.ENCODING_PCM_32BIT
+private fun PcmEncoding.pcmEncoding(): Int = when (this) {
+    PcmEncoding.FLOAT -> C.ENCODING_PCM_FLOAT
+    PcmEncoding.INT16 -> C.ENCODING_PCM_16BIT
+    PcmEncoding.INT24 -> C.ENCODING_PCM_24BIT
+    PcmEncoding.INT32 -> C.ENCODING_PCM_32BIT
 }

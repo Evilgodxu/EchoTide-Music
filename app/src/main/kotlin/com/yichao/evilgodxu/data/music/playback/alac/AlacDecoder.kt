@@ -5,15 +5,17 @@ import androidx.media3.decoder.DecoderException
 import androidx.media3.decoder.DecoderInputBuffer
 import androidx.media3.decoder.SimpleDecoder
 import androidx.media3.decoder.SimpleDecoderOutputBuffer
+import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
+import java.nio.ByteBuffer
 
 /**
- * media3 适配层：帧解码 + PCM 编码
+ * media3 适配层：帧解码 + PCM 写出
  * 输出编码定妥后不改；解码不跨帧保存状态。
  */
 @UnstableApi
 internal class AlacDecoder(
     config: AlacSpecificConfig,
-    val outputEncoding: AlacOutputEncoding,
+    val outputEncoding: PcmEncoding,
     numInputBuffers: Int,
     numOutputBuffers: Int,
     maxInputBufferSize: Int,
@@ -26,12 +28,13 @@ internal class AlacDecoder(
 
     val sampleRate: Int = config.sampleRate
 
-    private val frameDecoder: AlacCoreDecoder = AlacNativeDecoder(config)
-
-    private val bitDepth: Int = config.bitDepth
+    private val frameDecoder: AlacNativeDecoder = AlacNativeDecoder(config)
 
     /** 输入缓冲不保证可访问底层数组，先拷入复用缓冲 */
     private var inputScratch = ByteArray(0)
+
+    /** 输出缓冲若是堆缓冲，先写这块再整体拷过去；native 只认直接地址 */
+    private var pcmScratch: ByteBuffer = ByteBuffer.allocateDirect(0)
 
     init {
         setInitialInputBufferSize(maxInputBufferSize)
@@ -66,17 +69,20 @@ internal class AlacDecoder(
             return AlacDecoderException("ALAC 帧解码失败", e)
         }
 
-        val samples = frameDecoder.sampleCount
-        val byteCount = AlacPcmEncoder.frameByteCount(samples, channelCount, outputEncoding)
+        val byteCount = frameDecoder.frameByteCount(outputEncoding)
         val target = outputBuffer.init(inputBuffer.timeUs, byteCount)
-        AlacPcmEncoder.encode(
-            frameDecoder.channels,
-            samples,
-            channelCount,
-            bitDepth,
-            outputEncoding,
-            target,
-        )
+        // 直接缓冲交给 native 原地写，堆缓冲借中转块再整体拷贝
+        val destination = if (target.isDirect) target else scratchForPcm(byteCount)
+        try {
+            frameDecoder.writePcm(destination, outputEncoding)
+        } catch (e: RuntimeException) {
+            return AlacDecoderException("ALAC 帧写 PCM 失败", e)
+        }
+        if (destination !== target) {
+            destination.position(0)
+            destination.limit(byteCount)
+            target.put(destination)
+        }
         // 交出时位置归 0、上界为已写字节数
         target.position(0)
         target.limit(byteCount)
@@ -88,11 +94,18 @@ internal class AlacDecoder(
         return inputScratch
     }
 
+    private fun scratchForPcm(byteCount: Int): ByteBuffer {
+        if (pcmScratch.capacity() < byteCount) pcmScratch = ByteBuffer.allocateDirect(byteCount)
+        pcmScratch.clear()
+        return pcmScratch
+    }
+
     /** 无线程与跨帧状态，释放即交回基类 */
     override fun release() {
         frameDecoder.close()
         super.release()
         inputScratch = ByteArray(0)
+        pcmScratch = ByteBuffer.allocateDirect(0)
     }
 
     private companion object {

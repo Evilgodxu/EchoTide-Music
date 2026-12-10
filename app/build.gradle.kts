@@ -176,6 +176,39 @@ baselineProfile {
 // 统一产物命名
 val apkVersionName = android.defaultConfig.versionName ?: "0.0.0"
 
+// 原生库体积上限（字节），以 strip 后进包的大小为准。
+// 解码器共用一个 so，新增格式必然长个：抬预算要与新增格式同一笔提交，并在提交信息里写明增量，
+// 这样体积只会因为确实增加了功能而变化，不会被悄悄带大。
+val nativeSizeBudget = mapOf(
+    "libechotide_codec.so" to 16 * 1024,
+    "libechotide_usb_iso.so" to 24 * 1024,
+)
+
+val checkNativeSize by tasks.registering {
+    description = "校验 strip 后的原生库体积未超出预算"
+    val strippedLibDir = layout.buildDirectory.dir(
+        "intermediates/stripped_native_libs/release/stripReleaseDebugSymbols/out/lib",
+    )
+    val budget = nativeSizeBudget
+    val outputDir = strippedLibDir
+    inputs.dir(strippedLibDir)
+    doLast {
+        val root = outputDir.get().asFile
+        val exceeded = budget.mapNotNull { (name, limit) ->
+            val library = root.walkTopDown().firstOrNull { it.name == name } ?: return@mapNotNull null
+            val size = library.length()
+            if (size <= limit) {
+                null
+            } else {
+                "$name 为 $size 字节，超出预算 $limit（${size - limit} 字节）"
+            }
+        }
+        if (exceeded.isNotEmpty()) {
+            throw GradleException("原生库体积超出预算：\n" + exceeded.joinToString("\n"))
+        }
+    }
+}
+
 androidComponents {
     // Preview 任务须启用单测，开关已隐藏
     beforeVariants(selector().all()) { variant ->
@@ -186,6 +219,11 @@ androidComponents {
             output.outputFileName.set("EchoTideMusic-$apkVersionName-arm64-v8a.apk")
         }
     }
+}
+
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+    // 体积门禁挂在发布产物之后：超预算即让整个构建失败
+    finalizedBy(checkNativeSize)
 }
 
 dependencies {

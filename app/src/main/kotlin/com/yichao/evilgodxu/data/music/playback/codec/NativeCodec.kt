@@ -1,0 +1,68 @@
+package com.yichao.evilgodxu.data.music.playback.codec
+
+import java.nio.ByteBuffer
+
+/**
+ * 进程内解码库的唯一入口。
+ *
+ * 平台在 Android 14–16 上不提供 ALAC 等格式的进程内解码器，本库自建解码核补上；
+ * 各格式共用一个 so 与一份状态码表，新增格式只加一对建/解/写入口。
+ * 句柄由调用方持有，销毁之后不得再使用。
+ */
+internal object NativeCodec {
+
+    init {
+        System.loadLibrary("echotide_codec")
+    }
+
+    /** 建 ALAC 解码核；返回句柄 */
+    external fun createAlac(
+        frameLength: Int,
+        bitDepth: Int,
+        pb: Int,
+        mb: Int,
+        kb: Int,
+        channelCount: Int,
+    ): Long
+
+    /** 解一帧；返回本帧样本数，为负即失败码 */
+    external fun decodeAlac(handle: Long, data: ByteArray, length: Int): Int
+
+    /**
+     * 把刚解出的那一帧写成交错 PCM，直接写进 out（须为直接缓冲）。
+     * 返回写入字节数；为负即失败码。
+     */
+    external fun writePcmAlac(handle: Long, out: ByteBuffer, encoding: Int): Int
+
+    external fun destroyAlac(handle: Long)
+
+    /** 负返回码的说明，与 native 侧 Status 一一对应 */
+    fun describe(status: Int): String = when (status) {
+        STATUS_EMPTY_FRAME -> "空样本"
+        STATUS_STREAM_TRUNCATED -> "位流在解出预期内容之前结束"
+        STATUS_UNSUPPORTED_ELEMENT -> "不支持的语法元素"
+        STATUS_HEADER_OUT_OF_RANGE -> "帧头字段越界"
+        STATUS_OUTPUT_TOO_SMALL -> "输出缓冲不足以容纳本帧"
+        STATUS_STATE_MISMATCH -> "解码器状态与流不匹配"
+        STATUS_INVALID_HANDLE -> "解码器句柄无效"
+        else -> "解码失败（$status）"
+    }
+
+    private const val STATUS_EMPTY_FRAME = -1
+    private const val STATUS_STREAM_TRUNCATED = -2
+    private const val STATUS_UNSUPPORTED_ELEMENT = -3
+    private const val STATUS_HEADER_OUT_OF_RANGE = -4
+    private const val STATUS_OUTPUT_TOO_SMALL = -5
+    private const val STATUS_STATE_MISMATCH = -6
+    private const val STATUS_INVALID_HANDLE = -7
+}
+
+/** 与 native 侧 PcmEncoding 的序数一一对应 */
+internal enum class PcmEncoding(
+    val bytesPerSample: Int,
+) {
+    FLOAT(4),
+    INT16(2),
+    INT24(3),
+    INT32(4),
+}

@@ -2,17 +2,18 @@ package com.yichao.evilgodxu.data.music.playback.alac
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 真机侧的原生核验收：同一批真实帧必须解出与 Kotlin 实现逐字节相同的 PCM。
- * 期望摘要与 AlacDecoderCoreTest 同源，那里验的是算法，这里验的是 JNI 边界与指令实现。
+ * 真机侧的 ALAC 验收：Kotlin 实现已移除，golden 摘要只能在这里守。
+ * 期望值取自独立解码器（ffmpeg）对同一批帧的输出。
  */
 @RunWith(AndroidJUnit4::class)
 class AlacNativeDecoderTest {
@@ -20,18 +21,20 @@ class AlacNativeDecoderTest {
     private val config = requireNotNull(AlacSpecificConfig.parse(COOKIE)) { "cookie 应能解析" }
 
     @Test
-    fun `原生核逐帧解出与参考解码器一致的 PCM`() {
+    fun `逐帧解出与参考解码器一致的 PCM`() {
         val frames = readAsset(PREFIX_FIXTURE)
         var offset = 0
         AlacNativeDecoder(config).use { decoder ->
+            val out = directBuffer(config.frameLength * config.channelCount * Int.SIZE_BYTES)
             FRAME_SIZES.forEachIndexed { index, size ->
                 decoder.decode(frames.copyOfRange(offset, offset + size), size)
 
                 assertEquals(config.frameLength, decoder.sampleCount)
+                val written = decoder.writePcm(out, PcmEncoding.INT32)
                 assertEquals(
                     "第 $index 帧（$size 字节）解出的 PCM 与参考解码器不一致",
                     EXPECTED_DIGESTS[index],
-                    sha256(encodePcm(decoder, AlacOutputEncoding.INT32)),
+                    sha256(out, written),
                 )
                 offset += size
             }
@@ -40,78 +43,114 @@ class AlacNativeDecoderTest {
     }
 
     @Test
-    fun `原生核与 Kotlin 实现逐样本一致`() {
-        val frames = readAsset(PREFIX_FIXTURE)
-        var offset = 0
-        AlacNativeDecoder(config).use { native ->
-            val reference = AlacFrameDecoder(config)
-            FRAME_SIZES.forEachIndexed { index, size ->
-                val frame = frames.copyOfRange(offset, offset + size)
-                native.decode(frame, size)
-                reference.decode(frame, size)
-
-                assertEquals("第 $index 帧样本数不一致", reference.sampleCount, native.sampleCount)
-                reference.channels.forEachIndexed { channel, samples ->
-                    assertArrayEquals(
-                        "第 $index 帧第 $channel 声道不一致",
-                        samples.copyOf(reference.sampleCount),
-                        native.channels[channel].copyOf(native.sampleCount),
-                    )
-                }
-                offset += size
-            }
-        }
-    }
-
-    @Test
-    fun `原生核解出尾部不完整帧`() {
+    fun `尾部不完整帧按自身样本数解码`() {
         val frame = readAsset(PARTIAL_FRAME_FIXTURE)
 
         AlacNativeDecoder(config).use { decoder ->
             decoder.decode(frame, frame.size)
 
             assertEquals("分片帧的样本数应取自位流", PARTIAL_FRAME_SAMPLES, decoder.sampleCount)
+            val out = directBuffer(config.frameLength * config.channelCount * Int.SIZE_BYTES)
+            val written = decoder.writePcm(out, PcmEncoding.INT32)
             assertEquals(
                 "分片帧解出的 PCM 与参考解码器不一致",
                 EXPECTED_PARTIAL_DIGEST,
-                sha256(encodePcm(decoder, AlacOutputEncoding.INT32)),
+                sha256(out, written),
             )
         }
     }
 
     @Test
-    fun `原生核拒绝非法附加位数`() {
+    fun `输出编码按位宽换算且不丢样本`() {
+        val frame = readAsset(PREFIX_FIXTURE).copyOf(FRAME_SIZES[0])
+        val interleavedMax = config.frameLength * config.channelCount
+
+        AlacNativeDecoder(config).use { decoder ->
+            decoder.decode(frame, frame.size)
+            val samples = decoder.sampleCount
+            val values = samples * config.channelCount
+
+            // 24 位输出就是源码样本本身，拿它当其余编码的参照
+            val narrow24 = directBuffer(interleavedMax * 3)
+            val written = decoder.writePcm(narrow24, PcmEncoding.INT24)
+            assertEquals(values * 3, written)
+            val packedBytes = ByteArray(written)
+            val packedView = narrow24.duplicate()
+            packedView.position(0)
+            packedView.get(packedBytes, 0, written)
+            val reference = IntArray(values) { index ->
+                val raw = (packedBytes[index * 3].toInt() and 0xFF) or
+                    ((packedBytes[index * 3 + 1].toInt() and 0xFF) shl 8) or
+                    ((packedBytes[index * 3 + 2].toInt() and 0xFF) shl 16)
+                // 取补码：24 位样本按低位解释
+                (raw shl 8) shr 8
+            }
+
+            // 宽转 32 位：左移 8 位补齐
+            val wide = directBuffer(interleavedMax * Int.SIZE_BYTES)
+            decoder.writePcm(wide, PcmEncoding.INT32)
+            val pcm32 = wide.duplicate().order(ByteOrder.nativeOrder()).asIntBuffer()
+            for (index in 0 until values) {
+                assertEquals(
+                    "第 $index 个样本的 32 位换算不一致",
+                    reference[index] shl 8,
+                    pcm32.get(index),
+                )
+            }
+
+            // 窄转 16 位：右移 8 位截断
+            val narrow16 = directBuffer(interleavedMax * Short.SIZE_BYTES)
+            decoder.writePcm(narrow16, PcmEncoding.INT16)
+            val pcm16 = narrow16.duplicate().order(ByteOrder.nativeOrder()).asShortBuffer()
+            for (index in 0 until values) {
+                assertEquals(
+                    "第 $index 个样本的 16 位截断不一致",
+                    reference[index] shr 8,
+                    pcm16.get(index).toInt(),
+                )
+            }
+
+            // 浮点按源码位深归一化，不引入额外增益
+            val floats = directBuffer(interleavedMax * Float.SIZE_BYTES)
+            decoder.writePcm(floats, PcmEncoding.FLOAT)
+            val pcmFloat = floats.duplicate().order(ByteOrder.nativeOrder()).asFloatBuffer()
+            val scale = (1 shl (config.bitDepth - 1)).toFloat()
+            for (index in 0 until values) {
+                assertEquals(
+                    "第 $index 个样本的浮点归一化不一致",
+                    reference[index] / scale,
+                    pcmFloat.get(index),
+                    0f,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `非法附加位数被拒绝`() {
         val frame = readAsset(PREFIX_FIXTURE).copyOf(FRAME_SIZES[0])
         setBits(frame, FLAGS_BIT_POSITION + 1, 2, 0b11)
 
         AlacNativeDecoder(config).use { decoder ->
             val error = runCatching { decoder.decode(frame, frame.size) }.exceptionOrNull()
-            assertEquals(IllegalArgumentException::class.java, error?.javaClass)
+            assertTrue("非法帧头应被拒", error is IllegalArgumentException)
         }
     }
 
-    private fun encodePcm(decoder: AlacCoreDecoder, encoding: AlacOutputEncoding): ByteArray {
-        val bytes = AlacPcmEncoder.frameByteCount(decoder.sampleCount, decoder.channelCount, encoding)
-        val buffer = ByteBuffer.allocate(bytes).order(ByteOrder.nativeOrder())
-        AlacPcmEncoder.encode(
-            channels = decoder.channels,
-            sampleCount = decoder.sampleCount,
-            channelCount = decoder.channelCount,
-            bitDepth = config.bitDepth,
-            encoding = encoding,
-            out = buffer,
-        )
-        return buffer.array()
-    }
+    private fun directBuffer(bytes: Int): ByteBuffer = ByteBuffer.allocateDirect(bytes)
 
-    private fun readAsset(name: String): ByteArray {
-        val assets = InstrumentationRegistry.getInstrumentation().context.assets
-        return assets.open("audio/$name").use { it.readBytes() }
-    }
-
-    private fun sha256(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes)
+    private fun sha256(buffer: ByteBuffer, length: Int): String {
+        val bytes = ByteArray(length)
+        val reader = buffer.duplicate()
+        reader.position(0)
+        reader.get(bytes, 0, length)
+        return MessageDigest.getInstance("SHA-256").digest(bytes)
             .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+    }
+
+    private fun readAsset(name: String): ByteArray =
+        InstrumentationRegistry.getInstrumentation().context.assets.open("audio/$name")
+            .use { it.readBytes() }
 
     /** 按位写入 MSB 在前，用于构造非法头 */
     private fun setBits(target: ByteArray, position: Int, count: Int, value: Int) {
@@ -132,7 +171,7 @@ class AlacNativeDecoderTest {
         val FRAME_SIZES =
             intArrayOf(8224, 8224, 8224, 8237, 8224, 8224, 12655, 16767, 15671, 15260, 15049, 15187, 16175, 17149)
 
-        /** 各帧 32 位 PCM 的 SHA-256 期望值，与 AlacDecoderCoreTest 同源 */
+        /** 各帧 32 位 PCM 的 SHA-256 期望值 */
         val EXPECTED_DIGESTS = arrayOf(
             "7a57d4e7a2eed0bef0ed78ca897abebe2f92cc14cc814ee3d07a9f8690729b45",
             "dc9eb23358622728282f53c4a8e98710c7dd83a1d672a945095d7d8329f9fc5c",
