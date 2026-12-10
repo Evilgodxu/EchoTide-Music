@@ -1,0 +1,87 @@
+{
+  "mp3-gapless.mp3": {
+    "bitrateKbps": 128,
+    "bytes": 17180,
+    "channelCount": 2,
+    "sampleRate": 44100,
+    "sourcePcm": "mp3-gapless-source.pcm",
+    "sourceSamples": 44100
+  },
+  "mp3-m1-32000-mono-cbr32.mp3": {
+    "bitrateKbps": 32,
+    "bytes": 8433,
+    "channelCount": 1,
+    "sampleRate": 32000,
+    "sourceSamples": 64000
+  },
+  "mp3-m1-44100-bass-transient.mp3": {
+    "bitrateKbps": 64,
+    "bytes": 16553,
+    "channelCount": 2,
+    "sampleRate": 44100,
+    "sourceSamples": 88200
+  },
+  "mp3-m1-44100-joint-cbr128.mp3": {
+    "bitrateKbps": 128,
+    "bytes": 33062,
+    "channelCount": 2,
+    "sampleRate": 44100,
+    "sourceSamples": 88200
+  },
+  "mp3-m1-44100-transients.mp3": {
+    "bitrateKbps": 128,
+    "bytes": 33062,
+    "channelCount": 2,
+    "sampleRate": 44100,
+    "sourceSamples": 88200
+  },
+  "mp3-m1-44100-vbr-v6.mp3": {
+    "bitrateKbps": -1,
+    "bytes": 27895,
+    "channelCount": 2,
+    "sampleRate": 44100,
+    "sourceSamples": 88200
+  },
+  "mp3-m1-48000-stereo-cbr320.mp3": {
+    "bitrateKbps": 320,
+    "bytes": 82605,
+    "channelCount": 2,
+    "sampleRate": 48000,
+    "sourceSamples": 96000
+  },
+  "mp3-m2-22050-stereo-cbr64.mp3": {
+    "bitrateKbps": 64,
+    "bytes": 16762,
+    "channelCount": 2,
+    "sampleRate": 22050,
+    "sourceSamples": 44100
+  },
+  "mp3-m2-24000-mono-cbr48.mp3": {
+    "bitrateKbps": 48,
+    "bytes": 12621,
+    "channelCount": 1,
+    "sampleRate": 24000,
+    "sourceSamples": 48000
+  },
+  "mp3-m25-11025-stereo-cbr32.mp3": {
+    "bitrateKbps": 32,
+    "bytes": 8821,
+    "channelCount": 2,
+    "sampleRate": 11025,
+    "sourceSamples": 22050
+  },
+  "mp3-m25-8000-mono-cbr16.mp3": {
+    "bitrateKbps": 16,
+    "bytes": 4581,
+    "channelCount": 1,
+    "sampleRate": 8000,
+    "sourceSamples": 16000
+  },
+  "mp3-truncated.mp3": {
+    "bitrateKbps": 128,
+    "bytes": 33059,
+    "channelCount": 2,
+    "sampleRate": 44100,
+    "sourceSamples": 88200
+  }
+}

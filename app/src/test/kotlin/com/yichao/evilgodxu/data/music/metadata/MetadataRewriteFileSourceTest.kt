@@ -265,7 +265,7 @@ class MetadataRewriteFileSourceTest {
         val COVER = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()) + ByteArray(60) { it.toByte() }
 
         val FIXTURES = listOf(
-            "sample.wav", "sample.flac", "sample.mp3",
+            "sample.wav", "sample.flac", "mp3-m1-44100-joint-cbr128.mp3",
             "sample.m4a", "sample.opus",
         )
     }
