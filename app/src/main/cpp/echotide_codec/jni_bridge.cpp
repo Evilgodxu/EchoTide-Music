@@ -13,6 +13,7 @@
 #include "codec_common/PcmWriter.h"
 #include "alac/AlacDecoderCore.h"
 #include "flac/FlacDecoderCore.h"
+#include "mp3/Mp3DecoderCore.h"
 
 namespace {
 
@@ -37,6 +38,23 @@ void FreeDecoder(T* decoder) {
     if (decoder == nullptr) return;
     decoder->~T();
     std::free(decoder);
+}
+
+/**
+ * 把一个 Java 字节数组的片段拷进本线程的复用缓冲：解码核要连续内存，Java 数组不保证可直取。
+ * 缓冲按见过的最大帧长增长后不再回收，同一线程上的各格式共用。
+ */
+uint8_t* CopyToScratch(JNIEnv* env, jbyteArray data, jint offset, jint length) {
+    static thread_local uint8_t* scratch = nullptr;
+    static thread_local int32_t capacity = 0;
+    if (length > capacity) {
+        std::free(scratch);
+        scratch = static_cast<uint8_t*>(std::malloc(static_cast<size_t>(length)));
+        capacity = scratch == nullptr ? 0 : length;
+        if (scratch == nullptr) return nullptr;
+    }
+    env->GetByteArrayRegion(data, offset, length, reinterpret_cast<jbyte*>(scratch));
+    return scratch;
 }
 
 }  // namespace
@@ -121,16 +139,9 @@ Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_decodeFlac(
     auto* decoder = fromHandle<echotide::FlacDecoderCore>(handle);
     if (decoder == nullptr) return echotide::kInvalidHandle;
     if (length <= 0 || offset < 0) return echotide::kEmptyFrame;
-    // 帧头要校验 CRC-8，需要连续内存，故先拷到栈下的复用缓冲
-    static thread_local uint8_t* frame = nullptr;
-    static thread_local int32_t capacity = 0;
-    if (length > capacity) {
-        std::free(frame);
-        frame = static_cast<uint8_t*>(std::malloc(static_cast<size_t>(length)));
-        capacity = frame == nullptr ? 0 : length;
-        if (frame == nullptr) return echotide::kOutputTooSmall;
-    }
-    env->GetByteArrayRegion(data, offset, length, reinterpret_cast<jbyte*>(frame));
+    // 帧头要校验 CRC-8，需要连续内存，故先拷到本线程的复用缓冲
+    const uint8_t* frame = CopyToScratch(env, data, offset, length);
+    if (frame == nullptr) return echotide::kOutputTooSmall;
     return decoder->decode(frame, length);
 }
 
@@ -169,4 +180,66 @@ Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_destroyFlac(
     (void) env;
     (void) thiz;
     FreeDecoder(fromHandle<echotide::FlacDecoderCore>(handle));
+}
+
+// —— MP3 ——
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_createMp3(
+        JNIEnv* env, jobject thiz, jint sampleRate, jint channelCount) {
+    (void) env;
+    (void) thiz;
+    echotide::Mp3Config config;
+    config.sampleRate = sampleRate;
+    config.channelCount = channelCount;
+    return reinterpret_cast<jlong>(AllocDecoder<echotide::Mp3DecoderCore>(config));
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_decodeMp3(
+        JNIEnv* env, jobject thiz, jlong handle, jbyteArray data, jint offset, jint length) {
+    (void) thiz;
+    auto* decoder = fromHandle<echotide::Mp3DecoderCore>(handle);
+    if (decoder == nullptr) return echotide::kInvalidHandle;
+    if (length <= 0 || offset < 0) return echotide::kEmptyFrame;
+    const uint8_t* frame = CopyToScratch(env, data, offset, length);
+    if (frame == nullptr) return echotide::kOutputTooSmall;
+    return decoder->decode(frame, length);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_mp3ConsumedBytes(
+        JNIEnv* env, jobject thiz, jlong handle) {
+    (void) env;
+    (void) thiz;
+    auto* decoder = fromHandle<echotide::Mp3DecoderCore>(handle);
+    if (decoder == nullptr) return echotide::kInvalidHandle;
+    return decoder->consumedBytes();
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_writePcmMp3(
+        JNIEnv* env, jobject thiz, jlong handle, jobject out, jint encoding) {
+    (void) thiz;
+    auto* decoder = fromHandle<echotide::Mp3DecoderCore>(handle);
+    if (decoder == nullptr) return echotide::kInvalidHandle;
+    const int32_t samples = decoder->sampleCount();
+    if (samples <= 0) return echotide::kStateMismatch;
+    auto* destination = static_cast<uint8_t*>(env->GetDirectBufferAddress(out));
+    if (destination == nullptr) return echotide::kOutputTooSmall;
+
+    const auto pcmEncoding = static_cast<echotide::PcmEncoding>(encoding);
+    const int32_t channelCount = decoder->channelCount();
+    const int32_t byteCount = echotide::PcmFrameByteCount(samples, channelCount, pcmEncoding);
+    if (env->GetDirectBufferCapacity(out) < byteCount) return echotide::kOutputTooSmall;
+    echotide::WritePcmFloat(decoder->channels(), samples, channelCount, pcmEncoding, destination);
+    return byteCount;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_destroyMp3(
+        JNIEnv* env, jobject thiz, jlong handle) {
+    (void) env;
+    (void) thiz;
+    FreeDecoder(fromHandle<echotide::Mp3DecoderCore>(handle));
 }

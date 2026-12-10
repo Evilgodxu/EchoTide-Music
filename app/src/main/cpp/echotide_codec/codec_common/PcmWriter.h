@@ -27,6 +27,13 @@ int32_t PcmFrameByteCount(int32_t sampleCount, int32_t channelCount, PcmEncoding
 void WritePcm(const int32_t* const* samples, int32_t sampleCount, int32_t channelCount,
               int32_t bitDepth, PcmEncoding encoding, uint8_t* dst);
 
+/**
+ * 同上，但源是 [-1, 1] 的浮点样本（MP3 之类天然浮点输出的核）。
+ * 整数输出按满量程截断到对应字长，不做舍入。
+ */
+void WritePcmFloat(const float* const* samples, int32_t sampleCount, int32_t channelCount,
+                   PcmEncoding encoding, uint8_t* dst);
+
 }  // namespace echotide
 
 #endif  // ECHOTIDE_CODEC_PCM_WRITER_H_

@@ -55,6 +55,20 @@ internal object NativeCodec {
 
     external fun destroyFlac(handle: Long)
 
+    /** 建 MP3 解码核；返回句柄 */
+    external fun createMp3(sampleRate: Int, channelCount: Int): Long
+
+    /** 从 data 的 offset 起解一帧；返回本帧每声道样本数，为负即失败码 */
+    external fun decodeMp3(handle: Long, data: ByteArray, offset: Int, length: Int): Int
+
+    /** 上一次 decodeMp3 消耗的字节数（含帧头与填充位） */
+    external fun mp3ConsumedBytes(handle: Long): Int
+
+    /** 把刚解出的那一帧写成 PCM，直接写进 out（须为直接缓冲）；返回写入字节数 */
+    external fun writePcmMp3(handle: Long, out: ByteBuffer, encoding: Int): Int
+
+    external fun destroyMp3(handle: Long)
+
     /** 负返回码的说明，与 native 侧 Status 一一对应 */
     fun describe(status: Int): String = when (status) {
         STATUS_EMPTY_FRAME -> "空样本"

@@ -180,7 +180,7 @@ val apkVersionName = android.defaultConfig.versionName ?: "0.0.0"
 // 解码器共用一个 so，新增格式必然长个：抬预算要与新增格式同一笔提交，并在提交信息里写明增量，
 // 这样体积只会因为确实增加了功能而变化，不会被悄悄带大。
 val nativeSizeBudget = mapOf(
-    "libechotide_codec.so" to 24 * 1024,
+    "libechotide_codec.so" to 38 * 1024,
     "libechotide_usb_iso.so" to 18 * 1024,
 )
 
