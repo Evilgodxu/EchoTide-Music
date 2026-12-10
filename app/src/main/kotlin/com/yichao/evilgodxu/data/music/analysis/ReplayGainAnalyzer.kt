@@ -20,7 +20,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * 整曲解码后交给 LoudnessMeter 统计。
- * 平台解码器为主，audio/alac 由自研解码接管。
+ * 进程内解码优先，自建核不接管时才回退平台解码器。
  * 无有效音频时返回 null。
  */
 internal object ReplayGainAnalyzer {
@@ -50,12 +50,12 @@ internal object ReplayGainAnalyzer {
             if (sampleRate <= 0 || channels <= 0) return@withContext null
 
             val sink = DecodingSink(sampleRate)
-            decoder = openDecoder(mediaFormat, mime)
-            // 系统解不了（或没有）时自建核接管，ALAC 与 FLAC 共用同一条循环
-            val selfDecoder = if (decoder == null) inProcessDecoder(mediaFormat) else null
+            // 进程内优先，自建核不接管（无 csd 或参数不支持）才回退平台解码器
+            val selfDecoder = inProcessDecoder(mediaFormat)
+            decoder = if (selfDecoder == null) openDecoder(mediaFormat, mime) else null
             when {
-                decoder != null -> drainCodec(decoder, extractor, channels, sink)
                 selfDecoder != null -> drainInProcess(extractor, selfDecoder, sampleRate, sink)
+                decoder != null -> drainCodec(decoder, extractor, channels, sink)
                 else -> return@withContext null
             }
             sink.result()

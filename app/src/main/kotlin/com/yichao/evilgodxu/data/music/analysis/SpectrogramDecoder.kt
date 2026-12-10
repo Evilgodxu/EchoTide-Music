@@ -28,7 +28,8 @@ import kotlinx.coroutines.launch
 
 // 全曲时频分析：整首解码为 PCM，逐窗做 FFT
 //
-// 平台解码器覆盖多数码流，audio/alac 由自研解码接管
+// 平台解码器覆盖多数码流，ALAC 与 FLAC 走自研核
+// 进程内优先：自建核不接管时才回退平台解码器
 // 两条解码路径都只交交错 PCM 给投递口
 // 计算摊到多核，输出与串行逐位一致
 internal object SpectrogramDecoder {
@@ -91,12 +92,11 @@ internal object SpectrogramDecoder {
             val channels = mediaFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT, 0)
             if (sampleRate <= 0 || channels <= 0) return null
 
-            // 平台解码器优先，与播放侧选取顺序一致
-            val platformDecoder = openPlatformDecoder(mediaFormat, mime)
+            // 进程内优先，与播放侧的渲染器顺序一致
+            // 自建核不接管（无 csd 或参数不支持）才回退平台解码器
+            val selfDecoder = inProcessDecoder(mediaFormat)
+            val platformDecoder = if (selfDecoder == null) openPlatformDecoder(mediaFormat, mime) else null
             decoder = platformDecoder
-            // 系统解不了 alac 时自研接管，无 cookie 即失败
-            // 系统解不了（或没有）时自建核接管，ALAC 与 FLAC 共用同一条循环
-            val selfDecoder = if (platformDecoder == null) inProcessDecoder(mediaFormat) else null
 
             // 时长优先取容器，曲目时长兜底，仅作进度分母
             val containerDurationUs = mediaFormat.getLong(MediaFormat.KEY_DURATION, 0L)
@@ -156,7 +156,7 @@ internal object SpectrogramDecoder {
         }
     }
 
-    // 只有 alac 允许无解码器收场，其余即失败
+    // 回退路径：只有 alac 允许"解不了"收场，其余创建失败即算错误
     private fun openPlatformDecoder(format: MediaFormat, mime: String): MediaCodec? {
         val codec = try {
             MediaCodec.createDecoderByType(mime)

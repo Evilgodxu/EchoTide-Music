@@ -19,9 +19,10 @@ private const val NUM_INPUT_BUFFERS = 8
 private const val NUM_OUTPUT_BUFFERS = 8
 
 /**
- * 系统无 ALAC 解码器，不接管则整轨不可解码
- * 厂商解码器仍优先，本渲染器只在系统解不了时补上。
- * 浮点与 MediaCodec 同口径，不受理退回整型
+ * ALAC 的进程内解码。
+ *
+ * 与 FLAC 同一策略：排在系统解码器之前，取不到 cookie（或参数不支持、接收器不收该输出）
+ * 时返回不支持，由系统解码器兜底。浮点与 MediaCodec 同口径，不受理退回整型
  */
 @OptIn(UnstableApi::class)
 internal class AlacAudioRenderer(

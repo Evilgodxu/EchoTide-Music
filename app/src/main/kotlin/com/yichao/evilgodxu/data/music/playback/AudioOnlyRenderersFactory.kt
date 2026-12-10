@@ -31,6 +31,10 @@ internal class AudioOnlyRenderersFactory(
         textRendererOutput: TextOutput,
         metadataRendererOutput: MetadataOutput,
     ): Array<Renderer> = arrayOf(
+        // 进程内解码一律排在系统之前：缺 csd、参数不支持或接收器不收该输出时，
+        // supportsFormatInternal 返回不支持，轨道自动落到下面的系统解码器
+        FlacAudioRenderer(eventHandler, audioRendererEventListener, audioSink),
+        AlacAudioRenderer(eventHandler, audioRendererEventListener, audioSink),
         MediaCodecAudioRenderer(
             context,
             DefaultMediaCodecAdapterFactory(context),
@@ -41,9 +45,5 @@ internal class AudioOnlyRenderersFactory(
             audioRendererEventListener,
             audioSink,
         ),
-        // 追加 ALAC 渲染器，优先级低于厂商解码器
-        AlacAudioRenderer(eventHandler, audioRendererEventListener, audioSink),
-        // FLAC 的进程内解码；排在系统之后，等真机播放冒烟通过再提到最前面
-        FlacAudioRenderer(eventHandler, audioRendererEventListener, audioSink),
     )
 }
