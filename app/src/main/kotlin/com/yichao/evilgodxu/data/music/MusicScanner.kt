@@ -211,7 +211,7 @@ private fun isNonMusicPath(path: String): Boolean =
 
 // 白名单外的容器无提取器，扫描期即排除
 private val SUPPORTED_AUDIO_EXTENSIONS = setOf(
-    "mp3", "mpeg", "flac", "wav", "wave",
+    "mp3", "mpeg", "flac", "wav", "wave", "aiff", "aif", "aifc",
     "m4a", "m4b", "mp4", "aac", "alac", "3gp",
     "ogg", "oga", "opus", "mka", "webm", "amr",
 )

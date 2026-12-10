@@ -13,7 +13,9 @@ import androidx.media3.extractor.mp4.Mp4Extractor
 import androidx.media3.extractor.ogg.OggExtractor
 import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.extractor.ts.AdtsExtractor
-import androidx.media3.extractor.wav.WavExtractor
+import androidx.media3.extractor.wav.WavExtractor as Media3WavExtractor
+import com.yichao.evilgodxu.data.music.playback.aiff.AiffExtractor
+import com.yichao.evilgodxu.data.music.playback.wav.WavExtractor
 
 /**
  * 曲库白名单提取器，顺序即嗅探优先级
@@ -48,7 +50,10 @@ internal class AudioExtractorsFactory : ExtractorsFactory {
         ),
         // .ogg / .oga / .opus
         OggExtractor(),
-        // .wav / .wave
+        // .wav / .wave：自建实现只接 PCM 与 IEEE 浮点，其余变体（G.711 等）交给下面保底
         WavExtractor(),
+        Media3WavExtractor(),
+        // .aiff / .aif / .aifc
+        AiffExtractor(),
     )
 }

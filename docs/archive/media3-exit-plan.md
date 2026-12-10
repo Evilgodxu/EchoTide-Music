@@ -86,8 +86,8 @@
 
 | 格式 | 状态 | 规模 | 难点 | 验收方式 |
 |---|---|---|---|---|
-| FLAC | **解码已完成，播放适配待验（见第八节）** | 约 900 行 | 帧头 CRC-8、FIXED/LPC 预测、Rice 分区、立体声三种分配 | 官方一致性测试集 MD5 + 平台解码器双向比对 |
-| WAV / AIFF | 待做 | 各约 200 行 | 只是容器与 PCM 直通，无熵解码 | 与源文件 PCM 逐字节比对 |
+| FLAC | **解码与播放适配均已完成**（真机冒烟通过，见第八节） | 约 900 行 | 帧头 CRC-8、FIXED/LPC 预测、Rice 分区、立体声三种分配 | 官方一致性测试集 MD5 + 平台解码器双向比对 |
+| WAV / AIFF | **已完成**（真机冒烟通过） | 约 550 行 | 只是容器与 PCM 直通，无熵解码 | 与源文件 PCM 逐字节比对 + 真机播放冒烟 |
 | MP3（Layer III） | 待做 | 约 2–2.5 千行 | Huffman 表、IMDCT、混合滤波器组、位储池 | 与平台 `c2.android.mp3.decoder` 比对；LAME 延迟与 padding 由容器层补 |
 | AAC-LC | 待做 | 约 3–4 千行 | 窗切换、TNS、PNS、耦合；SBR 不做 | 与平台 `c2.android.aac.decoder` 比对；HE-AAC 遇到即回退 |
 | Opus | 待做 | 约 6 千行 | SILK + CELT 双引擎、预跳过、重采样 | 与平台解码器比对；只做解码不做编码 |
@@ -104,6 +104,14 @@ FLAC 落地记录（2026-12-10）：
   4. 手写夹具必须有第三方裁判，否则"自己写给自己看"能一直自洽。
   5. 常量夹具只有几十字节，平台的容器嗅探认不出轨道，这类夹具只由本核验证。
 - 体积：`libechotide_codec.so` 10 528 → 16 136 字节，预算抬到 24 KB。
+
+WAV / AIFF 落地记录（2026-12-10）：
+
+- 实现：`playback/wav/WavExtractor`（RIFF/WAVE，含 `WAVE_FORMAT_EXTENSIBLE` 子格式）、`playback/aiff/AiffExtractor`（AIFF/AIFC，80 位扩展浮点采样率、`NONE`/`twos`/`sowt`/`in24`/`in32`/`fl32`/`fl64`/`raw `）、共用 `playback/pcm/`（`PeekCursor` 只 peek 不消费、`PcmAudioStream` 切块与定长帧 seek）。字节序交给 media3 的 PCM 编码表达，样本一个字节不改，输出层照旧走 `PcmAudioSink`。
+- 接管范围收窄：两个提取器嗅探阶段就校验编码，A-law / µ-law / ADPCM / IMA4 / 有符号 8 位一律不认领；WAV 的压缩变体仍由列表里的 media3 `WavExtractor` 保底（G.711 直通）。
+- 踩过的坑：`ExtractorInput.peekFully` 自身推进 peek 位置，不能再补 `advancePeekPosition`；`PcmAudioStream` 建完轨道必须调 `ExtractorOutput.endTracks()`，否则 `ProgressiveMediaPeriod` 会以「Loading finished before preparation is complete」判源错误——单测的假输出不校验这一步，只有真机会暴露。
+- 验收：JVM 单测 17 项（WAV 8、AIFF 9）覆盖直通、块对齐、EXTENSIBLE、data 长度虚高、SSND 偏移、seek 与不支持类型不接管；`sample.aiff`（与 `sample.wav` 同源样本、Python 生成）逐字节对拍，AIFC `sowt` 与源载荷完全相同；真机 `PcmPlaybackSmokeTest` 播 2.5 秒夹具，断言 READY、输出格式为 `audio/raw` 且 PCM 编码正确、进度推进。
+- 夹具：`sample.aiff`、`sample-aifc-sowt.aiff`、`conformance-tone.wav`、`conformance-tone.aiff`（立体声 22050Hz 16 位 2.5 秒）。
 
 共同约定：
 
@@ -165,13 +173,19 @@ FLAC 落地记录（2026-12-10）：
 
 - [x] S0 基线与计划
 - [x] S1 ALAC 原生解码核（含删 Kotlin 核、PCM 进 native、单 so 与体积门禁）
-- [ ] S2 其余格式的进程内解码（FLAC 解码 ✅ / 播放适配待验；WAV / AIFF / MP3 / AAC-LC / Opus / Vorbis）
+- [ ] S2 其余格式的进程内解码（FLAC ✅；WAV / AIFF ✅；MP3 / AAC-LC / Opus / Vorbis）
 - [ ] S3 输出层脱钩
 - [ ] S4 自建播放引擎
 - [ ] S5 会话层替换
 - [ ] S6 删除依赖
 
-## 八、下一轮任务：接通 FLAC 的进程内播放（S2 收尾）
+## 八、S2 收尾：接通 FLAC 的进程内播放（已完成 2026-12-10）
+
+结论：`dequeueOutputBuffer()` 返回 null 不是适配层的毛病。media3 的 `SimpleDecoder` 自带解码线程（`ExoPlayer:SimpleDecoder`），`dequeueOutputBuffer()` 只交出已完成的结果，`queueInputBuffer()` 之后立刻取必然是 null——调用方要等，不能把队列为空当成解不出来。适配层本身与 ALAC 同一形状，未改动。
+
+落地：`FlacNativeDecoderTest` 补回 `media3 适配层逐帧喂入与参考 PCM 一致`（按真实帧长喂入，轮询等输出，超时 5 s 才判失败，输出与参考 PCM 逐字节一致）；`AudioOnlyRenderersFactory` 把 `FlacAudioRenderer` 提到 `MediaCodecAudioRenderer` 之前；新增 `FlacPlaybackSmokeTest` 真机驱动 ExoPlayer 播 `conformance-lpc.flac`，断言进入 READY、首个渲染器是 `FlacAudioRenderer` 且处于启用态、2 s 观察窗内进度推进过半。
+
+以下为当时的任务说明，保留备查。
 
 **一句话任务：修通 `FlacDecoder` 的 media3 适配层冒烟测试（`dequeueOutputBuffer()` 现在返回 null），把 `FlacAudioRenderer` 移到 `MediaCodecAudioRenderer` 之前，再真机播一首 FLAC 验证。**
 
