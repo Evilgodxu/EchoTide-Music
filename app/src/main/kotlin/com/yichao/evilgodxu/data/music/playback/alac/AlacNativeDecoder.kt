@@ -1,8 +1,8 @@
 package com.yichao.evilgodxu.data.music.playback.alac
 
+import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
 import com.yichao.evilgodxu.data.music.playback.codec.NativeCodec
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
-import java.io.Closeable
 import java.nio.ByteBuffer
 
 /**
@@ -11,7 +11,7 @@ import java.nio.ByteBuffer
  * 解码与 PCM 写出分两步：先拿到本帧样本数，调用方才能按精确长度准备输出缓冲。
  * 本类不做线程安全保证：实例由单个解码线程独占。
  */
-internal class AlacNativeDecoder(private val config: AlacSpecificConfig) : Closeable {
+internal class AlacNativeDecoder(private val config: AlacSpecificConfig) : InProcessDecoder {
 
     private val handle: Long = NativeCodec.createAlac(
         frameLength = config.frameLength,
@@ -22,26 +22,30 @@ internal class AlacNativeDecoder(private val config: AlacSpecificConfig) : Close
         channelCount = config.channelCount,
     )
 
+    override val channelCount: Int = config.channelCount
+
+    override val sampleRate: Int = config.sampleRate
+
     /** 本次解码得到的每声道样本数 */
-    var sampleCount: Int = 0
+    override var sampleCount: Int = 0
         private set
 
     /** 解一帧；帧不完整或参数越界即抛异常 */
-    fun decode(data: ByteArray, length: Int) {
+    override fun decode(data: ByteArray, length: Int) {
         val decoded = NativeCodec.decodeAlac(handle, data, length)
         if (decoded < 0) throw IllegalArgumentException(NativeCodec.describe(decoded))
         sampleCount = decoded
     }
 
     /** 一帧写成 [encoding] 后的字节数 */
-    fun frameByteCount(encoding: PcmEncoding): Int =
+    override fun frameByteCount(encoding: PcmEncoding): Int =
         sampleCount * config.channelCount * encoding.bytesPerSample
 
     /**
      * 把刚解出的这一帧交错写成 PCM，写入 out 的起始处。
      * out 须为直接缓冲且容量不小于 [frameByteCount]；返回写入字节数。
      */
-    fun writePcm(out: ByteBuffer, encoding: PcmEncoding): Int {
+    override fun writePcm(out: ByteBuffer, encoding: PcmEncoding): Int {
         val written = NativeCodec.writePcmAlac(handle, out, encoding.ordinal)
         if (written < 0) throw IllegalArgumentException(NativeCodec.describe(written))
         return written

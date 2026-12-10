@@ -38,6 +38,14 @@ public:
         return value;
     }
 
+    /** 按补码读取有符号定长字段 */
+    int32_t readSigned(int32_t count) {
+        const uint32_t raw = read(count);
+        if (count >= 32) return static_cast<int32_t>(raw);
+        const uint32_t signBit = 1u << (count - 1);
+        return static_cast<int32_t>((raw ^ signBit) - signBit);
+    }
+
     uint32_t peek(int32_t count) const {
         if (count <= 0) return 0;
         const int32_t bitOffset = pos_ & 7;
@@ -62,7 +70,13 @@ public:
         return result;
     }
 
-    /** 当前位起连续 1 的个数，即一元前缀；满 32 位返回 32 */
+    /** 当前位起连续 0 的个数（FLAC 的 Rice 商）；满 32 位返回 32 */
+    int32_t leadingZeros() const {
+        const uint32_t value = peek(32);
+        return value == 0 ? 32 : __builtin_clz(value);
+    }
+
+    /** 当前位起连续 1 的个数（ALAC 的 Golomb 前缀）；满 32 位返回 32 */
     int32_t leadingOnes() const {
         const uint32_t inverted = ~peek(32);
         return inverted == 0 ? 32 : __builtin_clz(inverted);

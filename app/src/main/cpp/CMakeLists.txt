@@ -35,7 +35,8 @@ target_link_options(echotide_usb_iso PRIVATE
 add_library(echotide_codec SHARED
         echotide_codec/jni_bridge.cpp
         echotide_codec/codec_common/PcmWriter.cpp
-        echotide_codec/alac/AlacDecoderCore.cpp)
+        echotide_codec/alac/AlacDecoderCore.cpp
+        echotide_codec/flac/FlacDecoderCore.cpp)
 
 # 体积优先：-Os 而不是 -O2；不开异常与 RTTI 即不生成 .eh_frame 与类型信息；
 # JVM 的 Int 溢出即回绕，解码算术要逐位对齐，故显式打开回绕。

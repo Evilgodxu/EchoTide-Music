@@ -36,6 +36,25 @@ internal object NativeCodec {
 
     external fun destroyAlac(handle: Long)
 
+    /** 建 FLAC 解码核；返回句柄 */
+    external fun createFlac(
+        sampleRate: Int,
+        channelCount: Int,
+        bitsPerSample: Int,
+        maxBlockSize: Int,
+    ): Long
+
+    /** 解一帧；返回本帧每声道样本数，为负即失败码 */
+    external fun decodeFlac(handle: Long, data: ByteArray, offset: Int, length: Int): Int
+
+    /** 上一次 decodeFlac 消耗的字节数 */
+    external fun flacConsumedBytes(handle: Long): Int
+
+    /** 把刚解出的那一帧写成 PCM，直接写进 out（须为直接缓冲）；返回写入字节数 */
+    external fun writePcmFlac(handle: Long, out: ByteBuffer, encoding: Int): Int
+
+    external fun destroyFlac(handle: Long)
+
     /** 负返回码的说明，与 native 侧 Status 一一对应 */
     fun describe(status: Int): String = when (status) {
         STATUS_EMPTY_FRAME -> "空样本"

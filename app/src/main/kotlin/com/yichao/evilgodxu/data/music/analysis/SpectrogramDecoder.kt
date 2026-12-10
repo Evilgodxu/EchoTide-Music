@@ -6,6 +6,9 @@ import android.media.MediaFormat
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.playback.alac.AlacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.alac.AlacSpecificConfig
+import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
+import com.yichao.evilgodxu.data.music.playback.flac.FlacNativeDecoder
+import com.yichao.evilgodxu.data.music.playback.flac.FlacSpecificConfig
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.utils.ignoreFailure
 import java.nio.ByteBuffer
@@ -47,6 +50,9 @@ internal object SpectrogramDecoder {
     private const val MICROS_PER_SECOND = 1_000_000L
     // 输入非阻塞轮询，喂满内部队列即取输出
     private const val INPUT_POLL_TIMEOUT_US = 0L
+
+    /** 进程内解码的帧缓冲起始容量，超出即扩容 */
+    private const val INITIAL_FRAME_BYTES = 64 * 1024
     // 解码可领先变换 32 个整窗，也是窗口缓冲池容量
     private const val WINDOW_POOL_SIZE = 32
     // 变换线程上限 8，更高核数收益递减
@@ -89,7 +95,8 @@ internal object SpectrogramDecoder {
             val platformDecoder = openPlatformDecoder(mediaFormat, mime)
             decoder = platformDecoder
             // 系统解不了 alac 时自研接管，无 cookie 即失败
-            val alacConfig = if (platformDecoder == null) alacConfigOf(mediaFormat) else null
+            // 系统解不了（或没有）时自建核接管，ALAC 与 FLAC 共用同一条循环
+            val selfDecoder = if (platformDecoder == null) inProcessDecoder(mediaFormat) else null
 
             // 时长优先取容器，曲目时长兜底，仅作进度分母
             val containerDurationUs = mediaFormat.getLong(MediaFormat.KEY_DURATION, 0L)
@@ -122,7 +129,7 @@ internal object SpectrogramDecoder {
                             platformDecoder != null ->
                                 drainCodec(platformDecoder, extractor, channels, sink)
 
-                            alacConfig != null -> drainAlac(extractor, alacConfig, sink)
+                            selfDecoder != null -> drainInProcess(extractor, selfDecoder, sink)
 
                             // 无解码器也不在自研范围，收集器交回 null
                             else -> Unit
@@ -168,10 +175,13 @@ internal object SpectrogramDecoder {
     }
 
     // csd-0 即 ALACSpecificConfig
-    private fun alacConfigOf(format: MediaFormat): AlacSpecificConfig? {
+    /** 按容器下发的 csd 选解码核；不认识的格式返回 null，由上层放弃接管 */
+    private fun inProcessDecoder(format: MediaFormat): InProcessDecoder? {
         val buffer = format.getByteBuffer("csd-0") ?: return null
-        val cookie = ByteArray(buffer.remaining()).also { buffer.duplicate().get(it) }
-        return AlacSpecificConfig.parse(cookie)
+        val csd = ByteArray(buffer.remaining()).also { buffer.duplicate().get(it) }
+        AlacSpecificConfig.parse(csd)?.let { return AlacNativeDecoder(it) }
+        FlacSpecificConfig.parse(csd)?.let { return FlacNativeDecoder(it) }
+        return null
     }
 
     // 投递口：交 PCM、推进度，采样率跟解码器
@@ -278,18 +288,17 @@ internal object SpectrogramDecoder {
         sink.flush()
     }
 
-    // 自研 ALAC 循环：每帧自带全部参数，逐帧解码无需跨帧状态
-    private suspend fun drainAlac(
+    // 进程内解码循环：每帧自带全部参数，逐帧解码无需跨帧状态
+    private suspend fun drainInProcess(
         extractor: MediaExtractor,
-        config: AlacSpecificConfig,
+        decoder: InProcessDecoder,
         sink: PcmSink,
     ) {
-        AlacNativeDecoder(config).use { frameDecoder ->
-            val pcm = AlacFramePcm(config)
-            // 按 cookie 上限预置帧缓冲，超出即扩容
-            var frame = ByteArray(config.maxFrameBytes)
-            // 采样率取 cookie，ALAC 是线性 PCM 无 SBR
-            sink.sampleRate = config.sampleRate
+        decoder.use { frameDecoder ->
+            val pcm = FramePcm()
+            var frame = ByteArray(INITIAL_FRAME_BYTES)
+            // 采样率取 csd，解出的就是线性 PCM 无 SBR
+            sink.sampleRate = frameDecoder.sampleRate
             while (true) {
                 coroutineContext.ensureActive()
                 // -1 表示样本表已读完
@@ -303,7 +312,7 @@ internal object SpectrogramDecoder {
                     buffer = decoded,
                     offset = 0,
                     size = decoded.limit(),
-                    channels = config.channelCount,
+                    channels = frameDecoder.channelCount,
                     encoding = PcmFormat.ENCODING_FLOAT,
                 )
                 extractor.advance()

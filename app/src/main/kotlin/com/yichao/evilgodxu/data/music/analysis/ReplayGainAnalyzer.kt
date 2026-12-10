@@ -6,6 +6,9 @@ import android.media.MediaFormat
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.playback.alac.AlacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.alac.AlacSpecificConfig
+import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
+import com.yichao.evilgodxu.data.music.playback.flac.FlacNativeDecoder
+import com.yichao.evilgodxu.data.music.playback.flac.FlacSpecificConfig
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.utils.ignoreFailure
 import java.nio.ByteBuffer
@@ -26,6 +29,9 @@ internal object ReplayGainAnalyzer {
     private const val CODEC_TIMEOUT_US = 10_000L
     private const val INPUT_POLL_TIMEOUT_US = 0L
 
+    /** 进程内解码的帧缓冲起始容量，超出即扩容 */
+    private const val INITIAL_FRAME_BYTES = 64 * 1024
+
     suspend fun analyze(track: MusicTrack): ReplayGainMeasurement? = withContext(Dispatchers.IO) {
         // 只接受文件路径，URI 由调用方拦
         if (track.path.isBlank()) return@withContext null
@@ -45,10 +51,11 @@ internal object ReplayGainAnalyzer {
 
             val sink = DecodingSink(sampleRate)
             decoder = openDecoder(mediaFormat, mime)
-            val alacConfig = if (decoder == null) alacConfigOf(mediaFormat) else null
+            // 系统解不了（或没有）时自建核接管，ALAC 与 FLAC 共用同一条循环
+            val selfDecoder = if (decoder == null) inProcessDecoder(mediaFormat) else null
             when {
                 decoder != null -> drainCodec(decoder, extractor, channels, sink)
-                alacConfig != null -> drainAlac(extractor, alacConfig, sink)
+                selfDecoder != null -> drainInProcess(extractor, selfDecoder, sampleRate, sink)
                 else -> return@withContext null
             }
             sink.result()
@@ -81,10 +88,13 @@ internal object ReplayGainAnalyzer {
         }
     }
 
-    private fun alacConfigOf(format: MediaFormat): AlacSpecificConfig? {
+    /** 按容器下发的 csd 选解码核；不认识的格式返回 null，由上层放弃接管 */
+    private fun inProcessDecoder(format: MediaFormat): InProcessDecoder? {
         val buffer = format.getByteBuffer("csd-0") ?: return null
-        val cookie = ByteArray(buffer.remaining()).also { buffer.duplicate().get(it) }
-        return AlacSpecificConfig.parse(cookie)
+        val csd = ByteArray(buffer.remaining()).also { buffer.duplicate().get(it) }
+        AlacSpecificConfig.parse(csd)?.let { return AlacNativeDecoder(it) }
+        FlacSpecificConfig.parse(csd)?.let { return FlacNativeDecoder(it) }
+        return null
     }
 
     // 先喂满输入再取空输出，逐块交给响度计
@@ -144,25 +154,26 @@ internal object ReplayGainAnalyzer {
         }
     }
 
-    // 自研 ALAC 循环，采样率取 cookie
-    private suspend fun drainAlac(
+    // 进程内解码循环：每帧自带全部参数，逐帧解码无需跨帧状态
+    private suspend fun drainInProcess(
         extractor: MediaExtractor,
-        config: AlacSpecificConfig,
+        decoder: InProcessDecoder,
+        sampleRate: Int,
         sink: DecodingSink,
     ) {
-        AlacNativeDecoder(config).use { frameDecoder ->
-            val pcm = AlacFramePcm(config)
-            var frame = ByteArray(config.maxFrameBytes)
-            sink.onSampleRateChanged(config.sampleRate)
+        sink.onSampleRateChanged(sampleRate)
+        decoder.use {
+            val pcm = FramePcm()
+            var frame = ByteArray(INITIAL_FRAME_BYTES)
             while (true) {
                 coroutineContext.ensureActive()
                 val sampleSize = extractor.sampleSize.toInt()
                 if (sampleSize < 0) break
                 if (sampleSize > frame.size) frame = ByteArray(sampleSize)
                 if (extractor.readSampleData(ByteBuffer.wrap(frame), 0) < 0) break
-                frameDecoder.decode(frame, sampleSize)
-                val decoded = pcm.encode(frameDecoder)
-                sink.accept(decoded, 0, decoded.limit(), config.channelCount, PcmFormat.ENCODING_FLOAT)
+                it.decode(frame, sampleSize)
+                val decoded = pcm.encode(it)
+                sink.accept(decoded, 0, decoded.limit(), it.channelCount, PcmFormat.ENCODING_FLOAT)
                 extractor.advance()
             }
         }

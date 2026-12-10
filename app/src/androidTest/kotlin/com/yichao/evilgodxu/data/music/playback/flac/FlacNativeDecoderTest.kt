@@ -1,0 +1,238 @@
+package com.yichao.evilgodxu.data.music.playback.flac
+
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.ByteBuffer
+import java.security.MessageDigest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * FLAC 解码核的真机验收。
+ *
+ * 夹具由 tools/flac_fixture/generate.py 按位流规范手写生成，期望 PCM 与之一同写出；
+ * 四种单声道子帧各占一个文件，另有左/侧立体声一个，便于定位问题。
+ * 夹具是否合法，由平台的 FLAC 解码器反向验证：平台解出同样的样本，才说明这份夹具
+ * 不是"自己写给自己看"。
+ */
+@RunWith(AndroidJUnit4::class)
+class FlacNativeDecoderTest {
+
+    @Test
+    fun `逐个夹具与参考 PCM 一致`() {
+        val failures = FIXTURES.mapNotNull { name ->
+            val expected = readAsset(name.replace(".flac", ".pcm"))
+            val actual = runCatching { decodeWithNative(readAsset(name)) }.getOrElse {
+                return@mapNotNull "$name 解码抛异常：${it.message}"
+            }
+            if (expected.contentEquals(actual)) {
+                null
+            } else {
+                "$name 期望 ${expected.size} 字节，实际 ${actual.size} 字节，${firstDifference(expected, actual)}"
+            }
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    @Test
+    fun `夹具被平台解码器认可`() {
+        val failures = PLATFORM_FIXTURES.mapNotNull { name ->
+            val expected = readAsset(name.replace(".flac", ".pcm"))
+            val attempt = runCatching { decodeWithPlatform(name) }
+            val actual = attempt.getOrNull()
+            when {
+                actual == null -> "$name 平台解码失败：${attempt.exceptionOrNull()?.message}"
+                expected.contentEquals(actual) -> null
+                else -> "$name 平台输出 ${actual.size} 字节，期望 ${expected.size} 字节，${firstDifference(expected, actual)}"
+            }
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    /**
+     * 官方一致性测试集（ietf-wg-cellar/flac-test-files）自带解出 PCM 的 MD5，
+     * 16 位立体声，正好是我们输出 INT16 的口径，不需要外部解码器即可判定对错。
+     */
+    @Test
+    fun `官方一致性文件的 PCM 摘要与 STREAMINFO 一致`() {
+        val failures = CONFORMANCE.mapNotNull { name ->
+            val file = readAsset(name)
+            val actual = runCatching { decodeWithNative(file) }.getOrElse {
+                return@mapNotNull "$name 解码抛异常：${it.message}"
+            }
+            val expected = streamInfoDigest(file)
+            if (expected == digest(actual)) {
+                null
+            } else {
+                "$name 摘要不一致：期望 $expected，实际 ${digest(actual)}（${actual.size} 字节）"
+            }
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    @Test
+    fun `STREAMINFO 解析出编码参数`() {
+        val config = requireNotNull(FlacSpecificConfig.parse(readAsset("flac-fixed2-mono16.flac"))) {
+            "STREAMINFO 应能解析"
+        }
+
+        assertEquals(44100, config.sampleRate)
+        assertEquals(1, config.channelCount)
+        assertEquals(16, config.bitsPerSample)
+        assertEquals(2048, config.maxBlockSize)
+        assertEquals(8192L, config.totalSamples)
+    }
+
+    private fun decodeWithNative(file: ByteArray): ByteArray {
+        val config = requireNotNull(FlacSpecificConfig.parse(file)) { "STREAMINFO 应能解析" }
+        val pcm = ByteArrayOutputStream()
+        FlacNativeDecoder(config).use { decoder ->
+            val out = ByteBuffer.allocateDirect(
+                config.maxBlockSize * config.channelCount * Short.SIZE_BYTES,
+            )
+            var offset = audioOffset(file)
+            while (offset < file.size) {
+                try {
+                    decoder.decode(file, offset, file.size - offset)
+                } catch (e: RuntimeException) {
+                    throw IllegalStateException("帧偏移 $offset：${e.message}", e)
+                }
+                val written = decoder.writePcm(out, PcmEncoding.INT16)
+                val bytes = ByteArray(written)
+                val view = out.duplicate()
+                view.position(0)
+                view.get(bytes, 0, written)
+                pcm.write(bytes)
+                offset += decoder.consumedBytes
+            }
+        }
+        return pcm.toByteArray()
+    }
+
+    /** 用平台的 FLAC 解码器解同一份文件，只作夹具合法性的第三方裁判 */
+    private fun decodeWithPlatform(name: String): ByteArray {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File(context.cacheDir, name).also { it.writeBytes(readAsset(name)) }
+        val extractor = MediaExtractor()
+        extractor.setDataSource(file.path)
+        val trackIndex = (0 until extractor.trackCount).firstOrNull { index ->
+            extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME) ==
+                MediaFormat.MIMETYPE_AUDIO_FLAC
+        } ?: error("$name 没有 FLAC 轨道")
+        extractor.selectTrack(trackIndex)
+        val format = extractor.getTrackFormat(trackIndex)
+
+        val codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_FLAC)
+        codec.configure(format, null, null, 0)
+        codec.start()
+
+        val pcm = ByteArrayOutputStream()
+        val info = MediaCodec.BufferInfo()
+        var inputDone = false
+        var outputDone = false
+        while (!outputDone) {
+            if (!inputDone) {
+                val index = codec.dequeueInputBuffer(TIMEOUT_US)
+                if (index >= 0) {
+                    val buffer = requireNotNull(codec.getInputBuffer(index))
+                    val size = extractor.readSampleData(buffer, 0)
+                    if (size < 0) {
+                        codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        inputDone = true
+                    } else {
+                        codec.queueInputBuffer(index, 0, size, extractor.sampleTime, 0)
+                        extractor.advance()
+                    }
+                }
+            }
+            val index = codec.dequeueOutputBuffer(info, TIMEOUT_US)
+            if (index >= 0) {
+                if (info.size > 0) {
+                    val buffer = requireNotNull(codec.getOutputBuffer(index))
+                    buffer.position(info.offset)
+                    buffer.limit(info.offset + info.size)
+                    val bytes = ByteArray(info.size)
+                    buffer.get(bytes)
+                    pcm.write(bytes)
+                }
+                codec.releaseOutputBuffer(index, false)
+                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
+            }
+        }
+        codec.stop()
+        codec.release()
+        extractor.release()
+        file.delete()
+        return pcm.toByteArray()
+    }
+
+    /** 跳过 fLaC 标记与全部元数据块，返回首个音频帧的偏移 */
+    private fun audioOffset(file: ByteArray): Int {
+        require(file.size > 8 && file[0] == 'f'.code.toByte()) { "不是 FLAC 流" }
+        var offset = 4
+        while (true) {
+            val isLast = (file[offset].toInt() and 0x80) != 0
+            val length = ((file[offset + 1].toInt() and 0xFF) shl 16) or
+                ((file[offset + 2].toInt() and 0xFF) shl 8) or
+                (file[offset + 3].toInt() and 0xFF)
+            offset += 4 + length
+            if (isLast) return offset
+        }
+    }
+
+    private fun firstDifference(expected: ByteArray, actual: ByteArray): String {
+        val limit = minOf(expected.size, actual.size)
+        for (index in 0 until limit) {
+            if (expected[index] != actual[index]) {
+                return "下标 $index：期望 ${expected[index]}，实际 ${actual[index]}"
+            }
+        }
+        return if (expected.size == actual.size) "无差异" else "长度不同"
+    }
+
+    /** STREAMINFO 里记录的 PCM 摘要：fLaC(4) + 块头(4) + 字段(18) 起 16 字节 */
+    private fun streamInfoDigest(file: ByteArray): String =
+        file.copyOfRange(26, 42).joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+
+    private fun digest(bytes: ByteArray): String =
+        MessageDigest.getInstance("MD5").digest(bytes)
+            .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+
+    private fun readAsset(name: String): ByteArray =
+        InstrumentationRegistry.getInstrumentation().context.assets.open("audio/$name")
+            .use { it.readBytes() }
+
+    private companion object {
+        /** 常量夹具只有几十字节，平台的容器嗅探认不出轨道，只由本核验证 */
+        val PLATFORM_FIXTURES = listOf(
+            "flac-verbatim-mono16.flac",
+            "flac-fixed2-mono16.flac",
+            "flac-lpc1-mono16.flac",
+            "flac-stereo16-leftside.flac",
+        )
+
+        val CONFORMANCE = listOf(
+            "conformance-partitions.flac",
+            "conformance-lpc.flac",
+            "conformance-escaped.flac",
+            "conformance-wasted.flac",
+        )
+
+        val FIXTURES = listOf(
+            "flac-constant-mono16.flac",
+            "flac-verbatim-mono16.flac",
+            "flac-fixed2-mono16.flac",
+            "flac-lpc1-mono16.flac",
+            "flac-stereo16-leftside.flac",
+        )
+        const val TIMEOUT_US = 10_000L
+    }
+}

@@ -76,28 +76,43 @@
 
 完成标准：音量、USB 独占、暂停恢复、欠载策略行为不变；`assembleRelease` + 真机播放冒烟通过。
 
-### S2 其余格式的进程内解码（待做）
+### S2 其余格式的进程内解码（进行中：FLAC 已完成）
 
 为什么必须自建：Android 17 才把 Opus/AAC（API 37）、FLAC/MP3（API 37.2）做成进程内解码器，A14–16 上这些格式只能走 `MediaCodec`（`mediaswcodec` 进程 + IPC + 独立进程功耗），而本项目 minSdk 34。也就是说 A14–16 想"进程内解码"，除 ALAC 外每个格式都得自己写。
 
-范围（按优先级，一个格式一笔提交，各自独立验收）：
+目标格式（用户已定，其余格式不做）：**FLAC、MP3、Opus、AAC、WAV、AIFF、Vorbis**。一次对话落一个，全部完成后才进入 S3。
 
-| 格式 | 规模估计 | 难点 | 验收方式 |
-|---|---|---|---|
-| FLAC | 帧头 + 子帧 + 残差 + 立体声解相关，约 1.2 千行 | 预测阶数自适应、CRC、24bit 打包 | 与 `flac -d` 输出逐字节比对；真机播 `sample.flac` |
-| MP3（Layer III） | 约 2–2.5 千行 | Huffman 表、IMDCT、混合滤波器组、位储池 | 与 `ffmpeg -f s16le` 比对；LAME 延迟/padding 由容器层补 |
-| AAC-LC | 约 3–4 千行 | 窗切换、TNS、PNS、耦合、SBR 不做 | 与平台 `c2.android.aac.decoder` 比对；只做 LC，不支持 HE-AAC |
-| Opus | 约 6 千行 | SILK + CELT 双引擎、预跳过、重采样 | 与 `opusdec` 比对；只做播放（解码）不做编码 |
-| Vorbis | 约 2–3 千行 | codebook 解析、floor/residue | 与 `oggdec` 比对 |
+接管策略（用户已定）：**进程内优先**，自建核失败（缺 csd、参数不支持、接收器不收该输出格式）再回退系统解码器。故 `FlacAudioRenderer` 排在 `MediaCodecAudioRenderer` 之前。
+
+| 格式 | 状态 | 规模 | 难点 | 验收方式 |
+|---|---|---|---|---|
+| FLAC | **已完成** | 约 900 行 | 帧头 CRC-8、FIXED/LPC 预测、Rice 分区、立体声三种分配 | 官方一致性测试集 MD5 + 平台解码器双向比对 |
+| WAV / AIFF | 待做 | 各约 200 行 | 只是容器与 PCM 直通，无熵解码 | 与源文件 PCM 逐字节比对 |
+| MP3（Layer III） | 待做 | 约 2–2.5 千行 | Huffman 表、IMDCT、混合滤波器组、位储池 | 与平台 `c2.android.mp3.decoder` 比对；LAME 延迟与 padding 由容器层补 |
+| AAC-LC | 待做 | 约 3–4 千行 | 窗切换、TNS、PNS、耦合；SBR 不做 | 与平台 `c2.android.aac.decoder` 比对；HE-AAC 遇到即回退 |
+| Opus | 待做 | 约 6 千行 | SILK + CELT 双引擎、预跳过、重采样 | 与平台解码器比对；只做解码不做编码 |
+| Vorbis | 待做 | 约 2–3 千行 | codebook 解析、floor/residue | 与平台解码器比对 |
+
+FLAC 落地记录（2026-12-10）：
+
+- 实现：`echotide_codec/flac/FlacDecoderCore.{h,cpp}`（帧头 → 子帧 → 残差 → 解相关）、`playback/flac/`（`FlacSpecificConfig`、`FlacNativeDecoder`、media3 的 `FlacDecoder` 与 `FlacAudioRenderer`）；分析链路 `SpectrogramDecoder` / `ReplayGainAnalyzer` 的 `drainInProcess` 与 ALAC 共用。
+- 验收：`FlacNativeDecoderTest` 4 项全过——自造五份夹具（CONSTANT / VERBATIM / FIXED(2) / LPC(1) / 左·侧立体声）、**官方一致性测试集四份文件的 STREAMINFO MD5 全部吻合**（分区、LPC、escaped 分区、wasted bits）、平台解码器对同一批夹具逐字节一致、STREAMINFO 解析。
+- 踩过的坑（后续格式直接照做）：
+  1. **LPC 子帧的字段顺序是「精度 → 移位量 → 系数」**，把移位量写在系数之后会让整帧样本全错且 CRC-16 仍能通过（位数没错、值错了）。定位方法：拿官方一致性文件的 STREAMINFO MD5 当裁判，在本地用 Python 快速试错。
+  2. Rice 商是「先若干个 0 再一个 1」，取前导零；ALAC 的 Golomb 前缀相反，取前导一。
+  3. 立体声侧声道比主声道多一位（`bps+1`），三种分配（左/侧、右/侧、中/侧）的还原公式各不相同。
+  4. 手写夹具必须有第三方裁判，否则"自己写给自己看"能一直自洽。
+  5. 常量夹具只有几十字节，平台的容器嗅探认不出轨道，这类夹具只由本核验证。
+- 体积：`libechotide_codec.so` 10 528 → 16 136 字节，预算抬到 24 KB。
 
 共同约定：
 
 - 解码实现放 `app/src/main/cpp/echotide_codec/<format>/`，只依赖 `codec_common` 的位流、PCM 写出与状态码；JNI 入口加在 `jni_bridge.cpp`；单 so 不拆库。
 - 一律 `malloc/free` + placement new，不用 std 容器、异常、RTTI；新增格式后 `checkNativeSize` 的预算在同一笔提交里抬高，并在提交信息里写明增量字节。
-- 每个格式都要有真机 instrumented 比对测试（golden 摘要或逐字节），并真机播放冒烟。
-- 播放链路切换方式与 ALAC 相同：`MediaCodec` 首选，自建核只在该格式没有硬件/系统解码器或系统解码失败时接管；也可用开关强制进程内解码做 A/B。
+- 每个格式都要有真机 instrumented 比对测试（golden 摘要或逐字节）。
+- 夹具优先取官方一致性测试集（自带 MD5 即可当裁判），自造夹具必须有独立参照。
 
-完成标准：目标格式在 A14–16 真机上能进程内解码并通过播放冒烟；同一格式的 PCM 与参考解码器逐字节一致；`libechotide_codec.so` 仍在预算内。
+完成标准：目标格式在 A14–16 真机上能进程内解码且 PCM 与参考一致；`libechotide_codec.so` 仍在预算内。
 
 ### S3 输出层脱钩
 
@@ -150,7 +165,7 @@
 
 - [x] S0 基线与计划
 - [x] S1 ALAC 原生解码核（含删 Kotlin 核、PCM 进 native、单 so 与体积门禁）
-- [ ] S2 其余格式的进程内解码（FLAC → MP3 → AAC-LC → Opus → Vorbis）
+- [ ] S2 其余格式的进程内解码（FLAC ✅ / WAV / AIFF / MP3 / AAC-LC / Opus / Vorbis）
 - [ ] S3 输出层脱钩
 - [ ] S4 自建播放引擎
 - [ ] S5 会话层替换

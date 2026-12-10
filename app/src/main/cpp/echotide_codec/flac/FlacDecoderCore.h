@@ -1,0 +1,82 @@
+// FLAC 帧解码：帧头 → 子帧（CONSTANT/VERBATIM/FIXED/LPC）→ 残差 → 立体声解相关。
+//
+// 与 ALAC 核的分工相同：只出整数样本，PCM 落盘交给 codec_common/PcmWriter。
+// 帧间无状态（STREAMINFO 由调用方传入），实例由单个解码线程独占。
+#ifndef ECHOTIDE_CODEC_FLAC_DECODER_CORE_H_
+#define ECHOTIDE_CODEC_FLAC_DECODER_CORE_H_
+
+#include <cstdint>
+
+#include "../codec_common/CodecStatus.h"
+#include "../codec_common/MsbBitReader.h"
+
+namespace echotide {
+
+/** STREAMINFO 里与解码有关的字段 */
+struct FlacConfig {
+    int32_t sampleRate;
+    int32_t channelCount;
+    int32_t bitsPerSample;
+    /** 单帧最大样本数，用于预置缓冲 */
+    int32_t maxBlockSize;
+};
+
+class FlacDecoderCore {
+public:
+    explicit FlacDecoderCore(const FlacConfig& config);
+    ~FlacDecoderCore();
+
+    FlacDecoderCore(const FlacDecoderCore&) = delete;
+    FlacDecoderCore& operator=(const FlacDecoderCore&) = delete;
+
+    /**
+     * 解一帧；成功返回本帧每声道样本数，失败返回 Status 负值。
+     * data 只需含本帧，长度可以多给（末尾属于后续帧也无妨）。
+     */
+    int32_t decode(const uint8_t* data, int32_t length);
+
+    /** 上一帧实际消耗的字节数，用于在流里逐帧前进 */
+    int32_t consumedBytes() const { return consumed_; }
+
+    int32_t channelCount() const { return channelCount_; }
+    int32_t sampleRate() const { return sampleRate_; }
+    int32_t bitDepth() const { return frameBits_; }
+    int32_t sampleCount() const { return blockSize_; }
+
+    const int32_t* const* channels() const { return channels_; }
+
+private:
+    int32_t readFrameHeader(const uint8_t* data);
+    int32_t readCodedNumber();
+    int32_t resolveBlockSize(int32_t code);
+    int32_t resolveSampleRate(int32_t code);
+
+    int32_t readSubframes(int32_t assignment);
+    int32_t readSubframe(int32_t channel, int32_t channelBits);
+    int32_t readResidual(int32_t* out, int32_t count, int32_t order);
+    void restoreFixed(int32_t* samples, int32_t count, int32_t order);
+    void restoreLpc(int32_t* samples, int32_t count, const int32_t* coefficients,
+                    int32_t order, int32_t shift);
+
+    void ensureCapacity(int32_t blockSize);
+
+    const int32_t sampleRate_;
+    const int32_t channelCount_;
+    const int32_t bitsPerSample_;
+    int32_t maxBlockSize_;
+
+    int32_t** channels_;
+    int32_t* channelSamples_;
+    int32_t* residual_;
+    int32_t* coefficients_;
+
+    MsbBitReader reader_;
+    int32_t blockSize_;
+    int32_t frameBits_;
+    int32_t assignment_;
+    int32_t consumed_;
+};
+
+}  // namespace echotide
+
+#endif  // ECHOTIDE_CODEC_FLAC_DECODER_CORE_H_

@@ -1,0 +1,29 @@
+package com.yichao.evilgodxu.data.music.playback.codec
+
+import java.io.Closeable
+import java.nio.ByteBuffer
+
+/**
+ * 进程内解码器的统一形状。
+ * 播放与分析两路按此取 PCM，具体格式（ALAC/FLAC/…）由构造处决定，调用侧不问来源。
+ */
+internal interface InProcessDecoder : Closeable {
+
+    val channelCount: Int
+
+    val sampleRate: Int
+
+    /** 本次解出的每声道样本数 */
+    val sampleCount: Int
+
+    /** 解一帧；length 为本帧字节数，失败抛 [IllegalArgumentException] */
+    fun decode(data: ByteArray, length: Int)
+
+    /** 一帧写成 [encoding] 后的字节数 */
+    fun frameByteCount(encoding: PcmEncoding): Int
+
+    /** 把刚解出的这一帧写成 PCM；out 须为直接缓冲，返回写入字节数 */
+    fun writePcm(out: ByteBuffer, encoding: PcmEncoding): Int
+
+    override fun close() = Unit
+}

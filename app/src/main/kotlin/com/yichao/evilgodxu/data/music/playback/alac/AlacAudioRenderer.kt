@@ -12,6 +12,7 @@ import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DecoderAudioRenderer
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
+import com.yichao.evilgodxu.data.music.playback.codec.pcmEncoding
 
 // 编解码缓冲各 8 帧，解码与输出互不等待
 private const val NUM_INPUT_BUFFERS = 8
@@ -93,11 +94,4 @@ internal class AlacAudioRenderer(
     private companion object {
         const val NAME = "AlacAudioRenderer"
     }
-}
-
-private fun PcmEncoding.pcmEncoding(): Int = when (this) {
-    PcmEncoding.FLOAT -> C.ENCODING_PCM_FLOAT
-    PcmEncoding.INT16 -> C.ENCODING_PCM_16BIT
-    PcmEncoding.INT24 -> C.ENCODING_PCM_24BIT
-    PcmEncoding.INT32 -> C.ENCODING_PCM_32BIT
 }
