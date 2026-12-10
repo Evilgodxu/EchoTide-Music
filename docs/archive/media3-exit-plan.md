@@ -173,7 +173,9 @@ FLAC 落地记录（2026-12-10）：
 
 ## 八、下一轮任务：接通 FLAC 的进程内播放（S2 收尾）
 
-冷启动也能直接开工，不需要读历史对话。
+**一句话任务：修通 `FlacDecoder` 的 media3 适配层冒烟测试（`dequeueOutputBuffer()` 现在返回 null），把 `FlacAudioRenderer` 移到 `MediaCodecAudioRenderer` 之前，再真机播一首 FLAC 验证。**
+
+以下是同一件事的细节，冷启动也能直接开工，不需要读历史对话。
 
 ### 现状
 
