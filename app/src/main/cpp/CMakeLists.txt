@@ -59,8 +59,6 @@ add_library(echotide_codec SHARED
         echotide_codec/flac/FlacDecoderCore.cpp
         echotide_codec/mp3/Mp3DecoderCore.cpp
         echotide_codec/mp3/Mp3Tables.cpp
-        echotide_codec/aac/AacDecoderCore.cpp
-        echotide_codec/aac/AacTables.cpp
         echotide_codec/opus/OpusCelt.cpp
         echotide_codec/opus/OpusDecoderCore.cpp
         echotide_codec/opus/OpusMdct.cpp

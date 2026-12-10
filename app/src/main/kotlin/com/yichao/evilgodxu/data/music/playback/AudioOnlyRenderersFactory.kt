@@ -14,7 +14,6 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.metadata.MetadataOutput
 import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.video.VideoRendererEventListener
-import com.yichao.evilgodxu.data.music.playback.aac.AacAudioRenderer
 import com.yichao.evilgodxu.data.music.playback.alac.AlacAudioRenderer
 import com.yichao.evilgodxu.data.music.playback.flac.FlacAudioRenderer
 import com.yichao.evilgodxu.data.music.playback.mp3.Mp3AudioRenderer
@@ -39,7 +38,6 @@ internal class AudioOnlyRenderersFactory(
         FlacAudioRenderer(eventHandler, audioRendererEventListener, audioSink),
         AlacAudioRenderer(eventHandler, audioRendererEventListener, audioSink),
         Mp3AudioRenderer(eventHandler, audioRendererEventListener, audioSink),
-        AacAudioRenderer(eventHandler, audioRendererEventListener, audioSink),
         OpusAudioRenderer(eventHandler, audioRendererEventListener, audioSink),
         MediaCodecAudioRenderer(
             context,

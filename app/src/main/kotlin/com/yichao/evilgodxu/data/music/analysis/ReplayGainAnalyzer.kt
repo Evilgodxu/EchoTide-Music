@@ -5,8 +5,6 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import android.annotation.SuppressLint
-import com.yichao.evilgodxu.data.music.playback.aac.AacNativeDecoder
-import com.yichao.evilgodxu.data.music.playback.aac.AacSpecificConfig
 import com.yichao.evilgodxu.data.music.playback.alac.AlacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.alac.AlacSpecificConfig
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
@@ -111,9 +109,6 @@ internal object ReplayGainAnalyzer {
         }
         val buffer = format.getByteBuffer("csd-0") ?: return null
         val csd = ByteArray(buffer.remaining()).also { buffer.duplicate().get(it) }
-        if (MediaFormat.MIMETYPE_AUDIO_AAC.equals(mime, ignoreCase = true)) {
-            return AacSpecificConfig.parse(csd)?.let { AacNativeDecoder(it) }
-        }
         if (MediaFormat.MIMETYPE_AUDIO_OPUS.equals(mime, ignoreCase = true)) {
             return OpusSpecificConfig.parse(csd)?.let {
                 OpusNativeDecoder(it.channelCount, csd = csd)

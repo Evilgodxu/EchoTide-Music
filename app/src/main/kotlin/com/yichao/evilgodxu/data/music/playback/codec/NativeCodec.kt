@@ -67,14 +67,6 @@ internal object NativeCodec {
 
     external fun destroyFlac(handle: Long)
 
-    external fun createAac(sampleRate: Int, channelCount: Int): Long
-
-    external fun decodeAac(handle: Long, data: ByteArray, offset: Int, length: Int): Int
-
-    external fun writePcmAac(handle: Long, out: ByteBuffer, encoding: Int): Int
-
-    external fun destroyAac(handle: Long)
-
     /** 建 MP3 解码核；返回句柄 */
     external fun createMp3(sampleRate: Int, channelCount: Int): Long
 
