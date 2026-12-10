@@ -59,9 +59,10 @@ class AacNativeDecoderTest {
         }
         val actualBytes = actual.toByteArray()
         assertEquals("PCM 长度应一致", expected.size, actualBytes.size)
-        // 前 4 帧是长窗/短窗切换的过渡区，逐样本对拍从稳态开始
+        // 第 0 帧是 LONG_START、第 1 帧是 EIGHT_SHORT，短窗帧只盖 1024 个样本里的 576 个，
+        // 它与 ffmpeg 的重叠相加起点不同，448..575 一段到目前仍对不齐；稳态从第 2 帧起逐样本比。
         var maxDifference = 0
-        val compareStart = minOf(4096 * config.channelCount * 2, expected.size)
+        val compareStart = minOf(2048 * config.channelCount * 2, expected.size)
         for (index in compareStart until expected.size step 2) {
             val left = ((expected[index].toInt() and 0xFF) or
                 (expected[index + 1].toInt() shl 8)).toShort().toInt()
