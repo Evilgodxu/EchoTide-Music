@@ -382,7 +382,7 @@ class MusicPlaybackState(
     }
 
     // 插队队列由 PlayNextQueue 持有
-    internal val playNext = PlayNextQueue(currentTrackId = { currentTrack?.id })
+    internal val playNext = PlayNextQueue()
 
     // 曲末暂停开关的下发口，队列非空即停在曲末等接管
     internal var playNextHoldChanged: ((Boolean) -> Unit)? = null

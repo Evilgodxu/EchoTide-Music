@@ -5,41 +5,29 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 
-/** 下一首播放插队队列：播完接续原位置 */
-internal class PlayNextQueue(
-    private val currentTrackId: () -> Long?,
-) {
+/** 下一首播放插队队列：插到位后按列表顺延，不再回插队前位置 */
+internal class PlayNextQueue {
 
     var tracks by mutableStateOf<List<MusicTrack>>(emptyList())
-
-    // 建立队列时的当前曲目，播完据此接续
-    private var resumeTrackId: Long? = null
 
     fun isIn(trackId: Long): Boolean = tracks.any { it.id == trackId }
 
     // 切换下一首播放：已在队列则取消插队，否则加入
     fun toggle(track: MusicTrack) {
-        if (isIn(track.id)) {
-            tracks = tracks.filterNot { it.id == track.id }
-            // 队列清空后无需再接续
-            if (tracks.isEmpty()) resumeTrackId = null
+        tracks = if (isIn(track.id)) {
+            tracks.filterNot { it.id == track.id }
         } else {
-            if (tracks.isEmpty() && resumeTrackId == null) {
-                resumeTrackId = currentTrackId()
-            }
-            tracks = tracks + track
+            tracks + track
         }
     }
 
     // 手动切歌时清空插队队列
     fun clear() {
         tracks = emptyList()
-        resumeTrackId = null
     }
 
     fun remove(trackId: Long) {
         tracks = tracks.filterNot { it.id == trackId }
-        if (resumeTrackId == trackId) resumeTrackId = null
     }
 
     /** 取出队首并移除 */
@@ -47,12 +35,5 @@ internal class PlayNextQueue(
         val first = tracks.firstOrNull() ?: return null
         tracks = tracks.drop(1)
         return first
-    }
-
-    /** 队列已空时取出并消费待接续 ID */
-    fun takeResumeTrackId(): Long? {
-        val id = resumeTrackId
-        resumeTrackId = null
-        return id
     }
 }

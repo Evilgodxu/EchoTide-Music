@@ -32,42 +32,22 @@ internal fun handleMediaItemTransition(
         state.sleepTimer.complete(songFinished = true)
         return
     }
-    // 自然切换时消费插队队列，播完接回原位
-    if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
-        if (state.playNext.tracks.isNotEmpty()) {
-            val queued = state.playNext.consumeFirst() ?: return
-            state.syncPlayNextHold()
-            val queuedIndex = state.playlist.indexOfFirst { it.id == queued.id }
-            if (queuedIndex >= 0) {
-                state.playbackScope.launch {
-                    playTrackAt(
-                        state.appContext,
-                        state,
-                        queuedIndex,
-                        clearQueue = false,
-                        switchKind = TrackSwitchKind.Next,
-                    )
-                }
-                return
+    // 自然切换时消费插队队首，其后按列表顺延
+    if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && state.playNext.tracks.isNotEmpty()) {
+        val queued = state.playNext.consumeFirst() ?: return
+        state.syncPlayNextHold()
+        val queuedIndex = state.playlist.indexOfFirst { it.id == queued.id }
+        if (queuedIndex >= 0) {
+            state.playbackScope.launch {
+                playTrackAt(
+                    state.appContext,
+                    state,
+                    queuedIndex,
+                    clearQueue = false,
+                    switchKind = TrackSwitchKind.Next,
+                )
             }
-        } else {
-            val resumeTrackId = state.playNext.takeResumeTrackId()
-            if (resumeTrackId != null) {
-                val resumeIndex = state.playlist.indexOfFirst { it.id == resumeTrackId }
-                val next = state.calculateIndex(direction = 1, repeatOne = true, from = resumeIndex)
-                if (next in state.playlist.indices && next != state.currentIndex) {
-                    state.playbackScope.launch {
-                        playTrackAt(
-                            state.appContext,
-                            state,
-                            next,
-                            clearQueue = false,
-                            switchKind = TrackSwitchKind.Next,
-                        )
-                    }
-                    return
-                }
-            }
+            return
         }
     }
     // 待接入队列接管自然接续，避免续播旧来源
