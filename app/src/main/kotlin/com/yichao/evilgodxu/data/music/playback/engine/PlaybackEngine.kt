@@ -75,6 +75,9 @@ internal interface EngineListener {
 
     fun onError(errorCodeName: String, message: String?, cause: Throwable?) {}
 
+    /** 音频解码器建立：系统解码器为平台名，进程内为自建名 */
+    fun onAudioDecoderInitialized(decoderName: String) {}
+
     /** 音频轨组变化；null 表示已无音频组 */
     fun onTracksChanged(info: EngineAudioTrackInfo?) {}
 }

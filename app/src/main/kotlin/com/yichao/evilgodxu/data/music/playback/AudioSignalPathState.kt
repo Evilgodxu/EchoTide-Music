@@ -17,8 +17,8 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 播放链路状态：源格式与独占成色。
- * 只服务格式展示与路由判定。
+ * 播放链路状态：源格式、现役解码器与写出规格、独占成色与异常归属。
+ * 只服务格式展示、面板读数与路由判定。
  */
 internal class AudioSignalPathState(
     private val scope: () -> CoroutineScope,
@@ -31,6 +31,23 @@ internal class AudioSignalPathState(
     var audioSignalPathTrackId by mutableStateOf<Long?>(null)
     // 格式所属音源 URI；换源时 ID 不变，须一并判定
     var audioSignalPathSourceUri by mutableStateOf<String?>(null)
+
+    /** 现役解码器名；换曲复用同一解码器时不重复回调，只在拆流时清空 */
+    var audioDecoderName by mutableStateOf<String?>(null)
+
+    /** 解码输出与写出规格，输出尚未建立时为空 */
+    var audioDecodedSpec by mutableStateOf<AudioStreamSpec?>(null)
+    var audioOutputSpec by mutableStateOf<AudioStreamSpec?>(null)
+
+    /** 链路异常归属；换曲即复位 */
+    var audioFault by mutableStateOf(AudioFault.NONE)
+
+    /** 拆流后清空链路读数，避免面板展示上一段流的解码器与规格 */
+    fun clearChainReadings() {
+        audioDecoderName = null
+        audioDecodedSpec = null
+        audioOutputSpec = null
+    }
 
     /** 独占路径是否在承接写出 */
     var usbExclusiveRoute by mutableStateOf(false)

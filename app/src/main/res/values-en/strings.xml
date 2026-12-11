@@ -149,6 +149,31 @@
     <string name="audio_info_value_bit" tools:ignore="PluralsCandidate">%d bit</string>
     <string name="audio_info_value_kbps">%d kbps</string>
 
+    <!-- Audio info panel: swipe up on the play button to open -->
+    <string name="audio_info_title">Audio info</string>
+    <string name="audio_info_close">Close audio info</string>
+    <string name="audio_info_decoder">Decoder</string>
+    <string name="audio_info_source">Source</string>
+    <string name="audio_info_decoded">Decoded</string>
+    <string name="audio_info_output">Output</string>
+    <string name="audio_info_output_mode">Output mode</string>
+    <string name="audio_info_play_state">Playback state</string>
+    <string name="audio_info_ready_state">Ready state</string>
+    <string name="audio_info_fault_state">Fault</string>
+    <string name="audio_info_mode_shared">Shared</string>
+    <string name="audio_info_mode_exclusive">Exclusive</string>
+    <string name="audio_info_play_idle">Idle</string>
+    <string name="audio_info_play_paused">Paused</string>
+    <string name="audio_info_play_playing">Playing</string>
+    <string name="audio_info_ready_pending">Not ready</string>
+    <string name="audio_info_ready_ready">Ready</string>
+    <string name="audio_info_fault_none">None</string>
+    <string name="audio_info_fault_file">File fault</string>
+    <string name="audio_info_fault_decode">Decode fault</string>
+    <string name="audio_info_fault_output">Output fault</string>
+    <string name="audio_info_fault_device">Device fault</string>
+    <string name="audio_info_value_missing">—</string>
+
     <!-- Mini player -->
     <string name="mini_player_previous">Previous</string>
     <string name="mini_player_next">Next</string>

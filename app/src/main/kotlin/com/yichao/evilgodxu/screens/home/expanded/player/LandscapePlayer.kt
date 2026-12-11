@@ -74,6 +74,8 @@ fun LandscapePlayer(
     coverCarouselVisible: Boolean,
     onCoverCarouselVisibilityChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    // 上滑播放键唤出音频信息
+    onAudioInfoOpen: () -> Unit = {},
     // 音量调节中，供首页层暂停自动收起
     onVolumeAdjustingChange: (Boolean) -> Unit = {},
     // 高级菜单「查看频谱」：跳转频谱页
@@ -184,6 +186,8 @@ fun LandscapePlayer(
                     modeSelectorExpanded = modeSelectorExpanded,
                     onModeSelectorExpandedChange = onModeSelectorExpandedChange,
                     onPlaylistClick = { onPlaylistVisibilityChange(true) },
+                    // 上滑播放键唤出音频信息
+                    onPlayPauseSwipeUp = onAudioInfoOpen,
                     // 上滑播放列表按钮同样打开面板
                     onPlaylistSwipeUp = { onPlaylistVisibilityChange(true) },
                     onVolumeAdjustingChange = onVolumeAdjustingChange,

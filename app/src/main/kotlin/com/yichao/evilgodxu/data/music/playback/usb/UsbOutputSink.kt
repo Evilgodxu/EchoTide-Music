@@ -14,6 +14,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioCapabilities
 import androidx.media3.exoplayer.audio.AudioOffloadSupport
 import androidx.media3.exoplayer.audio.AudioSink
+import com.yichao.evilgodxu.data.music.playback.AudioStreamSpec
+import com.yichao.evilgodxu.data.music.playback.decodedStreamSpecOf
 import com.yichao.evilgodxu.log.CrashLogManager
 import java.nio.ByteBuffer
 
@@ -37,6 +39,8 @@ internal class UsbOutputSink(
     private val onExclusiveFailed: () -> Unit = {},
     /** 报告本次配置后是否由独占路径承接 */
     private val onRouteChanged: (Boolean) -> Unit = {},
+    /** 解码输出规格：两条路共用同一份解码格式，故在此单点上报 */
+    private val onDecodedStreamChanged: (AudioStreamSpec) -> Unit = {},
 ) : AudioSink {
 
     private enum class Route { PLATFORM, EXCLUSIVE }
@@ -95,6 +99,8 @@ internal class UsbOutputSink(
         released = false
         if (playbackHandler == null) playbackHandler = Looper.myLooper()?.let(::Handler)
         val trackId = trackIdOf(audioSinkConfig)
+        // 解码输出与选路无关，配置期即定档
+        decodedStreamSpecOf(audioSinkConfig.format)?.let(onDecodedStreamChanged)
         switchTo(routeFor(audioSinkConfig.format, trackId), audioSinkConfig, trackId)
     }
 

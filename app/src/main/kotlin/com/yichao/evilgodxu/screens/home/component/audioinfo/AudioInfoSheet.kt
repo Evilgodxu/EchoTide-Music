@@ -1,0 +1,209 @@
+package com.yichao.evilgodxu.screens.home.component.audioinfo
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.data.music.playback.AudioFault
+import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
+import com.yichao.evilgodxu.navigation.LocalIsTopLayer
+import com.yichao.evilgodxu.theme.AppAlpha
+import com.yichao.evilgodxu.theme.AppShape
+import com.yichao.evilgodxu.theme.AppSpacing
+import com.yichao.evilgodxu.ui.component.player.audioStreamLabel
+import com.yichao.evilgodxu.ui.component.player.toStreamSpec
+import com.yichao.evilgodxu.ui.icons.AppIcons
+
+// 取值最多 2 行，超出省略
+private const val VALUE_MAX_LINES = 2
+
+// 与播放列表弹层同时长
+private const val SLIDE_DURATION_MS = 300
+
+/** 音频信息面板：上滑播放键唤出，点击遮罩或关闭按钮收起 */
+@Composable
+internal fun AudioInfoSheet(
+    visible: Boolean,
+    playbackState: MusicPlaybackState,
+    onDismiss: () -> Unit,
+) {
+    // 面板压住首页时接管返回键
+    BackHandler(enabled = visible && LocalIsTopLayer.current, onBack = onDismiss)
+    Box(Modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.4f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss,
+                    ),
+            )
+        }
+        AnimatedVisibility(
+            visible = visible,
+            enter = slideInVertically(animationSpec = tween(SLIDE_DURATION_MS)) { it } + fadeIn(),
+            exit = slideOutVertically(animationSpec = tween(SLIDE_DURATION_MS)) { it } + fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                    )
+                    // 内边距只给左右与顶部，底部由导航栏避让接管
+                    .padding(start = 12.dp, end = 12.dp, top = 10.dp)
+                    .navigationBarsPadding(),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.audio_info_title),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            imageVector = AppIcons.Close,
+                            contentDescription = stringResource(R.string.audio_info_close),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(AppSpacing.Gap))
+                AudioInfoRows(playbackState)
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun AudioInfoRows(playbackState: MusicPlaybackState) {
+    val missing = stringResource(R.string.audio_info_value_missing)
+    // 只认归属当前曲目与音源的源格式
+    val sourceSpec = playbackState.audioSignalPathFormat
+        ?.takeIf { playbackState.isAudioSignalPathCurrent }
+        ?.toStreamSpec()
+    val rows = listOf(
+        stringResource(R.string.audio_info_decoder) to
+            (playbackState.audioDecoderName ?: missing),
+        stringResource(R.string.audio_info_source) to
+            (sourceSpec?.let(::audioStreamLabel) ?: missing),
+        stringResource(R.string.audio_info_decoded) to
+            (playbackState.audioDecodedSpec?.let(::audioStreamLabel) ?: missing),
+        stringResource(R.string.audio_info_output) to
+            (playbackState.audioOutputSpec?.let(::audioStreamLabel) ?: missing),
+        stringResource(R.string.audio_info_output_mode) to stringResource(
+            if (playbackState.usbExclusiveRoute) R.string.audio_info_mode_exclusive
+            else R.string.audio_info_mode_shared
+        ),
+        stringResource(R.string.audio_info_play_state) to stringResource(playStateRes(playbackState)),
+        stringResource(R.string.audio_info_ready_state) to stringResource(
+            if (playbackState.isPrepared) R.string.audio_info_ready_ready
+            else R.string.audio_info_ready_pending
+        ),
+        stringResource(R.string.audio_info_fault_state) to stringResource(
+            faultRes(playbackState.audioFault)
+        ),
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.Gap)) {
+        rows.forEach { (label, value) -> AudioInfoRow(label, value) }
+    }
+}
+
+// 字段行：左标签弱化，右取值
+@Composable
+private fun AudioInfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                color = MaterialTheme.colorScheme.primary.copy(alpha = AppAlpha.Selected),
+                shape = AppShape.Control,
+            )
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            text = label,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 12.sp,
+            maxLines = VALUE_MAX_LINES,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(0.9f),
+        )
+        Text(
+            text = value,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 12.sp,
+            textAlign = TextAlign.End,
+            maxLines = VALUE_MAX_LINES,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1.3f)
+                .padding(start = 8.dp),
+        )
+    }
+}
+
+// 播放中优先于就绪：缓冲期未出声但已就绪，按暂停呈现与播放器一致
+private fun playStateRes(playbackState: MusicPlaybackState): Int = when {
+    playbackState.isPlaying -> R.string.audio_info_play_playing
+    playbackState.isPrepared -> R.string.audio_info_play_paused
+    else -> R.string.audio_info_play_idle
+}
+
+private fun faultRes(fault: AudioFault): Int = when (fault) {
+    AudioFault.NONE -> R.string.audio_info_fault_none
+    AudioFault.FILE -> R.string.audio_info_fault_file
+    AudioFault.DECODE -> R.string.audio_info_fault_decode
+    AudioFault.OUTPUT -> R.string.audio_info_fault_output
+    AudioFault.DEVICE -> R.string.audio_info_fault_device
+}

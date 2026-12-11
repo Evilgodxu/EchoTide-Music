@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.data.music.playback.parseTrackArtists
+import com.yichao.evilgodxu.screens.home.component.audioinfo.AudioInfoSheet
 import com.yichao.evilgodxu.screens.home.component.bar.HomeTopBar
 import com.yichao.evilgodxu.screens.home.component.dialog.ArtistPickerDialog
 import com.yichao.evilgodxu.screens.home.component.dialog.HomeDialogs
@@ -57,7 +58,7 @@ internal fun ExpandedAssembly(
     // 纵切歌手势挂播放页，横向交给 Pager
     val trackSwipe = rememberHomeTrackSwipeGesture(
         playbackState = playbackState,
-        sheetVisible = panelState.playlistVisible,
+        sheetVisible = panelState.playlistVisible || panelState.audioInfoVisible,
     )
     // 横屏下标题栏与控制栏的统一显隐状态
     var chromeVisible by remember { mutableStateOf(false) }
@@ -81,9 +82,9 @@ internal fun ExpandedAssembly(
     LaunchedEffect(chromeVisible) {
         if (!chromeVisible) modeSelectorExpanded = false
     }
-    // 播放列表面板展开时隐藏 chrome
-    LaunchedEffect(panelState.playlistVisible) {
-        if (panelState.playlistVisible) chromeVisible = false
+    // 播放列表或音频信息面板展开时隐藏 chrome
+    LaunchedEffect(panelState.playlistVisible, panelState.audioInfoVisible) {
+        if (panelState.playlistVisible || panelState.audioInfoVisible) chromeVisible = false
     }
     // 离开播放页即收起，避免回页残留唤出
     LaunchedEffect(panelState.currentPage) {
@@ -120,6 +121,11 @@ internal fun ExpandedAssembly(
                     onModeSelectorExpandedChange = { modeSelectorExpanded = it },
                     playlistVisible = panelState.playlistVisible,
                     onPlaylistVisibilityChange = { panelState.playlistVisible = it },
+                    // 音频信息与播放列表同为底部弹层，打开前收起列表
+                    onAudioInfoOpen = {
+                        panelState.playlistVisible = false
+                        panelState.audioInfoVisible = true
+                    },
                     onVolumeAdjustingChange = { volumeAdjusting = it },
                     coverCarouselVisible = coverCarouselVisible,
                     onCoverCarouselVisibilityChange = { coverCarouselVisible = it },
@@ -192,5 +198,10 @@ internal fun ExpandedAssembly(
             onDismiss = { artistPicker = emptyList() },
         )
         HomeDialogs(panelState = panelState)
+        AudioInfoSheet(
+            visible = panelState.audioInfoVisible,
+            playbackState = playbackState,
+            onDismiss = { panelState.audioInfoVisible = false },
+        )
     }
 }

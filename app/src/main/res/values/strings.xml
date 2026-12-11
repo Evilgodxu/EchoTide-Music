@@ -150,6 +150,31 @@
     <string name="audio_info_value_bit" tools:ignore="PluralsCandidate">%d 位</string>
     <string name="audio_info_value_kbps">%d kbps</string>
 
+    <!-- 音频信息面板：上滑播放键唤出 -->
+    <string name="audio_info_title">音频信息</string>
+    <string name="audio_info_close">关闭音频信息</string>
+    <string name="audio_info_decoder">解码器</string>
+    <string name="audio_info_source">原始</string>
+    <string name="audio_info_decoded">解码</string>
+    <string name="audio_info_output">输出</string>
+    <string name="audio_info_output_mode">输出模式</string>
+    <string name="audio_info_play_state">播放状态</string>
+    <string name="audio_info_ready_state">就绪状态</string>
+    <string name="audio_info_fault_state">异常状态</string>
+    <string name="audio_info_mode_shared">共享模式</string>
+    <string name="audio_info_mode_exclusive">独占模式</string>
+    <string name="audio_info_play_idle">空闲</string>
+    <string name="audio_info_play_paused">已暂停</string>
+    <string name="audio_info_play_playing">播放中</string>
+    <string name="audio_info_ready_pending">未就绪</string>
+    <string name="audio_info_ready_ready">已就绪</string>
+    <string name="audio_info_fault_none">无</string>
+    <string name="audio_info_fault_file">文件异常</string>
+    <string name="audio_info_fault_decode">解码异常</string>
+    <string name="audio_info_fault_output">输出异常</string>
+    <string name="audio_info_fault_device">设备异常</string>
+    <string name="audio_info_value_missing">—</string>
+
     <!-- 迷你播放器 -->
     <string name="mini_player_previous">上一曲</string>
     <string name="mini_player_next">下一曲</string>

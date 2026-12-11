@@ -46,6 +46,8 @@ internal fun PlayerControls(
     onModeSelectorExpandedChange: (Boolean) -> Unit,
     onPlaylistClick: () -> Unit,
     onPlaylistLongClick: () -> Unit = {},
+    // 上滑唤出音频信息；null 时只响应点击与横向音量
+    onPlayPauseSwipeUp: (() -> Unit)? = null,
     // 上滑打开播放列表；null 时只响应点击
     onPlaylistSwipeUp: (() -> Unit)? = null,
     // 音量调节中，宿主据此暂停自动收起
@@ -108,6 +110,7 @@ internal fun PlayerControls(
                     ),
                     enabled = playbackState.playlist.isNotEmpty(),
                     onClick = { togglePlayPause(playbackState) },
+                    onSwipeUp = onPlayPauseSwipeUp,
                     // 起手与松手向宿主报告进行态
                     onVolumeSwipeStart = {
                         volumeSwipe.begin()

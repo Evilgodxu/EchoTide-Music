@@ -118,6 +118,7 @@ private fun landscapeToggleAction(): () -> Unit {
 @Composable
 private fun HomeSystemBarsEffect(panelState: HomePanelState, isTopLayer: Boolean) {
     val sheetOnTop = panelState.playlistVisible ||
+        panelState.audioInfoVisible ||
         panelState.libraryAnalysis.visible
     val lightNavigationBars = sheetOnTop && !LocalIsDarkTheme.current
     SideEffect {

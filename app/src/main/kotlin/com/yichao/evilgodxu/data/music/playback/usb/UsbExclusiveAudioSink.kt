@@ -12,6 +12,8 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.util.Clock
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioSink
+import com.yichao.evilgodxu.data.music.playback.AudioStreamSpec
+import com.yichao.evilgodxu.data.music.playback.PCM_CODEC_NAME
 import com.yichao.evilgodxu.data.music.playback.PcmConversion
 import com.yichao.evilgodxu.data.music.playback.PcmTrimmer
 import java.nio.ByteBuffer
@@ -47,6 +49,8 @@ internal class UsbExclusiveAudioSink(
      * 界面侧当前曲目会滞后，须按配置的 trackId 取。
      */
     private val trackBitDepth: (Long?) -> Int? = { null },
+    /** 选出设备档位后回报实际写出规格，供音频信息面板展示 */
+    private val onOutputStreamChanged: (AudioStreamSpec) -> Unit = {},
 ) : AudioSink {
 
     private var listener: AudioSink.Listener = SILENT_LISTENER
@@ -210,6 +214,7 @@ internal class UsbExclusiveAudioSink(
             outputChannelMask = channelMask
             // 复用不重建，原生暂停态须在此显式落一次：曲末静音留下的暂停没有别的出口会清掉
             output?.setPaused(paused)
+            publishOutputStreamSpec(selected, format.sampleRate)
             return
         }
 
@@ -232,6 +237,20 @@ internal class UsbExclusiveAudioSink(
         // 端点一使能就得有人喂：等第一批真实数据到了再建流，中间的这段空档设备按欠载处理，
         // 输出的是一段无从预期的电平——听感就是起播或换档时那一声"啪"。建流即送静音，空档因此不存在
         ensureOutput()
+        publishOutputStreamSpec(selected, format.sampleRate)
+    }
+
+    /** 写出侧按设备子槽的有效位深出样，位宽以设备声明为准 */
+    private fun publishOutputStreamSpec(selected: UsbAudioOutputFormat, sampleRate: Int) {
+        onOutputStreamChanged(
+            AudioStreamSpec(
+                codec = PCM_CODEC_NAME,
+                sampleRate = sampleRate.takeIf { it > 0 },
+                bitWidth = selected.bitResolution.takeIf { it > 0 },
+                isFloat = false,
+                channels = selected.channels.takeIf { it > 0 },
+            )
+        )
     }
 
     /**

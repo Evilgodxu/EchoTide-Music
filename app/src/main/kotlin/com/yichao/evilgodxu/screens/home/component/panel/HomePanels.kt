@@ -60,6 +60,7 @@ internal fun HomePanels(
         // 面板展开、歌手页、下钻层与切页转场期间关闭翻页：一次滑动只对应一个去向
         userScrollEnabled = pageRequest == null &&
             !panelState.playlistVisible &&
+            !panelState.audioInfoVisible &&
             !panelState.playlistImmersive &&
             !panelState.playlistSwipeBack,
         // 三页常驻合成树，避免切页重建

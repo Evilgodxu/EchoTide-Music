@@ -16,6 +16,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.yichao.evilgodxu.App
+import com.yichao.evilgodxu.data.music.playback.AudioFault
 import com.yichao.evilgodxu.data.music.playback.ExclusiveVolume
 import com.yichao.evilgodxu.data.music.playback.ExclusiveVolumePlayer
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
@@ -117,7 +118,11 @@ class MusicPlaybackService : MediaSessionService() {
         super.onCreate()
         audioManager = getSystemService(AudioManager::class.java)
         // 平台输出：非独占一律由它写出，固定浮点并以低延迟模式申请
-        val platformSink = PcmAudioSink(C.ENCODING_PCM_FLOAT, preferLowLatency = { true })
+        val platformSink = PcmAudioSink(
+            C.ENCODING_PCM_FLOAT,
+            preferLowLatency = { true },
+            onOutputStreamChanged = { spec -> playbackState.audioOutputSpec = spec },
+        )
         // 独占与平台在设备层互斥，配置时二选一
         val exclusiveSink = UsbExclusiveAudioSink(
             session = {
@@ -129,6 +134,7 @@ class MusicPlaybackService : MediaSessionService() {
             sourceBitDepth = { playbackState.currentSourceBitDepth },
             // 换曲时界面仍是上一曲，位深按配置里的曲目 id 取
             trackBitDepth = { trackId -> trackId?.let(playbackState::bitDepthOfTrack) },
+            onOutputStreamChanged = { spec -> playbackState.audioOutputSpec = spec },
         )
         outputSink = UsbOutputSink(
             platform = platformSink,
@@ -138,11 +144,13 @@ class MusicPlaybackService : MediaSessionService() {
             },
             // 链路失效即归还设备，避免重复失败
             onExclusiveFailed = {
+                playbackState.audioFault = AudioFault.DEVICE
                 if (::usbExclusiveOutput.isInitialized) usbExclusiveOutput.onStreamFailed()
             },
             onRouteChanged = { exclusive ->
                 playbackState.usbExclusiveRoute = exclusive
             },
+            onDecodedStreamChanged = { spec -> playbackState.audioDecodedSpec = spec },
         )
         // 播放器装配全部收在引擎实现里
         engine = ExoPlayerEngine(this, outputSink)
@@ -186,6 +194,11 @@ class MusicPlaybackService : MediaSessionService() {
 
             override fun onTracksChanged(info: EngineAudioTrackInfo?) {
                 handleTracksChanged(applicationContext, info, playbackState)
+            }
+
+            // 面板展示现役解码器；跨曲复用不重复回调
+            override fun onAudioDecoderInitialized(decoderName: String) {
+                playbackState.audioDecoderName = decoderName
             }
 
             // 起播意图由入口决定，避免 seek 或换列表自动起播

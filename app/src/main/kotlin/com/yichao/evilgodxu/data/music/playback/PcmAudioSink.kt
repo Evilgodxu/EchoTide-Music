@@ -33,6 +33,8 @@ internal class PcmAudioSink(
     private val outputEncoding: Int,
     /** 是否申请低延迟模式，仅系统混音路径有效 */
     private val preferLowLatency: () -> Boolean = { false },
+    /** 音轨建立后回报实际写出规格，供音频信息面板展示 */
+    private val onOutputStreamChanged: (AudioStreamSpec) -> Unit = {},
 ) : AudioSink {
 
     /** 写出每样本字节数 */
@@ -395,6 +397,9 @@ internal class PcmAudioSink(
         audioTrackConfig = trackConfig
         // 信息面板依赖此事件
         listener.onAudioTrackInitialized(trackConfig)
+        // 轨道自报的速率与声道才是实际写出口径
+        pcmStreamSpec(outputEncoding, created.sampleRate, created.channelCount)
+            ?.let(onOutputStreamChanged)
         return createdOutput
     }
 

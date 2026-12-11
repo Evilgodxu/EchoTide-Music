@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.yichao.evilgodxu.data.music.panel.performSearch
 import com.yichao.evilgodxu.screens.home.compact.player.PortraitPlayer
+import com.yichao.evilgodxu.screens.home.component.audioinfo.AudioInfoSheet
 import com.yichao.evilgodxu.screens.home.component.bar.HomeTopBar
 import com.yichao.evilgodxu.screens.home.component.dialog.HomeDialogs
 import com.yichao.evilgodxu.screens.home.component.panel.HomePage
@@ -92,11 +93,13 @@ internal fun CompactAssembly(
     // 纵切歌手势挂播放页，横向交给 Pager
     val trackSwipe = rememberHomeTrackSwipeGesture(
         playbackState = playbackState,
-        sheetVisible = panelState.playlistVisible,
+        sheetVisible = panelState.playlistVisible || panelState.audioInfoVisible,
     )
 
     // 弹层与曲库分析展开时占住面板，标题栏让位
-    val sheetOnTop = panelState.playlistVisible || panelState.libraryAnalysis.visible
+    val sheetOnTop = panelState.playlistVisible ||
+        panelState.audioInfoVisible ||
+        panelState.libraryAnalysis.visible
     // 手势协程只建一次，置顶状态须经 State 转交
     val sheetOnTopState = rememberUpdatedState(sheetOnTop)
 
@@ -205,6 +208,11 @@ internal fun CompactAssembly(
                     libraryAnalysis = panelState.libraryAnalysis,
                     playlistVisible = panelState.playlistVisible,
                     onPlaylistVisibilityChange = { panelState.playlistVisible = it },
+                    // 音频信息与播放列表同为底部弹层，打开前收起列表
+                    onAudioInfoOpen = {
+                        panelState.playlistVisible = false
+                        panelState.audioInfoVisible = true
+                    },
                     // 菜单「在线搜索」：切到搜索页并自动搜
                     onOpenOnlineSearch = { query ->
                         playbackState.setSearchQuery(query)
@@ -220,5 +228,10 @@ internal fun CompactAssembly(
             }
         }
         HomeDialogs(panelState = panelState)
+        AudioInfoSheet(
+            visible = panelState.audioInfoVisible,
+            playbackState = playbackState,
+            onDismiss = { panelState.audioInfoVisible = false },
+        )
     }
 }

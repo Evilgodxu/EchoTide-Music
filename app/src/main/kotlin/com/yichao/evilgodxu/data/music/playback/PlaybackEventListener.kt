@@ -19,6 +19,8 @@ internal fun handleMediaItemTransition(
 ) {
     // 换曲后歌词进度不再适用
     state.lyricTimeline.invalidate()
+    // 新曲按无异常起算，上一曲的断点不再代表现役链路
+    state.audioFault = AudioFault.NONE
     // 自然播完计一次完整播放；手动切歌与片段不计
     // 须先记录，此刻 currentTrack 仍是上一首
     if (state.playMode != PlayMode.Highlight &&
@@ -190,20 +192,20 @@ internal fun handlePlaybackStateChanged(state: MusicPlaybackState, playbackState
         }
         // 缓冲中无需处理，由 READY/ENDED 驱动
         Player.STATE_BUFFERING -> Unit
-        // 空闲态无需处理
-        Player.STATE_IDLE -> Unit
+        // 拆流即清读：解码器与流规格只对应现役链路
+        Player.STATE_IDLE -> state.clearChainReadings()
     }
 }
 
-internal fun handlePlayerError(state: MusicPlaybackState) {
+internal fun handlePlayerError(state: MusicPlaybackState, errorCode: Int) {
     // 试播逐档：仍有未尝试的档位时换档续试，全部档位不可用才收尾判失败
     if (shouldRetryQualityPlayback(state)) {
         state.searchPanel.qualityRetryJob = state.playbackScope.launch {
-            if (!retryQualityPlayback(state)) finishPlaybackFailure(state)
+            if (!retryQualityPlayback(state)) finishPlaybackFailure(state, errorCode)
         }
         return
     }
-    finishPlaybackFailure(state)
+    finishPlaybackFailure(state, errorCode)
 }
 
 // 仅当前试播曲目自身失败才换档，已切歌则按普通失败处理
@@ -216,12 +218,14 @@ private fun shouldRetryQualityPlayback(state: MusicPlaybackState): Boolean {
 }
 
 // 播放失败收尾：移除试播曲目、写入失败文案并停表
-private fun finishPlaybackFailure(state: MusicPlaybackState) {
+private fun finishPlaybackFailure(state: MusicPlaybackState, errorCode: Int) {
     // 试播失败：移除试播曲目并保留对话框
     state.searchPanel.onPlaybackFailed(state.appContext.getString(R.string.music_panel_quality_failed))
         ?.let(state::removeTrack)
     // 写入可展示的失败文案
     state.errorMsg = state.appContext.getString(R.string.music_panel_play_failed)
+    // 面板据此指明断在哪一环
+    state.audioFault = audioFaultOf(errorCode)
     state.isPlaying = false
     state.isPrepared = false
     state.progress.stopTicker()
@@ -252,6 +256,9 @@ internal fun handleTracksChanged(
             R.string.music_panel_decode_unsupported,
             formatName,
         )
+        // 上一曲的解码器名不再对应现役链路
+        state.audioDecoderName = null
+        state.audioFault = AudioFault.DECODE
     }
     val fileFormat = format?.let { f ->
         formatDisplayName(currentTrack?.path, f.mimeType)

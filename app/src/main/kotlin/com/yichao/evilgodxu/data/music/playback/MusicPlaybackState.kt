@@ -75,7 +75,7 @@ class MusicPlaybackState(
         }
 
         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-            handlePlayerError(this@MusicPlaybackState)
+            handlePlayerError(this@MusicPlaybackState, error.errorCode)
         }
     }
     var isPlaying by mutableStateOf(false)
@@ -199,6 +199,17 @@ class MusicPlaybackState(
     var usbExclusiveRoute by audioSignal::usbExclusiveRoute
 
     var usbExclusiveClaimed by audioSignal::usbExclusiveClaimed
+
+    var audioDecoderName by audioSignal::audioDecoderName
+
+    var audioDecodedSpec by audioSignal::audioDecodedSpec
+
+    var audioOutputSpec by audioSignal::audioOutputSpec
+
+    var audioFault by audioSignal::audioFault
+
+    /** 拆流后清空链路读数 */
+    internal fun clearChainReadings() = audioSignal.clearChainReadings()
 
     /** 当前输出设备，供信息条标注 */
     val outputDevice: AudioOutputDevice

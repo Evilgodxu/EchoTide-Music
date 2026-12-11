@@ -93,6 +93,8 @@ internal fun PortraitPlayer(
     // 播放列表显隐，显示时禁用纵向切歌
     playlistVisible: Boolean,
     onPlaylistVisibilityChange: (Boolean) -> Unit,
+    // 上滑播放键唤出音频信息
+    onAudioInfoOpen: () -> Unit = {},
     onOpenOnlineSearch: (String) -> Unit = {},
     // 点击歌手信息：跳转到该歌手的歌单页
     onOpenArtistPlaylist: (String) -> Unit = {},
@@ -308,6 +310,7 @@ internal fun PortraitPlayer(
                         onModeSelectorExpandedChange = { playModeSelectorExpanded = it },
                         onPlaylistClick = { onPlaylistVisibilityChange(!playlistVisible) },
                         onPlaylistLongClick = { libraryAnalysis.open() },
+                        onPlayPauseSwipeUp = onAudioInfoOpen,
                         onPlaylistSwipeUp = { onPlaylistVisibilityChange(true) },
                     )
                 }
