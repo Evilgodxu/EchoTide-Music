@@ -87,7 +87,8 @@ internal fun handleMediaItemTransition(
         state.recordSourceBitDepthBeforePlayback(state.playlist[index])
         state.currentIndex = index
         state.currentTrack = state.playlist[index]
-        state.isPrepared = false
+        // 无缝接续时播放器停在 READY，不会重发状态回调；就绪按播放器现状落定
+        state.isPrepared = state.mediaController?.playbackState == Player.STATE_READY
         state.currentPosition = if (resumePos > 0L) resumePos else 0L
         state.duration = if (resumePos > 0L) state.playlist[index].duration else 0L
         // 复位进度单调基准
