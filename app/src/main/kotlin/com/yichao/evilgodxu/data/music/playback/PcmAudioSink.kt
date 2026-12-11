@@ -471,11 +471,24 @@ internal class PcmAudioSink(
         return convert(trimmed, format)
     }
 
-    /** 把整块输入转成所设编码，余字节跳过 */
+    /** 把整块输入转成所设编码；不足一帧的尾部零头丢弃，否则输出永远凑不满一帧、写不出去 */
     private fun convert(source: ByteBuffer, format: Format): ByteBuffer {
+        val inputFrameSize = PcmConversion.frameSize(format.pcmEncoding, format.channelCount)
+        if (inputFrameSize <= 0) return emptyOutput
+        val frameBytes = source.remaining() / inputFrameSize * inputFrameSize
+        if (frameBytes <= 0) {
+            source.position(source.limit())
+            return emptyOutput
+        }
         val bytesPerSample = PcmConversion.frameSize(format.pcmEncoding, 1)
-        val output = scratchBuffer(source.remaining() / bytesPerSample * bytesPerOutputSample)
+        val output = scratchBuffer(frameBytes / bytesPerSample * bytesPerOutputSample)
+        val frameLimit = source.position() + frameBytes
+        val sourceLimit = source.limit()
+        source.limit(frameLimit)
         packIntPcm(source, output, format.pcmEncoding, outputEncoding)
+        source.limit(sourceLimit)
+        // 停到整帧末尾，零头不再参与下次写入
+        source.position(frameLimit)
         output.flip()
         return output
     }

@@ -64,12 +64,20 @@ internal class PcmAudioStream(
         // 末尾不足一帧的字节不是完整样本，丢弃
         if (remaining < frameSize) return Extractor.RESULT_END_OF_INPUT
         val chunkBytes = (minOf(remaining, MAX_SAMPLE_BYTES.toLong()) / frameSize * frameSize).toInt()
-        val appended = trackOutput.sampleData(input, chunkBytes, true)
-        if (appended == C.RESULT_END_OF_INPUT) return Extractor.RESULT_END_OF_INPUT
-        if (appended <= 0) return Extractor.RESULT_CONTINUE
+        // 一次 read 可能只拿到半块：短读若直接当样本交出去，样本边界就落在帧中间，
+        // 之后输出端再也凑不出完整帧，只能一直等那几字节。凑满整块或到输入末尾为止
+        var appended = 0
+        while (appended < chunkBytes) {
+            val read = trackOutput.sampleData(input, chunkBytes - appended, true)
+            if (read <= 0) break
+            appended += read
+        }
+        // 输入提前结束仍可能停在半帧上，尾部零头不进样本队列
+        val aligned = appended / frameSize * frameSize
+        if (aligned <= 0) return Extractor.RESULT_END_OF_INPUT
         val timeUs = PcmConversion.sampleCountToDurationUs(deliveredBytes / frameSize, sampleRate)
-        trackOutput.sampleMetadata(timeUs, C.BUFFER_FLAG_KEY_FRAME, appended, 0, null)
-        deliveredBytes += appended
+        trackOutput.sampleMetadata(timeUs, C.BUFFER_FLAG_KEY_FRAME, aligned, 0, null)
+        deliveredBytes += aligned
         return Extractor.RESULT_CONTINUE
     }
 
