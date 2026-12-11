@@ -27,8 +27,8 @@ android {
         applicationId = "com.yichao.evilgodxu"
         minSdk = 34
         targetSdk = 37
-        versionCode = 138
-        versionName = "6.7.0"
+        versionCode = 139
+        versionName = "6.7.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
