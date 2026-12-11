@@ -10,7 +10,7 @@
 
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Android-brightgreen)
-![Version](https://img.shields.io/badge/version-6.6.0-informational)
+![Version](https://img.shields.io/badge/version-6.7.0-informational)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-purple)
 ![AGP](https://img.shields.io/badge/AGP-9.5.3-blue)
 ![Gradle](https://img.shields.io/badge/Gradle-9.9.4-blue)
@@ -39,6 +39,7 @@
 | 语言 | Kotlin 2.5.0 |
 | UI | Jetpack Compose(BOM 2026.12.00)+ Material 3 |
 | 播放 | Media3 ExoPlayer 1.11.1 + MediaSessionService（USB 独占另走原生等时层） |
+| 音频解码 | FLAC / ALAC / MP3 / Opus 走 `libechotide_codec` 的进程内渲染器，未压缩 PCM（WAV）原样交给音频接收器——不依赖系统 `audio/raw` 解码器 |
 | 导航 | 自建分层覆盖层（播放页常驻 + 覆盖层，无导航库） |
 | 依赖注入 | 手动 DI（单例挂在 Application） |
 | 持久化 | DataStore 1.3.0（Preferences + kotlinx.serialization 类型化存储） |

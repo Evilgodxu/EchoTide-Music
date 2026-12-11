@@ -10,7 +10,7 @@
 
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Android-brightgreen)
-![Version](https://img.shields.io/badge/version-6.6.0-informational)
+![Version](https://img.shields.io/badge/version-6.7.0-informational)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-purple)
 ![AGP](https://img.shields.io/badge/AGP-9.5.3-blue)
 ![Gradle](https://img.shields.io/badge/Gradle-9.9.4-blue)
@@ -39,6 +39,7 @@ Portrait or landscape, immersion is the only goal.
 | Language | Kotlin 2.5.0 |
 | UI | Jetpack Compose (BOM 2026.12.00) + Material 3 |
 | Playback | Media3 ExoPlayer 1.11.1 + MediaSessionService (USB exclusive output goes through the native isochronous layer) |
+| Audio decoding | In-process renderers for FLAC / ALAC / MP3 / Opus (`libechotide_codec`), and uncompressed PCM (WAV) handed to the audio sink as-is — no dependency on the system `audio/raw` decoder |
 | Navigation | In-house layered overlays (persistent player + overlay pages, no routing library) |
 | Dependency injection | Manual DI (singletons held on Application) |
 | Persistence | DataStore 1.3.0 (Preferences + typed stores via kotlinx.serialization) |
