@@ -10,7 +10,7 @@
 
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Android-brightgreen)
-![Version](https://img.shields.io/badge/version-6.7.0-informational)
+![Version](https://img.shields.io/badge/version-6.7.1-informational)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-purple)
 ![AGP](https://img.shields.io/badge/AGP-9.5.3-blue)
 ![Gradle](https://img.shields.io/badge/Gradle-9.9.4-blue)
@@ -85,7 +85,7 @@
 │       │   │   │   ├── metadata/        #     封面流水线与取色、元数据与歌词读写(区间流式标签读写)、内嵌标签补全、各级缓存
 │       │   │   │   ├── model/           #     曲目与搜索数据模型(以平台键为身份)
 │       │   │   │   ├── panel/           #     共享播放状态持有器、搜索逻辑与歌词翻译
-│       │   │   │   ├── playback/        #     播放状态、队列切换、排序、常听、USB 独占、按设备音频输出(含缓冲策略)
+│       │   │   │   ├── playback/        #     播放状态、队列切换、排序、常听、USB 独占、输出路由与播放链路读数(解码器 / 解码与写出规格 / 异常归属)
 │       │   │   │   ├── proxy/           #     代理音源(导入 / 解析 / 引擎 / 存储)与自定义平台注册表
 │       │   │   │   ├── recommend/       #     歌词文本特征(与副歌定位共用)
 │       │   │   │   ├── remote/          #     远端封面加载与容量受限 LRU 缓存
@@ -106,7 +106,7 @@
 │       │   │   ├── home/                #   首页播放器 + 启动期授权串行 + 歌单(含歌手页) + 在线搜索
 │       │   │   │   ├── compact/         #     竖屏组装器(compact/player:竖屏播放器)
 │       │   │   │   ├── expanded/        #     横屏组装器(expanded/player:横屏播放器)
-│       │   │   │   └── component/       #     analysis / bar / dialog / panel / permission / player / playlist(含 playlist/expanded)/ queue / search / shell / swipe
+│       │   │   │   └── component/       #     analysis / audioinfo / bar / dialog / panel / permission / player / playlist(含 playlist/expanded)/ queue / search / shell / swipe
 │       │   │   ├── settings/            #   设置(页内层级: 外观语言 / 播放 / 歌词排版 / 代理音源 / 存储 / 关于)
 │       │   │   │   ├── assembly/        #     组装器
 │       │   │   │   ├── component/       #     appearance / cache / dialog / entry / info / playback / proxy
@@ -139,6 +139,10 @@
 
 自定义代理音源的接口规范见 [忆潮代理音源规范](docs/忆潮代理音源规范.md)。
 APK 体积、对齐与签名的体检工具改用[模板仓库](https://github.com/Evilgodxu/android-template)发布的那一份，本仓库不再自带。
+
+## 音频信息面板
+
+上滑播放/暂停按钮即可呼出当前播放链路的只读面板。每一行都是链路自己上报的值，而不是文件头声称的值：现役解码器（平台编解码器为 `c2.android.flac.decoder`，进程内为 `echotide.flac.decoder`）、源流、交给音频接收器的 PCM 流、实际写出的流、共享或独占的输出模式、播放与就绪状态，以及断在文件、解码、输出还是设备。尚未上报的项显示 `—`。
 
 ## 权限
 

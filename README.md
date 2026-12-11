@@ -10,7 +10,7 @@
 
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Android-brightgreen)
-![Version](https://img.shields.io/badge/version-6.7.0-informational)
+![Version](https://img.shields.io/badge/version-6.7.1-informational)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-purple)
 ![AGP](https://img.shields.io/badge/AGP-9.5.3-blue)
 ![Gradle](https://img.shields.io/badge/Gradle-9.9.4-blue)
@@ -88,7 +88,7 @@ not change semantics.
 │       │   │   │   ├── metadata/        #     Cover pipeline & colour extraction, metadata / lyric read-write (ranged streaming tag I/O), embedded-tag backfill, per-level caches
 │       │   │   │   ├── model/           #     Track & search data models (platform key as identity)
 │       │   │   │   ├── panel/           #     Shared playback state holder, search logic & lyric translation
-│       │   │   │   ├── playback/        #     Playback state, queue switching, sorting, recent plays, USB exclusive output, per-device audio output (incl. buffer policy), output-latency measurement, audio-info snapshot (incl. Bluetooth link & codec resolution)
+│       │   │   │   ├── playback/        #     Playback state, queue switching, sorting, recent plays, USB exclusive output, output routing, playback-chain readings (decoder, decoded / output spec, fault)
 │       │   │   │   ├── proxy/           #     Proxy sources (import / parse / engine / storage) & custom-platform registry
 │       │   │   │   ├── recommend/       #     Lyric text features (shared with chorus location)
 │       │   │   │   ├── remote/          #     Remote cover loading & size-bounded LRU cache
@@ -143,6 +143,10 @@ not change semantics.
 The interface spec for custom proxy sources lives in [忆潮代理音源规范](docs/忆潮代理音源规范.md).
 APK size, alignment and signing audits use the toolkit published with the [template repository](https://github.com/Evilgodxu/android-template); it is not shipped with this repository.
 
+## Audio Info Panel
+
+Swipe up on the play/pause button to open a read-only sheet for the current playback chain. Every row is what the pipeline itself reported, not what the file header claims: the decoder actually in use (`c2.android.flac.decoder` for a platform codec, `echotide.flac.decoder` for an in-process one), the source stream, the PCM stream handed to the audio sink, the stream written out, shared or exclusive output mode, playback and readiness state, and which stage of the chain failed — file, decode, output, or device. Fields the pipeline has not reported yet read `—`.
+
 ## Permissions
 
 | Permission | Purpose |
@@ -151,7 +155,6 @@ APK size, alignment and signing audits use the toolkit published with the [templ
 | All files access | Writing tags back to audio files, exporting cover art |
 | Music access (`READ_MEDIA_AUDIO`) | Read the device library and play from it |
 | Images (`READ_MEDIA_IMAGES`, `READ_MEDIA_VISUAL_USER_SELECTED`) | Embedded cover art and local cover candidates; Android 14's partial "selected photos" grant counts as granted |
-| Bluetooth (`BLUETOOTH_CONNECT`) | Read the name, address and negotiated codec of the current Bluetooth output device (audio info) |
 | Foreground service (`mediaPlayback`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`) | Background playback + notification / lock-screen controls, and keeps the process perceptible while the screen is off or the app is in the background |
 | Notifications (`POST_NOTIFICATIONS`) | Version-update download completion notification (Android 13+) |
 | Network (`INTERNET`, `ACCESS_NETWORK_STATE`) | Online search, lyric and cover retrieval, update check |
@@ -160,7 +163,7 @@ APK size, alignment and signing audits use the toolkit published with the [templ
 | Install packages (`REQUEST_INSTALL_PACKAGES`) | Launches the system installer for an in-app update |
 | Write settings (`WRITE_SETTINGS`) | Sets a track as the default incoming-call ringtone / alarm ringtone |
 
-The startup chain walks music access → notifications → all-files access, each requested at most once per launch; a refusal is not asked again in the same launch and the chain runs again on the next start. All-files access comes last because it only affects writing tags and covers, and should not stand between the user and playback; after a refusal it is asked again on the spot when a long-press action needs it (rename, lyrics, cover, delete) or when the metadata editor opens. Everything else is requested at the moment it matters: images in the metadata editor and when picking a local cover, Bluetooth when the audio-info panel opens, and write-settings when a track is set as the default ringtone. System authorization pages open in the same task as the app, so returning is just the normal back gesture; since a granted toggle leaves the user on the system page, the app watches the grant and brings itself back to the foreground. Android 14's partial "selected photos" grant is treated the same as the full image permission — the query still returns the images the user has selected, which is enough to pick a cover.
+The startup chain walks music access → notifications → all-files access, each requested at most once per launch; a refusal is not asked again in the same launch and the chain runs again on the next start. All-files access comes last because it only affects writing tags and covers, and should not stand between the user and playback; after a refusal it is asked again on the spot when a long-press action needs it (rename, lyrics, cover, delete) or when the metadata editor opens. Everything else is requested at the moment it matters: images in the metadata editor and when picking a local cover, and write-settings when a track is set as the default ringtone. System authorization pages open in the same task as the app, so returning is just the normal back gesture; since a granted toggle leaves the user on the system page, the app watches the grant and brings itself back to the foreground. Android 14's partial "selected photos" grant is treated the same as the full image permission — the query still returns the images the user has selected, which is enough to pick a cover.
 
 ## Background Playback & Scheduling
 
