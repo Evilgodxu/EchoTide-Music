@@ -50,10 +50,10 @@
 | 图标 | 本地 Material Symbols 路径内联为 ImageVector，不引 material-icons-extended |
 | 自适应布局 | 自研窗口尺寸类（`windowsize/`），不引第三方自适应库 |
 | 生命周期 | androidx.lifecycle 2.11.1、activity-compose 1.13.0 |
-| 原生层 | NDK 30.0.16248370、CMake 4.1.2、**C++23**（`-std=c++23`，关 GNU 扩展）：USB 独占的 usbfs 等时传输在 `libechotide_usb_iso`，进程内解码器在 `libechotide_codec`（ALAC、FLAC） |
+| 原生层 | NDK 30.0.16248370、CMake 4.1.2、**C++23**（`-std=c++23`，关 GNU 扩展）：USB 独占的 usbfs 等时传输在 `libechotide_usb_iso`，进程内解码器在 `libechotide_codec`（ALAC、FLAC、MP3、Opus） |
 | 构建 | AGP 9.5.3、Gradle 9.9.4、refreshVersions |
 
-等时传输那一层刻意做得很小：约 15 KB，除平台 sysroot 里的 usbfs 头与 libc 外不带任何依赖。它只导出 8 个 JNI 入口，线程、互斥量与条件量直接用 pthread，URB 与环形缓冲用裸内存；失败路径一律返回错误码，因此不需要 C++ 异常运行时——带上它就要一路拖进 libunwind 与 libc++abi 两整套栈展开逻辑，体积会是现在的四倍。
+等时传输层约 15 KB：8 个 JNI 入口，线程与 URB 直接用 pthread 和裸内存，失败一律返回错误码，因此不带异常与 RTTI 运行时。
 
 ### 版本基准
 
@@ -212,6 +212,7 @@ KEY_PASSWORD=你的别名密码
 
 ## 致谢
 
+- Opus 解码（SILK / CELT）按 RFC 6716 移植，系数表与重采样取自 [libopus](https://opus-codec.org)（Xiph.Org / Skype，BSD-3-Clause）
 - 网易云音乐搜索服务曾参考 [Qplayer](https://github.com/TIMER-err/qplayer)
 - 列表拖拽排序参考 [Reorderable](https://github.com/Calvin-LL/Reorderable) 等价实现，未采用依赖方式
 - 基于 [musicdl](https://github.com/CharlesPikachu/musicdl) 实现网易云音乐、酷狗、酷我、QQ 的 Kotlin 原生搜索服务

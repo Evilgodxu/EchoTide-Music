@@ -50,10 +50,10 @@ Portrait or landscape, immersion is the only goal.
 | Icons | Local Material Symbols paths inlined as ImageVector, no material-icons-extended |
 | Adaptive layout | In-house window size classes (`windowsize/`), no third-party adaptive library |
 | Lifecycle | androidx.lifecycle 2.11.1, activity-compose 1.13.0 |
-| Native layer | NDK 30.0.16248370, CMake 4.1.2, **C++23** (`-std=c++23`, GNU extensions off): usbfs isochronous output in `libechotide_usb_iso`, in-process decoders in `libechotide_codec` (ALAC, FLAC) |
+| Native layer | NDK 30.0.16248370, CMake 4.1.2, **C++23** (`-std=c++23`, GNU extensions off): usbfs isochronous output in `libechotide_usb_iso`, in-process decoders in `libechotide_codec` (ALAC, FLAC, MP3, Opus) |
 | Build | AGP 9.5.3, Gradle 9.9.4, refreshVersions |
 
-The isochronous layer is deliberately small: about 15 KB with no dependency beyond the usbfs headers in the platform sysroot and libc. It exports exactly eight JNI entry points, uses pthread directly for threads, mutexes and condition variables, and keeps URBs and the ring buffer in raw memory. Every failure path returns an error code, so no C++ exception runtime is needed — pulling one in would drag along libunwind and libc++abi and roughly quadruple the size.
+The isochronous layer is about 15 KB: eight JNI entry points, pthread and raw memory for threads and URBs, error codes on every failure path — so no exception or RTTI runtime.
 
 ### Version policy
 
@@ -216,6 +216,7 @@ configurations, and the app provides no runtime cracking service of any kind.
 
 ## Acknowledgements
 
+- Opus decoding (SILK / CELT) is ported from RFC 6716, with coefficient tables and resampling taken from [libopus](https://opus-codec.org) (Xiph.Org / Skype, BSD-3-Clause)
 - The NetEase Cloud Music search service once referenced [Qplayer](https://github.com/TIMER-err/qplayer)
 - List drag-reorder references [Reorderable](https://github.com/Calvin-LL/Reorderable) through an equivalent implementation, and is not consumed as a dependency
 - The Kotlin-native search services for NetEase Cloud Music, Kugou, Kuwo and QQ are implemented based on [musicdl](https://github.com/CharlesPikachu/musicdl)
