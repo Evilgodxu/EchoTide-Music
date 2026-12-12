@@ -4,27 +4,13 @@
 
 # 忆潮音乐 · Echo Tide
 
-**沉浸聆听，忠于原声**
-
 [English](README.md) | **简体中文**
-
-![License](https://img.shields.io/badge/license-AGPL--3.0-blue)
-![Platform](https://img.shields.io/badge/platform-Android-brightgreen)
-![Version](https://img.shields.io/badge/version-6.7.1-informational)
-![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-purple)
-![AGP](https://img.shields.io/badge/AGP-9.5.3-blue)
-![Gradle](https://img.shields.io/badge/Gradle-9.9.4-blue)
-![Compose BOM](https://img.shields.io/badge/Compose%20BOM-2026.12.00-blue)
-![minSdk](https://img.shields.io/badge/minSdk-34-orange)
-![targetSdk](https://img.shields.io/badge/targetSdk-37-orange)
 
 <img src="docs/Screenshot/promo-hero.webp" width="100%" alt="忆潮音乐 界面预览：带壳截图的竖屏播放器、横屏播放器与横屏 3D 封面轮播" />
 
 </div>
 
 ## 产品展示
-
-无论横竖，只为沉浸。
 
 | 竖屏播放器 | 横屏播放器 | 横屏 3D 封面轮播 |
 | :---: | :---: | :---: |
@@ -53,24 +39,10 @@
 | 原生层 | NDK 30.0.16248370、CMake 4.1.2、**C++23**（`-std=c++23`，关 GNU 扩展）：USB 独占的 usbfs 等时传输在 `libechotide_usb_iso`，进程内解码器在 `libechotide_codec`（ALAC、FLAC、MP3、Opus） |
 | 构建 | AGP 9.5.3、Gradle 9.9.4、refreshVersions |
 
-等时传输层约 15 KB：8 个 JNI 入口，线程与 URB 直接用 pthread 和裸内存，失败一律返回错误码，因此不带异常与 RTTI 运行时。
-
-### 版本基准
-
-上表每一项都是 2026-12 时的最新稳定版，预览版与 RC 由 `settings.gradle.kts` 的
-`rejectVersionIf` 过滤掉。本项目刻意**不写兼容层**：代码一律按当前版本的写法写，工具链不支持
-就让构建失败，而不是悄悄回落到更旧的语言级别或 API。
-
-原生层取 **C++23**——它是当前实际可用的最新已发布标准：C++26 的国际标准草案投票在 2026-10
-被否（赞成 60%，需 66.67%），且没有编译器完整实现它。`CXX_EXTENSIONS OFF` 让源码只用标准语法，
-换编译器不改语义。
-
 ## 项目结构
 
 ```
 .
-├── .github/
-│   └── workflows/                      # Release 清理工作流
 ├── app/
 │   └── src/main/
 │       ├── kotlin/com/yichao/evilgodxu/
@@ -138,11 +110,6 @@
 ```
 
 自定义代理音源的接口规范见 [忆潮代理音源规范](docs/忆潮代理音源规范.md)。
-APK 体积、对齐与签名的体检工具改用[模板仓库](https://github.com/Evilgodxu/android-template)发布的那一份，本仓库不再自带。
-
-## 音频信息面板
-
-上滑播放/暂停按钮即可呼出当前播放链路的只读面板。每一行都是链路自己上报的值，而不是文件头声称的值：现役解码器（平台编解码器为 `c2.android.flac.decoder`，进程内为 `echotide.flac.decoder`）、源流、交给音频接收器的 PCM 流、实际写出的流、共享或独占的输出模式、播放与就绪状态，以及断在文件、解码、输出还是设备。尚未上报的项显示 `—`。
 
 ## 权限
 
@@ -159,16 +126,6 @@ APK 体积、对齐与签名的体检工具改用[模板仓库](https://github.c
 | 唤醒锁(`WAKE_LOCK`) | 熄屏后维持播放引擎运行 |
 | 安装应用(`REQUEST_INSTALL_PACKAGES`) | 应用内更新时拉起系统安装器 |
 | 修改系统设置(`WRITE_SETTINGS`) | 将曲目设为默认来电铃声 / 闹钟铃声 |
-
-启动链按「音乐访问 → 通知 → 全部文件访问」推进，每项每轮最多询问一次，拒绝后同一轮不再追问，下次启动重新走一遍。全部文件访问排在末段——它只影响写回标签与封面，不该挡在能听歌之前；用户当场拒绝后，长按菜单里的重命名、改歌词、换封面、删除，以及打开元数据编辑页时，都会就地再申请一次。其余权限都在用得到它的那一刻申请：图片在元数据编辑页与选择本地封面时，修改系统设置在设为默认铃声时。系统授权页与应用在同一任务内打开，返回即回到应用；用户在授权页拨开开关后不会自己回返，应用监测到授权后把界面带回前台。Android 14 的「选中的照片」部分授权与完整图片权限同等看待——查询仍能返回用户已选中的图片，足以挑选封面。
-
-## 后台播放与调度
-
-播放只在界面上退到后台，播放线程不跟着退。三条线程有毫秒级截止期，一律提到音频档（nice -19）：media3 的播放线程、USB 独占的等时送流线程，以及音频轨的异步释放。Android 的调度组按线程记，进程一旦被判成后台，线程会被挪进只许小核的组，此时 nice 再低也只在小核里排队，因此提级在前后台一视同仁，不按界面可见性开关；界面那条线程是显示档，本来就比音频低，不会被挤掉。
-
-前台服务是这一档的前提：进程失去可感知身份，系统会把所有线程一起降下去。故在两处会撤掉前台的时机上不执行 media3 的默认行为——会话暂时没有时间线时保留已有通知与前台状态，后台起播（媒体键、蓝牙键、车机、耳机插拔、外部 Intent）时若正在播放则不暂停。服务仍按「没有在播、也没在缓冲」停止。
-
-熄屏与在线播放所需的唤醒锁由播放器自持（`WAKE_MODE_NETWORK`），网络流与本地文件同时受益。
 
 ## 快速开始
 
