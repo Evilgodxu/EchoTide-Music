@@ -44,7 +44,6 @@ fun UpdateDialog(
         // 下载中不可关闭，避免进度丢失
         onDismiss = { if (!isDownloading) onDismiss() },
         title = stringResource(R.string.update_dialog_title),
-        onClose = if (isDownloading) null else onDismiss,
         buttons = if (isDownloading) null else {
             {
                 DialogButton(

@@ -82,6 +82,8 @@ fun AppContent() {
         }
     }
 
+    // 更新对话框随主题，与主界面同处一层主题作用域
+    val pendingUpdate = updateInfo
     MyApplicationTheme {
         Surface(
             modifier = Modifier.fillMaxSize(),
@@ -93,25 +95,21 @@ fun AppContent() {
                 // 仅 finish 会因服务与悬浮窗残留，交由控制器退出
                 miniPlayerController?.exitApplication()
             })
-        }
-    }
-
-    if (showUpdateDialog && updateInfo != null) {
-        val info = updateInfo
-        if (info != null) {
-            UpdateDialog(
-                updateInfo = info,
-                downloadState = downloadState,
-                onDownload = { updateViewModel.downloadAndInstall() },
-                onOpenBrowser = {
-                    val url = UpdateManager.GITHUB_REPOSITORY_URL
-                    if (url.startsWith("http")) {
-                        activity?.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
-                    }
-                    updateViewModel.dismissUpdateDialog()
-                },
-                onDismiss = { updateViewModel.dismissUpdateDialog() }
-            )
+            if (showUpdateDialog && pendingUpdate != null) {
+                UpdateDialog(
+                    updateInfo = pendingUpdate,
+                    downloadState = downloadState,
+                    onDownload = { updateViewModel.downloadAndInstall() },
+                    onOpenBrowser = {
+                        val url = UpdateManager.GITHUB_REPOSITORY_URL
+                        if (url.startsWith("http")) {
+                            activity?.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+                        }
+                        updateViewModel.dismissUpdateDialog()
+                    },
+                    onDismiss = { updateViewModel.dismissUpdateDialog() }
+                )
+            }
         }
     }
 }
