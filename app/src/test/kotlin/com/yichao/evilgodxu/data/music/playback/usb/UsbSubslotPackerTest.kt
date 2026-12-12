@@ -172,6 +172,26 @@ class UsbSubslotPackerTest {
         )
     }
 
+    // 32 位源乘增益只在末尾舍入一次，不先被压到单精度有效位
+    @Test
+    fun `32 位源按定点增益舍入`() {
+        // 0x12345679 × 0.5 = 0x091A2B3C.5，四舍五入为 0x091A2B3D；
+        // 若经单精度中转会先被舍成 0x12345678，结果少一个 LSB
+        assertArrayEquals(
+            bytes(0x3D, 0x2B, 0x1A, 0x09),
+            pack(byteBuffer(0x79, 0x56, 0x34, 0x12), C.ENCODING_PCM_32BIT, subslotBytes = 4, gain = 0.5f),
+        )
+    }
+
+    // 32 位源满幅时逐位不动
+    @Test
+    fun `32 位源在满幅下逐位无损`() {
+        assertArrayEquals(
+            bytes(0x79, 0x56, 0x34, 0x12),
+            pack(byteBuffer(0x79, 0x56, 0x34, 0x12), C.ENCODING_PCM_32BIT, subslotBytes = 4),
+        )
+    }
+
     // 零增益整段全零
     @Test
     fun `增益为零时样本静音`() {

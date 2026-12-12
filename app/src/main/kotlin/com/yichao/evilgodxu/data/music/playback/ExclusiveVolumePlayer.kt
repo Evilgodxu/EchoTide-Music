@@ -35,6 +35,11 @@ internal class ExclusiveVolumePlayer(
         if (volume.setStep(step)) invalidateState()
     }
 
+    /** 可用档位区间变化后刷新对外状态；须主线程 */
+    fun refreshVolumeRange() {
+        invalidateState()
+    }
+
     /** 界面音量手势入口，与音量键同路；须主线程 */
     fun setStepFromUi(step: Int) {
         applyStep(step)
@@ -51,11 +56,11 @@ internal class ExclusiveVolumePlayer(
                     .addAll(DEVICE_VOLUME_COMMANDS)
                     .build(),
             )
-            // 上限即档位上限，一格 0.5dB
+            // 上下限随设备硬件音量能力收窄，一格仍是 0.5dB
             .setDeviceInfo(
                 DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE)
-                    .setMinVolume(MIN_DEVICE_VOLUME)
-                    .setMaxVolume(EXCLUSIVE_VOLUME_STEPS)
+                    .setMinVolume(volume.currentMinStep)
+                    .setMaxVolume(volume.currentMaxStep)
                     .build(),
             )
             .setDeviceVolume(volume.currentStep)
@@ -85,8 +90,6 @@ internal class ExclusiveVolumePlayer(
     }
 
     private companion object {
-        const val MIN_DEVICE_VOLUME = 0
-
         /** 设备音量命令集：设置与调节都给，音量键与滑杆才各走各的 */
         val DEVICE_VOLUME_COMMANDS: Player.Commands = Player.Commands.Builder()
             .add(Player.COMMAND_GET_DEVICE_VOLUME)

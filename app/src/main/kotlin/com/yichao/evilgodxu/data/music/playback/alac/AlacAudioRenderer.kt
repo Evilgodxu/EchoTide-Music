@@ -22,7 +22,7 @@ private const val NUM_OUTPUT_BUFFERS = 8
  * ALAC 的进程内解码。
  *
  * 与 FLAC 同一策略：排在系统解码器之前，取不到 cookie（或参数不支持、接收器不收该输出）
- * 时返回不支持，由系统解码器兜底。浮点与 MediaCodec 同口径，不受理退回整型
+ * 时返回不支持，由系统解码器兜底。输出取源码位深的整型，不经浮点中转
  */
 @OptIn(UnstableApi::class)
 internal class AlacAudioRenderer(
@@ -69,24 +69,15 @@ internal class AlacAudioRenderer(
     )
 
     /**
-     * 浮点优先且须接收器直接受理，同 MediaCodec
-     * 不受理则按源码位深取整型；20 位按 24 位写。
+     * 源即整型，按源码位深直出整型；20 位按 24 位写。
+     * 解码核本就在整型域，绕开浮点既省一次往返，也让独占链路能整型零拷贝直送。
      */
-    private fun outputEncodingFor(config: AlacSpecificConfig): PcmEncoding {
-        val floatFormat = Util.getPcmFormat(
-            C.ENCODING_PCM_FLOAT,
-            config.channelCount,
-            config.sampleRate,
-        )
-        if (getSinkFormatSupport(floatFormat) == AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY) {
-            return PcmEncoding.FLOAT
-        }
-        return when (config.bitDepth) {
+    private fun outputEncodingFor(config: AlacSpecificConfig): PcmEncoding =
+        when (config.bitDepth) {
             32 -> PcmEncoding.INT32
             24, 20 -> PcmEncoding.INT24
             else -> PcmEncoding.INT16
         }
-    }
 
     /** ALAC 参数随容器下发，取首段初始化数据 */
     private fun configOf(format: Format): AlacSpecificConfig? =

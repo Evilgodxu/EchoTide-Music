@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.pow
 
 /** 档位→增益：-80dB 到 0dB，逐级 0.5dB */
 class ExclusiveVolumeTest {
@@ -76,5 +77,71 @@ class ExclusiveVolumeTest {
         assertEquals(step, volume.currentStep)
         volume.setMuted(false)
         assertEquals(stepToGain(step), volume.gain(), tolerance)
+    }
+
+    // 区间内的档位交给设备，软件不再衰减
+    @Test
+    fun `硬件音量覆盖的档位增益为满幅`() {
+        val volume = ExclusiveVolume()
+        volume.setHardwareRange(HardwareVolumeRange(min = -12800, max = 0, res = 128))
+
+        volume.setStep(EXCLUSIVE_VOLUME_STEPS)
+        assertEquals(0, volume.hardwareValue())
+        assertEquals(1f, volume.gain(), tolerance)
+
+        volume.setStep(EXCLUSIVE_VOLUME_STEPS - 20)
+        assertEquals(-2560, volume.hardwareValue())
+        assertEquals(1f, volume.gain(), tolerance)
+    }
+
+    // 设备下限以下不再有档位，区间收窄到能表达的档
+    @Test
+    fun `档位区间随设备能力收窄`() {
+        val volume = ExclusiveVolume()
+        volume.setStep(10)
+
+        assertTrue("低于设备下限的档位要抬到下限", volume.setHardwareRange(HardwareVolumeRange(min = -12800, max = 0, res = 128)))
+        assertEquals(60, volume.currentMinStep)
+        assertEquals(EXCLUSIVE_VOLUME_STEPS, volume.currentMaxStep)
+        assertEquals(60, volume.currentStep)
+        assertEquals(-12800, volume.hardwareValue())
+        assertEquals(1f, volume.gain(), tolerance)
+
+        assertFalse("区间外的写入被拒", volume.setStep(10))
+        assertEquals(60, volume.currentStep)
+    }
+
+    // 归还设备后回到全数字衰减
+    @Test
+    fun `清除硬件区间后恢复数字衰减`() {
+        val volume = ExclusiveVolume()
+        volume.setHardwareRange(HardwareVolumeRange(min = -12800, max = 0, res = 128))
+        volume.setStep(EXCLUSIVE_VOLUME_STEPS - 20)
+        volume.setHardwareRange(null)
+
+        assertEquals(stepToGain(EXCLUSIVE_VOLUME_STEPS - 20), volume.gain(), tolerance)
+    }
+
+    // 区间放宽不改动档位
+    @Test
+    fun `清除硬件区间后档位区间复原`() {
+        val volume = ExclusiveVolume()
+        volume.setHardwareRange(HardwareVolumeRange(min = -12800, max = 0, res = 128))
+
+        assertFalse(volume.setHardwareRange(null))
+        assertEquals(0, volume.currentMinStep)
+        assertEquals(EXCLUSIVE_VOLUME_STEPS, volume.currentMaxStep)
+    }
+
+    // 设备步进粗于档位时取最近的档，差额由软件补足
+    @Test
+    fun `按设备步进量化档位`() {
+        val volume = ExclusiveVolume()
+        volume.setHardwareRange(HardwareVolumeRange(min = -12800, max = 0, res = 256))
+        // -1.5dB 落在 -1dB 与 -2dB 之间，取更近的 -1dB
+        volume.setStep(EXCLUSIVE_VOLUME_STEPS - 3)
+
+        assertEquals(-256, volume.hardwareValue())
+        assertEquals(10f.pow(-0.5f / 20f), volume.gain(), tolerance)
     }
 }

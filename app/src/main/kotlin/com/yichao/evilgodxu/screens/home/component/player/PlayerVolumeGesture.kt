@@ -49,9 +49,10 @@ private const val VOLUME_OVERLAY_LINGER_MS = 600L
 // 下限 1%：部分 ROM 音量为 0 会杀进程
 private const val MIN_VOLUME_FRACTION = 0.01f
 
-/** 档位与上限，百分比同一基准 */
-internal data class VolumeOverlay(val level: Int, val max: Int) {
-    val percent: Int get() = if (max <= 0) 0 else (level * 100f / max).roundToInt().coerceIn(0, 100)
+/** 档位与上下限，百分比按可用区间折算 */
+internal data class VolumeOverlay(val level: Int, val min: Int, val max: Int) {
+    val percent: Int
+        get() = if (max <= min) 0 else ((level - min) * 100f / (max - min)).roundToInt().coerceIn(0, 100)
 }
 
 /** 音量滑动状态：起手记档位，拖动换算写回，松手停留后收起 */
@@ -65,6 +66,7 @@ internal class VolumeSwipeState(
         private set
 
     private var startFraction = 0f
+    private var minLevel = 0
     private var maxLevel = 0
     private var hideJob: Job? = null
 
@@ -72,20 +74,22 @@ internal class VolumeSwipeState(
         hideJob?.cancel()
         val start = controller.current()
         startFraction = start.fraction
+        minLevel = start.min
         maxLevel = start.max
-        overlay = VolumeOverlay(level = start.level, max = start.max)
+        overlay = VolumeOverlay(level = start.level, min = start.min, max = start.max)
     }
 
     fun drag(dragPx: Float) {
-        if (maxLevel <= 0) return
+        if (maxLevel <= minLevel) return
         val level = volumeLevelForDrag(
             startedFraction = startFraction,
             dragPx = dragPx,
             rangePx = rangePx,
             maxLevel = maxLevel,
+            minLevel = minLevel,
         )
         controller.set(level)
-        overlay = VolumeOverlay(level = level, max = maxLevel)
+        overlay = VolumeOverlay(level = level, min = minLevel, max = maxLevel)
     }
 
     fun end() {
@@ -188,16 +192,19 @@ private fun VolumeOverlayCard(overlay: VolumeOverlay, modifier: Modifier = Modif
     }
 }
 
-/** 目标档位：起点加位移比例，钳在 1% 量程与上限之间 */
+/** 目标档位：起点加位移比例，钳在可用区间内、不低于 1% 量程 */
 internal fun volumeLevelForDrag(
     startedFraction: Float,
     dragPx: Float,
     rangePx: Float,
     maxLevel: Int,
+    minLevel: Int = 0,
 ): Int {
-    if (maxLevel <= 0 || rangePx <= 0f) return 0
+    if (maxLevel <= minLevel || rangePx <= 0f) return minLevel.coerceAtLeast(0)
     val fraction = (startedFraction + dragPx / rangePx).coerceIn(MIN_VOLUME_FRACTION, 1f)
-    return (fraction * maxLevel).roundToInt().coerceIn(minVolumeLevel(maxLevel), maxLevel)
+    val level = minLevel + (fraction * (maxLevel - minLevel)).roundToInt()
+    // 系统音量不能落到 0；独占下限本身已高于 1% 量程时不受影响
+    return level.coerceIn(maxOf(minLevel, minVolumeLevel(maxLevel)), maxLevel)
 }
 
 /** 1% 量程的最低档位，向上取整且至少 1 档 */
@@ -215,18 +222,19 @@ internal class OutputVolumeController(
 
     fun current(): OutputVolume {
         if (playbackState.usbExclusiveClaimed) {
-            val step = playbackState.exclusiveVolumeStep?.invoke()
-                ?: return OutputVolume(EXCLUSIVE_VOLUME_STEPS, EXCLUSIVE_VOLUME_STEPS)
-            return OutputVolume(step.coerceIn(0, EXCLUSIVE_VOLUME_STEPS), EXCLUSIVE_VOLUME_STEPS)
+            val min = playbackState.exclusiveVolumeMinStep?.invoke() ?: 0
+            val max = playbackState.exclusiveVolumeMaxStep?.invoke() ?: EXCLUSIVE_VOLUME_STEPS
+            val step = playbackState.exclusiveVolumeStep?.invoke() ?: return OutputVolume(max, min, max)
+            return OutputVolume(step.coerceIn(min, max), min, max)
         }
         val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-        return OutputVolume(audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, max), max)
+        return OutputVolume(audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, max), 0, max)
     }
 
     fun set(level: Int) {
         if (playbackState.usbExclusiveClaimed) {
             // 独占期间写应用自持档位，不落系统音量
-            playbackState.setExclusiveVolumeStep?.invoke(level.coerceIn(0, EXCLUSIVE_VOLUME_STEPS))
+            playbackState.setExclusiveVolumeStep?.invoke(level)
             return
         }
         // 上限随路由变化，写入前按当前上限收口
@@ -235,6 +243,6 @@ internal class OutputVolumeController(
     }
 }
 
-internal data class OutputVolume(val level: Int, val max: Int) {
-    val fraction: Float get() = if (max <= 0) 0f else level.toFloat() / max
+internal data class OutputVolume(val level: Int, val min: Int, val max: Int) {
+    val fraction: Float get() = if (max <= min) 0f else (level - min).toFloat() / (max - min)
 }

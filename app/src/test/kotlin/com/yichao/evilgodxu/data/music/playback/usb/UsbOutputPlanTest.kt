@@ -8,7 +8,7 @@ import org.junit.Test
 class UsbOutputPlanTest {
 
     @Test
-    fun `挑选仍能容纳源的最小位深`() {
+    fun `24 位源优先选择留出余量的 32 位`() {
         val plan = planUsbOutput(
             sampleRate = 44100,
             channelCount = 2,
@@ -19,7 +19,19 @@ class UsbOutputPlanTest {
             ),
         )
 
-        // 止步于源格式，宽槽无收益
+        // 24 位子槽对 24 位源没有余量，数字衰减必丢低位
+        assertEquals(2, plan?.altSetting)
+    }
+
+    @Test
+    fun `没有 32 位档位时 24 位源退回 24 位`() {
+        val plan = planUsbOutput(
+            sampleRate = 44100,
+            channelCount = 2,
+            sourceBitDepth = 24,
+            candidates = listOf(format(altSetting = 1, subslotBytes = 3, bitResolution = 24)),
+        )
+
         assertEquals(1, plan?.altSetting)
     }
 

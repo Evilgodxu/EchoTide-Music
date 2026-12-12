@@ -69,22 +69,16 @@ internal class FlacAudioRenderer(
         decoder.sampleRate,
     )
 
-    /** 浮点优先且须接收器直接受理，同 MediaCodec；不受理则按源码位深取整型 */
-    private fun outputEncodingFor(config: FlacSpecificConfig): PcmEncoding {
-        val floatFormat = Util.getPcmFormat(
-            C.ENCODING_PCM_FLOAT,
-            config.channelCount,
-            config.sampleRate,
-        )
-        if (getSinkFormatSupport(floatFormat) == AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY) {
-            return PcmEncoding.FLOAT
-        }
-        return when {
+    /**
+     * 源即整型，按源码位深直出整型。
+     * 解码核本就在整型域，绕开浮点既省一次往返，也让独占链路能整型零拷贝直送。
+     */
+    private fun outputEncodingFor(config: FlacSpecificConfig): PcmEncoding =
+        when {
             config.bitsPerSample > 24 -> PcmEncoding.INT32
             config.bitsPerSample > 16 -> PcmEncoding.INT24
             else -> PcmEncoding.INT16
         }
-    }
 
     /** FLAC 参数随容器下发，取首段初始化数据 */
     private fun configOf(format: Format): FlacSpecificConfig? =

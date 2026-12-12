@@ -4,7 +4,7 @@ package com.yichao.evilgodxu.data.music.playback.usb
  * 为解码输出挑选设备播放格式，判据是逐位一致。
  *
  * 须 PCM、声道相等、采样率在档；否则 null 退回平台。
- * 源位深不足 24 时取更宽子槽，给音量衰减留余量。
+ * 源位深不足 24 时取 24 位子槽；24 位及以上优先 32 位，为数字衰减留余量。
  */
 internal fun planUsbOutput(
     sampleRate: Int,
@@ -21,7 +21,8 @@ internal fun planUsbOutput(
             format.bitResolution >= sourceBitDepth
     }
     // 先按余量挑，再退回最窄档
-    return usable.narrowestAtLeast(maxOf(sourceBitDepth, HEADROOM_BIT_DEPTH))
+    val headroom = if (sourceBitDepth >= HEADROOM_BIT_DEPTH) WIDE_HEADROOM_BIT_DEPTH else HEADROOM_BIT_DEPTH
+    return usable.narrowestAtLeast(maxOf(sourceBitDepth, headroom))
         ?: usable.narrowestAtLeast(sourceBitDepth)
 }
 
@@ -31,10 +32,16 @@ private fun List<UsbAudioOutputFormat>.narrowestAtLeast(minBits: Int): UsbAudioO
         .minWithOrNull(compareBy<UsbAudioOutputFormat> { it.bitResolution }.thenBy { it.subslotBytes })
 
 /**
- * 留出的位深 24。
+ * 常规留出的位深 24。
  * 24 位 LSB 已很低，再宽白占带宽。
  */
 private const val HEADROOM_BIT_DEPTH = 24
+
+/**
+ * 源自身已占满 24 位时的留出位深 32。
+ * 此时 24 位子槽没有余量，任何数字衰减都要丢最低位，故有 32 位档就选它。
+ */
+private const val WIDE_HEADROOM_BIT_DEPTH = 32
 
 /**
  * 采样率是否可用，未声明档位时视为可用。

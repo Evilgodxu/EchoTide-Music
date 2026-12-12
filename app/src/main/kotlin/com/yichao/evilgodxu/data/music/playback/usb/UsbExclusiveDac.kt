@@ -4,6 +4,7 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
+import com.yichao.evilgodxu.data.music.playback.HardwareVolumeRange
 import com.yichao.evilgodxu.data.music.playback.UsbExclusiveDeviceInfo
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.utils.ignoreFailure
@@ -45,6 +46,28 @@ internal class UsbExclusiveDac private constructor(
 
     /** 采样率与音量控制，只在本类锁内取用 */
     private val control = UsbAudioControl(connection, descriptors)
+
+    /** 读到区间后留用的播放链特征单元，只在锁内读写 */
+    private var volumeUnit: UsbAudioFeatureUnit? = null
+
+    /**
+     * 读一次硬件音量区间并记住承载单元。
+     * 设备未声明可写声道或读不到区间时返回 null，音量全部留在软件侧。
+     */
+    fun hardwareVolumeRange(): HardwareVolumeRange? = withDevice(null) {
+        val unit = descriptors.outputs
+            .firstNotNullOfOrNull { descriptors.playbackFeatureUnit(it) }
+            ?: return@withDevice null
+        val range = control.readVolumeRange(unit) ?: return@withDevice null
+        volumeUnit = unit
+        range
+    }
+
+    /** 写硬件音量，单位 1/256 dB；未读到区间即失败 */
+    fun setHardwareVolume(value: Int): Boolean = withDevice(false) {
+        val unit = volumeUnit ?: return@withDevice false
+        control.setVolume(unit, value)
+    }
 
     /**
      * 锁内执行一次设备操作，已归还时返回 fallback。

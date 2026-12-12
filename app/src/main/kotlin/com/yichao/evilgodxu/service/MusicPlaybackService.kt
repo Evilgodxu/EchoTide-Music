@@ -49,6 +49,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @OptIn(UnstableApi::class)
 class MusicPlaybackService : MediaSessionService() {
@@ -72,6 +74,9 @@ class MusicPlaybackService : MediaSessionService() {
 
     /** 音量落盘的延时任务：合并长按的连续改档 */
     private var persistVolumeJob: Job? = null
+
+    /** 硬件音量写入串行化：连续改档时保证最后一次生效 */
+    private val volumeWriteMutex = Mutex()
     // 引擎与 AudioTrack 仅在主线程访问
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     /** 失焦前是否在播放：恢复后据此续播 */
@@ -160,10 +165,13 @@ class MusicPlaybackService : MediaSessionService() {
         // 接管期间报远端音量，归还即交还系统
         exclusiveVolumePlayer = ExclusiveVolumePlayer(engine.sessionPlayer, exclusiveVolume) { step ->
             persistExclusiveVolume(step)
+            pushExclusiveVolume()
         }
         // 界面音量入口：与音量键同源，含落盘与播报
         playbackState.exclusiveVolumeStep = { exclusiveVolume.currentStep }
         playbackState.setExclusiveVolumeStep = { step -> exclusiveVolumePlayer.setStepFromUi(step) }
+        playbackState.exclusiveVolumeMinStep = { exclusiveVolume.currentMinStep }
+        playbackState.exclusiveVolumeMaxStep = { exclusiveVolume.currentMaxStep }
         engine.addListener(object : EngineListener {
             override fun onPlayWhenReadyChanged(
                 playWhenReady: Boolean,
@@ -214,6 +222,8 @@ class MusicPlaybackService : MediaSessionService() {
                 playbackState.usbExclusiveClaimed = claimed
                 // 接管即切远端音量；会话状态仅在播放器线程刷新，故投递
                 serviceScope.launch { exclusiveVolumePlayer.setRemote(claimed) }
+                // 接管一瞬把档位落到设备，避免起播先按设备旧音量出声
+                syncExclusiveVolumeHardware(claimed)
                 // 成色一变就地改道，否则本曲余下落在扬声器
                 outputSink.syncRouting()
             },
@@ -232,7 +242,10 @@ class MusicPlaybackService : MediaSessionService() {
         }
         // 起播前恢复上次音量档位
         serviceScope.launch {
-            applicationContext.exclusiveVolumeStepFlow().first()?.let(exclusiveVolumePlayer::restoreStep)
+            applicationContext.exclusiveVolumeStepFlow().first()?.let {
+                exclusiveVolumePlayer.restoreStep(it)
+                pushExclusiveVolume()
+            }
         }
         // 源位深落定后重算路由；须等格式归属当前曲目
         serviceScope.launch {
@@ -253,6 +266,57 @@ class MusicPlaybackService : MediaSessionService() {
         persistVolumeJob = serviceScope.launch {
             delay(VOLUME_PERSIST_DELAY_MS)
             applicationContext.saveExclusiveVolumeStep(step)
+        }
+    }
+
+    /**
+     * 接管成色变化时同步硬件音量。
+     *
+     * 接管成立即读区间并把当前档位写进设备，起播不会先按设备旧音量出声；
+     * 设备不支持或写失败就回到全数字衰减，否则会误以为有人替我们衰减而音量偏大。
+     */
+    private fun syncExclusiveVolumeHardware(claimed: Boolean) {
+        val dac = if (claimed && ::usbExclusiveOutput.isInitialized) {
+            usbExclusiveOutput.currentSession()
+        } else {
+            null
+        }
+        val range = dac?.hardwareVolumeRange()
+        val clamped = exclusiveVolume.setHardwareRange(range)
+        // 区间一变，界面与媒体会话都要拿到新的上下限
+        serviceScope.launch { exclusiveVolumePlayer.refreshVolumeRange() }
+        if (dac == null) return
+        val value = exclusiveVolume.hardwareValue()
+        if (value != null && dac.setHardwareVolume(value)) {
+            if (clamped) persistExclusiveVolume(exclusiveVolume.currentStep)
+            return
+        }
+        // 写不进去就不能假定硬件在替我们衰减：先尽量把设备抬回满幅，再交回软件
+        range?.let { dac.setHardwareVolume(it.max) }
+        val fellBack = exclusiveVolume.setHardwareRange(null)
+        if (clamped || fellBack) persistExclusiveVolume(exclusiveVolume.currentStep)
+    }
+
+    /**
+     * 档位变化后写到设备。
+     * 控制传输有超时，故放 IO 线程；写入前重读最新档位，连续改档不会倒着生效。
+     */
+    private fun pushExclusiveVolume() {
+        val dac = if (::usbExclusiveOutput.isInitialized) {
+            usbExclusiveOutput.currentSession()
+        } else {
+            null
+        }
+        if (dac == null || exclusiveVolume.hardwareValue() == null) return
+        serviceScope.launch(Dispatchers.IO) {
+            volumeWriteMutex.withLock {
+                val value = exclusiveVolume.hardwareValue() ?: return@withLock
+                // 写失败就改回全数字衰减：宁可多衰减，也不能让设备停在旧的高音量上
+                if (!dac.setHardwareVolume(value)) {
+                    exclusiveVolume.setHardwareRange(null)
+                    serviceScope.launch { exclusiveVolumePlayer.refreshVolumeRange() }
+                }
+            }
         }
     }
 
@@ -443,6 +507,8 @@ class MusicPlaybackService : MediaSessionService() {
         // 音量入口随服务失效，避免读到已释放播放器
         playbackState.exclusiveVolumeStep = null
         playbackState.setExclusiveVolumeStep = null
+        playbackState.exclusiveVolumeMinStep = null
+        playbackState.exclusiveVolumeMaxStep = null
         mediaSession?.release()
         mediaSession = null
         engine.release()

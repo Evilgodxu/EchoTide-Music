@@ -119,6 +119,10 @@ internal class AudioSignalPathState(
     var exclusiveVolumeStep: (() -> Int)? = null
     var setExclusiveVolumeStep: ((Int) -> Unit)? = null
 
+    /** 可用档位区间，随设备硬件音量能力变化 */
+    var exclusiveVolumeMinStep: (() -> Int)? = null
+    var exclusiveVolumeMaxStep: (() -> Int)? = null
+
     /** 格式信息是否对应当前曲目与音源 */
     val isCurrentForCurrentTrack: Boolean
         get() = currentTrack()?.let(::isSourceCurrent) == true

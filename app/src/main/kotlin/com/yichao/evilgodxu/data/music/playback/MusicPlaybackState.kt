@@ -222,6 +222,8 @@ class MusicPlaybackState(
 
     var exclusiveVolumeStep by audioSignal::exclusiveVolumeStep
     var setExclusiveVolumeStep by audioSignal::setExclusiveVolumeStep
+    var exclusiveVolumeMinStep by audioSignal::exclusiveVolumeMinStep
+    var exclusiveVolumeMaxStep by audioSignal::exclusiveVolumeMaxStep
 
     var likedIds by mutableStateOf<Set<Long>>(emptySet())
 

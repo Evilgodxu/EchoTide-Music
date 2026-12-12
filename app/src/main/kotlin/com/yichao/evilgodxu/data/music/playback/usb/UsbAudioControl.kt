@@ -1,6 +1,7 @@
 package com.yichao.evilgodxu.data.music.playback.usb
 
 import android.hardware.usb.UsbDeviceConnection
+import com.yichao.evilgodxu.data.music.playback.HardwareVolumeRange
 import com.yichao.evilgodxu.log.CrashLogManager
 
 // 日志类名：控制请求仅出错时记录
@@ -210,6 +211,31 @@ internal class UsbAudioControl(
         val request = if (uacVersion == 2) UsbAudioRequests.UAC2_CUR else UsbAudioRequests.GET_CUR
         if (!controlIn(request, value, index, reply, reply.size)) return null
         return UsbAudioRequests.signed16(reply, 0)
+    }
+
+    /**
+     * 读音量区间，只取第一个子区间。
+     * UAC1 没有 RANGE 请求，按不支持硬件音量处理。
+     */
+    fun readVolumeRange(featureUnit: UsbAudioFeatureUnit): HardwareVolumeRange? {
+        if (uacVersion != 2) return null
+        val channel = volumeChannel(featureUnit) ?: return null
+        val index = UsbAudioRequests.featureUnitIndex(featureUnit.unitId, controlInterface)
+        val value = UsbAudioRequests.featureUnitValue(UsbAudioRequests.CONTROL_VOLUME, channel)
+        val head = ByteArray(2)
+        if (!controlIn(UsbAudioRequests.UAC2_RANGE, value, index, head, head.size)) return null
+        val count = UsbAudioRequests.unsigned16(head, 0)
+        if (count !in 1..MAX_RANGE_ENTRIES) return null
+        val reply = ByteArray(2 + 6 * count)
+        if (!controlIn(UsbAudioRequests.UAC2_RANGE, value, index, reply, reply.size)) return null
+        val min = UsbAudioRequests.signed16(reply, 2)
+        val max = UsbAudioRequests.signed16(reply, 4)
+        if (min >= max) return null
+        return HardwareVolumeRange(
+            min = min,
+            max = max,
+            res = UsbAudioRequests.unsigned16(reply, 6),
+        )
     }
 
     /** 设置音量 1/256 dB，硬件缩放，数据本身不参与 */
