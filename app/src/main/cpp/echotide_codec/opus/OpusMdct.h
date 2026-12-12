@@ -45,6 +45,12 @@ private:
                             int32_t size, int32_t rootSize, const Complex* rootTwiddle,
                             Complex* arena) const;
 
+    /** radix 2 与 radix 3 的合并步骤：固定表达式，省掉通用 radix 循环的幂递推 */
+    void mergeRadix2(const Complex* sub, Complex* output, int32_t half,
+                     const Complex* rootTwiddle, int32_t stride) const;
+    void mergeRadix3(const Complex* sub, Complex* output, int32_t half,
+                     const Complex* rootTwiddle, int32_t stride) const;
+
     /** 每种 shift 的旋转因子起点：按 960/480/240/120 依次累加，共 1800 项 */
     float twiddle_[1800];
     int32_t twiddleOffset_[4];

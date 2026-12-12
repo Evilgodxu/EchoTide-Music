@@ -3,6 +3,10 @@
 #include <cstring>
 #include <utility>
 
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
+
 namespace echotide {
 
 namespace {
@@ -67,6 +71,41 @@ inline int32_t Quantize(float value, int32_t bits) {
     if (rounded > limit) return static_cast<int32_t>(limit);
     if (rounded < -limit - 1) return static_cast<int32_t>(-limit - 1);
     return static_cast<int32_t>(rounded);
+}
+
+/**
+ * 浮点 → 16 位定点的批量转换，语义与逐样本 Quantize 相同：
+ * 先夹到 ±1、乘满量程、按符号加减 0.5 后截断，再夹到 [-32768, 32767]。
+ */
+void QuantizeToInt16(const float* in, int16_t* out, int32_t count) {
+#if defined(__aarch64__)
+    const float32x4_t zero = vdupq_n_f32(0.0f);
+    const float32x4_t one = vdupq_n_f32(1.0f);
+    const float32x4_t negOne = vdupq_n_f32(-1.0f);
+    const float32x4_t scale = vdupq_n_f32(32768.0f);
+    const float32x4_t half = vdupq_n_f32(0.5f);
+    const float32x4_t negHalf = vdupq_n_f32(-0.5f);
+    const int32x4_t upper = vdupq_n_s32(32767);
+    const int32x4_t lower = vdupq_n_s32(-32768);
+    int32_t i = 0;
+    for (; i + 8 <= count; i += 8) {
+        float32x4_t a = vld1q_f32(in + i);
+        float32x4_t b = vld1q_f32(in + i + 4);
+        a = vminq_f32(vmaxq_f32(a, negOne), one);
+        b = vminq_f32(vmaxq_f32(b, negOne), one);
+        a = vmulq_f32(a, scale);
+        b = vmulq_f32(b, scale);
+        a = vaddq_f32(a, vbslq_f32(vcltq_f32(a, zero), negHalf, half));
+        b = vaddq_f32(b, vbslq_f32(vcltq_f32(b, zero), negHalf, half));
+        const int32x4_t ia = vminq_s32(vmaxq_s32(vcvtq_s32_f32(a), lower), upper);
+        const int32x4_t ib = vminq_s32(vmaxq_s32(vcvtq_s32_f32(b), lower), upper);
+        vst1_s16(out + i, vqmovn_s32(ia));
+        vst1_s16(out + i + 4, vqmovn_s32(ib));
+    }
+    for (; i < count; ++i) out[i] = static_cast<int16_t>(Quantize(in[i], 16));
+#else
+    for (int32_t i = 0; i < count; ++i) out[i] = static_cast<int16_t>(Quantize(in[i], 16));
+#endif
 }
 
 }  // namespace
@@ -163,8 +202,7 @@ void WritePcmFloatInterleaved(const float* samples, int32_t sampleCount, int32_t
             return;
         }
         case PcmEncoding::kInt16: {
-            auto* out = reinterpret_cast<int16_t*>(dst);
-            for (int32_t i = 0; i < total; ++i) out[i] = static_cast<int16_t>(Quantize(samples[i], 16));
+            QuantizeToInt16(samples, reinterpret_cast<int16_t*>(dst), total);
             return;
         }
         case PcmEncoding::kInt24: {

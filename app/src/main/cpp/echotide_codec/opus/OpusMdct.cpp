@@ -54,6 +54,40 @@ OpusMdct::OpusMdct() {
     }
 }
 
+void OpusMdct::mergeRadix2(const Complex* sub, Complex* output, int32_t half,
+                           const Complex* rootTwiddle, int32_t stride) const {
+    // 通用 radix-2 的 q 循环里乘的是 ±1，直接写成加减与逐位等价
+    for (int32_t k = 0; k < half; ++k) {
+        const Complex a = sub[k];
+        const Complex b = Multiply(sub[half + k], rootTwiddle[k * stride]);
+        output[k] = {a.re + b.re, a.im + b.im};
+        output[half + k] = {a.re - b.re, a.im - b.im};
+    }
+}
+
+void OpusMdct::mergeRadix3(const Complex* sub, Complex* output, int32_t half,
+                           const Complex* rootTwiddle, int32_t stride) const {
+    // W3 = -1/2 ± i·k：用和差形式把每点的 4 次复数乘降到 2 次
+    const float k = -radixTwiddle_[3][1].im;
+    for (int32_t k_ = 0; k_ < half; ++k_) {
+        const Complex step = rootTwiddle[k_ * stride];
+        const Complex a = sub[k_];
+        const Complex b = Multiply(sub[half + k_], step);
+        const Complex c = Multiply(sub[2 * half + k_], Multiply(step, step));
+
+        const float sumRe = b.re + c.re;
+        const float sumIm = b.im + c.im;
+        const float diffRe = b.re - c.re;
+        const float diffIm = b.im - c.im;
+        output[k_] = {a.re + sumRe, a.im + sumIm};
+        // X1 = a - sum/2 - i·k·diff，X2 = a - sum/2 + i·k·diff
+        const float baseRe = a.re - 0.5f * sumRe;
+        const float baseIm = a.im - 0.5f * sumIm;
+        output[half + k_] = {baseRe + k * diffIm, baseIm - k * diffRe};
+        output[2 * half + k_] = {baseRe - k * diffIm, baseIm + k * diffRe};
+    }
+}
+
 void OpusMdct::transformRecursive(const Complex* input, int32_t inputStride, Complex* output,
                                   int32_t size, int32_t rootSize, const Complex* rootTwiddle,
                                   Complex* arena) const {
@@ -69,7 +103,15 @@ void OpusMdct::transformRecursive(const Complex* input, int32_t inputStride, Com
         transformRecursive(input + j * inputStride, inputStride * radix, sub + j * half, half,
                            rootSize, rootTwiddle, arena + size);
     }
-    // 再按 Cooley-Tukey 合并：每个 k 上做 radix 点 DFT，旋转因子按根表步长取
+    if (radix == 2) {
+        mergeRadix2(sub, output, half, rootTwiddle, rootSize / size);
+        return;
+    }
+    if (radix == 3) {
+        mergeRadix3(sub, output, half, rootTwiddle, rootSize / size);
+        return;
+    }
+    // radix 5 只在 480 点分解的最后一层出现，保留通用循环
     const int32_t stride = rootSize / size;
     for (int32_t k = 0; k < half; ++k) {
         const Complex step = rootTwiddle[k * stride];

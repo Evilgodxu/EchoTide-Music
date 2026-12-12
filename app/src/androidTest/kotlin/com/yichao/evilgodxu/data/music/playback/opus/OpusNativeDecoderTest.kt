@@ -374,6 +374,62 @@ class OpusNativeDecoderTest {
         return best
     }
 
+    @Test
+    fun `浮点转 16 位定点与逐样本舍入一致`() {
+        val name = "opus-celt-stereo-128k.opus"
+        val extracted = extractPackets(name)
+        val file = writeCacheFile(name)
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(file.path)
+            val trackIndex = (0 until extractor.trackCount).first {
+                extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME) ==
+                    MediaFormat.MIMETYPE_AUDIO_OPUS
+            }
+            extractor.selectTrack(trackIndex)
+            val input = ByteBuffer.allocateDirect(MAX_PACKET_BYTES)
+            val size = extractor.readSampleData(input, 0)
+            require(size > 0) { "首包读取失败" }
+            input.position(0)
+            input.limit(size)
+            val packet = ByteArray(size)
+            input.get(packet)
+
+            OpusNativeDecoder(extracted.format.channels, csd = extracted.csd).use { decoder ->
+                decoder.decode(packet, packet.size)
+                val floatBytes = decoder.frameByteCount(PcmEncoding.FLOAT)
+                val floatBuffer = ByteBuffer.allocateDirect(floatBytes)
+                assertEquals(floatBytes, decoder.writePcm(floatBuffer, PcmEncoding.FLOAT))
+                floatBuffer.position(0)
+                floatBuffer.limit(floatBytes)
+                val floats = floatBuffer.order(ByteOrder.nativeOrder()).asFloatBuffer()
+                val values = FloatArray(floats.remaining()).also { floats.get(it) }
+
+                val int16Bytes = decoder.frameByteCount(PcmEncoding.INT16)
+                val int16Buffer = ByteBuffer.allocateDirect(int16Bytes)
+                assertEquals(int16Bytes, decoder.writePcm(int16Buffer, PcmEncoding.INT16))
+                int16Buffer.position(0)
+                int16Buffer.limit(int16Bytes)
+                val shorts = int16Buffer.order(ByteOrder.nativeOrder()).asShortBuffer()
+
+                values.forEachIndexed { index, value ->
+                    assertEquals("第 $index 个样本", quantizeToInt16(value), shorts.get(index).toInt())
+                }
+            }
+        } finally {
+            extractor.release()
+            file.delete()
+        }
+    }
+
+    /** 与 PcmWriter 的逐样本口径相同：夹到 ±1、乘满量程、按符号四舍五入、再夹到 16 位 */
+    private fun quantizeToInt16(value: Float): Int {
+        val clamped = value.coerceIn(-1.0f, 1.0f)
+        val scaled = clamped * 32768.0f
+        val rounded = (scaled + if (scaled >= 0.0f) 0.5f else -0.5f).toLong()
+        return rounded.coerceIn(-32768L, 32767L).toInt()
+    }
+
     private fun writeCacheFile(name: String): File {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         return File(context.cacheDir, name).also { it.writeBytes(readAsset(name)) }
