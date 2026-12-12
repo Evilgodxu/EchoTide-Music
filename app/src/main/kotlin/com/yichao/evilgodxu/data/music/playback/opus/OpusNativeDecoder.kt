@@ -11,6 +11,10 @@ import java.nio.ByteBuffer
  * 一个输入缓冲是一个完整的 Opus 包（可含多帧）；解码核输出固定 48 kHz。
  * 预跳过与输出增益在 native 内处理，这里拿到的就是可直接播放的样本。
  * 本类不做线程安全保证：实例由单个解码线程独占。
+ *
+ * 支持边界：48 kHz、单流 1–2 声道、映射族 0/1；不支持多流（3–8 声道）、
+ * 自定界分帧（self-delimited）与 QEXT 扩展；不开启 FEC 解码，
+ * 丢包一律走 conceal() 的外推通路。
  */
 internal class OpusNativeDecoder(
     override val channelCount: Int,

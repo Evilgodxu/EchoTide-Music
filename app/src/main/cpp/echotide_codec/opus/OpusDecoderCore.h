@@ -2,6 +2,7 @@
 //
 // 每个 Opus 帧自带一条区间码流；Hybrid 下 SILK 与 CELT 共用同一条，
 // 过渡包尾部的 5 ms 冗余帧用独立的区间解码器，最终区间按参考实现做异或。
+// 帧长不足 2 字节的 DTX 帧与外部丢包走同一条丢包隐藏通路。
 #ifndef ECHOTIDE_CODEC_OPUS_DECODER_H_
 #define ECHOTIDE_CODEC_OPUS_DECODER_H_
 
@@ -17,6 +18,11 @@ namespace echotide {
 class OpusDecoderCore {
 public:
     static constexpr int32_t kMaxFrameSamples = 5760;  // 120 ms @ 48 kHz
+    /** 48 kHz 下 2.5 / 5 / 10 / 20 ms 的样本数 */
+    static constexpr int32_t kSamples2_5Ms = 120;
+    static constexpr int32_t kSamples5Ms = 240;
+    static constexpr int32_t kSamples10Ms = 480;
+    static constexpr int32_t kSamples20Ms = 960;
 
     OpusDecoderCore();
 
@@ -31,7 +37,7 @@ public:
 
     /**
      * 丢包隐藏：按 concealSamples（默认与上一包等长）外推，时间轴照常推进。
-     * 还没收到过任何包时返回静音帧。
+     * 长度须为 2.5 ms 的整数倍，与 libopus 的 opus_decode(NULL) 一致。
      */
     int32_t concealPacket(float* pcm);
     /** 设置丢包时要补的样本数，0 表示按上一包长度补 */
@@ -58,25 +64,33 @@ private:
     RedundancyInfo parseRedundancy(OpusRangeDecoder& ec, int32_t frameLength, bool hybrid,
                                    int32_t* reducedLength);
 
+    /**
+     * 与 opus_decode_frame 的丢包分支对齐：按上一模式外推一段，长度超过 20 ms 时
+     * 按 20 ms 切片，不足 20 ms 时向 10 / 5 ms 取整。会更新模式与最终区间状态。
+     */
+    int32_t concealFrame(int32_t frameSamples, float* pcm);
+    /** 是否需要做 5 ms 的模式过渡淡化，以及过渡段按哪种模式外推 */
+    bool needsTransition(const OpusPacket& packet) const;
+    /** 用过渡段的前 5 ms 与主输出交叉淡化 */
+    void applyTransition(float* pcm, int32_t frameSamples);
+    /** w^2 交叉淡化：开头淡出 in1、同时淡入 in2，写回 out */
+    void smoothFade(const float* in1, const float* in2, float* out, int32_t overlap);
+
     int32_t channels_;
     OpusCeltDecoder celt_;
     OpusSilkDecoder silk_;
     int32_t previousMode_ = -1;
     bool previousRedundancy_ = false;
     uint32_t finalRange_ = 0;
-    // 上一包的帧长与模式，丢包时按它外推同样长度的一帧
+    // 上一包的帧型，丢包时按同样的长度与声道数外推
     int32_t previousFrameSamples_ = 960;
-    int32_t previousFrameCount_ = 1;
     int32_t concealSamples_ = 0;
     bool previousStereo_ = false;
-    // SILK 丢包外推：上一包解析出的 LBRR 帧（FEC）与其是否存在
-    bool fecAvailable_ = false;
-    int32_t fecFrameSamples_ = 960;
-    bool fecStereo_ = false;
 
     float silkPcm_[2 * kMaxFrameSamples];
     float celtPcm_[2 * kMaxFrameSamples];
-    float redundantPcm_[2 * 240];
+    float redundantPcm_[2 * kSamples5Ms];
+    float transitionPcm_[2 * kSamples5Ms];
 };
 
 }  // namespace echotide

@@ -319,12 +319,15 @@ void OpusCeltDecoder::reset(int32_t channels) {
     std::memset(oldBandE_, 0, sizeof(oldBandE_));
     std::memset(oldLogE_, 0, sizeof(oldLogE_));
     std::memset(oldLogE2_, 0, sizeof(oldLogE2_));
+    std::memset(backgroundLogE_, 0, sizeof(backgroundLogE_));
     std::memset(decodeMem_, 0, sizeof(decodeMem_));
     std::memset(preemphMem_, 0, sizeof(preemphMem_));
     std::memset(x_, 0, sizeof(x_));
     std::memset(norm_, 0, sizeof(norm_));
     std::memset(collapseMasks_, 0, sizeof(collapseMasks_));
-    for (int32_t i = 0; i < 2 * kBandCount; ++i) oldLogE_[i] = oldLogE2_[i] = -28.0f;
+    for (int32_t i = 0; i < 2 * kBandCount; ++i) {
+        oldLogE_[i] = oldLogE2_[i] = backgroundLogE_[i] = -28.0f;
+    }
     postfilterPeriod_ = 0;
     postfilterPeriodOld_ = 0;
     postfilterGain_ = 0.0f;
@@ -332,6 +335,12 @@ void OpusCeltDecoder::reset(int32_t channels) {
     postfilterTapset_ = 0;
     postfilterTapsetOld_ = 0;
     rng_ = 0;
+    plcLossDuration_ = 0;
+    plcPitchIndex_ = 0;
+    plcPeriodic_ = false;
+    plcSkipPeriodic_ = false;
+    plcPrefilterAndFold_ = false;
+    std::memset(plcLpc_, 0, sizeof(plcLpc_));
 }
 
 void OpusCeltDecoder::setEndBand(int32_t end) {
@@ -1093,7 +1102,6 @@ void OpusCeltDecoder::decodeAllBands(int32_t start, int32_t end, float* xAll, fl
     ctx.spread = spread;
     ctx.resynth = true;
     ctx.disableInv = channels == 1;
-    ctx.avoidSplitNoise = blocks > 1;
     ctx.seed = rng_;
 
     for (int32_t i = start; i < end; ++i) {
@@ -1190,7 +1198,6 @@ void OpusCeltDecoder::decodeAllBands(int32_t start, int32_t end, float* xAll, fl
         collapseMasks[i * channels + channels - 1] = static_cast<uint8_t>(yCm);
         balance += pulses[i] + tell;
         updateLowband = b > (n << kBitRes);
-        ctx.avoidSplitNoise = 0;
     }
     rng_ = ctx.seed;
 }
@@ -1422,6 +1429,10 @@ int32_t OpusCeltDecoder::decodeInternal(const uint8_t* data, int32_t length,
         }
     }
 
+    // 连续收到两个正常包才重新允许基音 PLC；上一段丢包时保持噪声外推
+    const int32_t lossDuration = plcLossDuration_;
+    if (lossDuration == 0) plcSkipPeriodic_ = false;
+
     const int32_t totalBits = length * 8;
     int32_t tell = ec->tell();
     bool silence = false;
@@ -1458,6 +1469,38 @@ int32_t OpusCeltDecoder::decodeInternal(const uint8_t* data, int32_t length,
         tell = ec->tell();
     }
     const bool intra = tell + 3 <= totalBits ? ec->decodeBitLogp(3) != 0 : false;
+
+    // 从丢包恢复时把能量预测压到安全范围，避免旧包络把能量推回高位
+    if (!intra && lossDuration != 0) {
+        const int32_t missing = (lossDuration >> lm) < 10 ? (lossDuration >> lm) : 10;
+        const float safety = lm == 0 ? 1.5f : (lm == 1 ? 0.5f : 0.0f);
+        for (int32_t ch = 0; ch < 2; ++ch) {
+            for (int32_t i = start_; i < end_; ++i) {
+                const int32_t index = ch * kBandCount + i;
+                const float recent =
+                        oldLogE_[index] > oldLogE2_[index] ? oldLogE_[index] : oldLogE2_[index];
+                if (oldBandE_[index] < recent) {
+                    // 能量本来就在下降：顺着斜率继续降，但每帧不超过 2 dB
+                    const float e0 = oldBandE_[index];
+                    float slope = oldLogE_[index] - e0 > 0.5f * (oldLogE2_[index] - e0)
+                                          ? oldLogE_[index] - e0
+                                          : 0.5f * (oldLogE2_[index] - e0);
+                    if (slope > 2.0f) slope = 2.0f;
+                    if (slope < 0.0f) slope = 0.0f;
+                    oldBandE_[index] -= static_cast<float>(1 + missing) * slope;
+                    if (oldBandE_[index] < -20.0f) oldBandE_[index] = -20.0f;
+                } else {
+                    // 否则取最近若干帧的最小值
+                    float lowest = oldLogE_[index] < oldLogE2_[index] ? oldLogE_[index]
+                                                                     : oldLogE2_[index];
+                    if (oldBandE_[index] < lowest) lowest = oldBandE_[index];
+                    oldBandE_[index] = lowest;
+                }
+                // 帧越短本底波动越自然，统一再压一点
+                oldBandE_[index] -= safety;
+            }
+        }
+    }
 
     decodeCoarseEnergy(start_, end_, intra, channels, lm, *ec);
     decodeTf(start_, end_, transient, tfRes_, lm, *ec);
@@ -1534,6 +1577,7 @@ int32_t OpusCeltDecoder::decodeInternal(const uint8_t* data, int32_t length,
     }
 
     const int32_t effEnd = end_ < kBandCount ? end_ : kBandCount;
+    if (plcPrefilterAndFold_) prefilterAndFold(n);
     synthesise(x_, outSyn, oldBandE_, start_, effEnd, channels, cc, transient, lm, silence);
 
     for (int32_t ch = 0; ch < cc; ++ch) {
@@ -1575,6 +1619,16 @@ int32_t OpusCeltDecoder::decodeInternal(const uint8_t* data, int32_t length,
             if (oldBandE_[i] < oldLogE_[i]) oldLogE_[i] = oldBandE_[i];
         }
     }
+    // 噪声地板平时只允许每秒升 2.4 dB；DTX 段丢了多少帧就一次补多少
+    {
+        const int32_t window = lossDuration + m < 160 ? lossDuration + m : 160;
+        const float increase = static_cast<float>(window) * 0.001f;
+        for (int32_t i = 0; i < 2 * kBandCount; ++i) {
+            const float raised = backgroundLogE_[i] + increase;
+            backgroundLogE_[i] = raised < oldBandE_[i] ? raised : oldBandE_[i];
+        }
+    }
+
     for (int32_t ch = 0; ch < 2; ++ch) {
         for (int32_t i = 0; i < start_; ++i) {
             oldBandE_[ch * kBandCount + i] = 0.0f;
@@ -1588,9 +1642,11 @@ int32_t OpusCeltDecoder::decodeInternal(const uint8_t* data, int32_t length,
 
     rng_ = ec->range();
     deemphasis(outSyn, pcm, n, cc, channels);
-    if (ec->failed()) return kStreamTruncated;
+    if (ec->failed() || ec->tell() > 8 * length) return kStreamTruncated;
     // 正常解出一帧，丢包历史归零，下一段丢包重新搜索基音
-    resetPlcState();
+    plcLossDuration_ = 0;
+    plcPeriodic_ = false;
+    plcPrefilterAndFold_ = false;
     return frameSamples;
 }
 
@@ -1611,23 +1667,25 @@ int32_t OpusCeltDecoder::conceal(int32_t frameSamples, float* pcm) {
         outSyn[ch] = decodeMem_[ch] + kDecodeMemSize - kOverlap - n;
     }
 
-    const bool noise = plcLossDuration_ >= 40 || start_ != 0;
+    const bool noise = plcLossDuration_ >= 40 || start_ != 0 || plcSkipPeriodic_;
     if (noise) {
         // 噪声填充：能量包络逐帧衰减，谱形用一条伪随机序列重建
         for (int32_t ch = 0; ch < channels; ++ch) {
             std::memmove(decodeMem_[ch], decodeMem_[ch] + n,
                          sizeof(float) * (kDecodeMemSize - n));
         }
+        if (plcPrefilterAndFold_) prefilterAndFold(n);
         const float decay = plcLossDuration_ == 0 ? 1.5f : 0.5f;
         for (int32_t ch = 0; ch < cc; ++ch) {
             for (int32_t band = start_; band < end_; ++band) {
-                float& energy = oldBandE_[ch * kBandCount + band];
-                energy -= decay;
+                const int32_t index = ch * kBandCount + band;
+                float energy = oldBandE_[index] - decay;
+                if (energy < backgroundLogE_[index]) energy = backgroundLogE_[index];
                 if (energy < -28.0f) energy = -28.0f;
+                oldBandE_[index] = energy;
             }
         }
         uint32_t seed = rng_;
-        const int32_t m = 1 << lm;
         for (int32_t ch = 0; ch < cc; ++ch) {
             for (int32_t band = start_; band < end_; ++band) {
                 const int32_t offset = ch * n + (kEBands[band] << lm);
@@ -1635,7 +1693,7 @@ int32_t OpusCeltDecoder::conceal(int32_t frameSamples, float* pcm) {
                 float norm = 0.0f;
                 for (int32_t j = 0; j < width; ++j) {
                     seed = seed * 196314165u + 907633515u;
-                    const float value = static_cast<float>(static_cast<int32_t>(seed) >> 16);
+                    const float value = static_cast<float>(static_cast<int32_t>(seed) >> 20);
                     x_[offset + j] = value;
                     norm += value * value;
                 }
@@ -1662,11 +1720,14 @@ int32_t OpusCeltDecoder::conceal(int32_t frameSamples, float* pcm) {
         postfilterPeriodOld_ = postfilterPeriod_;
         postfilterGainOld_ = postfilterGain_;
         postfilterTapsetOld_ = postfilterTapset_;
+        plcPrefilterAndFold_ = false;
+        // 噪声外推之后必须先连续收到两个正常包，才回到基音外推
+        plcSkipPeriodic_ = true;
         plcPeriodic_ = false;
     } else {
         // 周期外推：从最近 maxPeriod 个样本求激励，复制一个基音周期并逐周期衰减
         const int32_t maxPeriod = kPlcMaxPeriod;
-        if (plcLossDuration_ == 0) {
+        if (!plcPeriodic_) {
             const float* history[2] = {decodeMem_[0], decodeMem_[1]};
             plcPitchIndex_ = PlcPitchSearch(history, 1, channels, kDecodeMemSize);
         }
@@ -1763,10 +1824,21 @@ int32_t OpusCeltDecoder::conceal(int32_t frameSamples, float* pcm) {
     return frameSamples;
 }
 
-void OpusCeltDecoder::resetPlcState() {
-    plcLossDuration_ = 0;
-    plcPeriodic_ = false;
-    plcPrefilterAndFold_ = false;
+void OpusCeltDecoder::prefilterAndFold(int32_t n) {
+    // 噪声 PLC 的尾巴没经过 MDCT 的重叠相加，直接接正常帧会在窗内留下断点：
+    // 先用反向的梳状滤波还原激励，再按窗做一次 TDAC 折叠。
+    const int32_t halfOverlap = OpusMdct::kOverlap / 2;
+    float etmp[OpusMdct::kOverlap];
+    for (int32_t ch = 0; ch < channels_; ++ch) {
+        float* mem = decodeMem_[ch] + kDecodeMemSize - n;
+        combFilter(etmp, mem, postfilterPeriodOld_, postfilterPeriod_, OpusMdct::kOverlap,
+                   -postfilterGainOld_, -postfilterGain_, postfilterTapsetOld_, postfilterTapset_,
+                   nullptr, 0);
+        for (int32_t i = 0; i < halfOverlap; ++i) {
+            mem[i] = opus_tables::kWindow[i] * etmp[OpusMdct::kOverlap - 1 - i] +
+                     opus_tables::kWindow[OpusMdct::kOverlap - 1 - i] * etmp[i];
+        }
+    }
 }
 
 }  // namespace echotide

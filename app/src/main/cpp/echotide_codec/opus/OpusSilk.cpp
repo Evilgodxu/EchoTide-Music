@@ -18,15 +18,11 @@ using namespace silk_tables;
 constexpr int32_t kSilkSubframeMs = 5;
 constexpr int32_t kSilkLtpMemMs = 20;
 constexpr int32_t kSilkMaxShellBlocks = kSilkMaxFrameLength / 16;
-constexpr int32_t kSilkShellLength = 16;
 constexpr int32_t kSilkMaxDeltaGain = 36;
 constexpr int32_t kSilkMinDeltaGain = -4;
 constexpr int32_t kSilkGainLevels = 64;
 constexpr int32_t kSilkQuantLevelAdjustQ10 = 80;
-constexpr int32_t kSilkMaxFineBits = 8;
 constexpr int32_t kNlsfQuantMaxAmplitude = 4;
-constexpr int32_t kLsfCosTableSize = 128;
-constexpr double kPi = 3.14159265358979323846;
 
 int32_t Clamp(int32_t value, int32_t low, int32_t high) {
     if (value < low) return low;
@@ -75,10 +71,6 @@ int32_t SilkLog2Lin(int32_t logQ7) {
         out += static_cast<int32_t>(static_cast<int64_t>(out >> 7) * correction);
     }
     return out;
-}
-
-uint32_t SilkRand(uint32_t seed) {
-    return 907633515u + seed * 196314165u;
 }
 
 /** 归一化 LSF 的安全化：把过近的系数推开，RFC 4.2.7.5.4 */
@@ -297,22 +289,6 @@ int32_t CodebookLag(const int8_t* codebook, int32_t subframe, int32_t contour, i
     return codebook[subframe * size + contour];
 }
 
-/** 计算 LPC 预测误差增益是否稳定；不稳定就做带宽扩展。这里不追求逐位一致。 */
-void StabiliseLpc(int32_t* aQ12, int32_t order) {
-    for (int32_t iteration = 0; iteration < 10; ++iteration) {
-        double energy = 0.0;
-        for (int32_t i = 0; i < order; ++i) {
-            energy += static_cast<double>(aQ12[i]) * aQ12[i];
-        }
-        if (energy < 10.0 * 4096.0 * 4096.0) return;
-        const double chirp = 0.99;
-        for (int32_t i = 0; i < order; ++i) {
-            const double scale = std::pow(chirp, static_cast<double>(i + 1));
-            aQ12[i] = static_cast<int32_t>(std::lrint(static_cast<double>(aQ12[i]) * scale));
-        }
-    }
-}
-
 }  // namespace
 
 OpusSilkDecoder::OpusSilkDecoder() { reset(2); }
@@ -328,6 +304,7 @@ void OpusSilkDecoder::reset(int32_t outputChannels) {
     std::memset(stereoSide_, 0, sizeof(stereoSide_));
     previousMidOnly_ = false;
     previousInternalChannels_ = 0;
+    lossCount_ = 0;
 }
 
 void OpusSilkDecoder::setChannelFs(SilkChannelState& channel, int32_t fsKhz, bool fullReset) {
@@ -637,6 +614,13 @@ void OpusSilkDecoder::decodeParameters(SilkChannelState& channel, int32_t condCo
     }
     for (int32_t i = 0; i < order; ++i) channel.prevNlsfQ15[i] = nlsfQ15[i];
 
+    // 丢包之后的一帧做 LPC 带宽扩展，避免外推留下的过强共振
+    if (lossCount_ > 0) {
+        constexpr int32_t kAfterLossQ16 = 63570;  // 0.999
+        Bwexpander32(channel.lpcQ12[0], order, kAfterLossQ16);
+        Bwexpander32(channel.lpcQ12[1], order, kAfterLossQ16);
+    }
+
     // 音高与 LTP 系数
     if (channel.signalType == kSilkTypeVoiced) {
         const int32_t minLag = 2 * channel.fsKhz;
@@ -747,61 +731,138 @@ void LpcAnalysisFilter(int16_t* out, const int16_t* in, const int32_t* aQ12, int
     std::memset(out, 0, sizeof(int16_t) * order);
 }
 
+/** 12 相分数延迟插值系数，每相 4 抽头（silk_resampler_frac_FIR_12） */
+const int16_t kResamplerFracFir12[12][4] = {
+        {189, -600, 617, 30567},      {117, -159, -1070, 29704},
+        {52, 221, -2392, 28276},      {-4, 529, -3350, 26341},
+        {-48, 758, -3956, 23973},     {-80, 905, -4235, 21254},
+        {-99, 972, -4222, 18278},     {-107, 967, -3957, 15143},
+        {-103, 896, -3487, 11950},    {-91, 773, -2865, 8798},
+        {-71, 611, -2143, 5784},      {-46, 425, -1375, 2996},
+};
+
+/** 2 倍上采样的两级全通系数，Q15（silk_resampler_up2_hq_0/1） */
+constexpr int16_t kUp2Hq0[3] = {1746, 14986, 39083 - 65536};
+constexpr int16_t kUp2Hq1[3] = {6854, 25769, 55542 - 65536};
+
+/** 各内部采样率到 48 kHz 的 1 ms 延迟补偿（delay_matrix_dec） */
+int32_t ResamplerDelay(int32_t fsKhz) {
+    switch (fsKhz) {
+        case 8: return 0;
+        case 12: return 4;
+        default: return 7;
+    }
+}
+
 }  // namespace
 
 void SilkResampler::configure(int32_t fsKhz) {
     if (fsKhz == this->fsKhz && factor != 0) return;
     this->fsKhz = fsKhz;
     factor = 48000 / (fsKhz * 1000);
-    taps = kMaxTaps;
-    historyCount = 0;
-    std::memset(history, 0, sizeof(history));
+    inputDelay = ResamplerDelay(fsKhz);
+    batchSize = fsKhz * 10;
+    std::memset(delayBuf, 0, sizeof(delayBuf));
+    std::memset(iirState, 0, sizeof(iirState));
+    std::memset(firState, 0, sizeof(firState));
 
-    const int32_t length = taps * factor;
-    const double center = 0.5 * length;
-    double prototype[6 * kMaxTaps];
-    for (int32_t n = 0; n < length; ++n) {
-        const double t = (static_cast<double>(n) - center) / factor;
-        const double sinc = t == 0.0 ? 1.0 : std::sin(kPi * t) / (kPi * t);
-        const double window = 0.42 - 0.5 * std::cos(2.0 * kPi * n / (length - 1)) +
-                              0.08 * std::cos(4.0 * kPi * n / (length - 1));
-        prototype[n] = sinc * window;
+    // 比例取 1/factor 的 Q16 表示，并向上取整，避免逐样本累计出相位偏差
+    int32_t ratio = static_cast<int32_t>((static_cast<int64_t>(fsKhz * 1000) << 15) / 48000) << 2;
+    while (static_cast<int32_t>((static_cast<int64_t>(ratio) * 48000) >> 16) < fsKhz * 1000 * 2) {
+        ++ratio;
     }
-    for (int32_t phase = 0; phase < factor; ++phase) {
-        double sum = 0.0;
-        for (int32_t d = 0; d < taps; ++d) {
-            coefficients[phase][d] = prototype[d * factor + phase];
-            sum += coefficients[phase][d];
+    invRatioQ16 = ratio;
+}
+
+void SilkResampler::upsample2(const int16_t* input, int32_t count, int16_t* out) {
+    for (int32_t k = 0; k < count; ++k) {
+        const int32_t in32 = static_cast<int32_t>(input[k]) << 10;
+        int32_t y = in32 - iirState[0];
+        int32_t x = SmulWb(y, kUp2Hq0[0]);
+        int32_t even = iirState[0] + x;
+        iirState[0] = in32 + x;
+
+        y = even - iirState[1];
+        x = SmulWb(y, kUp2Hq0[1]);
+        int32_t even2 = iirState[1] + x;
+        iirState[1] = even + x;
+
+        y = even2 - iirState[2];
+        x = SmlaWb(y, y, kUp2Hq0[2]);
+        even = iirState[2] + x;
+        iirState[2] = even2 + x;
+        out[2 * k] = Sat16(RshiftRound(even, 10));
+
+        y = in32 - iirState[3];
+        x = SmulWb(y, kUp2Hq1[0]);
+        int32_t odd = iirState[3] + x;
+        iirState[3] = in32 + x;
+
+        y = odd - iirState[4];
+        x = SmulWb(y, kUp2Hq1[1]);
+        int32_t odd2 = iirState[4] + x;
+        iirState[4] = odd + x;
+
+        y = odd2 - iirState[5];
+        x = SmlaWb(y, y, kUp2Hq1[2]);
+        odd = iirState[5] + x;
+        iirState[5] = odd2 + x;
+        out[2 * k + 1] = Sat16(RshiftRound(odd, 10));
+    }
+}
+
+int32_t SilkResampler::interpolate(const int16_t* input, int32_t inputCount, int16_t* out) {
+    // 先 2 倍上采样，再按 1/12 相位步进做分数延迟插值
+    int16_t buffer[2 * kMaxBatch + kFirOrder];
+    int16_t* dest = out;
+    int32_t remaining = inputCount;
+    int32_t lastCount = 0;
+    std::memcpy(buffer, firState, sizeof(firState));
+    while (true) {
+        const int32_t count = remaining < batchSize ? remaining : batchSize;
+        upsample2(input, count, buffer + kFirOrder);
+        const int32_t maxIndex = count << 17;
+        for (int32_t index = 0; index < maxIndex; index += invRatioQ16) {
+            const int32_t table = static_cast<int32_t>(
+                    (static_cast<int64_t>(index & 0xFFFF) * 12) >> 16);
+            const int16_t* tap = buffer + (index >> 16);
+            int32_t sum = SmulBb(tap[0], kResamplerFracFir12[table][0]);
+            sum += SmulBb(tap[1], kResamplerFracFir12[table][1]);
+            sum += SmulBb(tap[2], kResamplerFracFir12[table][2]);
+            sum += SmulBb(tap[3], kResamplerFracFir12[table][3]);
+            const int16_t* mirror = kResamplerFracFir12[11 - table];
+            sum += SmulBb(tap[4], mirror[3]);
+            sum += SmulBb(tap[5], mirror[2]);
+            sum += SmulBb(tap[6], mirror[1]);
+            sum += SmulBb(tap[7], mirror[0]);
+            *dest++ = Sat16(RshiftRound(sum, 15));
         }
-        if (sum != 0.0) {
-            for (int32_t d = 0; d < taps; ++d) coefficients[phase][d] /= sum;
+        input += count;
+        remaining -= count;
+        lastCount = count;
+        if (remaining > 0) {
+            std::memcpy(buffer, buffer + (count << 1), sizeof(firState));
+        } else {
+            break;
         }
     }
+    std::memcpy(firState, buffer + (lastCount << 1), sizeof(firState));
+    return static_cast<int32_t>(dest - out);
 }
 
 void SilkResampler::process(const int16_t* input, int32_t count, float* out, int32_t stride) {
-    double samples[kMaxTaps + kSilkMaxFrameLength];
-    for (int32_t i = 0; i < historyCount; ++i) samples[i] = history[i];
-    for (int32_t i = 0; i < count; ++i) samples[historyCount + i] = input[i];
-    const int32_t base = historyCount;
-    for (int32_t m = 0; m < count * factor; ++m) {
-        const int32_t q = m / factor;
-        const int32_t phase = m - q * factor;
-        double sum = 0.0;
-        for (int32_t d = 0; d < taps; ++d) {
-            const int32_t index = base + q - d;
-            if (index < 0) break;
-            sum += samples[index] * coefficients[phase][d];
-        }
-        out[m * stride] = static_cast<float>(sum / 32768.0);
+    // 与 silk_resampler 相同：先把 1 ms 缓冲补齐成一段，再处理本次输入剩下的部分
+    const int32_t head = fsKhz - inputDelay;
+    std::memcpy(delayBuf + inputDelay, input, sizeof(int16_t) * head);
+    int16_t resampled[kMaxInput * 6];
+    int32_t written = interpolate(delayBuf, fsKhz, resampled);
+    const int32_t rest = count - fsKhz;
+    written += interpolate(input + head, rest, resampled + written);
+    std::memcpy(delayBuf, input + count - inputDelay, sizeof(int16_t) * inputDelay);
+    for (int32_t i = 0; i < written; ++i) {
+        out[i * stride] = static_cast<float>(resampled[i]) / 32768.0f;
     }
-    const int32_t keep = taps - 1;
-    const int32_t available = historyCount + count;
-    const int32_t from = available > keep ? available - keep : 0;
-    historyCount = available - from;
-    for (int32_t i = 0; i < historyCount; ++i) history[i] = samples[from + i];
 }
-
 
 void OpusSilkDecoder::decodeCore(SilkChannelState& ch, const int16_t* pulses, int16_t* out) {
     const int32_t frameLength = ch.frameLength;
@@ -1012,6 +1073,8 @@ int32_t OpusSilkDecoder::decodeFrame(OpusRangeDecoder& ec, int32_t frameSamples4
     }
     if (stereo && previousInternalChannels_ != 2) {
         SilkChannelState& side = channels_[1];
+        // 从单声道切过来：重采样器状态复制 mid 的，起点才与官方一致
+        side.resampler = channels_[0].resampler;
         std::memset(side.outBuf, 0, sizeof(side.outBuf));
         std::memset(side.lpcHistoryQ14, 0, sizeof(side.lpcHistoryQ14));
         side.lagPrev = 100;
@@ -1138,24 +1201,15 @@ int32_t OpusSilkDecoder::decodeFrame(OpusRangeDecoder& ec, int32_t frameSamples4
     return frameSamples48k;
 }
 
-int32_t OpusSilkDecoder::conceal(int32_t frameSamples48k, bool stereo, float* pcm) {
-    // 与 libopus 的 silk_PLC 对应：保持上一帧的线性预测滤波与增益，用历史激励做外推；
-    // 连续丢包时逐帧衰减，避免一直"嗡嗡"响。时间轴照常推进。
-    (void) stereo;
-    if (frameSamples48k <= 0) return kHeaderOutOfRange;
-    ++lossCount_;
-    const int32_t length = channels_[0].frameLength;
-    if (length <= 0) {
-        for (int32_t i = 0; i < frameSamples48k * outputChannels_; ++i) pcm[i] = 0.0f;
-        return frameSamples48k;
-    }
-    SilkChannelState& channel = channels_[0];
+void OpusSilkDecoder::concealChannel(SilkChannelState& channel, int16_t* out) {
     const int32_t order = channel.lpcOrder;
     const int32_t subframeLength = channel.subframeLength;
     const int32_t subframes = channel.nbSubframes;
     // 每多丢一帧，增益再降一档，最长连续丢 5 帧衰减到几乎静音
-    const float fade = lossCount_ > 1 ? (lossCount_ > 5 ? 0.0f : std::pow(0.8f, static_cast<float>(lossCount_ - 1))) : 1.0f;
-    int16_t out[kSilkMaxFrameLength];
+    const float fade = lossCount_ > 1
+                              ? (lossCount_ > 5 ? 0.0f
+                                                : std::pow(0.8f, static_cast<float>(lossCount_ - 1)))
+                              : 1.0f;
     int32_t sLpcQ14[kSilkMaxLpcOrder + kSilkMaxSubFrameLength] = {};
     std::memcpy(sLpcQ14, channel.lpcHistoryQ14, sizeof(int32_t) * kSilkMaxLpcOrder);
     for (int32_t k = 0; k < subframes; ++k) {
@@ -1178,19 +1232,69 @@ int32_t OpusSilkDecoder::conceal(int32_t frameSamples48k, bool stereo, float* pc
         std::memcpy(sLpcQ14, sLpcQ14 + subframeLength, sizeof(int32_t) * order);
     }
     std::memcpy(channel.lpcHistoryQ14, sLpcQ14, sizeof(int32_t) * order);
-    const int32_t perInterval = frameSamples48k;
-    float* dst = pcm;
-    if (outputChannels_ == 2) {
-        channel.resampler.process(out, length, dst, 2);
-        for (int32_t j = 0; j < perInterval; ++j) dst[2 * j + 1] = dst[2 * j];
-    } else {
-        channel.resampler.process(out, length, dst, 1);
-    }
     // 推进 LTP 历史，连续丢包时外推才不会读到过期样本
+    const int32_t length = channel.frameLength;
     std::memmove(channel.outBuf, channel.outBuf + length,
                  sizeof(int16_t) * (channel.ltpMemLength - length));
     std::memcpy(channel.outBuf + channel.ltpMemLength - length, out,
                 sizeof(int16_t) * length);
+}
+
+int32_t OpusSilkDecoder::conceal(int32_t frameSamples48k, bool stereo, float* pcm) {
+    // 与 silk_PLC 对应：保持上一帧的线性预测滤波与增益，用历史样本做外推；
+    // 连续丢包时逐帧衰减，避免一直"嗡嗡"响。时间轴照常推进。
+    if (frameSamples48k <= 0) return kHeaderOutOfRange;
+    ++lossCount_;
+    const int32_t internalChannels = stereo ? 2 : 1;
+    // silk_Decode 对丢包按 IMAX(10 ms, 请求时长) 处理：更短的请求内部仍解 10 ms
+    const int32_t nbSubframes = frameSamples48k >= 960 ? 4 : 2;
+    for (int32_t n = 0; n < internalChannels; ++n) {
+        SilkChannelState& channel = channels_[n];
+        channel.nbSubframes = nbSubframes;
+        channel.frameLength = nbSubframes * channel.subframeLength;
+        // 丢包后放开增益索引的钳制，避免能量"反弹"
+        channel.lastGainIndex = 10;
+    }
+
+    int16_t mid[kSilkMaxFrameLength];
+    int16_t side[kSilkMaxFrameLength] = {};
+    concealChannel(channels_[0], mid);
+    // 上一帧是 mid-only 时 side 没有可用历史，按零信号处理（等价于把 mid 复制到双声道）
+    const bool hasSide = internalChannels == 2 && !previousMidOnly_;
+    if (hasSide) {
+        if (previousInternalChannels_ != 2) {
+            // 从单声道切过来：重采样器状态与立体声状态的起点必须一致
+            channels_[1].resampler = channels_[0].resampler;
+        }
+        concealChannel(channels_[1], side);
+    }
+    previousInternalChannels_ = internalChannels;
+
+    const int32_t length = channels_[0].frameLength;
+    const int32_t fs = channels_[0].fsKhz;
+    int32_t resampled = 0;
+    if (hasSide && outputChannels_ == 2) {
+        // 丢包时沿用上一帧的立体声预测系数，与 silk_stereo_MS_to_LR 的预测量一致
+        stereoMsToLr(mid, side, stereoPredQ13_, fs, length);
+        channels_[0].resampler.process(mid, length, plcPcm_, 2);
+        channels_[1].resampler.process(side, length, plcPcm_ + 1, 2);
+        resampled = length * channels_[0].resampler.factor;
+    } else {
+        channels_[0].resampler.process(mid, length, plcPcm_, 1);
+        resampled = length * channels_[0].resampler.factor;
+    }
+
+    const int32_t written = resampled < frameSamples48k ? resampled : frameSamples48k;
+    if (hasSide && outputChannels_ == 2) {
+        std::memcpy(pcm, plcPcm_, sizeof(float) * 2 * written);
+    } else if (outputChannels_ == 2) {
+        for (int32_t j = 0; j < written; ++j) {
+            pcm[2 * j] = plcPcm_[j];
+            pcm[2 * j + 1] = plcPcm_[j];
+        }
+    } else {
+        std::memcpy(pcm, plcPcm_, sizeof(float) * written);
+    }
     return frameSamples48k;
 }
 

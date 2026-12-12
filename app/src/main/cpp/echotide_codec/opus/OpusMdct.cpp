@@ -31,35 +31,57 @@ OpusMdct::OpusMdct() {
         offset += bins;
         size >>= 1;
     }
+
+    // FFT 根表：每种帧长一张，长度是根长度的一半；各级变换按 stride 折回这张表
+    offset = 0;
+    size = kMaxFft;
+    for (int32_t shift = 0; shift < 4; ++shift) {
+        const int32_t half = size / 2;
+        fftTwiddleOffset_[shift] = offset;
+        for (int32_t i = 0; i < half; ++i) {
+            const float angle = -2.0f * kPi * static_cast<float>(i) / static_cast<float>(size);
+            fftTwiddle_[offset + i] = {std::cos(angle), std::sin(angle)};
+        }
+        offset += half;
+        size >>= 1;
+    }
+
+    for (int32_t radix = 2; radix <= kMaxRadix; ++radix) {
+        for (int32_t q = 0; q < radix; ++q) {
+            const float angle = -2.0f * kPi * static_cast<float>(q) / static_cast<float>(radix);
+            radixTwiddle_[radix][q] = {std::cos(angle), std::sin(angle)};
+        }
+    }
 }
 
 void OpusMdct::transformRecursive(const Complex* input, int32_t inputStride, Complex* output,
-                                  int32_t size, Complex* arena) const {
+                                  int32_t size, int32_t rootSize, const Complex* rootTwiddle,
+                                  Complex* arena) const {
     if (size == 1) {
         output[0] = input[0];
         return;
     }
-    int32_t radix = (size & 1) == 0 ? 2 : (size % 3 == 0 ? 3 : 5);
+    const int32_t radix = (size & 1) == 0 ? 2 : (size % 3 == 0 ? 3 : 5);
     const int32_t half = size / radix;
-    Complex* sub = arena;
     // 先把 radix 个长度为 half 的子变换算进临时区
+    Complex* sub = arena;
     for (int32_t j = 0; j < radix; ++j) {
         transformRecursive(input + j * inputStride, inputStride * radix, sub + j * half, half,
-                           arena + size);
+                           rootSize, rootTwiddle, arena + size);
     }
-    // 再按 Cooley-Tukey 合并：每个 k0 上做 radix 点 DFT
+    // 再按 Cooley-Tukey 合并：每个 k 上做 radix 点 DFT，旋转因子按根表步长取
+    const int32_t stride = rootSize / size;
     for (int32_t k = 0; k < half; ++k) {
-        const float angle = -2.0f * kPi * static_cast<float>(k) / static_cast<float>(size);
-        const Complex step = {std::cos(angle), std::sin(angle)};
+        const Complex step = rootTwiddle[k * stride];
         Complex power = {1.0f, 0.0f};
-        Complex twiddled[5];
+        Complex twiddled[kMaxRadix];
         for (int32_t j = 0; j < radix; ++j) {
             twiddled[j] = Multiply(sub[j * half + k], power);
             power = Multiply(power, step);
         }
+        const Complex* qTwiddle = radixTwiddle_[radix];
         for (int32_t q = 0; q < radix; ++q) {
-            const float qAngle = -2.0f * kPi * static_cast<float>(q) / static_cast<float>(radix);
-            const Complex qStep = {std::cos(qAngle), std::sin(qAngle)};
+            const Complex qStep = qTwiddle[q];
             Complex qPower = {1.0f, 0.0f};
             Complex sum = {0.0f, 0.0f};
             for (int32_t j = 0; j < radix; ++j) {
@@ -70,15 +92,6 @@ void OpusMdct::transformRecursive(const Complex* input, int32_t inputStride, Com
             output[k + half * q] = sum;
         }
     }
-}
-
-void OpusMdct::transform(Complex* data, int32_t size) const {
-    Complex input[kMaxFft];
-    Complex output[kMaxFft];
-    Complex arena[2 * kMaxFft];
-    for (int32_t i = 0; i < size; ++i) input[i] = data[i];
-    transformRecursive(input, 1, output, size, arena);
-    for (int32_t i = 0; i < size; ++i) data[i] = output[i];
 }
 
 void OpusMdct::backward(const float* in, float* out, int32_t shift, int32_t stride) const {
@@ -99,20 +112,23 @@ void OpusMdct::backward(const float* in, float* out, int32_t shift, int32_t stri
         xp1 += 2 * stride;
         xp2 -= 2 * stride;
     }
-    transform(spectrum, quarters);
+    Complex transformed[kMaxFft];
+    Complex arena[2 * kMaxFft];
+    transformRecursive(spectrum, 1, transformed, quarters, quarters,
+                       fftTwiddle_ + fftTwiddleOffset_[shift], arena);
 
     // 后旋转：从两端同时写，虚部按镜像位置交叉放置（参考实现就是这样 de-shuffle 的）
     const int32_t halfOverlap = OpusMdct::kOverlap / 2;
     for (int32_t i = 0; i < quarters / 2; ++i) {
         const int32_t a = i;
         const int32_t b = quarters - 1 - i;
-        const Complex left = spectrum[a];
+        const Complex left = transformed[a];
         const float leftRe = left.im;  // 预旋转时实部存的是 yi
         const float leftIm = left.re;
         const float yrA = leftRe * twiddle[a] + leftIm * twiddle[quarters + a];
         const float yiA = leftRe * twiddle[quarters + a] - leftIm * twiddle[a];
 
-        const Complex right = spectrum[b];
+        const Complex right = transformed[b];
         const float rightRe = right.im;
         const float rightIm = right.re;
         const float yrB = rightRe * twiddle[b] + rightIm * twiddle[quarters + b];

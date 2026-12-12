@@ -29,20 +29,40 @@ enum SilkSignalType : int32_t {
     kSilkTypeVoiced = 2,
 };
 
-/** 一个声道（mid 或 side）的解码状态 */
+/**
+ * SILK 输出到 48 kHz 的重采样器（RFC 6716 4.2.8 / silk/resampler.c）。
+ *
+ * 8/12/16 kHz 升 48 kHz 走同一条路径：先用两级全通滤波器 2 倍上采样，再用 12 相
+ * 分数延迟 FIR 插值到 48 kHz。系数与状态沿用参考实现的定系数表，因此输出与官方
+ * 解码器逐样本一致。
+ */
 struct SilkResampler {
-    static constexpr int32_t kMaxTaps = 24;
+    /** 分数延迟 FIR 的阶数（silk_resampler_frac_FIR_12 每相 4 抽头） */
+    static constexpr int32_t kFirOrder = 8;
+    /** 一次内部处理的输入上限：内部帧最长 20 ms，最高 16 kHz */
+    static constexpr int32_t kMaxInput = 320;
+    static constexpr int32_t kMaxBatch = 160;
 
     int32_t fsKhz = 0;
     int32_t factor = 0;
-    int32_t taps = kMaxTaps;
-    double coefficients[6][kMaxTaps] = {};
-    double history[kMaxTaps] = {};
-    int32_t historyCount = 0;
+    /** 每帧先冲掉 1 ms 的延迟，用来对齐总延迟（delay_matrix_dec） */
+    int32_t inputDelay = 0;
+    /** 每批处理的输入样本数（10 ms） */
+    int32_t batchSize = 0;
+    int32_t invRatioQ16 = 0;
+    int16_t delayBuf[16] = {};
+    /** 2 倍上采样器的两级全通状态（偶数拍 3 个、奇数拍 3 个，Q10） */
+    int32_t iirState[6] = {};
+    int16_t firState[kFirOrder] = {};
 
     void configure(int32_t fsKhz);
     /** 把 count 个 16 位内部样本重采样到 48 kHz，按 stride 交错写进 out */
     void process(const int16_t* input, int32_t count, float* out, int32_t stride);
+
+private:
+    void upsample2(const int16_t* input, int32_t count, int16_t* out);
+    /** 2 倍上采样 + 分数插值，返回写出的样本数 */
+    int32_t interpolate(const int16_t* input, int32_t inputCount, int16_t* out);
 };
 
 struct SilkChannelState {
@@ -111,8 +131,8 @@ public:
                         int32_t bandwidth, float* pcm);
 
     /**
-     * 丢包隐藏：有上一包留下的 LBRR（FEC）帧时按它重建，否则按 LPC 外推。
-     * 时间轴照常推进，返回 48 kHz 下的每声道样本数。
+     * 丢包隐藏：按 frameSamples48k 外推同样长度的一帧，时间轴照常推进。
+     * 帧长不足 10 ms 时内部仍按 10 ms 解码，只输出请求的样本数。
      */
     int32_t conceal(int32_t frameSamples48k, bool stereo, float* pcm);
 
@@ -125,6 +145,8 @@ private:
     void decodeParameters(SilkChannelState& channel, int32_t condCoding);
     /** 激励 → LTP → LPC，输出本帧 16 位样本，并推进 LTP/LPC/outBuf 状态 */
     void decodeCore(SilkChannelState& channel, const int16_t* pulses, int16_t* out);
+    /** 单个声道的外推：用上一帧的 LPC 与增益在历史样本上做定点递推 */
+    void concealChannel(SilkChannelState& channel, int16_t* out);
     /** mid/side → left/right，带 2 样本状态与 5 ms 预测插值 */
     void stereoMsToLr(int16_t* left, int16_t* right, const int32_t* predQ13, int32_t fsKhz,
                       int32_t frameLength);
@@ -138,8 +160,10 @@ private:
     int16_t stereoSide_[2] = {};
     bool previousMidOnly_ = false;
     int32_t previousInternalChannels_ = 0;
-    // 丢包隐藏：上一包解析到的 LBRR（FEC）帧是否可用，以及连续丢包的帧数
+    /** 连续丢包的帧数：丢包后的一帧要做 LPC 带宽扩展，下一帧的增益索引也要放开钳制 */
     int32_t lossCount_ = 0;
+    /** 丢包外推的重采样输出，长度按最长内部帧预留在 48 kHz 下 */
+    float plcPcm_[2 * 960] = {};
 };
 
 }  // namespace echotide

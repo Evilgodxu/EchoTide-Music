@@ -54,11 +54,10 @@ public:
 
     /**
      * 丢包隐藏：用已解出的历史外推一帧，时间轴照常推进。
-     * 连续丢包超过 40 ms、首帧即丢或不在全带起始时按噪声填充，否则按基音周期外推。
+     * 连续丢包超过 40 ms、首帧即丢、不在全带起始或刚做过噪声填充时按噪声外推，
+     * 否则按基音周期外推。
      */
     int32_t conceal(int32_t frameSamples, float* pcm);
-    /** 复位丢包隐藏的历史；收到正常包后必须调用，让下一段丢包重新搜索基音 */
-    void resetPlcState();
 
 private:
     struct SplitContext {
@@ -80,7 +79,6 @@ private:
         OpusRangeDecoder* ec;
         bool resynth;
         bool disableInv;
-        int32_t avoidSplitNoise;
     };
 
     // 解码流程
@@ -149,6 +147,8 @@ private:
                     int32_t tapset0, int32_t tapset1, const float* window, int32_t overlap);
     void deemphasis(float* in[2], float* pcm, int32_t n, int32_t outputChannels,
                     int32_t streamChannels);
+    /** 噪声 PLC 之后、下一帧正常解码前：把上一段的梳状滤波尾巴预滤波并折叠进重叠区 */
+    void prefilterAndFold(int32_t n);
 
     int32_t channels_;
     int32_t streamChannels_;
@@ -158,6 +158,8 @@ private:
     float oldBandE_[2 * kBandCount];
     float oldLogE_[2 * kBandCount];
     float oldLogE2_[2 * kBandCount];
+    /** 噪声 PLC 的能量地板：正常解码时按每秒 2.4 dB 的上限缓慢回升 */
+    float backgroundLogE_[2 * kBandCount];
     float decodeMem_[2][kDecodeMemSize];
     float preemphMem_[2];
 
@@ -170,13 +172,15 @@ private:
 
     uint32_t rng_;
 
-    // 丢包隐藏状态：连续丢包累计的样本数、上次基音、是否已做过周期外推
+    // 丢包隐藏状态：连续丢包累计的样本数、上次基音、上一次外推是否走基音周期
     int32_t plcLossDuration_ = 0;
     int32_t plcPitchIndex_ = 0;
     bool plcPeriodic_ = false;
+    /** 噪声 PLC 用过之后要跳过基音外推，直到连续收到两个正常包 */
+    bool plcSkipPeriodic_ = false;
+    /** 上一段是噪声 PLC 时，下一次正常解码前要先把重叠区折叠好 */
     bool plcPrefilterAndFold_ = false;
     float plcLpc_[2 * 24] = {};
-    float plcOldBandE_[2 * kBandCount] = {};
 
     // 帧内工作区：按 20 ms 最大帧预留，构造时一次分配
     float x_[2 * kMaxBins];
