@@ -34,27 +34,51 @@ uint8_t Crc8(const uint8_t* data, int32_t length) {
 }
 
 /** 帧尾 CRC-16 的查表；多项式 0x8005，与官方 crc.c 一致 */
-struct Crc16Table {
-    uint16_t entries[256];
+constexpr int32_t kCrc16TableCount = 8;
+constexpr int32_t kCrc16TableSize = 256;
 
-    constexpr Crc16Table() : entries() {
-        for (int32_t index = 0; index < 256; ++index) {
-            uint16_t crc = static_cast<uint16_t>(index << 8);
-            for (int32_t bit = 0; bit < 8; ++bit) {
-                crc = (crc & 0x8000) != 0 ? static_cast<uint16_t>((crc << 1) ^ 0x8005)
-                                          : static_cast<uint16_t>(crc << 1);
-            }
-            entries[index] = crc;
+/**
+ * 8 张 256 项表对应一次处理 8 字节（slicing-by-8）。
+ * 表在解码器构造时按需生成：4 KB 留在可写内存里，比放进只读段更省包体。
+ */
+void BuildCrc16Tables(uint16_t* tables) {
+    for (int32_t index = 0; index < kCrc16TableSize; ++index) {
+        uint16_t crc = static_cast<uint16_t>(index << 8);
+        for (int32_t bit = 0; bit < 8; ++bit) {
+            crc = (crc & 0x8000) != 0 ? static_cast<uint16_t>((crc << 1) ^ 0x8005)
+                                      : static_cast<uint16_t>(crc << 1);
+        }
+        tables[index] = crc;
+    }
+    for (int32_t table = 1; table < kCrc16TableCount; ++table) {
+        const uint16_t* previous = tables + (table - 1) * kCrc16TableSize;
+        uint16_t* current = tables + table * kCrc16TableSize;
+        for (int32_t index = 0; index < kCrc16TableSize; ++index) {
+            current[index] = static_cast<uint16_t>((previous[index] << 8) ^
+                                                   tables[previous[index] >> 8]);
         }
     }
-};
+}
 
-constexpr Crc16Table kCrc16Table{};
-
-uint16_t Crc16(const uint8_t* data, int32_t length) {
+uint16_t Crc16(const uint8_t* data, int32_t length, const uint16_t* tables) {
     uint16_t crc = 0;
-    for (int32_t index = 0; index < length; ++index) {
-        crc = static_cast<uint16_t>(kCrc16Table.entries[(crc >> 8) ^ data[index]] ^ (crc << 8));
+    int32_t offset = 0;
+    for (; offset + 8 <= length; offset += 8) {
+        uint64_t word;
+        std::memcpy(&word, data + offset, sizeof(word));
+        word = __builtin_bswap64(word);
+        crc = static_cast<uint16_t>(crc ^ (word >> 48));
+        crc = static_cast<uint16_t>(tables[7 * kCrc16TableSize + (crc >> 8)] ^
+                                    tables[6 * kCrc16TableSize + (crc & 0xFF)] ^
+                                    tables[5 * kCrc16TableSize + ((word >> 40) & 0xFF)] ^
+                                    tables[4 * kCrc16TableSize + ((word >> 32) & 0xFF)] ^
+                                    tables[3 * kCrc16TableSize + ((word >> 24) & 0xFF)] ^
+                                    tables[2 * kCrc16TableSize + ((word >> 16) & 0xFF)] ^
+                                    tables[1 * kCrc16TableSize + ((word >> 8) & 0xFF)] ^
+                                    tables[word & 0xFF]);
+    }
+    for (; offset < length; ++offset) {
+        crc = static_cast<uint16_t>(tables[(crc >> 8) ^ data[offset]] ^ (crc << 8));
     }
     return crc;
 }
@@ -66,6 +90,35 @@ int32_t* AllocSamples(int32_t count) {
 int64_t* AllocWideSamples(int32_t count) {
     return static_cast<int64_t*>(std::calloc(static_cast<size_t>(count), sizeof(int64_t)));
 }
+
+/** 阶数是编译期常量时内层累加会被完全展开，省掉每样本的循环与下标计算 */
+template <int32_t kOrder>
+void RestoreLpcOrder(int32_t* samples, int32_t count, const int32_t* coefficients,
+                     int32_t shift) {
+    for (int32_t index = kOrder; index < count; ++index) {
+        int64_t sum = 0;
+        for (int32_t tap = 0; tap < kOrder; ++tap) {
+            sum += static_cast<int64_t>(coefficients[tap]) * samples[index - 1 - tap];
+        }
+        samples[index] += static_cast<int32_t>(sum >> shift);
+    }
+}
+
+using LpcRestoreFn = void (*)(int32_t*, int32_t, const int32_t*, int32_t);
+
+/**
+ * 常见阶数走展开版本，其余走通用循环。
+ * 只展开到 10 阶：11/12 阶的高质量文件较少，展开它们会让 so 超出体积预算。
+ * 用表分发而不是在每个 case 里直调，避免编译器把特化各自内联造成体积膨胀。
+ */
+constexpr int32_t kLpcUnrolledOrder = 10;
+constexpr LpcRestoreFn kLpcRestore[kLpcUnrolledOrder + 1] = {
+        nullptr,
+        &RestoreLpcOrder<1>, &RestoreLpcOrder<2>, &RestoreLpcOrder<3>,
+        &RestoreLpcOrder<4>, &RestoreLpcOrder<5>, &RestoreLpcOrder<6>,
+        &RestoreLpcOrder<7>, &RestoreLpcOrder<8>, &RestoreLpcOrder<9>,
+        &RestoreLpcOrder<10>,
+};
 
 }  // namespace
 
@@ -89,6 +142,7 @@ FlacDecoderCore::FlacDecoderCore(const FlacConfig& config)
     residual_ = AllocSamples(maxBlockSize_);
     coefficients_ = AllocSamples(kMaxLpcOrder);
     side_ = AllocWideSamples(maxBlockSize_);
+    BuildCrc16Tables(crcTables_);
 }
 
 FlacDecoderCore::~FlacDecoderCore() {
@@ -128,7 +182,7 @@ int32_t FlacDecoderCore::decode(const uint8_t* data, int32_t length) {
     const int32_t frameBytes = reader_.position() / 8;
     if (frameBytes + 2 > length) return kStreamTruncated;
     const uint16_t expected = static_cast<uint16_t>(reader_.read(16));
-    if (Crc16(data, frameBytes) != expected) return kFrameCorrupt;
+    if (Crc16(data, frameBytes, crcTables_) != expected) return kFrameCorrupt;
     consumed_ = frameBytes + 2;
     return blockSize_;
 }
@@ -491,10 +545,8 @@ int32_t FlacDecoderCore::readResidual(int32_t* out, int32_t count, int32_t order
             continue;
         }
         for (int32_t index = 0; index < length; ++index) {
-            const int32_t quotient = reader_.readUnaryZeros();
-            if (quotient < 0) return kStreamTruncated;
-            const uint64_t unsignedValue =
-                    (static_cast<uint64_t>(quotient) << parameter) | reader_.read(parameter);
+            uint64_t unsignedValue = 0;
+            if (!reader_.readRice(parameter, &unsignedValue)) return kStreamTruncated;
             out[produced++] = (unsignedValue & 1u) != 0
                                       ? -static_cast<int32_t>((unsignedValue + 1) >> 1)
                                       : static_cast<int32_t>(unsignedValue >> 1);
@@ -532,6 +584,10 @@ void FlacDecoderCore::restoreFixed(int32_t* samples, int32_t count, int32_t orde
 
 void FlacDecoderCore::restoreLpc(int32_t* samples, int32_t count, const int32_t* coefficients,
                                  int32_t order, int32_t shift) {
+    if (order >= 1 && order <= kLpcUnrolledOrder) {
+        kLpcRestore[order](samples, count, coefficients, shift);
+        return;
+    }
     for (int32_t index = order; index < count; ++index) {
         int64_t sum = 0;
         for (int32_t tap = 0; tap < order; ++tap) {

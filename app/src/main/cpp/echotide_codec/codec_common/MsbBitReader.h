@@ -100,6 +100,35 @@ public:
         }
     }
 
+    /**
+     * 读一个 Rice 码字：一元商 + parameter 位余数，返回未 zigzag 的原始值。
+     * 32 位窗口内装得下时只取一次位（多数码字如此），装不下再走逐段路径。
+     * 位流不足时返回 false，位置不动。
+     */
+    bool readRice(uint32_t parameter, uint64_t* value) {
+        if (sizeBits_ - pos_ >= 32) {
+            const uint32_t window = peek(32);
+            if (window != 0) {
+                const int32_t run = __builtin_clz(window);
+                const int32_t need = run + 1 + static_cast<int32_t>(parameter);
+                if (need <= 32) {
+                    // 商与结束位占满整个窗口时余数为空（只在 parameter 为 0 时出现）
+                    const int32_t shift = run + 1;
+                    const uint32_t rest = shift == 32 ? 0u : (window << shift);
+                    const uint64_t remainder =
+                            parameter == 0 ? 0 : static_cast<uint64_t>(rest) >> (32 - parameter);
+                    *value = (static_cast<uint64_t>(run) << parameter) | remainder;
+                    pos_ += need;
+                    return true;
+                }
+            }
+        }
+        const int32_t quotient = readUnaryZeros();
+        if (quotient < 0) return false;
+        *value = (static_cast<uint64_t>(quotient) << parameter) | read(parameter);
+        return true;
+    }
+
     /** 当前位起连续 1 的个数（ALAC 的 Golomb 前缀）；满 32 位返回 32 */
     int32_t leadingOnes() const {
         const uint32_t inverted = ~peek(32);

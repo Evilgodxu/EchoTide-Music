@@ -97,6 +97,8 @@ private:
     int32_t* coefficients_;
     /** 32 位流的侧声道要多一位，只能放 int64；每帧至多一个侧声道 */
     int64_t* side_;
+    /** 帧尾 CRC-16 的 8 张表，构造时生成；放可写内存比只读常量更省包体 */
+    uint16_t crcTables_[8 * 256];
 
     MsbBitReader reader_;
     int32_t blockSize_;
