@@ -204,7 +204,12 @@ class MusicPlaybackState(
 
     var audioDecodedSpec by audioSignal::audioDecodedSpec
 
-    var audioOutputSpec by audioSignal::audioOutputSpec
+    /** 输出规格，采样率已校正为设备真实输出速率，供面板展示 */
+    val audioOutputSpec: AudioStreamSpec?
+        get() = audioSignal.outputStreamSpec
+
+    /** 转交输出侧上报的原始规格，校正留给读取侧 */
+    fun recordOutputSpec(spec: AudioStreamSpec) = audioSignal.recordOutputSpec(spec)
 
     var audioFault by audioSignal::audioFault
 

@@ -121,7 +121,7 @@ class MusicPlaybackService : MediaSessionService() {
         val platformSink = PcmAudioSink(
             C.ENCODING_PCM_FLOAT,
             preferLowLatency = { true },
-            onOutputStreamChanged = { spec -> playbackState.audioOutputSpec = spec },
+            onOutputStreamChanged = { spec -> playbackState.recordOutputSpec(spec) },
         )
         // 独占与平台在设备层互斥，配置时二选一
         val exclusiveSink = UsbExclusiveAudioSink(
@@ -134,7 +134,7 @@ class MusicPlaybackService : MediaSessionService() {
             sourceBitDepth = { playbackState.currentSourceBitDepth },
             // 换曲时界面仍是上一曲，位深按配置里的曲目 id 取
             trackBitDepth = { trackId -> trackId?.let(playbackState::bitDepthOfTrack) },
-            onOutputStreamChanged = { spec -> playbackState.audioOutputSpec = spec },
+            onOutputStreamChanged = { spec -> playbackState.recordOutputSpec(spec) },
         )
         outputSink = UsbOutputSink(
             platform = platformSink,

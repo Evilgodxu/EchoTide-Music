@@ -35,9 +35,11 @@ internal class AudioSignalPathState(
     /** 现役解码器名；换曲复用同一解码器时不重复回调，只在拆流时清空 */
     var audioDecoderName by mutableStateOf<String?>(null)
 
-    /** 解码输出与写出规格，输出尚未建立时为空 */
+    /** 解码输出；拆流前为空 */
     var audioDecodedSpec by mutableStateOf<AudioStreamSpec?>(null)
-    var audioOutputSpec by mutableStateOf<AudioStreamSpec?>(null)
+
+    /** 输出侧上报的原始规格；采样率是轨道请求值，不是设备输出速率 */
+    private var reportedOutputSpec by mutableStateOf<AudioStreamSpec?>(null)
 
     /** 链路异常归属；换曲即复位 */
     var audioFault by mutableStateOf(AudioFault.NONE)
@@ -46,7 +48,11 @@ internal class AudioSignalPathState(
     fun clearChainReadings() {
         audioDecoderName = null
         audioDecodedSpec = null
-        audioOutputSpec = null
+        reportedOutputSpec = null
+    }
+
+    fun recordOutputSpec(spec: AudioStreamSpec) {
+        reportedOutputSpec = spec
     }
 
     /** 独占路径是否在承接写出 */
@@ -54,6 +60,15 @@ internal class AudioSignalPathState(
 
     /** 独占是否已接管设备；音量归属以此为准，不等路由成立 */
     var usbExclusiveClaimed by mutableStateOf(false)
+
+    /**
+     * 输出规格：编码、位宽、声道取写出侧，采样率在共享模式下换成平台混音输出速率。
+     * 共享模式写出轨经 AudioFlinger 重采样后才到设备，独占直写设备，协商档位即真实速率。
+     */
+    val outputStreamSpec: AudioStreamSpec?
+        get() = reportedOutputSpec?.let { spec ->
+            if (usbExclusiveRoute) spec else spec.copy(sampleRate = platformOutputSampleRate ?: spec.sampleRate)
+        }
 
     /** 当前输出设备：独占优先，其次蓝牙，其余按扬声器 */
     val outputDevice: AudioOutputDevice
@@ -66,31 +81,38 @@ internal class AudioSignalPathState(
     /** 蓝牙类输出是否接入；接入即由平台改道，无需应用切换 */
     private var bluetoothOutputConnected by mutableStateOf(false)
 
+    /** 平台混音输出采样率，即共享模式下重采样后的真实速率；读不到为 null */
+    private var platformOutputSampleRate by mutableStateOf<Int?>(null)
+
     private val audioManager: AudioManager? by lazy {
         context()?.getSystemService(AudioManager::class.java)
     }
 
-    // 设备增删只刷新接入标记
+    // 设备增删同时改变接入标记与混音输出速率
     private val audioDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
-            refreshBluetoothOutput()
+            refreshOutputRouting()
         }
 
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
-            refreshBluetoothOutput()
+            refreshOutputRouting()
         }
     }
 
     init {
         // 回调随进程存活，与链路状态同寿，无需注销
         audioManager?.let { manager ->
-            bluetoothOutputConnected = manager.hasBluetoothOutput()
             manager.registerAudioDeviceCallback(audioDeviceCallback, Handler(Looper.getMainLooper()))
         }
+        refreshOutputRouting()
     }
 
-    private fun refreshBluetoothOutput() {
-        bluetoothOutputConnected = audioManager?.hasBluetoothOutput() == true
+    private fun refreshOutputRouting() {
+        val manager = audioManager
+        bluetoothOutputConnected = manager?.hasBluetoothOutput() == true
+        platformOutputSampleRate = manager?.let {
+            runCatching { it.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() }.getOrNull()
+        }?.takeIf { it > 0 }
     }
 
     /** 独占音量读写入口，由播放服务装配；会话未连上也可用 */
