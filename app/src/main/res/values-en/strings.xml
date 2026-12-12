@@ -508,7 +508,8 @@
     <string name="copy_success_toast">Copied: %1$s</string>
 
     <!-- Update -->
-    <string name="update_dialog_title">New version %s</string>
+    <string name="update_dialog_title">New version available</string>
+    <string name="update_dialog_version">Version %1$s</string>
     <string name="update_dialog_description_alt">Download and install the new version?</string>
     <string name="update_dialog_downloading">Downloading…</string>
     <string name="update_dialog_download_failed">Download failed, try opening in the browser</string>

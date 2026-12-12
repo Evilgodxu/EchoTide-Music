@@ -142,6 +142,7 @@ object UpdateManager {
         val request = Request.Builder()
             .url(url)
             .header("Accept", "application/json")
+            .header("X-GitHub-Api-Version", "2026-03-10")
             .header("User-Agent", "EchoTideMusic/$GITHUB_REPO")
             .build()
         return MusicHttpClient.client.newCall(request).execute().use { resp ->

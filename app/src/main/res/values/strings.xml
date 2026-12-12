@@ -499,7 +499,8 @@
     <string name="copy_success_toast">已复制: %1$s</string>
 
     <!-- 更新 -->
-    <string name="update_dialog_title">发现新版本 %s</string>
+    <string name="update_dialog_title">发现新版本</string>
+    <string name="update_dialog_version">版本 %1$s</string>
     <string name="update_dialog_description_alt">是否下载并安装新版本？</string>
     <string name="update_dialog_downloading">正在下载…</string>
     <string name="update_dialog_download_failed">下载失败，请尝试使用浏览器下载</string>
