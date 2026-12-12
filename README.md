@@ -171,6 +171,7 @@ configurations, and the app provides no runtime cracking service of any kind.
 ## Acknowledgements
 
 - Opus decoding (SILK / CELT) is ported from RFC 6716, with coefficient tables and resampling taken from [libopus](https://opus-codec.org) (Xiph.Org / Skype, BSD-3-Clause)
+- FLAC decoding is implemented from the format specification, with decoding and error-handling behavior aligned to [libFLAC](https://xiph.org/flac/) 1.5.0 (Xiph.Org, BSD-3-Clause)
 - The NetEase Cloud Music search service once referenced [Qplayer](https://github.com/TIMER-err/qplayer)
 - List drag-reorder references [Reorderable](https://github.com/Calvin-LL/Reorderable) through an equivalent implementation, and is not consumed as a dependency
 - The Kotlin-native search services for NetEase Cloud Music, Kugou, Kuwo and QQ are implemented based on [musicdl](https://github.com/CharlesPikachu/musicdl)

@@ -170,6 +170,7 @@ KEY_PASSWORD=你的别名密码
 ## 致谢
 
 - Opus 解码（SILK / CELT）按 RFC 6716 移植，系数表与重采样取自 [libopus](https://opus-codec.org)（Xiph.Org / Skype，BSD-3-Clause）
+- FLAC 解码按格式规范自行实现，解码与错误处理行为对齐 [libFLAC](https://xiph.org/flac/) 1.5.0（Xiph.Org，BSD-3-Clause）
 - 网易云音乐搜索服务曾参考 [Qplayer](https://github.com/TIMER-err/qplayer)
 - 列表拖拽排序参考 [Reorderable](https://github.com/Calvin-LL/Reorderable) 等价实现，未采用依赖方式
 - 基于 [musicdl](https://github.com/CharlesPikachu/musicdl) 实现网易云音乐、酷狗、酷我、QQ 的 Kotlin 原生搜索服务
