@@ -108,16 +108,15 @@ using LpcRestoreFn = void (*)(int32_t*, int32_t, const int32_t*, int32_t);
 
 /**
  * 常见阶数走展开版本，其余走通用循环。
- * 只展开到 10 阶：11/12 阶的高质量文件较少，展开它们会让 so 超出体积预算。
  * 用表分发而不是在每个 case 里直调，避免编译器把特化各自内联造成体积膨胀。
  */
-constexpr int32_t kLpcUnrolledOrder = 10;
+constexpr int32_t kLpcUnrolledOrder = 12;
 constexpr LpcRestoreFn kLpcRestore[kLpcUnrolledOrder + 1] = {
         nullptr,
-        &RestoreLpcOrder<1>, &RestoreLpcOrder<2>, &RestoreLpcOrder<3>,
-        &RestoreLpcOrder<4>, &RestoreLpcOrder<5>, &RestoreLpcOrder<6>,
-        &RestoreLpcOrder<7>, &RestoreLpcOrder<8>, &RestoreLpcOrder<9>,
-        &RestoreLpcOrder<10>,
+        &RestoreLpcOrder<1>,  &RestoreLpcOrder<2>,  &RestoreLpcOrder<3>,
+        &RestoreLpcOrder<4>,  &RestoreLpcOrder<5>,  &RestoreLpcOrder<6>,
+        &RestoreLpcOrder<7>,  &RestoreLpcOrder<8>,  &RestoreLpcOrder<9>,
+        &RestoreLpcOrder<10>, &RestoreLpcOrder<11>, &RestoreLpcOrder<12>,
 };
 
 }  // namespace
@@ -544,12 +543,46 @@ int32_t FlacDecoderCore::readResidual(int32_t* out, int32_t count, int32_t order
             }
             continue;
         }
-        for (int32_t index = 0; index < length; ++index) {
+        int32_t index = 0;
+        while (index < length) {
+            // 批量路径：一个 64 位窗口里连续解多个码字，装不下再退回单样本
+            if (reader_.bitsLeft() >= 64) {
+                uint64_t window = reader_.peek64();
+                int32_t packed = 0;
+                int32_t consumed = 0;
+                const int32_t remaining = length - index;
+                while (packed < remaining && window != 0) {
+                    const int32_t run = __builtin_clzll(window);
+                    const int32_t need = run + 1 + static_cast<int32_t>(parameter);
+                    // 跨出窗口的码字交给单样本路径，避免用移位补进来的假 0 当商
+                    if (consumed + need > 64) break;
+                    const int32_t shift = run + 1;
+                    const uint64_t rest = shift == 64 ? 0 : (window << shift);
+                    const uint64_t remainder =
+                            parameter == 0 ? 0 : (rest >> (64 - parameter));
+                    const uint64_t value =
+                            (static_cast<uint64_t>(run) << parameter) | remainder;
+                    out[produced + packed] = (value & 1u) != 0
+                                                     ? -static_cast<int32_t>((value + 1) >> 1)
+                                                     : static_cast<int32_t>(value >> 1);
+                    ++packed;
+                    consumed += need;
+                    if (need == 64) break;
+                    window <<= need;
+                }
+                if (packed > 0) {
+                    reader_.skip(consumed);
+                    produced += packed;
+                    index += packed;
+                    continue;
+                }
+            }
             uint64_t unsignedValue = 0;
             if (!reader_.readRice(parameter, &unsignedValue)) return kStreamTruncated;
             out[produced++] = (unsignedValue & 1u) != 0
                                       ? -static_cast<int32_t>((unsignedValue + 1) >> 1)
                                       : static_cast<int32_t>(unsignedValue >> 1);
+            ++index;
         }
     }
     return produced == count ? kOk : kHeaderOutOfRange;

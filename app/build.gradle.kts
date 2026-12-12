@@ -180,8 +180,9 @@ val apkVersionName = android.defaultConfig.versionName ?: "0.0.0"
 // 解码器共用一个 so，新增格式必然长个：抬预算要与新增格式同一笔提交，并在提交信息里写明增量，
 // 这样体积只会因为确实增加了功能而变化，不会被悄悄带大。
 val nativeSizeBudget = mapOf(
-    // Opus 的 CELT/SILK 核与规范表约占 48 KB；删除 AAC 核后实占 92 680 字节
-    "libechotide_codec.so" to 96 * 1024,
+    // Opus 的 CELT/SILK 核与规范表约占 48 KB；删除 AAC 核后实占 92 680 字节。
+    // FLAC 热路径优化（LPC 1~12 阶展开、Rice 批量解码、PCM 按位深特化）另占约 4 KB。
+    "libechotide_codec.so" to 104 * 1024,
     "libechotide_usb_iso.so" to 18 * 1024,
 )
 

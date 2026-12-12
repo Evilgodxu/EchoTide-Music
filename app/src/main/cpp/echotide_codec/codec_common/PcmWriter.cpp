@@ -21,9 +21,33 @@ int32_t BytesPerSample(PcmEncoding encoding) {
     std::unreachable();
 }
 
-/** 两种字长间平移：源更宽截断，更窄补齐 */
-inline int32_t Rescale(int32_t value, int32_t fromBits, int32_t toBits) {
-    return fromBits > toBits ? value >> (fromBits - toBits) : value << (toBits - fromBits);
+/**
+ * 把位深缩放到目标字长的循环体。
+ * 移位量在循环外算好：逐样本比较两个位深会让内层多一条分支与移位计算。
+ */
+template <typename kWrite>
+inline void ForEachSample(const int32_t* const* samples, int32_t sampleCount,
+                          int32_t channelCount, int32_t shift, kWrite write) {
+    if (shift == 0) {
+        for (int32_t index = 0; index < sampleCount; ++index) {
+            for (int32_t channel = 0; channel < channelCount; ++channel) {
+                write(samples[channel][index]);
+            }
+        }
+    } else if (shift > 0) {
+        for (int32_t index = 0; index < sampleCount; ++index) {
+            for (int32_t channel = 0; channel < channelCount; ++channel) {
+                write(samples[channel][index] >> shift);
+            }
+        }
+    } else {
+        const int32_t left = -shift;
+        for (int32_t index = 0; index < sampleCount; ++index) {
+            for (int32_t channel = 0; channel < channelCount; ++channel) {
+                write(samples[channel][index] << left);
+            }
+        }
+    }
 }
 
 inline void PutInt24(uint8_t* dst, int32_t value) {
@@ -65,30 +89,24 @@ void WritePcm(const int32_t* const* samples, int32_t sampleCount, int32_t channe
             return;
         }
         case PcmEncoding::kInt16: {
-            auto* out = reinterpret_cast<int16_t*>(dst);
-            for (int32_t index = 0; index < sampleCount; ++index) {
-                for (int32_t channel = 0; channel < channelCount; ++channel) {
-                    *out++ = static_cast<int16_t>(Rescale(samples[channel][index], bitDepth, 16));
-                }
-            }
+            int16_t* out = reinterpret_cast<int16_t*>(dst);
+            ForEachSample(samples, sampleCount, channelCount, bitDepth - 16,
+                          [out](int32_t value) mutable { *out++ = static_cast<int16_t>(value); });
             return;
         }
         case PcmEncoding::kInt24: {
-            for (int32_t index = 0; index < sampleCount; ++index) {
-                for (int32_t channel = 0; channel < channelCount; ++channel) {
-                    PutInt24(dst, Rescale(samples[channel][index], bitDepth, 24));
-                    dst += 3;
-                }
-            }
+            uint8_t* cursor = dst;
+            ForEachSample(samples, sampleCount, channelCount, bitDepth - 24,
+                          [&cursor](int32_t value) {
+                              PutInt24(cursor, value);
+                              cursor += 3;
+                          });
             return;
         }
         case PcmEncoding::kInt32: {
-            auto* out = reinterpret_cast<int32_t*>(dst);
-            for (int32_t index = 0; index < sampleCount; ++index) {
-                for (int32_t channel = 0; channel < channelCount; ++channel) {
-                    *out++ = Rescale(samples[channel][index], bitDepth, 32);
-                }
-            }
+            int32_t* out = reinterpret_cast<int32_t*>(dst);
+            ForEachSample(samples, sampleCount, channelCount, bitDepth - 32,
+                          [out](int32_t value) mutable { *out++ = value; });
             return;
         }
     }

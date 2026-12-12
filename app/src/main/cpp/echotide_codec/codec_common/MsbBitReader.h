@@ -135,6 +135,21 @@ public:
         return inverted == 0 ? 32 : __builtin_clz(inverted);
     }
 
+    /**
+     * 取 64 位窗口，pos 不在字节边界时拼上下一字节的高位。
+     * 调用方须保证 bitsLeft() >= 64：此时第 9 个字节最多落在尾部补零区。
+     */
+    uint64_t peek64() const {
+        const int32_t byteOffset = pos_ >> 3;
+        const int32_t bitOffset = pos_ & 7;
+        uint64_t word;
+        std::memcpy(&word, data_ + byteOffset, sizeof(word));
+        word = __builtin_bswap64(word);
+        if (bitOffset == 0) return word;
+        const uint64_t next = data_[byteOffset + 8];
+        return (word << bitOffset) | (next >> (8 - bitOffset));
+    }
+
 private:
     const uint8_t* data_;
     int32_t sizeBits_;
