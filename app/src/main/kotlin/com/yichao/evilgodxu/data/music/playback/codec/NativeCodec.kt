@@ -105,6 +105,7 @@ internal object NativeCodec {
         STATUS_STATE_MISMATCH -> "解码器状态与流不匹配"
         STATUS_INVALID_HANDLE -> "解码器句柄无效"
         STATUS_FRAME_SYNC_LOST -> "区间内找不到可解的帧"
+        STATUS_FRAME_CORRUPT -> "帧内容校验失败"
         else -> "解码失败（$status）"
     }
 
@@ -116,6 +117,7 @@ internal object NativeCodec {
     private const val STATUS_STATE_MISMATCH = -6
     private const val STATUS_INVALID_HANDLE = -7
     private const val STATUS_FRAME_SYNC_LOST = -8
+    private const val STATUS_FRAME_CORRUPT = -9
 }
 
 /** 与 native 侧 PcmEncoding 的序数一一对应 */

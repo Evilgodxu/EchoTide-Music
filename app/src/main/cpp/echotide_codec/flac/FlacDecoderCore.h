@@ -71,9 +71,18 @@ private:
     int32_t readSubframes(int32_t assignment);
     int32_t readSubframe(int32_t channel, int32_t channelBits);
     int32_t readResidual(int32_t* out, int32_t count, int32_t order);
+    /** 33 位侧声道的定长有符号读法，一次可跨 32 位边界 */
+    int64_t readWideSigned(int32_t bits);
     void restoreFixed(int32_t* samples, int32_t count, int32_t order);
     void restoreLpc(int32_t* samples, int32_t count, const int32_t* coefficients,
                     int32_t order, int32_t shift);
+    /** 33 位侧声道：残差是 int32，样本是 int64，累加过程不截断 */
+    void restoreFixedWide(const int32_t* residual, int64_t* samples, int32_t count,
+                          int32_t order);
+    void restoreLpcWide(const int32_t* residual, int64_t* samples, int32_t count,
+                        const int32_t* coefficients, int32_t order, int32_t shift);
+    /** 解出的样本必须落在帧头声明的位深内，越界整帧拒收 */
+    int32_t validateSamples() const;
 
     void ensureCapacity(int32_t blockSize);
 
@@ -86,6 +95,8 @@ private:
     int32_t* channelSamples_;
     int32_t* residual_;
     int32_t* coefficients_;
+    /** 32 位流的侧声道要多一位，只能放 int64；每帧至多一个侧声道 */
+    int64_t* side_;
 
     MsbBitReader reader_;
     int32_t blockSize_;
@@ -93,6 +104,7 @@ private:
     int32_t assignment_;
     int32_t consumed_;
     int32_t skippedBytes_;
+    bool sideInUse_;
 };
 
 }  // namespace echotide

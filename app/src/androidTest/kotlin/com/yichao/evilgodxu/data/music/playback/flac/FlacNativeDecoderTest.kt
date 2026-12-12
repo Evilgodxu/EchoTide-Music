@@ -81,6 +81,23 @@ class FlacNativeDecoderTest {
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
 
+    /**
+     * 32 位立体声走中/侧分配，侧声道是 33 位，只能放进 int64 缓冲。
+     * 参考 PCM 由夹具生成器按 32 位小端写出一份，按原值比对（INT32 编码不做缩放）。
+     */
+    @Test
+    fun `32 位立体声的中侧子帧与参考 PCM 一致`() {
+        val file = readAsset("flac-stereo32-midside.flac")
+        val expected = readAsset("flac-stereo32-midside.pcm")
+        val actual = runCatching { decodeWithNative(file, PcmEncoding.INT32) }.getOrElse {
+            throw AssertionError("32 位夹具解码抛异常：${it.message}", it)
+        }
+        assertTrue(
+            "PCM 与参考不一致：期望 ${expected.size} 字节，实际 ${actual.size} 字节",
+            expected.contentEquals(actual),
+        )
+    }
+
     @Test
     fun `STREAMINFO 解析出编码参数`() {
         val config = requireNotNull(FlacSpecificConfig.parse(readAsset("flac-fixed2-mono16.flac"))) {
@@ -305,12 +322,13 @@ class FlacNativeDecoderTest {
         }
     }
 
-    private fun decodeWithNative(file: ByteArray): ByteArray {
+    private fun decodeWithNative(file: ByteArray,
+                                 encoding: PcmEncoding = PcmEncoding.INT16): ByteArray {
         val config = requireNotNull(FlacSpecificConfig.parse(file)) { "STREAMINFO 应能解析" }
         val pcm = ByteArrayOutputStream()
         FlacNativeDecoder(config).use { decoder ->
             val out = ByteBuffer.allocateDirect(
-                config.maxBlockSize * config.channelCount * Short.SIZE_BYTES,
+                config.maxBlockSize * config.channelCount * encoding.bytesPerSample,
             )
             var offset = audioOffset(file)
             while (offset < file.size) {
@@ -319,7 +337,7 @@ class FlacNativeDecoderTest {
                 } catch (e: RuntimeException) {
                     throw IllegalStateException("帧偏移 $offset：${e.message}", e)
                 }
-                val written = decoder.writePcm(out, PcmEncoding.INT16)
+                val written = decoder.writePcm(out, encoding)
                 val bytes = ByteArray(written)
                 val view = out.duplicate()
                 view.position(0)

@@ -26,6 +26,8 @@ enum Status : int32_t {
     kInvalidHandle = -7,
     /** 整个输入区间里找不到可解的帧 */
     kFrameSyncLost = -8,
+    /** 帧内容校验失败：帧尾 CRC-16、补位非零、或样本超出帧头声明的位深 */
+    kFrameCorrupt = -9,
 };
 
 }  // namespace echotide

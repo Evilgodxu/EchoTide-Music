@@ -1,8 +1,9 @@
 // FLAC 帧解码实现。
 //
 // 只出整数样本，位流读取复用 codec_common/MsbBitReader（FLAC 全流都是 MSB 在前）。
-// 帧头 CRC-8 逐帧校验，用来抓错帧对齐；帧尾 CRC-16 不校验——它要多扫一遍整帧，
-// 正确性由真机比对测试守。
+// 帧头 CRC-8 用于对齐帧头，帧尾 CRC-16 与补位位用于整帧校验，坏帧一律拒收，
+// 由 decodeResynced 重同步——与官方 1.5.0 的处理一致。
+// 32 位流的侧声道需要 33 位，单独走 int64 缓冲，其余路径仍是 int32。
 // 算术依赖 -fwrapv：预测累加按 32 位回绕，与编码端一致。
 #include "FlacDecoderCore.h"
 
@@ -32,8 +33,38 @@ uint8_t Crc8(const uint8_t* data, int32_t length) {
     return crc;
 }
 
+/** 帧尾 CRC-16 的查表；多项式 0x8005，与官方 crc.c 一致 */
+struct Crc16Table {
+    uint16_t entries[256];
+
+    constexpr Crc16Table() : entries() {
+        for (int32_t index = 0; index < 256; ++index) {
+            uint16_t crc = static_cast<uint16_t>(index << 8);
+            for (int32_t bit = 0; bit < 8; ++bit) {
+                crc = (crc & 0x8000) != 0 ? static_cast<uint16_t>((crc << 1) ^ 0x8005)
+                                          : static_cast<uint16_t>(crc << 1);
+            }
+            entries[index] = crc;
+        }
+    }
+};
+
+constexpr Crc16Table kCrc16Table{};
+
+uint16_t Crc16(const uint8_t* data, int32_t length) {
+    uint16_t crc = 0;
+    for (int32_t index = 0; index < length; ++index) {
+        crc = static_cast<uint16_t>(kCrc16Table.entries[(crc >> 8) ^ data[index]] ^ (crc << 8));
+    }
+    return crc;
+}
+
 int32_t* AllocSamples(int32_t count) {
     return static_cast<int32_t*>(std::calloc(static_cast<size_t>(count), sizeof(int32_t)));
+}
+
+int64_t* AllocWideSamples(int32_t count) {
+    return static_cast<int64_t*>(std::calloc(static_cast<size_t>(count), sizeof(int64_t)));
 }
 
 }  // namespace
@@ -47,7 +78,8 @@ FlacDecoderCore::FlacDecoderCore(const FlacConfig& config)
       frameBits_(config.bitsPerSample),
       assignment_(0),
       consumed_(0),
-      skippedBytes_(0) {
+      skippedBytes_(0),
+      sideInUse_(false) {
     channels_ = static_cast<int32_t**>(std::calloc(static_cast<size_t>(channelCount_),
                                                    sizeof(int32_t*)));
     channelSamples_ = AllocSamples(maxBlockSize_ * channelCount_);
@@ -56,6 +88,7 @@ FlacDecoderCore::FlacDecoderCore(const FlacConfig& config)
     }
     residual_ = AllocSamples(maxBlockSize_);
     coefficients_ = AllocSamples(kMaxLpcOrder);
+    side_ = AllocWideSamples(maxBlockSize_);
 }
 
 FlacDecoderCore::~FlacDecoderCore() {
@@ -63,18 +96,21 @@ FlacDecoderCore::~FlacDecoderCore() {
     std::free(channelSamples_);
     std::free(residual_);
     std::free(coefficients_);
+    std::free(side_);
 }
 
 void FlacDecoderCore::ensureCapacity(int32_t blockSize) {
     if (blockSize <= maxBlockSize_) return;
     std::free(channelSamples_);
     std::free(residual_);
+    std::free(side_);
     maxBlockSize_ = blockSize;
     channelSamples_ = AllocSamples(maxBlockSize_ * channelCount_);
     for (int32_t index = 0; index < channelCount_; ++index) {
         channels_[index] = channelSamples_ + index * maxBlockSize_;
     }
     residual_ = AllocSamples(maxBlockSize_);
+    side_ = AllocWideSamples(maxBlockSize_);
 }
 
 int32_t FlacDecoderCore::decode(const uint8_t* data, int32_t length) {
@@ -86,12 +122,14 @@ int32_t FlacDecoderCore::decode(const uint8_t* data, int32_t length) {
     status = readSubframes(assignment_);
     if (status != kOk) return status;
 
-    // 子帧结束补齐到字节，再跟两字节 CRC-16
-    consumed_ = (reader_.position() + 7) / 8 + 2;
-    if (consumed_ > length) {
-        consumed_ = 0;
-        return kStreamTruncated;
-    }
+    // 子帧结束补齐到字节，补位必须为 0，再跟两字节 CRC-16；CRC 覆盖整帧
+    const int32_t padBits = (8 - (reader_.position() & 7)) & 7;
+    if (padBits > 0 && reader_.read(padBits) != 0) return kFrameCorrupt;
+    const int32_t frameBytes = reader_.position() / 8;
+    if (frameBytes + 2 > length) return kStreamTruncated;
+    const uint16_t expected = static_cast<uint16_t>(reader_.read(16));
+    if (Crc16(data, frameBytes) != expected) return kFrameCorrupt;
+    consumed_ = frameBytes + 2;
     return blockSize_;
 }
 
@@ -183,6 +221,7 @@ int32_t FlacDecoderCore::readFrameHeader(const uint8_t* data) {
 
     if (assignment > 10) return kUnsupportedElement;
     const int32_t frameChannels = assignment < 8 ? assignment + 1 : 2;
+    // 输出接口与 PcmWriter 都按 STREAMINFO 的声道数工作，帧内改声道无法安全落盘，整帧拒收
     if (frameChannels != channelCount_) return kStateMismatch;
 
     // 帧头到 CRC 字节为止按字节对齐，逐字节算校验
@@ -252,6 +291,7 @@ int32_t FlacDecoderCore::resolveSampleRate(int32_t code) {
 }
 
 int32_t FlacDecoderCore::readSubframes(int32_t assignment) {
+    sideInUse_ = false;
     for (int32_t channel = 0; channel < channelCount_; ++channel) {
         int32_t channelBits = frameBits_;
         if (assignment == 8) {
@@ -265,30 +305,42 @@ int32_t FlacDecoderCore::readSubframes(int32_t assignment) {
         if (status != kOk) return status;
     }
 
-    // 立体声解相关：侧声道比主声道多一位，还原后仍落在 frameBits_ 范围内
+    // 立体声解相关：侧声道多一位，32 位流里放在 int64 缓冲，还原后仍落在 frameBits_ 范围内
     if (assignment == 8) {
         int32_t* left = channels_[0];
-        int32_t* side = channels_[1];
-        for (int32_t index = 0; index < blockSize_; ++index) {
-            side[index] = left[index] - side[index];
+        int32_t* right = channels_[1];
+        if (sideInUse_) {
+            for (int32_t index = 0; index < blockSize_; ++index) {
+                right[index] = static_cast<int32_t>(static_cast<int64_t>(left[index]) - side_[index]);
+            }
+        } else {
+            for (int32_t index = 0; index < blockSize_; ++index) {
+                right[index] = left[index] - right[index];
+            }
         }
     } else if (assignment == 9) {
-        int32_t* side = channels_[0];
+        int32_t* left = channels_[0];
         int32_t* right = channels_[1];
-        for (int32_t index = 0; index < blockSize_; ++index) {
-            side[index] = side[index] + right[index];
+        if (sideInUse_) {
+            for (int32_t index = 0; index < blockSize_; ++index) {
+                left[index] = static_cast<int32_t>(side_[index] + static_cast<int64_t>(right[index]));
+            }
+        } else {
+            for (int32_t index = 0; index < blockSize_; ++index) {
+                left[index] = left[index] + right[index];
+            }
         }
     } else if (assignment == 10) {
         int32_t* mid = channels_[0];
-        int32_t* side = channels_[1];
+        int32_t* right = channels_[1];
         for (int32_t index = 0; index < blockSize_; ++index) {
-            const int64_t merged = ((static_cast<int64_t>(mid[index]) << 1) | (side[index] & 1));
-            const int64_t sideValue = side[index];
+            const int64_t sideValue = sideInUse_ ? side_[index] : right[index];
+            const int64_t merged = ((static_cast<int64_t>(mid[index]) << 1) | (sideValue & 1));
             mid[index] = static_cast<int32_t>((merged + sideValue) >> 1);
-            side[index] = static_cast<int32_t>((merged - sideValue) >> 1);
+            right[index] = static_cast<int32_t>((merged - sideValue) >> 1);
         }
     }
-    return kOk;
+    return validateSamples();
 }
 
 int32_t FlacDecoderCore::readSubframe(int32_t channel, int32_t channelBits) {
@@ -303,43 +355,113 @@ int32_t FlacDecoderCore::readSubframe(int32_t channel, int32_t channelBits) {
         wasted += 1;
     }
     const int32_t bits = channelBits - wasted;
-    if (bits < 1 || bits > 32) return kHeaderOutOfRange;
+    if (bits < 1 || bits > 33) return kHeaderOutOfRange;
 
-    int32_t* samples = channels_[channel];
+    // 32 位流的侧声道是 33 位，放不进 int32：整条子帧解码与还原都改走 int64 缓冲
+    const bool wide = channelBits > 32;
+    int32_t* samples = wide ? nullptr : channels_[channel];
+    int64_t* wideSamples = side_;
+    if (wide) sideInUse_ = true;
+
     int32_t status = kOk;
     if (type == 0) {
-        const int32_t value = reader_.readSigned(bits);
-        for (int32_t index = 0; index < blockSize_; ++index) samples[index] = value;
+        if (wide) {
+            const int64_t value = readWideSigned(bits);
+            for (int32_t index = 0; index < blockSize_; ++index) wideSamples[index] = value;
+        } else {
+            const int32_t value = reader_.readSigned(bits);
+            for (int32_t index = 0; index < blockSize_; ++index) samples[index] = value;
+        }
     } else if (type == 1) {
-        for (int32_t index = 0; index < blockSize_; ++index) samples[index] = reader_.readSigned(bits);
+        if (wide) {
+            for (int32_t index = 0; index < blockSize_; ++index) {
+                wideSamples[index] = readWideSigned(bits);
+            }
+        } else {
+            for (int32_t index = 0; index < blockSize_; ++index) {
+                samples[index] = reader_.readSigned(bits);
+            }
+        }
     } else if (type >= 8 && type <= 12) {
         const int32_t order = type - 8;
-        if (order > blockSize_) return kHeaderOutOfRange;
-        for (int32_t index = 0; index < order; ++index) samples[index] = reader_.readSigned(bits);
-        status = readResidual(samples + order, blockSize_ - order, order);
-        if (status == kOk) restoreFixed(samples, blockSize_, order);
+        if (order >= blockSize_) return kHeaderOutOfRange;
+        if (wide) {
+            for (int32_t index = 0; index < order; ++index) {
+                wideSamples[index] = readWideSigned(bits);
+            }
+            status = readResidual(residual_, blockSize_ - order, order);
+            if (status == kOk) {
+                restoreFixedWide(residual_, wideSamples + order, blockSize_ - order, order);
+            }
+        } else {
+            for (int32_t index = 0; index < order; ++index) {
+                samples[index] = reader_.readSigned(bits);
+            }
+            status = readResidual(samples + order, blockSize_ - order, order);
+            if (status == kOk) restoreFixed(samples, blockSize_, order);
+        }
     } else if (type >= 32) {
         const int32_t order = (type & 0x1F) + 1;
-        if (order > blockSize_) return kHeaderOutOfRange;
-        for (int32_t index = 0; index < order; ++index) samples[index] = reader_.readSigned(bits);
-        const int32_t precision = static_cast<int32_t>(reader_.read(4)) + 1;
-        if (precision > 32) return kHeaderOutOfRange;
+        if (order >= blockSize_) return kHeaderOutOfRange;
+        if (wide) {
+            for (int32_t index = 0; index < order; ++index) {
+                wideSamples[index] = readWideSigned(bits);
+            }
+        } else {
+            for (int32_t index = 0; index < order; ++index) {
+                samples[index] = reader_.readSigned(bits);
+            }
+        }
         // 字段顺序是精度、移位量、系数；移位量在系数之前，写反会让整帧样本全错
-        const int32_t shift = static_cast<int32_t>(reader_.read(5));
+        const int32_t precisionCode = static_cast<int32_t>(reader_.read(4));
+        // 4 位精度码 15 对应的 16 位系数没有定义，官方按坏帧处理
+        if (precisionCode == 15) return kHeaderOutOfRange;
+        const int32_t precision = precisionCode + 1;
+        // 移位量是有符号 5 位，负值非法
+        const int32_t shift = static_cast<int32_t>(reader_.readSigned(5));
+        if (shift < 0) return kHeaderOutOfRange;
         for (int32_t index = 0; index < order; ++index) {
             coefficients_[index] = reader_.readSigned(precision);
         }
-        status = readResidual(samples + order, blockSize_ - order, order);
-        if (status == kOk) restoreLpc(samples, blockSize_, coefficients_, order, shift);
+        if (wide) {
+            status = readResidual(residual_, blockSize_ - order, order);
+            if (status == kOk) {
+                restoreLpcWide(residual_, wideSamples + order, blockSize_ - order, coefficients_,
+                               order, shift);
+            }
+        } else {
+            status = readResidual(samples + order, blockSize_ - order, order);
+            if (status == kOk) restoreLpc(samples, blockSize_, coefficients_, order, shift);
+        }
     } else {
         return kUnsupportedElement;
     }
 
     // 被移出的低位补回
     if (status == kOk && wasted > 0) {
-        for (int32_t index = 0; index < blockSize_; ++index) samples[index] <<= wasted;
+        if (wide) {
+            for (int32_t index = 0; index < blockSize_; ++index) wideSamples[index] <<= wasted;
+        } else {
+            for (int32_t index = 0; index < blockSize_; ++index) samples[index] <<= wasted;
+        }
     }
     return status;
+}
+
+int64_t FlacDecoderCore::readWideSigned(int32_t bits) {
+    int64_t value = 0;
+    int32_t remaining = bits;
+    while (remaining > 0) {
+        // 按 24 位分块，避免一次性取到 32 位以上
+        const int32_t take = remaining > 24 ? 24 : remaining;
+        value = (value << take) | static_cast<int64_t>(reader_.read(take));
+        remaining -= take;
+    }
+    if (bits < 64) {
+        const int64_t signBit = int64_t{1} << (bits - 1);
+        value = (value ^ signBit) - signBit;
+    }
+    return value;
 }
 
 int32_t FlacDecoderCore::readResidual(int32_t* out, int32_t count, int32_t order) {
@@ -417,6 +539,55 @@ void FlacDecoderCore::restoreLpc(int32_t* samples, int32_t count, const int32_t*
         }
         samples[index] += static_cast<int32_t>(sum >> shift);
     }
+}
+
+void FlacDecoderCore::restoreFixedWide(const int32_t* residual, int64_t* samples,
+                                       int32_t count, int32_t order) {
+    for (int32_t index = 0; index < count; ++index) {
+        int64_t predicted = 0;
+        switch (order) {
+            case 0:
+                break;
+            case 1:
+                predicted = samples[index - 1];
+                break;
+            case 2:
+                predicted = 2 * samples[index - 1] - samples[index - 2];
+                break;
+            case 3:
+                predicted = 3 * samples[index - 1] - 3 * samples[index - 2] + samples[index - 3];
+                break;
+            default:
+                predicted = 4 * samples[index - 1] - 6 * samples[index - 2] +
+                            4 * samples[index - 3] - samples[index - 4];
+                break;
+        }
+        samples[index] = residual[index] + predicted;
+    }
+}
+
+void FlacDecoderCore::restoreLpcWide(const int32_t* residual, int64_t* samples, int32_t count,
+                                     const int32_t* coefficients, int32_t order, int32_t shift) {
+    for (int32_t index = 0; index < count; ++index) {
+        int64_t sum = 0;
+        for (int32_t tap = 0; tap < order; ++tap) {
+            sum += static_cast<int64_t>(coefficients[tap]) * samples[index - 1 - tap];
+        }
+        samples[index] = static_cast<int64_t>(residual[index]) + (sum >> shift);
+    }
+}
+
+int32_t FlacDecoderCore::validateSamples() const {
+    const int32_t shift = 32 - frameBits_;
+    const int32_t lower = INT32_MIN >> shift;
+    const int32_t upper = INT32_MAX >> shift;
+    for (int32_t channel = 0; channel < channelCount_; ++channel) {
+        const int32_t* samples = channels_[channel];
+        for (int32_t index = 0; index < blockSize_; ++index) {
+            if (samples[index] < lower || samples[index] > upper) return kFrameCorrupt;
+        }
+    }
+    return kOk;
 }
 
 }  // namespace echotide
