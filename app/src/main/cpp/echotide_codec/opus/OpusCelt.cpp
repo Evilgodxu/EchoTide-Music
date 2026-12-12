@@ -230,65 +230,76 @@ uint32_t ExtractCollapseMask(const int32_t* iy, int32_t n, int32_t blocks) {
     return mask;
 }
 
-/** U(n,k) 行递推：U(n,k) = U(n-1,k) + U(n,k-1) + U(n-1,k-1) */
-void UNext(uint32_t* u, int32_t len, uint32_t u0) {
-    uint32_t u1;
-    int32_t j = 1;
-    do {
-        u1 = u[j] + u[j - 1] + u0;
-        u[j - 1] = u0;
-        u0 = u1;
-    } while (++j < len);
-    u[j - 1] = u0;
+/** PVQ 组合数 U(n,k)（对 n、k 对称），查表避免逐行递推 */
+uint32_t PvqU(int32_t a, int32_t b) {
+    const int32_t m = a < b ? a : b;
+    if (m <= 1) return m == 0 ? 0u : 1u;
+    return kPvqU[kPvqUOffset[m] + (a > b ? a : b) - m];
 }
 
-void UpRev(uint32_t* u, int32_t n, uint32_t u0) {
-    uint32_t u1;
-    int32_t j = 1;
-    do {
-        u1 = u[j] - u[j - 1] - u0;
-        u[j - 1] = u0;
-        u0 = u1;
-    } while (++j < n);
-    u[j - 1] = u0;
-}
-
-uint32_t NcwrsUrow(uint32_t n, uint32_t k, uint32_t* u) {
-    const int32_t len = static_cast<int32_t>(k) + 2;
-    u[0] = 0;
-    u[1] = 1;
-    uint32_t kk = 2;
-    do {
-        u[kk] = (kk << 1) - 1;
-    } while (++kk < static_cast<uint32_t>(len));
-    for (uint32_t i = 2; i < n; ++i) UNext(u + 1, static_cast<int32_t>(k) + 1, 1);
-    return u[k] + u[k + 1];
-}
-
-float Cwrsi(int32_t n, int32_t k, uint32_t index, int32_t* y, uint32_t* u) {
+/**
+ * 由 PVQ 码字下标还原脉冲向量。
+ * 脉冲多于维度时按行取 U(n,·)，反之按列取 U(·,n)；二维与一维收尾有闭式解。
+ */
+float Cwrsi(int32_t n, int32_t k, uint32_t index, int32_t* y) {
     float yy = 0.0f;
     int32_t j = 0;
-    do {
-        uint32_t p = u[k + 1];
-        const int32_t s = -(index >= p);
-        index -= p & static_cast<uint32_t>(s);
-        int32_t yj = k;
-        p = u[k];
-        while (p > index) p = u[--k];
-        index -= p;
-        yj -= k;
-        const int32_t value = (yj + s) ^ s;
-        y[j] = value;
-        yy += static_cast<float>(value * value);
-        UpRev(u, k + 2, 0);
-    } while (++j < n);
+    while (n > 2) {
+        if (k >= n) {
+            uint32_t p = PvqU(n, k + 1);
+            const int32_t s = index >= p ? -1 : 0;
+            index -= p & static_cast<uint32_t>(s);
+            const int32_t k0 = k;
+            if (PvqU(n, n) > index) {
+                k = n;
+                do p = PvqU(--k, n); while (p > index);
+            } else {
+                while ((p = PvqU(n, k)) > index) --k;
+            }
+            index -= p;
+            const int32_t value = (k0 - k + s) ^ s;
+            y[j++] = value;
+            yy += static_cast<float>(value * value);
+        } else {
+            const uint32_t p = PvqU(k, n);
+            const uint32_t q = PvqU(k + 1, n);
+            if (p <= index && index < q) {
+                index -= p;
+                y[j++] = 0;
+            } else {
+                const int32_t s = index >= q ? -1 : 0;
+                index -= q & static_cast<uint32_t>(s);
+                const int32_t k0 = k;
+                uint32_t t;
+                do t = PvqU(--k, n); while (t > index);
+                index -= t;
+                const int32_t value = (k0 - k + s) ^ s;
+                y[j++] = value;
+                yy += static_cast<float>(value * value);
+            }
+        }
+        --n;
+    }
+    // n == 2：U(2,k) = 2k+1，剩下一维由奇偶决定符号
+    uint32_t p = static_cast<uint32_t>(2 * k + 1);
+    const int32_t s = index >= p ? -1 : 0;
+    index -= p & static_cast<uint32_t>(s);
+    const int32_t k0 = k;
+    k = static_cast<int32_t>((index + 1) >> 1);
+    if (k) index -= static_cast<uint32_t>(2 * k - 1);
+    int32_t value = (k0 - k + s) ^ s;
+    y[j++] = value;
+    yy += static_cast<float>(value * value);
+    const int32_t s1 = -static_cast<int32_t>(index);
+    value = (k + s1) ^ s1;
+    y[j] = value;
+    yy += static_cast<float>(value * value);
     return yy;
 }
 
 float DecodePulses(int32_t* y, int32_t n, int32_t k, OpusRangeDecoder& ec) {
-    uint32_t u[132];
-    const uint32_t index = ec.decodeUint(NcwrsUrow(static_cast<uint32_t>(n), static_cast<uint32_t>(k), u));
-    return Cwrsi(n, k, index, y, u);
+    const uint32_t total = PvqU(n, k) + PvqU(n, k + 1);
+    return Cwrsi(n, k, ec.decodeUint(total), y);
 }
 
 uint32_t AlgUnquant(float* x, int32_t n, int32_t k, int32_t spread, int32_t blocks,

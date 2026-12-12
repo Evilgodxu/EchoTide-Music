@@ -28,6 +28,12 @@ extern const uint8_t kSpreadIcdf[4];
 extern const uint8_t kTapsetIcdf[3];
 extern const uint8_t kLog2FracTable[24];
 extern const float kEMeans[kBandCount];
+/**
+ * PVQ 组合数 U(m, k)（m = min(n, k) 为行，行内按 k 递增），
+ * 下标 = kPvqUOffset[m] + k - m。只覆盖解码侧可达的带宽与脉冲数组合。
+ */
+extern const uint32_t kPvqU[919];
+extern const int16_t kPvqUOffset[15];
 
 }  // namespace echotide::opus_tables
 
