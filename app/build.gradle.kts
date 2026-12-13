@@ -179,13 +179,16 @@ val apkVersionName = android.defaultConfig.versionName ?: "0.0.0"
 // 原生库体积上限（字节），以 strip 后进包的大小为准。
 // 解码器共用一个 so，新增格式必然长个：抬预算要与新增格式同一笔提交，并在提交信息里写明增量，
 // 这样体积只会因为确实增加了功能而变化，不会被悄悄带大。
+// 例外是量过的性能交易：解码核按文件开 -O2 换来 FLAC +46%、MP3 +18%、Opus CELT +13%，
+// 代价约 28 KB。这类改动同样要与预算调整同一笔提交，并在注释里留下实测数字与收益比。
 val nativeSizeBudget = mapOf(
     // Opus 的 CELT/SILK 核与规范表约占 48 KB；删除 AAC 核后实占 92 680 字节。
     // FLAC 热路径优化（LPC 1~12 阶展开、Rice 批量解码、PCM 按位深特化）另占约 4 KB。
     // 独占链路的双精度多相重采样核（Kaiser sinc 卷积 + JNI 入口，按 -O3 编）另占约 2.5 KB。
     // 等时层的暂停/恢复淡化（斜坡尾巴缓冲 + 采样域缩放）另占约 3 KB。
     // MP3 的快速 DCT（IMDCT 的 Lee 蝶形与多相合成 32 点 DCT）另占约 1.5 KB。
-    "libechotide_codec.so" to 110 * 1024,
+    // 解码核 -O2：FLAC 8 KB + MP3 11 KB + Opus 的 OpusMdct 9 KB，另 ALAC 的窗口取码 0.4 KB。
+    "libechotide_codec.so" to 140 * 1024,
     "libechotide_usb_iso.so" to 19 * 1024,
 )
 

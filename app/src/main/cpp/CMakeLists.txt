@@ -87,3 +87,14 @@ echotide_configure_shared_library(echotide_codec echotide_codec/export.map
 # 只这一份源码按 -O3 编，其余解码路径继续 -Os。
 set_source_files_properties(echotide_codec/resample/ResamplerCore.cpp
         PROPERTIES COMPILE_OPTIONS "-O3")
+
+# 帧解码主循环对 -Os 的保守优化高度敏感：真机（SD778G）实测 FLAC 464x→678x、
+# MP3 281x→330x、Opus 的 CELT 路径 262x→295x，代价是三个 TU 的 text 段共增约 28KB。
+# 只放确实吃满热循环的文件；PcmWriter 同样开 -O2 实测零收益、反增 2.5KB，保持 -Os。
+# Opus 的增益几乎全在 OpusMdct.cpp：只给它开就能拿到 CELT 的全部提升，其余文件开 -O2
+# 只多 3% 却多 26KB。ALAC 改走 64 位窗口取码后 -O2 只再多 0.6%，故不含在内。
+set_source_files_properties(
+        echotide_codec/flac/FlacDecoderCore.cpp
+        echotide_codec/mp3/Mp3DecoderCore.cpp
+        echotide_codec/opus/OpusMdct.cpp
+        PROPERTIES COMPILE_OPTIONS "-O2")
