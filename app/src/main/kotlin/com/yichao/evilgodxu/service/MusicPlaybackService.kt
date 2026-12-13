@@ -75,6 +75,12 @@ class MusicPlaybackService : MediaSessionService() {
     /** 音量落盘的延时任务：合并长按的连续改档 */
     private var persistVolumeJob: Job? = null
 
+    /** 前台补发是否已排队：同一时刻只排一次，避免自激成通知风暴 */
+    private var foregroundRepostPending = false
+
+    /** 本次起播已补发次数，前台建立或停止后归零 */
+    private var foregroundRepostAttempts = 0
+
     /** 硬件音量写入串行化：连续改档时保证最后一次生效 */
     private val volumeWriteMutex = Mutex()
     // 引擎与 AudioTrack 仅在主线程访问
@@ -341,6 +347,9 @@ class MusicPlaybackService : MediaSessionService() {
     /** 音量落盘合并窗口 */
     private companion object {
         const val VOLUME_PERSIST_DELAY_MS = 500L
+        // 前台补发：让出一轮主循环再判断，且限次，防自激
+        const val FOREGROUND_REPOST_DELAY_MS = 100L
+        const val FOREGROUND_REPOST_MAX = 3
     }
 
     /** 拦截媒体键的上一首/下一首 */
@@ -497,11 +506,35 @@ class MusicPlaybackService : MediaSessionService() {
             stopSelf()
             return
         }
-        // 已在放而前台没建立起来（后台起播被延后、或刚被降级）：补一次，让进程回到可感知。
-        // 延后投递：媒体3 是在播放器线程上回调进来的，此时它还持着播放器的事件锁，
-        // 当场触发刷新会去拿同一把锁
+        // 已在放而前台没建立起来（后台起播被延后、或刚被降级）：补一次，让进程回到可感知
         if (isPlaybackInProgress() && !isPlaybackOngoing) {
-            serviceScope.launch { triggerNotificationUpdate() }
+            requestForegroundRepost()
+        } else {
+            // 前台已在或已停：下次起播重新给足补发次数
+            foregroundRepostAttempts = 0
+        }
+    }
+
+    /**
+     * 请求一次前台补发。
+     *
+     * 刷新本身必须离开当前回调再触发：媒体3 会经 [onUpdateNotification] 同步回到这里，
+     * 前台状态没建立起来时条件始终成立，就地触发等于在自己身上递归，每轮都带一次
+     * 同步的通知与前台服务往返，主线程很快被钉死（表现为无异常的卡死）。
+     * 故先让出一轮主循环，只为一次补发排队，并限次重试。
+     */
+    private fun requestForegroundRepost() {
+        if (foregroundRepostPending || foregroundRepostAttempts >= FOREGROUND_REPOST_MAX) return
+        foregroundRepostPending = true
+        serviceScope.launch {
+            try {
+                // 让出这一轮，等通知控制器连上、播放状态落定后再判断
+                delay(FOREGROUND_REPOST_DELAY_MS)
+                foregroundRepostAttempts++
+                if (isPlaybackInProgress() && !isPlaybackOngoing) triggerNotificationUpdate()
+            } finally {
+                foregroundRepostPending = false
+            }
         }
     }
 
