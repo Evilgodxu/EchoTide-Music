@@ -52,6 +52,13 @@ UI → ViewModel → Repository → DataStore                事件自下而上
 - 正常测试用测试变体（debug），`:app:installDebug` 直接装，不为了保住 release 的数据反复构建覆盖安装 release 包。
 - 签名冲突时允许先卸载已装的发布变体，测试结束后再按需装回 release。
 
+## 测试夹具
+
+- 合成与开源夹具统一放 `tools/testdata/`（`/tools/` 不随仓库发布）；`generated/` 放可由脚本重建的素材，`upstream/<项目>-<版本>/` 是开源素材的唯一固定存放处。
+- 不要从 `Tmp/` 或 `app/build/` 引用夹具，也不要往里写：前者会被清理重写，后者会被 `clean` 删除。
+- 新增开源素材时按上游项目 + 版本建目录，并在 `tools/testdata/README.md` 的来源表补上仓库地址、版本与许可证。
+- 真机夹具用 `tools/testdata/push.ps1` 推到 `/sdcard/Android/data/com.yichao.evilgodxu/files/bench/`；安装 app 会清空该目录，装完必须重推。
+
 ## 页面模块
 
 页面根包只放骨架：`XxxScreen.kt`、`XxxUiState.kt`、`XxxViewModel.kt`、`XxxEnvironment.kt`；其余文件进 `assembly/`、`component/` 或按业务语义新建的子目录。
