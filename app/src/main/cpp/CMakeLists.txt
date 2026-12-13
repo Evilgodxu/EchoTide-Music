@@ -83,6 +83,23 @@ echotide_configure_shared_library(echotide_codec echotide_codec/export.map
         LINKER:--gc-sections
         LINKER:--exclude-libs,ALL)
 
+# —— 频谱库 ——
+#
+# 时频变换与解码器分库：频谱页才用得到，不随播放链路一起常驻；
+# 这颗核是纯浮点热循环，按 -O3 编，体积远小于解码库，无需按文件细分优化档位。
+add_library(echotide_spectrum SHARED
+        echotide_spectrum/SpectrumFft.cpp
+        echotide_spectrum/jni_bridge.cpp)
+
+# 与解码库同一套精简策略：没有异常路径，也不保留栈回溯表
+target_compile_options(echotide_spectrum PRIVATE
+        -Wall -Wextra -O3
+        -fno-exceptions -fno-rtti
+        -fno-unwind-tables -fno-asynchronous-unwind-tables)
+echotide_configure_shared_library(echotide_spectrum echotide_spectrum/export.map
+        LINKER:--gc-sections
+        LINKER:--exclude-libs,ALL)
+
 # 重采样的卷积是热循环，逐样本数十次双精度乘加：体积导向的 -Os 会把速率压掉一半以上。
 # 只这一份源码按 -O3 编，其余解码路径继续 -Os。
 set_source_files_properties(echotide_codec/resample/ResamplerCore.cpp

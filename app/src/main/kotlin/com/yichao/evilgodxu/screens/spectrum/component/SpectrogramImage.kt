@@ -112,17 +112,21 @@ internal suspend fun renderSpectrogramBitmap(
                     val rowStart = floor(lowHz / nyquistHz * rows).toInt().coerceIn(0, rows - 1)
                     val rowEnd = ceil(highHz / nyquistHz * rows).toInt().coerceIn(rowStart + 1, rows)
                     for (x in 0 until bitmapWidth) {
-                        var sum = 0f
+                        var sum = 0
                         var count = 0
                         for (column in columnFrom[x] until columnTo[x]) {
                             val base = column * rows
                             for (row in rowStart until rowEnd) {
-                                sum += values[base + row]
+                                sum += values[base + row].toInt() and 0xFF
                                 count++
                             }
                         }
-                        pixels[y * bitmapWidth + x] =
-                            spectrumColor(if (count > 0) sum / count else 0f)
+                        val intensity = if (count > 0) {
+                            sum / count / Spectrogram.INTENSITY_MAX
+                        } else {
+                            0f
+                        }
+                        pixels[y * bitmapWidth + x] = spectrumColor(intensity)
                     }
                 }
             }

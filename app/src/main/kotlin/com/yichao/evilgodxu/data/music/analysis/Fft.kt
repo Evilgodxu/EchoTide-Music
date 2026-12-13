@@ -5,7 +5,8 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-// 时频分析用的基 2 FFT 与窗函数，仅支持 2 的幂长度
+// 时频分析用的窗函数与基 2 FFT，仅支持 2 的幂长度
+// 生产路径走 NativeSpectrum；这里的变换实现留作单测与真机基准的对照口径
 internal object Fft {
 
     // 窗缓存，可跨线程并发，故须线程安全

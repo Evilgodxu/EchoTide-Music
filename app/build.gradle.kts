@@ -190,6 +190,8 @@ val nativeSizeBudget = mapOf(
     // 解码核 -O2：FLAC 8 KB + MP3 11 KB + Opus 的 OpusMdct 9 KB，另 ALAC 的窗口取码 0.4 KB。
     "libechotide_codec.so" to 140 * 1024,
     "libechotide_usb_iso.so" to 19 * 1024,
+    // 时频变换核：实数打包 FFT + NEON 蝶形 + 位反转与旋转因子表，实测 46 KB
+    "libechotide_spectrum.so" to 52 * 1024,
 )
 
 val checkNativeSize = tasks.register("checkNativeSize") {
