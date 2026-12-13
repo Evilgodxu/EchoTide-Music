@@ -15,6 +15,7 @@ import com.yichao.evilgodxu.data.music.playback.opus.OpusSpecificConfig
 import com.yichao.evilgodxu.utils.ignoreFailure
 import java.io.FileInputStream
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -55,6 +56,8 @@ internal object PcmDecode {
     private const val OUTPUT_POLL_TIMEOUT_US = 0L
     // 进程内解码的帧缓冲起始容量，超出即扩容
     private const val INITIAL_FRAME_BYTES = 64 * 1024
+    // 裸 PCM 的读缓冲起始容量，按容器单次给出的块自动扩容
+    private const val INITIAL_PCM_BYTES = 256 * 1024
     // 裸 FLAC 流的开头标记，以及 ID3v2 标签头长度
     private val FLAC_MARKER =
         byteArrayOf('f'.code.toByte(), 'L'.code.toByte(), 'a'.code.toByte(), 'C'.code.toByte())
@@ -85,6 +88,11 @@ internal object PcmDecode {
             }
             return true
         }
+        // 裸 PCM 不经解码器：平台那边的 audio/raw 只是把字节从一双手搬到另一双手
+        if (isRawPcm(format, mime)) {
+            drainRawPcm(extractor, format, target)
+            return true
+        }
         val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT, 1)
         val platformDecoder = openPlatformDecoder(format, mime) ?: return false
         try {
@@ -113,6 +121,38 @@ internal object PcmDecode {
             if (mime == MIME_ALAC) null else throw e
         }
     }
+
+    /**
+     * 裸 PCM（WAV 等）：容器交出的就是解码结果，直接读给下游。
+     * 平台 audio/raw 解码器是直通，120 秒立体声要多搬 21 MB，实测 0.67 s 全是白费。
+     */
+    private suspend fun drainRawPcm(
+        extractor: MediaExtractor,
+        format: MediaFormat,
+        target: PcmTarget,
+    ) {
+        val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT, 1)
+        val encoding = PcmFormat.encodingOf(format)
+        format.getInteger(MediaFormat.KEY_SAMPLE_RATE, 0).takeIf { it > 0 }?.let(target::onSampleRate)
+        var buffer = ByteBuffer.allocateDirect(INITIAL_PCM_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+        while (true) {
+            coroutineContext.ensureActive()
+            val sampleSize = extractor.sampleSize.toInt()
+            if (sampleSize < 0) break
+            if (sampleSize > buffer.capacity()) {
+                buffer = ByteBuffer.allocateDirect(sampleSize).order(ByteOrder.LITTLE_ENDIAN)
+            }
+            val size = extractor.readSampleData(buffer, 0)
+            if (size > 0) target.accept(buffer, 0, size, channels, encoding)
+            extractor.advance()
+        }
+        target.flush()
+    }
+
+    // 只有容器明确给出样本格式时才敢绕过解码器：24bit/浮点 WAV 的解释全靠这个键
+    private fun isRawPcm(format: MediaFormat, mime: String): Boolean =
+        MediaFormat.MIMETYPE_AUDIO_RAW.equals(mime, ignoreCase = true) &&
+            format.containsKey(MediaFormat.KEY_PCM_ENCODING)
 
     /**
      * 按容器参数选解码核；不认识的格式返回 null，由上层放弃接管。
