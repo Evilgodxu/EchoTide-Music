@@ -81,8 +81,8 @@ internal object NativeCodec {
 
     external fun destroyMp3(handle: Long)
 
-    /** 建 Opus 解码核；csd 为 OpusHead，返回句柄，0 表示头部不受支持 */
-    external fun createOpus(csd: ByteArray, fallbackChannels: Int): Long
+    /** 建 Opus 解码核；csd 为 OpusHead，outputChannels 为 0 时跟随码流；0 句柄表示头部不受支持 */
+    external fun createOpus(csd: ByteArray, fallbackChannels: Int, outputChannels: Int): Long
 
     /** 解一个 Opus 包；返回本包每声道样本数，为负即失败码 */
     external fun decodeOpus(handle: Long, data: ByteArray, offset: Int, length: Int): Int

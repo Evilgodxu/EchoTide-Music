@@ -302,7 +302,7 @@ Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_destroyMp3(
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_createOpus(
-        JNIEnv* env, jobject thiz, jbyteArray csd, jint fallbackChannels) {
+        JNIEnv* env, jobject thiz, jbyteArray csd, jint fallbackChannels, jint outputChannels) {
     (void) thiz;
     int32_t channels = fallbackChannels;
     int32_t preSkip = 0;
@@ -332,6 +332,9 @@ Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_createOpus(
         }
     }
     if (channels < 1 || channels > 2) return 0;
+    // 分析路径可要求直接出单声道：CELT/SILK 在频域或合成后降混，省掉一次 IMDCT
+    if (outputChannels < 0 || outputChannels > 2) return 0;
+    if (outputChannels > 0) channels = outputChannels;
     auto* handle = AllocDecoder<OpusHandle>();
     if (handle == nullptr) return 0;
     handle->channels = channels;

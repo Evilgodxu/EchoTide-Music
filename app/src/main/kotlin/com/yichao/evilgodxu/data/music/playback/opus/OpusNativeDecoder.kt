@@ -17,14 +17,20 @@ import java.nio.ByteBuffer
  * 丢包一律走 conceal() 的外推通路。
  */
 internal class OpusNativeDecoder(
-    override val channelCount: Int,
+    streamChannels: Int,
     override val sampleRate: Int = OUTPUT_SAMPLE_RATE,
     csd: ByteArray,
+    outputChannels: Int = 0,
 ) : InProcessDecoder {
 
-    private val handle: Long = NativeCodec.createOpus(csd, channelCount).also {
-        require(it != 0L) { "Opus 头部不受支持" }
-    }
+    /** 实际输出声道数：分析路径可请求单声道，播放路径跟随码流 */
+    override val channelCount: Int =
+        if (outputChannels in 1..2) outputChannels else streamChannels
+
+    private val handle: Long =
+        NativeCodec.createOpus(csd, streamChannels, outputChannels).also {
+            require(it != 0L) { "Opus 头部不受支持" }
+        }
 
     override var sampleCount: Int = 0
         private set
