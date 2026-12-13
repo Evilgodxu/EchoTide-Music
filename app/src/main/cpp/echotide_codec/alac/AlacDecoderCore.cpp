@@ -66,6 +66,83 @@ int32_t* AllocSamples(int32_t count) {
     return static_cast<int32_t*>(std::calloc(static_cast<size_t>(count), sizeof(int32_t)));
 }
 
+/**
+ * 从单个 64 位窗口里取一个 Golomb 码字，语义与 ReadScalar 逐位一致。
+ * 每样本最多消耗 24 位（逃逸码 9+32），一次 8 字节重载即够，不必像逐位路径那样
+ * 读前缀后再重载一次窗口——那一次重载是熵解码里最贵的一步。
+ * 窗口不够时返回 false，交由调用方走逐位路径。
+ */
+bool WindowScalar(MsbBitReader& reader, uint32_t multiplier, int32_t remainderBits,
+                  int32_t escapeBitWidth, uint32_t* value) {
+    if (reader.bitsLeft() < 64) return false;
+    const uint64_t window = reader.peek64();
+    const uint32_t head = static_cast<uint32_t>(window >> 32);
+    const uint32_t inverted = ~head;
+    const int32_t prefix = inverted == 0 ? 32 : __builtin_clz(inverted);
+
+    if (prefix >= static_cast<int32_t>(kMaxPrefix)) {
+        const int32_t consumed = static_cast<int32_t>(kMaxPrefix) + escapeBitWidth;
+        if (consumed > 64) return false;
+        const uint64_t escape = escapeBitWidth == 32
+                                        ? (window >> (64 - consumed))
+                                        : ((window >> (64 - consumed)) &
+                                           ((uint64_t{1} << escapeBitWidth) - 1));
+        reader.skip(consumed);
+        *value = static_cast<uint32_t>(escape);
+        return true;
+    }
+    // 余数为 0/1 时，最末一位属于下一个码字，故只前进 remBits-1 位
+    const int32_t remainderStart = 64 - prefix - 1 - remainderBits;
+    const uint32_t remainder =
+            static_cast<uint32_t>((window >> remainderStart) & ((1u << remainderBits) - 1u));
+    const uint32_t base = static_cast<uint32_t>(prefix) * multiplier;
+    if (remainderBits == 1) {
+        reader.skip(prefix + 1);
+        *value = base;
+        return true;
+    }
+    if (remainder < 2) {
+        reader.skip(prefix + 1 + remainderBits - 1);
+        *value = base;
+        return true;
+    }
+    reader.skip(prefix + 1 + remainderBits);
+    *value = base + (remainder - 1);
+    return true;
+}
+
+/** 零游程的窗口版，语义与 ReadZeroRun 一致 */
+bool WindowZeroRun(MsbBitReader& reader, uint32_t multiplier, int32_t remainderBits,
+                   uint32_t* value) {
+    if (reader.bitsLeft() < 64) return false;
+    const uint64_t window = reader.peek64();
+    const uint32_t head = static_cast<uint32_t>(window >> 32);
+    const uint32_t inverted = ~head;
+    const int32_t prefix = inverted == 0 ? 32 : __builtin_clz(inverted);
+
+    if (prefix >= static_cast<int32_t>(kMaxPrefix)) {
+        const int32_t consumed = static_cast<int32_t>(kMaxPrefix) + static_cast<int32_t>(
+                kZeroRunEscapeBits);
+        if (consumed > 64) return false;
+        reader.skip(consumed);
+        *value = static_cast<uint32_t>((window >> (64 - consumed)) &
+                                       ((uint64_t{1} << kZeroRunEscapeBits) - 1));
+        return true;
+    }
+    if (prefix + 1 + remainderBits > 64) return false;
+    const uint32_t remainder = static_cast<uint32_t>(
+            (window >> (64 - prefix - 1 - remainderBits)) & ((1u << remainderBits) - 1u));
+    uint32_t result = static_cast<uint32_t>(prefix) * multiplier + remainder - 1u;
+    if (remainder < 2) {
+        result -= (remainder - 1u);
+        reader.skip(prefix + 1 + remainderBits - 1);
+    } else {
+        reader.skip(prefix + 1 + remainderBits);
+    }
+    *value = result;
+    return true;
+}
+
 }  // namespace
 
 AlacDecoderCore::AlacDecoderCore(const AlacConfig& config)
@@ -414,7 +491,10 @@ int32_t AlacDecoderCore::EntropyDecode(MsbBitReader& reader, int32_t* out, int32
         const uint32_t meanValue = mean >> kMeanShift;
         int32_t k = 31 - LeadingZeros(meanValue + 3u);
         if (k > static_cast<int32_t>(meanLimitShift)) k = static_cast<int32_t>(meanLimitShift);
-        const uint32_t n = ReadScalar(reader, (1u << k) - 1u, k, escapeBitWidth);
+        uint32_t n = 0;
+        if (!WindowScalar(reader, (1u << k) - 1u, k, escapeBitWidth, &n)) {
+            n = ReadScalar(reader, (1u << k) - 1u, k, escapeBitWidth);
+        }
 
         // 最低位为符号位：奇负偶正
         const uint32_t encoded = n + zeroMode;
@@ -436,7 +516,10 @@ int32_t AlacDecoderCore::EntropyDecode(MsbBitReader& reader, int32_t* out, int32
             if (zeroRunShift < 0) zeroRunShift = 0;
             if (zeroRunShift > 31) zeroRunShift = 31;
             const uint32_t runBits = ((1u << zeroRunShift) - 1u) & meanLimitMask;
-            const uint32_t run = ReadZeroRun(reader, runBits, zeroRunShift);
+            uint32_t run = 0;
+            if (!WindowZeroRun(reader, runBits, zeroRunShift, &run)) {
+                run = ReadZeroRun(reader, runBits, zeroRunShift);
+            }
             if (static_cast<int64_t>(produced) + static_cast<int64_t>(run) > sampleCount) {
                 return kStreamTruncated;
             }
