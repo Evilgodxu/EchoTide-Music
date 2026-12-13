@@ -15,14 +15,19 @@ import kotlinx.serialization.json.Json
 private class WordTagGroups(val first: Int, val second: Int, val text: Int)
 
 // 标准 LRC 解析，网易云无逐字标签时复用
+// 行内自带方括号逐字时间戳时一并切字，避免标签混进正文
 internal fun parseLrcText(lrc: String): List<LyricLine> {
     return lrc.lineSequence().mapNotNull { line ->
         val match = Regex("\\[(\\d+):(\\d+)(?:\\.(\\d+))?](.*)").find(line) ?: return@mapNotNull null
+        val timeMs = match.groupValues[1].toLong() * 60_000 +
+                match.groupValues[2].toLong() * 1_000 +
+                match.groupValues[3].padEnd(3, '0').take(3).toLong()
+        val rawText = match.groupValues[4].trim()
+        val words = parseInlineTimedWords(rawText, timeMs)
         LyricLine(
-            timeMs = match.groupValues[1].toLong() * 60_000 +
-                    match.groupValues[2].toLong() * 1_000 +
-                    match.groupValues[3].padEnd(3, '0').take(3).toLong(),
-            text = match.groupValues[4].trim()
+            timeMs = timeMs,
+            text = if (words.isEmpty()) rawText else words.joinToString("") { it.text }.trim(),
+            words = words,
         ).takeIf { it.text.isNotBlank() }
     }.sortedBy { it.timeMs }.toList()
 }
@@ -51,25 +56,51 @@ internal fun parseWordTimedLrcText(lrc: String): List<LyricLine> {
     if (lrc.isBlank()) return emptyList()
     return lrc.lineSequence().mapNotNull { rawLine ->
         val match = WORD_LINE_PATTERN.find(rawLine) ?: return@mapNotNull null
+        val lineTimeMs = colonTimestamp(match.groupValues[1], match.groupValues[2], match.groupValues[3], match.groupValues[4])
         val content = match.groupValues[5]
         val translation = TRANSLATION_PATTERN.find(content)?.groupValues?.get(1)?.trim()
             ?.takeIf { it.isNotBlank() }
         val cleanContent = TRANSLATION_PATTERN.replace(content, "").trim()
-        val words = WORD_TAG_PATTERN.findAll(cleanContent).map { tag ->
-            LyricWord(
-                startMs = colonTimestamp(tag.groupValues[1], tag.groupValues[2], tag.groupValues[3], tag.groupValues[4]),
-                durationMs = 0L,
-                text = tag.groupValues[5]
-            )
-        }.filter { it.text.isNotEmpty() }.toList()
+        val words = parseInlineTimedWords(cleanContent, lineTimeMs).ifEmpty {
+            WORD_TAG_PATTERN.findAll(cleanContent).map { tag ->
+                LyricWord(
+                    startMs = colonTimestamp(tag.groupValues[1], tag.groupValues[2], tag.groupValues[3], tag.groupValues[4]),
+                    durationMs = 0L,
+                    text = tag.groupValues[5]
+                )
+            }.filter { it.text.isNotEmpty() }.toList()
+        }
         val text = if (words.isNotEmpty()) words.joinToString("") { it.text } else cleanContent
         LyricLine(
-            timeMs = colonTimestamp(match.groupValues[1], match.groupValues[2], match.groupValues[3], match.groupValues[4]),
+            timeMs = lineTimeMs,
             text = text.trim(),
             words = words,
             translation = translation,
         ).takeIf { it.text.isNotBlank() }
     }.sortedBy { it.timeMs }.toList()
+}
+
+// 每个字前各带一个方括号时间戳的 LRC（[00:32.40]也[00:32.54]许）
+// 首个标签之前的文本归行起点；末字用其后的空标签收尾，缺省则留待渲染估算
+private fun parseInlineTimedWords(payload: String, lineTimeMs: Long): List<LyricWord> {
+    val tags = INLINE_TAG_PATTERN.findAll(payload).toList()
+    if (tags.isEmpty()) return emptyList()
+    val spans = mutableListOf(lineTimeMs to payload.substring(0, tags.first().range.first))
+    tags.forEachIndexed { index, tag ->
+        val textEnd = tags.getOrNull(index + 1)?.range?.first ?: payload.length
+        val tagTimeMs = colonTimestamp(tag.groupValues[1], tag.groupValues[2], tag.groupValues[3], tag.groupValues[4])
+        spans += tagTimeMs to payload.substring(tag.range.last + 1, textEnd)
+    }
+    val words = spans.mapIndexedNotNull { index, (start, text) ->
+        if (text.isEmpty()) return@mapIndexedNotNull null
+        val end = spans.getOrNull(index + 1)?.first
+        LyricWord(
+            startMs = start,
+            durationMs = if (end == null) 0L else (end - start).coerceAtLeast(0L),
+            text = text,
+        )
+    }
+    return words
 }
 
 // QRC 解析：字标签为绝对毫秒，无需叠加行起点
@@ -254,6 +285,8 @@ internal fun inflateBytes(data: ByteArray): ByteArray? = try {
 
 private val WORD_LINE_PATTERN = Regex("""\[(?:(\d+):)?(\d+):(\d+)(?:\.(\d+))?](.*)""")
 private val WORD_TAG_PATTERN = Regex("""<(?:(\d+):)?(\d+):(\d+)(?:\.(\d+))?>([^<]*)""")
+// 行内逐字标签，与行首时间戳同形
+private val INLINE_TAG_PATTERN = Regex("""\[(?:(\d+):)?(\d+):(\d+)(?:\.(\d+))?]""")
 private val TRANSLATION_PATTERN = Regex("""\[tr](.*?)\[/tr]""")
 
 // QRC/KRC 行标签：[行起点,行时长]内容

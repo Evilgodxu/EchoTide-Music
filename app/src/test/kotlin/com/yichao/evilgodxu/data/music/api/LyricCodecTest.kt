@@ -92,6 +92,33 @@ class LyricCodecTest {
         assertTrue(line.words.isEmpty())
     }
 
+    // 方括号逐字 LRC（每字前一个时间戳）
+
+    @Test
+    fun `方括号逐字 LRC 按字切分`() {
+        val line = parseWordTimedLrcText("[00:32.40]也[00:32.54]许[00:32.78]是").single()
+        assertEquals(32_400L, line.timeMs)
+        assertEquals(listOf(32_400L, 32_540L, 32_780L), line.words.map { it.startMs })
+        assertEquals(listOf("也", "许", "是"), line.words.map { it.text })
+        assertEquals("也许是", line.text)
+    }
+
+    @Test
+    fun `方括号逐字 LRC 忽略行尾空标签`() {
+        // 末字之后的时间戳没有对应文本，不产出空词
+        val line = parseWordTimedLrcText("[00:33.59]错[00:33.75]觉[00:34.07]").single()
+        assertEquals(listOf("错", "觉"), line.words.map { it.text })
+        assertEquals("错觉", line.text)
+    }
+
+    @Test
+    fun `普通 LRC 解析同样识别方括号逐字`() {
+        // 网易云兜底路径共用同一套切字
+        val line = parseLrcText("[00:32.40]也[00:32.54]许").single()
+        assertEquals(listOf("也", "许"), line.words.map { it.text })
+        assertEquals("也许", line.text)
+    }
+
     // QRC（QQ 音乐，绝对字时间）
 
     @Test
