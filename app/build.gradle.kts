@@ -184,7 +184,8 @@ val nativeSizeBudget = mapOf(
     // FLAC 热路径优化（LPC 1~12 阶展开、Rice 批量解码、PCM 按位深特化）另占约 4 KB。
     // 独占链路的双精度多相重采样核（Kaiser sinc 卷积 + JNI 入口，按 -O3 编）另占约 2.5 KB。
     // 等时层的暂停/恢复淡化（斜坡尾巴缓冲 + 采样域缩放）另占约 3 KB。
-    "libechotide_codec.so" to 108 * 1024,
+    // MP3 的快速 DCT（IMDCT 的 Lee 蝶形与多相合成 32 点 DCT）另占约 1.5 KB。
+    "libechotide_codec.so" to 110 * 1024,
     "libechotide_usb_iso.so" to 19 * 1024,
 )
 

@@ -156,14 +156,14 @@ private:
     /** 混合滤波器组的重叠半窗 [声道][32][18] */
     float overlap_[kMaxChannels][kBandCount][kSlotsPerGranule];
 
-    /** 多相合成的 512 点延迟线，每槽前移 32 [声道][512] */
-    float synthesis_[kMaxChannels][512];
+    /** 多相合成的环形 FIFO：每槽 64 点，front 指向本槽写入位置 [声道][槽][64] */
+    float synthesisVec_[kMaxChannels][16][64];
+    int32_t synthesisFront_[kMaxChannels] = {};
 
     float planes_[kMaxChannels][kMaxFrameSamples];
     const float* planePointers_[kMaxChannels];
 
     /** 常量矩阵与窗：构造时算好，解码期只做乘加 */
-    float rotateMatrix_[kBandCount][kBandCount];
     float shortImdctHalf_[6][6];
     float longWindow_[4][36];
     float shortWindow_[12];

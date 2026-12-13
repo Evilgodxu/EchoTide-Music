@@ -272,6 +272,92 @@ void ShortImdct(const float* spectrum, const float* window, const float (*half)[
     }
 }
 
+/** 4 点 DCT 分解：t[base..base+4] 原位更新，供 32 点 DCT 的递归层级复用 */
+void Dct4Stage(float* t, int32_t base) {
+    const float s0 = t[base] + t[base + 3];
+    const float s1 = t[base + 1] + t[base + 2];
+    const float s2 = (t[base] - t[base + 3]) * 0.5411961001461970f;    // 1/(2cos(π/8))
+    const float s3 = (t[base + 1] - t[base + 2]) * 1.3065629648763764f;  // 1/(2cos(3π/8))
+    const float t0 = s0 + s1;
+    const float t1 = (s0 - s1) * 0.7071067811865475f;
+    const float t2 = s2 + s3;
+    const float t3 = (s2 - s3) * 0.7071067811865475f;
+    t[base] = t0;
+    t[base + 1] = t2 + t3;
+    t[base + 2] = t1;
+    t[base + 3] = t3;
+}
+
+/**
+ * 32 点 DCT（Lee 快速算法）：蝶形递归展开成常量加减与 31 次乘常数。
+ *
+ * 多相合成的矩阵运算按 ISO 是 2048 次乘法，换成 32 点 DCT 后只剩几百次运算，
+ * 再按 MDCT 的对称性把 32 点结果铺成 64 点。
+ */
+void Dct32(const float* x, float* y) {
+    // 各层 1/(2cos(π(2i+1)/N))，N 为该层点数
+    constexpr float kCos16[16] = {
+        0.5006029982351963f, 0.5054709598975436f, 0.5154473099226246f,
+        0.5310425910897841f, 0.5531038960344445f, 0.5829349682061339f,
+        0.6225041230356648f, 0.6748083414550057f, 0.7445362710022986f,
+        0.8393496454155268f, 0.9725682378619608f, 1.1694399334328847f,
+        1.4841646163141662f, 2.0577810099534108f, 3.4076084184687190f,
+        10.1900081235480329f,
+    };
+    constexpr float kCos8[8] = {
+        0.5024192861881557f, 0.5224986149396889f, 0.5669440348163577f,
+        0.6468217833599901f, 0.7881546234512502f, 1.0606776859903471f,
+        1.7224470982383342f, 5.1011486186891553f,
+    };
+    constexpr float kCos4[4] = {
+        0.5097955791041592f, 0.6013448869350453f,
+        0.8999762231364156f, 2.5629154477415055f,
+    };
+
+    float t0[32];
+    for (int32_t i = 0; i < 16; ++i) {
+        t0[i] = x[i] + x[31 - i];
+        t0[16 + i] = (x[i] - x[31 - i]) * kCos16[i];
+    }
+
+    // 两个 16 点半段走同一套递归，只是回填到 t0 的前半或后半
+    for (int32_t offset = 0; offset < 32; offset += 16) {
+        float t1[16];
+        for (int32_t i = 0; i < 8; ++i) {
+            t1[i] = t0[offset + i] + t0[offset + 15 - i];
+            t1[8 + i] = (t0[offset + i] - t0[offset + 15 - i]) * kCos8[i];
+        }
+        for (int32_t base = 0; base < 16; base += 8) {
+            float t2[8];
+            for (int32_t i = 0; i < 4; ++i) {
+                t2[i] = t1[base + i] + t1[base + 7 - i];
+                t2[4 + i] = (t1[base + i] - t1[base + 7 - i]) * kCos4[i];
+            }
+            Dct4Stage(t2, 0);
+            Dct4Stage(t2, 4);
+            for (int32_t i = 0; i < 3; ++i) {
+                t1[base + 2 * i] = t2[i];
+                t1[base + 2 * i + 1] = t2[4 + i] + t2[5 + i];
+            }
+            t1[base + 6] = t2[3];
+            t1[base + 7] = t2[7];
+        }
+        for (int32_t i = 0; i < 7; ++i) {
+            t0[offset + 2 * i] = t1[i];
+            t0[offset + 2 * i + 1] = t1[8 + i] + t1[9 + i];
+        }
+        t0[offset + 14] = t1[7];
+        t0[offset + 15] = t1[15];
+    }
+
+    for (int32_t i = 0; i < 15; ++i) {
+        y[2 * i] = t0[i];
+        y[2 * i + 1] = t0[16 + i] + t0[17 + i];
+    }
+    y[30] = t0[15];
+    y[31] = t0[31];
+}
+
 }  // namespace
 
 Mp3DecoderCore::Mp3DecoderCore(const Mp3Config& config)
@@ -279,13 +365,6 @@ Mp3DecoderCore::Mp3DecoderCore(const Mp3Config& config)
       sampleRate_(config.sampleRate),
       bandIndex_(BandIndexOf(config.sampleRate)),
       lsf_(config.sampleRate < 32000) {
-    // 多相合成的旋转矩阵是规格常量，构造时算一次
-    for (int32_t i = 0; i < kBandCount; ++i) {
-        for (int32_t k = 0; k < kBandCount; ++k) {
-            rotateMatrix_[i][k] = static_cast<float>(
-                std::cos(kPi / 64.0 * static_cast<double>(i * (2 * k + 1))));
-        }
-    }
     // 短块 IMDCT 的半个余弦表：12 点输出有对称性，只留中间 6 行，构造时算一次
     for (int32_t i = 0; i < 6; ++i) {
         for (int32_t k = 0; k < 6; ++k) {
@@ -345,7 +424,8 @@ void Mp3DecoderCore::reset() {
     frameSamples_ = 0;
     std::memset(reservoir_, 0, sizeof(reservoir_));
     std::memset(overlap_, 0, sizeof(overlap_));
-    std::memset(synthesis_, 0, sizeof(synthesis_));
+    std::memset(synthesisVec_, 0, sizeof(synthesisVec_));
+    std::memset(synthesisFront_, 0, sizeof(synthesisFront_));
     std::memset(subbandTime_, 0, sizeof(subbandTime_));
     std::memset(planes_, 0, sizeof(planes_));
     std::memset(scalefac_, 0, sizeof(scalefac_));
@@ -979,46 +1059,43 @@ void Mp3DecoderCore::hybridFilterbank(const GranuleChannel& granule, int32_t cha
 }
 
 void Mp3DecoderCore::polyphaseSynthesis(int32_t channel, int32_t slotCount) {
-    float* state = synthesis_[channel];
     float* plane = planes_[channel];
+    int32_t front = synthesisFront_[channel];
     for (int32_t slot = 0; slot < slotCount; ++slot) {
-        // 延迟线每槽前移 32，本槽的 32 个新值落在最前
-        for (int32_t i = 511; i >= kBandCount; --i) state[i] = state[i - kBandCount];
-        const float* input = subbandTime_[channel][slot];
-        for (int32_t i = 0; i < kBandCount; ++i) {
-            float sum = 0.0f;
-            const float* row = rotateMatrix_[i];
-            for (int32_t k = 0; k < kBandCount; ++k) sum += row[k] * input[k];
-            state[i] = sum;
+        // 本槽的 64 点写入 FIFO 最旧的那一格，覆盖后它就是最新的
+        float* current = synthesisVec_[channel][front];
+        float dct[kBandCount];
+        Dct32(subbandTime_[channel][slot], dct);
+
+        // MDCT 输出只有中间 32 点独立，四段映射里两段互为反号：先按子带中心翻开
+        for (int32_t i = 1; i < 16; ++i) {
+            current[48 - i] = -dct[i];
+            current[48 + i] = -dct[i];
+            current[32 - i] = -dct[16 + i];
+            current[i] = dct[16 + i];
         }
-        // 512 点窗按 64 步进分两组折叠：16+j 一组、48-j 一组，尾部输出在 32-j
-        float* output = plane + slot * kBandCount;
-        float sum = 0.0f;
+        current[0] = dct[16];
+        current[32] = -dct[16];
+        current[48] = -dct[0];
+        current[16] = 0.0f;
+
+        // 窗化：偶数槽取前半、奇数槽取后半，逐样本累加后一次写出
+        float sum[kBandCount] = {};
         for (int32_t i = 0; i < 8; ++i) {
-            sum += kMp3SynthesisWindow[64 * i] * state[16 + 64 * i];
-            sum -= kMp3SynthesisWindow[32 + 64 * i] * state[48 + 64 * i];
-        }
-        output[0] = sum * kOutputScale;
-        for (int32_t j = 1; j < 16; ++j) {
-            float head = 0.0f;
-            float tail = 0.0f;
-            for (int32_t i = 0; i < 8; ++i) {
-                const int32_t forward = 16 + j + 64 * i;
-                const int32_t backward = 48 - j + 64 * i;
-                head += kMp3SynthesisWindow[j + 64 * i] * state[forward];
-                head -= kMp3SynthesisWindow[32 + j + 64 * i] * state[backward];
-                tail -= kMp3SynthesisWindow[32 - j + 64 * i] * state[forward];
-                tail -= kMp3SynthesisWindow[64 - j + 64 * i] * state[backward];
+            const float* even = synthesisVec_[channel][(front + 2 * i) & 15];
+            const float* odd = synthesisVec_[channel][(front + 2 * i + 1) & 15];
+            const float* window = kMp3SynthesisWindow + 64 * i;
+            for (int32_t k = 0; k < kBandCount; ++k) {
+                sum[k] += even[k] * window[k];
+                sum[k] += odd[kBandCount + k] * window[kBandCount + k];
             }
-            output[j] = head * kOutputScale;
-            output[32 - j] = tail * kOutputScale;
         }
-        float middle = 0.0f;
-        for (int32_t i = 0; i < 8; ++i) {
-            middle -= kMp3SynthesisWindow[48 + 64 * i] * state[32 + 64 * i];
-        }
-        output[16] = middle * kOutputScale;
+        float* output = plane + slot * kBandCount;
+        for (int32_t i = 0; i < kBandCount; ++i) output[i] = sum[i] * kOutputScale;
+
+        front = (front + 15) & 15;
     }
+    synthesisFront_[channel] = front;
 }
 
 int32_t Mp3DecoderCore::decode(const uint8_t* data, int32_t length) {
