@@ -48,6 +48,7 @@ UI → ViewModel → Repository → DataStore                事件自下而上
 
 ## 真机测试
 
+- 设备界面操作优先由用户本人完成，不代为操作应用界面；需要看运行表现时，说明要验证什么，由用户实测后回报。
 - 正常测试用测试变体（debug），`:app:installDebug` 直接装，不为了保住 release 的数据反复构建覆盖安装 release 包。
 - 签名冲突时允许先卸载已装的发布变体，测试结束后再按需装回 release。
 

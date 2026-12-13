@@ -71,11 +71,6 @@ internal object PcmDecode {
     private const val ALAC_JOB_QUEUE = 8
     // 单帧 PCM 输出起始容量，高采样率或多声道按实际长度就地扩
     private const val ALAC_OUTPUT_BYTES = 64 * 1024
-    // 裸 FLAC 流的开头标记，以及 ID3v2 标签头长度
-    private val FLAC_MARKER =
-        byteArrayOf('f'.code.toByte(), 'L'.code.toByte(), 'a'.code.toByte(), 'C'.code.toByte())
-    private val ID3_TAG = byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte())
-    private const val ID3_HEADER_BYTES = 10
     // 核报「位流在解出预期内容之前结束」：帧跨在窗口外，该续读而不是跳帧
     private const val STREAM_TRUNCATED = -2
 
@@ -428,20 +423,31 @@ internal object PcmDecode {
             val pcm = FramePcm()
             target.onSampleRate(frameDecoder.sampleRate)
             FileInputStream(path).use { input ->
+                // 元数据块（内嵌封面常有数 MB）先按块头跳过，让窗口从第一帧开始
+                val firstFrame = FlacStreamHeader.seekFirstFrame(input)
+                if (firstFrame < 0) input.channel.position(0)
                 val window = FlacFrameWindow(input)
-                // 首帧从文件头算起，让核自己越过 fLaC 标记与元数据块
-                var resync = true
+                // 头部解析不出帧位置时才退回逐字节找帧
+                var resync = firstFrame < 0
                 while (true) {
                     coroutineContext.ensureActive()
                     if (window.available == 0 && !window.refill()) break
                     if (resync) {
-                        frameDecoder.decodeSkippingCorrupt(
+                        // 一段里找不到可解帧只说明这段不是音频，跳过后继续读；
+                        // 当成致命错误会让长过窗口的元数据块直接判掉整首
+                        val status = frameDecoder.tryDecodeResynced(
                             window.buffer,
                             window.start,
                             window.available,
                         )
-                        window.consume(frameDecoder.skippedBytes + frameDecoder.consumedBytes)
-                        resync = false
+                        if (status > 0) {
+                            window.consume(frameDecoder.skippedBytes + frameDecoder.consumedBytes)
+                            resync = false
+                        } else {
+                            window.consume(window.available)
+                            if (!window.refill()) break
+                            continue
+                        }
                     } else {
                         val status = frameDecoder.tryDecode(
                             window.buffer,
@@ -478,40 +484,6 @@ internal object PcmDecode {
     // 文件是否裸 FLAC 流：开头是 fLaC 标记，或 ID3v2 标签之后紧跟 fLaC
     // Ogg 封装的 FLAC 帧被页切开，必须继续走容器
     private fun isRawFlac(path: String): Boolean = runCatching {
-        FileInputStream(path).use { input ->
-            val head = ByteArray(ID3_HEADER_BYTES)
-            var filled = 0
-            while (filled < head.size) {
-                val read = input.read(head, filled, head.size - filled)
-                if (read < 0) break
-                filled += read
-                if (filled >= FLAC_MARKER.size && head.hasFlacMarker(0)) return@use true
-            }
-            if (filled < ID3_HEADER_BYTES || !head.hasId3Tag()) return@use false
-            // ID3v2 标签长度是 4 个 7 位字节，跳过标签体再看标记
-            val tagBytes = ((head[6].toInt() and 0x7F) shl 21) or
-                ((head[7].toInt() and 0x7F) shl 14) or
-                ((head[8].toInt() and 0x7F) shl 7) or
-                (head[9].toInt() and 0x7F)
-            input.skip(tagBytes.toLong())
-            val marker = ByteArray(FLAC_MARKER.size)
-            var read = 0
-            while (read < marker.size) {
-                val count = input.read(marker, read, marker.size - read)
-                if (count < 0) return@use false
-                read += count
-            }
-            marker.hasFlacMarker(0)
-        }
+        FileInputStream(path).use { FlacStreamHeader.seekFirstFrame(it) >= 0 }
     }.getOrDefault(false)
-
-    private fun ByteArray.hasFlacMarker(offset: Int): Boolean {
-        for (index in FLAC_MARKER.indices) {
-            if (this[offset + index] != FLAC_MARKER[index]) return false
-        }
-        return true
-    }
-
-    private fun ByteArray.hasId3Tag(): Boolean =
-        this[0] == ID3_TAG[0] && this[1] == ID3_TAG[1] && this[2] == ID3_TAG[2]
 }

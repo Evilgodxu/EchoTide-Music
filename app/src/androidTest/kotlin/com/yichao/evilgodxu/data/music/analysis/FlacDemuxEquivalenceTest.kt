@@ -80,14 +80,26 @@ class FlacDemuxEquivalenceTest {
         val output = PcmAccumulator()
         FlacNativeDecoder(config).use { decoder ->
             FileInputStream(file).use { input ->
+                val firstFrame = FlacStreamHeader.seekFirstFrame(input)
+                if (firstFrame < 0) input.channel.position(0)
                 val window = FlacFrameWindow(input)
-                var resync = true
+                var resync = firstFrame < 0
                 while (true) {
                     if (window.available == 0 && !window.refill()) break
                     if (resync) {
-                        decoder.decodeSkippingCorrupt(window.buffer, window.start, window.available)
-                        window.consume(decoder.skippedBytes + decoder.consumedBytes)
-                        resync = false
+                        val status = decoder.tryDecodeResynced(
+                            window.buffer,
+                            window.start,
+                            window.available,
+                        )
+                        if (status > 0) {
+                            window.consume(decoder.skippedBytes + decoder.consumedBytes)
+                            resync = false
+                        } else {
+                            window.consume(window.available)
+                            if (!window.refill()) break
+                            continue
+                        }
                     } else {
                         val status = decoder.tryDecode(window.buffer, window.start, window.available)
                         if (status > 0) {

@@ -75,6 +75,20 @@ internal class FlacNativeDecoder(private val config: FlacSpecificConfig) : InPro
         decodeSkippingCorrupt(data, offset = 0, length = length)
     }
 
+    /**
+     * 流式找帧，失败不抛也不补静音，原样把状态码交回。
+     * 调用方据此区分「这一段根本不是音频」（例如长过读窗口的元数据块）与真的坏流。
+     */
+    fun tryDecodeResynced(data: ByteArray, offset: Int, length: Int): Int {
+        val decoded = NativeCodec.decodeFlacResynced(handle, data, offset, length)
+        skippedBytes = 0
+        if (decoded <= 0) return decoded
+        sampleCount = decoded
+        consumedBytes = NativeCodec.flacConsumedBytes(handle).coerceAtLeast(0)
+        skippedBytes = NativeCodec.flacSkippedBytes(handle)
+        return decoded
+    }
+
     /** 从 data 的 offset 起读 length 字节，容错规则同 [decodeSkippingCorrupt] */
     fun decodeSkippingCorrupt(data: ByteArray, offset: Int, length: Int) {
         sampleCount = 0
