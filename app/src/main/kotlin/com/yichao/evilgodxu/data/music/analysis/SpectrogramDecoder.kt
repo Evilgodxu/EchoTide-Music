@@ -203,6 +203,8 @@ internal object SpectrogramDecoder {
         private var stagedEncoding = PcmFormat.ENCODING_16BIT
         // 解交织的中转，按块最大帧数扩容后复用；逐块分配会把 GC 压力压在解码线程上
         private var mono = FloatArray(0)
+        // 浮点块批量取出的中转，长度按块内样本数扩容
+        private var interleaved = FloatArray(0)
 
         // 消费解码缓冲并返回帧数，换格式即清仓
         suspend fun feedBuffer(
@@ -281,16 +283,19 @@ internal object SpectrogramDecoder {
                 }
 
                 PcmFormat.ENCODING_FLOAT -> {
-                    var offset = 0
+                    // 整块批量取成 float 再降混：逐字节拼 float 的把戏要把 11M 个样本
+                    // 摊进解释执行的双层循环，120 秒立体声实测要 390 ms
+                    val samples = frames * channels
+                    if (interleaved.size < samples) interleaved = FloatArray(samples)
+                    ByteBuffer.wrap(staging, 0, stagedBytes)
+                        .order(ByteOrder.LITTLE_ENDIAN)
+                        .asFloatBuffer()
+                        .get(interleaved, 0, samples)
+                    var index = 0
                     for (i in 0 until frames) {
                         var acc = 0f
                         for (c in 0 until channels) {
-                            val bits = (staging[offset].toInt() and 0xFF) or
-                                ((staging[offset + 1].toInt() and 0xFF) shl 8) or
-                                ((staging[offset + 2].toInt() and 0xFF) shl 16) or
-                                (staging[offset + 3].toInt() shl 24)
-                            acc += Float.fromBits(bits)
-                            offset += 4
+                            acc += interleaved[index++]
                         }
                         mono[i] = acc / channels
                     }
