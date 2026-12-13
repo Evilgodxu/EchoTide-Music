@@ -125,6 +125,153 @@ float ExponentScale(int32_t exponent) {
     return kQuarterScale[exponent & 3] * std::ldexp(1.0f, exponent >> 2);
 }
 
+/** 9 点 SDCT-II 的蝶形常数：-2cos(8π/9)、-2cos(4π/9)、… 与两根正弦项 */
+constexpr float kSdct9Constants[7] = {
+    -1.7320508075688772f,  // -sqrt(3)
+    1.8793852415718166f,   // -2cos(8π/9)
+    -0.3472963553338608f,  // -2cos(4π/9)
+    -1.5320888862379560f,  // -2cos(2π/9)
+    -0.6840402866513378f,  // -2sin(8π/9)
+    -1.9696155060244160f,  // -2sin(4π/9)
+    -1.2855752193730785f,  // -2sin(2π/9)
+};
+
+/**
+ * 9 点 SDCT-II：输入 x[0..9]，输出落在 y 的偶数下标（y[0]..y[16]）。
+ *
+ * 这是 IMDCT 36 点分解到最内层的形式，按 Lee 的蝶形把 9 点变换写成 20 个加减与
+ * 8 次乘常数，取代直接矩阵乘的 81 次乘加。
+ */
+void Sdct9(const float* x, float* y) {
+    const float a01 = x[3] + x[5];
+    const float a02 = x[3] - x[5];
+    const float a03 = x[6] + x[2];
+    const float a04 = x[6] - x[2];
+    const float a05 = x[1] + x[7];
+    const float a06 = x[1] - x[7];
+    const float a07 = x[8] + x[0];
+    const float a08 = x[8] - x[0];
+
+    const float a09 = x[4] + a05;
+    const float a10 = a01 + a03;
+    const float a11 = a10 + a07;
+    const float a12 = a03 - a07;
+    const float a13 = a01 - a07;
+    const float a14 = a01 - a03;
+    const float a15 = a02 - a04;
+    const float a16 = a15 + a08;
+    const float a17 = a04 + a08;
+    const float a18 = a02 - a08;
+    const float a19 = a02 + a04;
+    const float a20 = 2.0f * x[4] - a05;
+
+    const float m1 = kSdct9Constants[0] * a06;
+    const float m2 = kSdct9Constants[1] * a12;
+    const float m3 = kSdct9Constants[2] * a13;
+    const float m4 = kSdct9Constants[3] * a14;
+    const float m5 = kSdct9Constants[0] * a16;
+    const float m6 = kSdct9Constants[4] * a17;
+    const float m7 = kSdct9Constants[5] * a18;
+    const float m8 = kSdct9Constants[6] * a19;
+
+    const float a21 = a20 + m2;
+    const float a22 = a20 - m2;
+    const float a23 = a20 + m3;
+    const float a24 = m1 + m6;
+    const float a25 = m1 - m6;
+    const float a26 = m1 + m7;
+
+    y[0] = a09 + a11;
+    y[2] = m8 - a26;
+    y[4] = m4 - a21;
+    y[6] = m5;
+    y[8] = a22 - m3;
+    y[10] = a25 - m7;
+    y[12] = a11 - 2.0f * a09;
+    y[14] = a24 + m8;
+    y[16] = a23 + m4;
+}
+
+/** 18 点 SDCT-II：拆成偶对称与奇对称两个 9 点变换，再用差分合并到 y[0..18] */
+void Sdct18(const float* x, float* y) {
+    // 奇样本的预乘：2cos(π(2m+1)/36)
+    constexpr float kOddScale[9] = {
+        1.9923893961834911f, 1.9318516525781366f, 1.8126155740732999f,
+        1.6383040885779836f, 1.4142135623730951f, 1.1471528727020923f,
+        0.8452365234813989f, 0.5176380902050419f, 0.1743114854953163f,
+    };
+
+    float even[9];
+    float odd[9];
+    for (int32_t i = 0; i < 9; ++i) {
+        even[i] = x[i] + x[17 - i];
+        odd[i] = kOddScale[i] * (x[i] - x[17 - i]);
+    }
+
+    Sdct9(even, y);
+    Sdct9(odd, y + 1);
+    for (int32_t i = 3; i < 18; i += 2) y[i] -= y[i - 2];
+}
+
+/** 18 点 DCT-IV：先换成 SDCT-II，再用差分把结果变回 DCT-IV */
+void DctIv18(const float* x, float* y) {
+    // 输入预乘：2cos(π(2m+1)/72)
+    constexpr float kInputScale[18] = {
+        1.9980964431637156f, 1.9828897227476208f, 1.9525920142398667f,
+        1.9074339014964539f, 1.8477590650225735f, 1.7740216663564434f,
+        1.6867828916257714f, 1.5867066805824706f, 1.4745546736202479f,
+        1.3511804152313207f, 1.2175228580174413f, 1.0745992166936478f,
+        0.9234972264700677f, 0.7653668647301797f, 0.6014115990085461f,
+        0.4328792278762058f, 0.2610523844401030f, 0.0872387747306720f,
+    };
+
+    float samples[18];
+    for (int32_t i = 0; i < 18; ++i) samples[i] = kInputScale[i] * x[i];
+    Sdct18(samples, y);
+    y[0] *= 0.5f;
+    for (int32_t i = 1; i < 18; ++i) y[i] = y[i] * 0.5f - y[i - 1];
+}
+
+/**
+ * 36 点 IMDCT 的前半与后半：前半直接输出，后半留给下一帧重叠。
+ *
+ * DCT-IV 的输出按 IMDCT 的对称性重排为四段（9/9/9/9），后两段是下一帧的重叠窗。
+ */
+void LongImdct(const float* spectrum, const float* window, float* firstHalf, float* secondHalf) {
+    float dct[18];
+    DctIv18(spectrum, dct);
+    for (int32_t i = 0; i < 9; ++i) firstHalf[i] = dct[9 + i] * window[i];
+    for (int32_t i = 9; i < 18; ++i) firstHalf[i] = -dct[26 - i] * window[i];
+    for (int32_t i = 18; i < 27; ++i) secondHalf[i - 18] = -dct[26 - i] * window[i];
+    for (int32_t i = 27; i < 36; ++i) secondHalf[i - 18] = -dct[i - 27] * window[i];
+}
+
+/**
+ * 三段 12 点 IMDCT 加窗与重叠相加。
+ *
+ * 12 点 IMDCT 有一半输出可由另一半推出，因此只算 6 点（half 是对应 6 个余弦行），
+ * 再按对称关系把左右两半铺到 36 点时间槽里。
+ */
+void ShortImdct(const float* spectrum, const float* window, const float (*half)[6],
+                float* time) {
+    std::memset(time, 0, sizeof(float) * 36);
+    for (int32_t w = 0; w < 3; ++w) {
+        for (int32_t i = 0; i < 3; ++i) {
+            float left = 0.0f;
+            float right = 0.0f;
+            for (int32_t k = 0; k < 6; ++k) {
+                const float sample = spectrum[3 * k + w];
+                left += sample * half[i][k];
+                right += sample * half[i + 3][k];
+            }
+            time[6 + 6 * w + 2 - i] += -left * window[2 - i];
+            time[6 + 6 * w + 3 + i] += left * window[3 + i];
+            time[6 + 6 * w + 6 + i] += right * window[6 + i];
+            time[6 + 6 * w + 11 - i] += right * window[11 - i];
+        }
+    }
+}
+
 }  // namespace
 
 Mp3DecoderCore::Mp3DecoderCore(const Mp3Config& config)
@@ -132,23 +279,18 @@ Mp3DecoderCore::Mp3DecoderCore(const Mp3Config& config)
       sampleRate_(config.sampleRate),
       bandIndex_(BandIndexOf(config.sampleRate)),
       lsf_(config.sampleRate < 32000) {
-    // 多相合成的旋转矩阵与 IMDCT 变换矩阵都是规格常量，构造时算一次
+    // 多相合成的旋转矩阵是规格常量，构造时算一次
     for (int32_t i = 0; i < kBandCount; ++i) {
         for (int32_t k = 0; k < kBandCount; ++k) {
             rotateMatrix_[i][k] = static_cast<float>(
                 std::cos(kPi / 64.0 * static_cast<double>(i * (2 * k + 1))));
         }
     }
-    for (int32_t i = 0; i < 36; ++i) {
-        for (int32_t k = 0; k < 18; ++k) {
-            imdctMatrix_[i][k] = static_cast<float>(
-                std::cos(kPi / 72.0 * static_cast<double>((2 * i + 19) * (2 * k + 1))));
-        }
-    }
-    for (int32_t i = 0; i < 12; ++i) {
+    // 短块 IMDCT 的半个余弦表：12 点输出有对称性，只留中间 6 行，构造时算一次
+    for (int32_t i = 0; i < 6; ++i) {
         for (int32_t k = 0; k < 6; ++k) {
-            shortImdctMatrix_[i][k] = static_cast<float>(
-                std::cos(kPi / 24.0 * static_cast<double>((2 * i + 7) * (2 * k + 1))));
+            shortImdctHalf_[i][k] = static_cast<float>(
+                std::cos(kPi / 24.0 * static_cast<double>((2 * i + 13) * (2 * k + 1))));
         }
     }
     for (int32_t i = 0; i < 36; ++i) {
@@ -795,11 +937,6 @@ int32_t Mp3DecoderCore::subbandLimit(int32_t channel) const {
 
 void Mp3DecoderCore::hybridFilterbank(const GranuleChannel& granule, int32_t channel,
                                       int32_t slotBase, int32_t subbandLimit) {
-    int32_t longEnd = 0;
-    int32_t shortStart = kShortBandCount;
-    bandLayout(granule, &longEnd, &shortStart);
-    const Mp3BandTable& bands = kMp3Bands[bandIndex_];
-
     // 混合块只有最前两条子带走长窗，其余按短块处理
     int32_t longSubbands = kBandCount;
     if (granule.blockType == 2) {
@@ -822,30 +959,11 @@ void Mp3DecoderCore::hybridFilterbank(const GranuleChannel& granule, int32_t cha
         }
         const bool odd = (band & 1) != 0;
         float block[36];
-        std::memset(block, 0, sizeof(block));
 
         if (band < longSubbands) {
-            const float* window = longWindow_[windowIndex];
-            for (int32_t i = 0; i < 36; ++i) {
-                float sum = 0.0f;
-                const float* row = imdctMatrix_[i];
-                for (int32_t k = 0; k < 18; ++k) sum += spectrum[k] * row[k];
-                block[i] = sum * window[i];
-            }
+            LongImdct(spectrum, longWindow_[windowIndex], block, block + kSlotsPerGranule);
         } else {
-            float time[36];
-            std::memset(time, 0, sizeof(time));
-            for (int32_t window = 0; window < 3; ++window) {
-                for (int32_t i = 0; i < 12; ++i) {
-                    float sum = 0.0f;
-                    const float* row = shortImdctMatrix_[i];
-                    for (int32_t k = 0; k < 6; ++k) {
-                        sum += spectrum[3 * k + window] * row[k];
-                    }
-                    time[6 + 6 * window + i] += sum * shortWindow_[i];
-                }
-            }
-            for (int32_t i = 0; i < 36; ++i) block[i] = time[i];
+            ShortImdct(spectrum, shortWindow_, shortImdctHalf_, block);
         }
 
         // 奇数子带的频域倒置折进窗系数：重叠窗里存下的也必须同号

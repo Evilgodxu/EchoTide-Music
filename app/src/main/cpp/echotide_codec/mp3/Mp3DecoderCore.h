@@ -164,8 +164,7 @@ private:
 
     /** 常量矩阵与窗：构造时算好，解码期只做乘加 */
     float rotateMatrix_[kBandCount][kBandCount];
-    float imdctMatrix_[36][18];
-    float shortImdctMatrix_[12][6];
+    float shortImdctHalf_[6][6];
     float longWindow_[4][36];
     float shortWindow_[12];
     float isTableLsf_[2][2][32];
