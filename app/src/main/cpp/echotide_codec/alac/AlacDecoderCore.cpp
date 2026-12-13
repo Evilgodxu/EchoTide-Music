@@ -17,8 +17,6 @@ constexpr int32_t kChannelsPerPair = 2;
 /** 预测阶数占 5 位，系数缓冲按 32 个设 */
 constexpr int32_t kMaxCoefficients = 32;
 
-constexpr int32_t kNoShiftRegion = -1;
-
 /** 一阶线性外推：不带系数，逐样本差分累加 */
 constexpr int32_t kFirstOrderMode = 31;
 
@@ -173,15 +171,25 @@ void RestoreFixedOrder(const int32_t* residual, int32_t* out, int32_t count, int
         const int32_t errorSign = SignOf(residualValue);
         if (errorSign == 0) continue;
         int32_t remainingError = residualValue;
-        for (int32_t tap = kOrder - 1; tap >= 0; --tap) {
-            const int32_t difference = reference - out[index - 1 - tap];
-            // 原式 applied × 差值恒为 ±|差值|，符号取残差符号；系数修正取两者符号之积
-            const int32_t magnitude = difference < 0 ? -difference : difference;
-            coefs[tap] = static_cast<int16_t>(coefs[tap] - SignOf(errorSign * difference));
-            remainingError -=
-                    (kOrder - tap) * ((errorSign > 0 ? magnitude : -magnitude) >> denominatorShift);
-            if (errorSign > 0 && remainingError <= 0) break;
-            if (errorSign < 0 && remainingError >= 0) break;
+        // 残差符号在循环内不变，按两个方向各写一遍，循环体里就少一次符号判断与选择
+        if (errorSign > 0) {
+            for (int32_t tap = kOrder - 1; tap >= 0; --tap) {
+                const int32_t difference = reference - out[index - 1 - tap];
+                // applied × 差值恒为 ±|差值|：本支取 +|差值|，系数按两者符号之积微调
+                const int32_t magnitude = difference < 0 ? -difference : difference;
+                coefs[tap] = static_cast<int16_t>(coefs[tap] - SignOf(difference));
+                remainingError -= (kOrder - tap) * (magnitude >> denominatorShift);
+                if (remainingError <= 0) break;
+            }
+        } else {
+            for (int32_t tap = kOrder - 1; tap >= 0; --tap) {
+                const int32_t difference = reference - out[index - 1 - tap];
+                // 本支取 −|差值|；负值右移不能把负号提到移位外，故整体取负后再移
+                const int32_t magnitude = difference < 0 ? -difference : difference;
+                coefs[tap] = static_cast<int16_t>(coefs[tap] + SignOf(difference));
+                remainingError -= (kOrder - tap) * (-magnitude >> denominatorShift);
+                if (remainingError >= 0) break;
+            }
         }
     }
 }
@@ -320,12 +328,11 @@ int32_t AlacDecoderCore::decodeSingleChannelElement(int32_t channelIndex) {
     ChannelParameters parameters{};
     const int32_t status = readChannelParameters(samples, leftCoefficients_, &parameters);
     if (status != kOk) return status;
-    const int32_t shiftStart = skipExtraLowBits(bytesShifted, samples);
+    readExtraLowBits(bytesShifted, samples);
     const int32_t residualStatus = readResiduals(samples, channelBits, parameters);
     if (residualStatus != kOk) return residualStatus;
     RestorePredictor(residual_, mixedLeft_, samples, leftCoefficients_, parameters.numActive,
                      channelBits, parameters.denominatorShift);
-    readExtraLowBits(shiftStart, bytesShifted, samples);
 
     for (int32_t index = 0; index < samples; ++index) {
         target[index] = TruncateToWord(
@@ -376,7 +383,7 @@ int32_t AlacDecoderCore::decodeChannelPairElement(int32_t channelIndex) {
     status = readChannelParameters(samples, rightCoefficients_, &right);
     if (status != kOk) return status;
 
-    const int32_t shiftStart = skipExtraLowBits(bytesShifted, samples * kChannelsPerPair);
+    readExtraLowBits(bytesShifted, samples * kChannelsPerPair);
 
     status = readResiduals(samples, channelBits, left);
     if (status != kOk) return status;
@@ -388,7 +395,6 @@ int32_t AlacDecoderCore::decodeChannelPairElement(int32_t channelIndex) {
     RestorePredictor(residual_, mixedRight_, samples, rightCoefficients_, right.numActive,
                      channelBits, right.denominatorShift);
 
-    readExtraLowBits(shiftStart, bytesShifted, samples * kChannelsPerPair);
 
     if (mixWeight != 0) {
         for (int32_t index = 0; index < samples; ++index) {
@@ -450,22 +456,16 @@ int32_t AlacDecoderCore::readResiduals(int32_t samples, int32_t channelBits,
     return kOk;
 }
 
-int32_t AlacDecoderCore::skipExtraLowBits(int32_t bytesShifted, int32_t count) {
-    if (bytesShifted == 0) return kNoShiftRegion;
-    const int32_t start = reader_.position();
-    reader_.skip(bytesShifted * 8 * count);
-    return start;
-}
-
-void AlacDecoderCore::readExtraLowBits(int32_t start, int32_t bytesShifted, int32_t count) {
-    if (start == kNoShiftRegion) return;
-    const int32_t resume = reader_.position();
-    reader_.seek(start);
+/**
+ * 低位区本来就排在这一段位流里：顺序读掉即可。
+ * 原先是先跳过、等残差解完再 seek 回来重读，等于每帧把这段扫两遍、外加两次 seek。
+ */
+void AlacDecoderCore::readExtraLowBits(int32_t bytesShifted, int32_t count) {
+    if (bytesShifted == 0) return;
     const int32_t bits = bytesShifted * 8;
     for (int32_t index = 0; index < count; ++index) {
         extraLowBits_[index] = static_cast<int32_t>(reader_.read(bits));
     }
-    reader_.seek(resume);
 }
 
 int32_t AlacDecoderCore::combineExtraLowBits(int32_t value, int32_t lowBitIndex,

@@ -64,8 +64,7 @@ private:
                                   ChannelParameters* parameters);
     int32_t readResiduals(int32_t samples, int32_t channelBits,
                           const ChannelParameters& parameters);
-    int32_t skipExtraLowBits(int32_t bytesShifted, int32_t count);
-    void readExtraLowBits(int32_t start, int32_t bytesShifted, int32_t count);
+    void readExtraLowBits(int32_t bytesShifted, int32_t count);
     int32_t combineExtraLowBits(int32_t value, int32_t lowBitIndex, int32_t bytesShifted,
                                 bool escape) const;
     bool carriesExtraLowBits() const { return bitDepth_ == 24 || bitDepth_ == 32; }
