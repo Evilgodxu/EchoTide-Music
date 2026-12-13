@@ -167,9 +167,6 @@ internal object StorageRegistry {
     val roots: List<CacheRoot> = listOf(
         CacheRoot(CacheCategory.OTHER_CACHE, CacheScope.CLEARABLE) { context -> context.cacheDir },
         CacheRoot(CacheCategory.OTHER_PERSISTED, CacheScope.USER_DATA) { context -> context.filesDir },
-        CacheRoot(CacheCategory.OTHER_PERSISTED, CacheScope.USER_DATA) { context ->
-            PersistedData.sharedPrefsDir(context)
-        },
         CacheRoot(CacheCategory.OTHER_APP_DATA, CacheScope.APP_DATA) { context -> context.getExternalFilesDir(null) },
         CacheRoot(CacheCategory.OTHER_PERSISTED, CacheScope.USER_DATA) { context ->
             MusicMetadataCache.mediaRoot(context)

@@ -27,10 +27,10 @@ internal class BackgroundColorMemory(
     private val onCurrentTrackColorsChanged: () -> Unit,
 ) {
 
-    // 键名沿用历史值，避免已装机用户取色丢失
+    // 三段色按上中下语义落盘
     private val uriKey = stringPreferencesKey("music_saved_gradient_uri")
-    private val edgeKey = intPreferencesKey("music_saved_gradient_edge")
     private val topKey = intPreferencesKey("music_saved_gradient_top")
+    private val middleKey = intPreferencesKey("music_saved_gradient_middle")
     private val bottomKey = intPreferencesKey("music_saved_gradient_bottom")
 
     private var savedColors by mutableStateOf<CoverBackgroundColors?>(null)
@@ -54,13 +54,14 @@ internal class BackgroundColorMemory(
     fun restoreFrom(preferences: Preferences) {
         val restoredUri = preferences[uriKey]
         if (restoredUri == savedUri) return
-        // 历史只有代表色，展开为三段同色
-        val edge = preferences[edgeKey]
-        val colors = if (restoredUri != null && edge != null) {
+        val top = preferences[topKey]
+        val middle = preferences[middleKey]
+        val bottom = preferences[bottomKey]
+        val colors = if (top != null && middle != null && bottom != null) {
             CoverBackgroundColors(
-                top = Color(preferences[topKey] ?: edge),
-                middle = Color(edge),
-                bottom = Color(preferences[bottomKey] ?: edge),
+                top = Color(top),
+                middle = Color(middle),
+                bottom = Color(bottom),
             )
         } else {
             null
@@ -78,8 +79,8 @@ internal class BackgroundColorMemory(
             withContext(Dispatchers.IO) {
                 context.settingsDataStore.edit { preferences ->
                     preferences[uriKey] = toUri
-                    preferences[edgeKey] = colors.representative.toArgb()
                     preferences[topKey] = colors.top.toArgb()
+                    preferences[middleKey] = colors.middle.toArgb()
                     preferences[bottomKey] = colors.bottom.toArgb()
                 }
             }
@@ -105,8 +106,8 @@ internal class BackgroundColorMemory(
             withContext(Dispatchers.IO) {
                 context.settingsDataStore.edit { preferences ->
                     preferences[uriKey] = uri
-                    preferences[edgeKey] = colors.representative.toArgb()
                     preferences[topKey] = colors.top.toArgb()
+                    preferences[middleKey] = colors.middle.toArgb()
                     preferences[bottomKey] = colors.bottom.toArgb()
                 }
             }
@@ -125,8 +126,8 @@ internal class BackgroundColorMemory(
             withContext(Dispatchers.IO) {
                 context.settingsDataStore.edit { preferences ->
                     preferences.remove(uriKey)
-                    preferences.remove(edgeKey)
                     preferences.remove(topKey)
+                    preferences.remove(middleKey)
                     preferences.remove(bottomKey)
                 }
             }

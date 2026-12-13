@@ -74,8 +74,6 @@ internal object HighlightStore {
     private const val KIND_SEGMENT = "segment"
     private const val KIND_UNRESOLVED = "unresolved"
     private const val KIND_NO_CHORUS = "no_chorus"
-    // 旧版标识，读取时归一为 Unresolved
-    private const val KIND_LEGACY_NO_LYRICS = "no_lyrics"
 
     private class Stored(
         val fingerprint: String,
@@ -188,7 +186,7 @@ internal object HighlightStore {
                 null
             }
         }
-        KIND_UNRESOLVED, KIND_LEGACY_NO_LYRICS -> HighlightEntry.Unresolved
+        KIND_UNRESOLVED -> HighlightEntry.Unresolved
         KIND_NO_CHORUS -> HighlightEntry.NoChorus
         else -> null
     }

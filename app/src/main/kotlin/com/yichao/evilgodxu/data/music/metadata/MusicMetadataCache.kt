@@ -1,21 +1,17 @@
 package com.yichao.evilgodxu.data.music.metadata
 
-import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
-import androidx.core.net.toUri
 import com.yichao.evilgodxu.data.music.api.parseWordTimedLrcText
 import com.yichao.evilgodxu.data.music.model.LyricLine
-import com.yichao.evilgodxu.data.music.model.LyricWord
 import com.yichao.evilgodxu.data.music.download.sanitizeFileName
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.utils.ignoreFailure
 import java.io.File
-import org.json.JSONArray
 
 // 歌词缓存，封面另存
 internal object MusicMetadataCache {
@@ -168,7 +164,6 @@ internal object MusicMetadataCache {
     // 歌词修改时间毫秒，不可用返回 0；路径不可读时查集合
     fun lyricsModifiedMs(context: Context, location: String): Long {
         if (location.isBlank()) return 0L
-        if (isContentLocation(location)) return queryModifiedSeconds(context, location.toUri()) * 1000L
         val file = File(location)
         val modified = runCatching { file.lastModified() }.getOrDefault(0L)
         if (modified > 0L) return modified
@@ -184,11 +179,11 @@ internal object MusicMetadataCache {
         emptyList()
     }
 
-    // 兼容逐字增强标签
+    // 纯文本、逐字标签与译文统一按增强 LRC 解析
     fun parseLyricsText(text: String): List<LyricLine> {
         // 空白文本直接返回空列表
         if (text.isBlank()) return emptyList()
-        return parseEnhancedLrc(text).ifEmpty { parseJsonLyrics(text) }
+        return parseWordTimedLrcText(text)
     }
 
     // 幂等；缓存始终存原始时间戳
@@ -207,72 +202,12 @@ internal object MusicMetadataCache {
         return "%02d:%02d.%03d".format(minutes, seconds, millis)
     }
 
-    // 共享增强 LRC 解析，附加旧数据修复
-    private fun parseEnhancedLrc(lrc: String): List<LyricLine> =
-        repairLegacyWordStarts(parseWordTimedLrcText(lrc))
-
-    // 旧 YRC 重复行首时间，越界时减去
-    private fun repairLegacyWordStarts(lines: List<LyricLine>): List<LyricLine> =
-        lines.mapIndexed { index, line ->
-            val firstWordStart = line.words.firstOrNull()?.startMs
-            if (line.timeMs <= 0 || firstWordStart == null) {
-                line
-            } else {
-                val nextLineStart = lines.getOrNull(index + 1)?.timeMs
-                // 判据：字起点早于下一行；无下一行时早于行首两倍
-                val inconsistent = nextLineStart
-                    ?.let { it > line.timeMs && firstWordStart >= it }
-                    ?: (firstWordStart >= line.timeMs * 2)
-                if (inconsistent) {
-                    line.copy(words = line.words.map { it.copy(startMs = (it.startMs - line.timeMs).coerceAtLeast(0)) })
-                } else {
-                    line
-                }
-            }
-        }
-
-    // 旧版 JSON 歌词回退解析
-    private fun parseJsonLyrics(text: String): List<LyricLine> {
-        // 含 LRC 特征时不按 JSON 解析
-        if (LRC_TIMESTAMP_PATTERN.containsMatchIn(text) || text.contains(LRC_WORD_ARROW)) return emptyList()
-        return runCatching { parseJsonArray(text) }.getOrDefault(emptyList())
-    }
-
-    // LRC 时间戳；[ 后须紧跟数字，避开 JSON 歌词
-    private val LRC_TIMESTAMP_PATTERN = Regex("""\[\d+:\d+(?::\d+)?(?:[.:]\d+)?]""")
-    // 逐字增强 LRC 的区间箭头标记
-    private const val LRC_WORD_ARROW = "→"
-
-    private fun parseJsonArray(text: String): List<LyricLine> {
-        val array = JSONArray(text)
-        return List(array.length()) { index ->
-            val item = array.getJSONObject(index)
-            val words = item.optJSONArray("words") ?: JSONArray()
-            LyricLine(
-                timeMs = item.getLong("timeMs"),
-                text = item.getString("text"),
-                words = List(words.length()) { wordIndex ->
-                    val word = words.getJSONObject(wordIndex)
-                    LyricWord(word.getLong("startMs"), word.getLong("durationMs"), word.getString("text"))
-                }
-            )
-        }
-    }
-
-    // 新写绝对路径，旧 URI 兼容读
-    private fun isContentLocation(location: String): Boolean =
-        location.startsWith(ContentResolver.SCHEME_CONTENT)
-
-    // 仅探测路径是否存在；content URI 视为可用
-    fun isValid(context: Context, location: String): Boolean = when {
-        location.isBlank() -> false
-        isContentLocation(location) -> true
-        else -> File(location).let { it.isFile && it.length() > 0 }
-    }
+    // 仅探测落盘文件是否存在且非空
+    fun isValid(context: Context, location: String): Boolean =
+        location.isNotBlank() && File(location).let { it.isFile && it.length() > 0 }
 
     // 读缓存文本：路径直读，失败按目录查
     internal fun readLyricsText(context: Context, location: String): String {
-        if (isContentLocation(location)) return readContent(context, location.toUri()).orEmpty()
         val file = File(location)
         runCatching { file.readText() }.getOrNull()?.let { return it }
         return readContent(context, downloadsUriForFile(context, file) ?: return "").orEmpty()
@@ -291,10 +226,6 @@ internal object MusicMetadataCache {
     // 只删本应用两处落点内的歌词，避免误删用户文件
     fun deleteLyrics(context: Context, location: String) {
         if (location.isBlank()) return
-        if (isContentLocation(location)) {
-            deleteEntry(context, location.toUri())
-            return
-        }
         val file = File(location)
         if (file.parentFile?.absolutePath !in lyricRoots(context)) return
         val uri = downloadsUriForFile(context, file)

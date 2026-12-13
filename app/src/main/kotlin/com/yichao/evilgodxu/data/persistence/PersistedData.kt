@@ -35,13 +35,7 @@ data class PersistedData(
     }
 
     companion object {
-        /** 旧版偏好目录名，仅用于统计遗留 */
-        const val SHARED_PREFS_DIR = "shared_prefs"
-
         /** DataStore 目录，位于 filesDir */
         const val DATA_STORE_DIR = "datastore"
-
-        /** 偏好目录可能不存在，缺失按 0 计 */
-        fun sharedPrefsDir(context: Context): File = File(context.filesDir.parentFile, SHARED_PREFS_DIR)
     }
 }
