@@ -143,6 +143,49 @@ bool WindowZeroRun(MsbBitReader& reader, uint32_t multiplier, int32_t remainderB
     return true;
 }
 
+/**
+ * 固定阶数的预测器恢复，逻辑与通用路径逐字一致，只把阶数变成编译期常量。
+ * 编码端几乎只用 4 阶与 8 阶（实测两种各半），定长展开后循环控制、
+ * 每拍的 (numActive - tap) 乘法与 coefs/out 的重复索引都不再需要。
+ */
+template <int32_t kOrder>
+void RestoreFixedOrder(const int32_t* residual, int32_t* out, int32_t count, int32_t* coefs,
+                       int32_t channelBits, int32_t denominatorShift) {
+    out[0] = residual[0];
+    const int32_t denominatorHalf = 1 << (denominatorShift - 1);
+
+    for (int32_t index = 1; index <= kOrder; ++index) {
+        out[index] = TruncateToWord(residual[index] + out[index - 1], channelBits);
+    }
+
+    for (int32_t index = kOrder + 1; index < count; ++index) {
+        const int32_t reference = out[index - kOrder - 1];
+        int32_t sum = 0;
+#pragma clang loop unroll(full)
+        for (int32_t tap = 0; tap < kOrder; ++tap) {
+            sum += coefs[tap] * (out[index - 1 - tap] - reference);
+        }
+        const int32_t residualValue = residual[index];
+        out[index] = TruncateToWord(
+                residualValue + reference + ((sum + denominatorHalf) >> denominatorShift),
+                channelBits);
+
+        const int32_t errorSign = SignOf(residualValue);
+        if (errorSign == 0) continue;
+        int32_t remainingError = residualValue;
+        for (int32_t tap = kOrder - 1; tap >= 0; --tap) {
+            const int32_t difference = reference - out[index - 1 - tap];
+            // 原式 applied × 差值恒为 ±|差值|，符号取残差符号；系数修正取两者符号之积
+            const int32_t magnitude = difference < 0 ? -difference : difference;
+            coefs[tap] = static_cast<int16_t>(coefs[tap] - SignOf(errorSign * difference));
+            remainingError -=
+                    (kOrder - tap) * ((errorSign > 0 ? magnitude : -magnitude) >> denominatorShift);
+            if (errorSign > 0 && remainingError <= 0) break;
+            if (errorSign < 0 && remainingError >= 0) break;
+        }
+    }
+}
+
 }  // namespace
 
 AlacDecoderCore::AlacDecoderCore(const AlacConfig& config)
@@ -550,6 +593,15 @@ void AlacDecoderCore::RestorePredictor(const int32_t* residual, int32_t* out, in
             previous = TruncateToWord(residual[index] + previous, channelBits);
             out[index] = previous;
         }
+        return;
+    }
+    // 常规阶数走定长展开，其余落回通用循环
+    if (numActive == 4) {
+        RestoreFixedOrder<4>(residual, out, count, coefs, channelBits, denominatorShift);
+        return;
+    }
+    if (numActive == 8) {
+        RestoreFixedOrder<8>(residual, out, count, coefs, channelBits, denominatorShift);
         return;
     }
 
