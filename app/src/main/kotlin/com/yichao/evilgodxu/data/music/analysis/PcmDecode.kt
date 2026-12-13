@@ -7,6 +7,7 @@ import com.yichao.evilgodxu.data.music.playback.InProcessAudioDecoders
 import com.yichao.evilgodxu.data.music.playback.alac.AlacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.alac.AlacSpecificConfig
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
+import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
 import com.yichao.evilgodxu.data.music.playback.flac.FlacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.flac.FlacSpecificConfig
 import com.yichao.evilgodxu.data.music.playback.mp3.Mp3NativeDecoder
@@ -17,7 +18,13 @@ import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 
 /**
  * 解码输出交给谁，只此一个口子。
@@ -58,6 +65,12 @@ internal object PcmDecode {
     private const val INITIAL_FRAME_BYTES = 64 * 1024
     // 裸 PCM 的读缓冲起始容量，按容器单次给出的块自动扩容
     private const val INITIAL_PCM_BYTES = 256 * 1024
+    // ALAC 并行解码的线程上限，与频谱变换线程同档
+    private const val ALAC_PARALLEL_PARTS = 8
+    // 待解帧队列深度，兼作取帧协程最多领先多少帧
+    private const val ALAC_JOB_QUEUE = 8
+    // 单帧 PCM 输出起始容量，高采样率或多声道按实际长度就地扩
+    private const val ALAC_OUTPUT_BYTES = 64 * 1024
     // 裸 FLAC 流的开头标记，以及 ID3v2 标签头长度
     private val FLAC_MARKER =
         byteArrayOf('f'.code.toByte(), 'L'.code.toByte(), 'a'.code.toByte(), 'C'.code.toByte())
@@ -83,6 +96,8 @@ internal object PcmDecode {
         if (selfDecoder != null) {
             if (selfDecoder is FlacNativeDecoder && isRawFlac(path)) {
                 drainFlacStream(path, selfDecoder, target)
+            } else if (selfDecoder is AlacNativeDecoder) {
+                drainAlacParallel(extractor, selfDecoder, target)
             } else {
                 drainInProcess(extractor, selfDecoder, target)
             }
@@ -289,6 +304,115 @@ internal object PcmDecode {
         }
         target.flush()
     }
+
+    /**
+     * ALAC 并行解码：帧间不共享预测状态，每线程一份解码核各解一帧。
+     *
+     * 单线程解 120 秒 ALAC 要 0.58 s；帧与帧互相独立，拆到多核只受「交付顺序必须
+     * 与串行一致」这一层约束。取帧仍由单个协程串行推进提取器，解出的 PCM 按帧序
+     * 交回，下游看到的字节流与串行完全相同。
+     *
+     * 输出缓冲**每个 worker 独占一块**，解完交出去后等消费端接受完再拿回继续用。
+     * 早先版本让所有 worker 共享一个缓冲池并靠乱序重排消费，池被乱序帧占满时
+     * 前序帧拿不到缓冲，结构上必然死锁；独占缓冲没有这个环——任何一帧的缓冲都在
+     * 自己的 worker 手上，前序帧永远有人能解出来。
+     */
+    private suspend fun drainAlacParallel(
+        extractor: MediaExtractor,
+        template: AlacNativeDecoder,
+        target: PcmTarget,
+    ) {
+        val parts = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, ALAC_PARALLEL_PARTS)
+        if (parts <= 1) {
+            drainInProcess(extractor, template, target)
+            return
+        }
+        template.use {
+            coroutineScope {
+                val channels = template.channelCount
+                target.onSampleRate(template.sampleRate)
+                val jobs = Channel<AlacJob>(ALAC_JOB_QUEUE)
+                val decodedFrames = Channel<AlacFrame>(parts)
+
+                val workers = List(parts) {
+                    launch(Dispatchers.Default) {
+                        val decoder = AlacNativeDecoder(template.config)
+                        // 本 worker 独占的输出缓冲，只在交出与收回之间周转
+                        var output = ByteBuffer.allocateDirect(ALAC_OUTPUT_BYTES)
+                            .order(ByteOrder.LITTLE_ENDIAN)
+                        try {
+                            for (job in jobs) {
+                                decoder.decode(job.data, job.size)
+                                val bytes = decoder.frameByteCount(PcmEncoding.FLOAT)
+                                if (output.capacity() < bytes) {
+                                    output = ByteBuffer.allocateDirect(bytes)
+                                        .order(ByteOrder.LITTLE_ENDIAN)
+                                }
+                                output.clear()
+                                val written = decoder.writePcm(output, PcmEncoding.FLOAT)
+                                val handed = CompletableDeferred<Unit>()
+                                decodedFrames.send(AlacFrame(job.index, output, written, handed))
+                                handed.await()
+                            }
+                        } finally {
+                            decoder.close()
+                        }
+                    }
+                }
+                launch(Dispatchers.Default) {
+                    try {
+                        var index = 0L
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val sampleSize = extractor.sampleSize.toInt()
+                            if (sampleSize < 0) break
+                            val data = ByteArray(sampleSize)
+                            if (extractor.readSampleData(ByteBuffer.wrap(data), 0) < 0) break
+                            jobs.send(AlacJob(index++, data, sampleSize))
+                            extractor.advance()
+                        }
+                    } finally {
+                        jobs.close()
+                    }
+                }
+                launch {
+                    workers.joinAll()
+                    decodedFrames.close()
+                }
+
+                // 按帧序交下游：谁先解完不重要，交付顺序必须与串行一致
+                val awaiting = HashMap<Long, AlacFrame>()
+                var next = 0L
+                for (frame in decodedFrames) {
+                    awaiting[frame.index] = frame
+                    while (true) {
+                        val ready = awaiting.remove(next) ?: break
+                        target.accept(
+                            buffer = ready.buffer,
+                            offset = 0,
+                            size = ready.bytes,
+                            channels = channels,
+                            encoding = PcmFormat.ENCODING_FLOAT,
+                        )
+                        ready.handed.complete(Unit)
+                        next++
+                    }
+                }
+            }
+        }
+        target.flush()
+    }
+
+    // 待解的一帧：容器样本序号、字节与长度
+    private class AlacJob(val index: Long, val data: ByteArray, val size: Int)
+
+    // 已解的一帧：缓冲归解码它的 worker 所有，接受完凭 handed 还回去
+    private class AlacFrame(
+        val index: Long,
+        val buffer: ByteBuffer,
+        val bytes: Int,
+        val handed: CompletableDeferred<Unit>,
+    )
 
     // 拆解复用：裸 FLAC 是自描述帧流，不需要容器逐帧前进
     //

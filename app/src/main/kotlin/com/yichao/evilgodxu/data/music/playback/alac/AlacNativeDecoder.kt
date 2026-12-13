@@ -11,7 +11,7 @@ import java.nio.ByteBuffer
  * 解码与 PCM 写出分两步：先拿到本帧样本数，调用方才能按精确长度准备输出缓冲。
  * 本类不做线程安全保证：实例由单个解码线程独占。
  */
-internal class AlacNativeDecoder(private val config: AlacSpecificConfig) : InProcessDecoder {
+internal class AlacNativeDecoder(internal val config: AlacSpecificConfig) : InProcessDecoder {
 
     private val handle: Long = NativeCodec.createAlac(
         frameLength = config.frameLength,
