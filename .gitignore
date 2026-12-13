@@ -21,6 +21,8 @@ recollection
 Material Symbols
 Tmp
 
+docs/archive
+
 # Python 生成物（tools/ 下的脚本工具）
 __pycache__/
 *.py[cod]
