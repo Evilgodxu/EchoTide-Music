@@ -10,7 +10,6 @@ import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
 import androidx.media3.exoplayer.mediacodec.DefaultMediaCodecAdapterFactory
-import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.metadata.MetadataOutput
 import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.video.VideoRendererEventListener
@@ -45,7 +44,8 @@ internal class AudioOnlyRenderersFactory(
         MediaCodecAudioRenderer(
             context,
             DefaultMediaCodecAdapterFactory(context),
-            MediaCodecSelector.DEFAULT,
+            // 安卓 17 起系统进程内解码器优先，自建核接不下的格式也不再多走一趟跨进程
+            InProcessPreferredMediaCodecSelector,
             // 不做解码器回退，与默认值一致
             false,
             eventHandler,

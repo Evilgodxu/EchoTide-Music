@@ -5,6 +5,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import android.annotation.SuppressLint
+import com.yichao.evilgodxu.data.music.playback.InProcessAudioDecoders
 import com.yichao.evilgodxu.data.music.playback.alac.AlacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.alac.AlacSpecificConfig
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
@@ -164,7 +165,7 @@ internal object SpectrogramDecoder {
     // 回退路径：只有 alac 允许"解不了"收场，其余创建失败即算错误
     private fun openPlatformDecoder(format: MediaFormat, mime: String): MediaCodec? {
         val codec = try {
-            MediaCodec.createDecoderByType(mime)
+            InProcessAudioDecoders.create(mime)
         } catch (e: Exception) {
             if (mime == MIME_ALAC) return null else throw e
         }

@@ -5,6 +5,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import android.annotation.SuppressLint
+import com.yichao.evilgodxu.data.music.playback.InProcessAudioDecoders
 import com.yichao.evilgodxu.data.music.playback.alac.AlacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.alac.AlacSpecificConfig
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
@@ -80,7 +81,7 @@ internal object ReplayGainAnalyzer {
     // alac 取不到解码器时自研解码，其余失败
     private fun openDecoder(format: MediaFormat, mime: String): MediaCodec? {
         val codec = try {
-            MediaCodec.createDecoderByType(mime)
+            InProcessAudioDecoders.create(mime)
         } catch (e: Exception) {
             if (mime == MIME_ALAC) return null else throw e
         }
