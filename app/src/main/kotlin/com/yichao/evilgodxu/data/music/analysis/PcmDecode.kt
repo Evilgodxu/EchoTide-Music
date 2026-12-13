@@ -1,0 +1,353 @@
+package com.yichao.evilgodxu.data.music.analysis
+
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import com.yichao.evilgodxu.data.music.playback.InProcessAudioDecoders
+import com.yichao.evilgodxu.data.music.playback.alac.AlacNativeDecoder
+import com.yichao.evilgodxu.data.music.playback.alac.AlacSpecificConfig
+import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
+import com.yichao.evilgodxu.data.music.playback.flac.FlacNativeDecoder
+import com.yichao.evilgodxu.data.music.playback.flac.FlacSpecificConfig
+import com.yichao.evilgodxu.data.music.playback.mp3.Mp3NativeDecoder
+import com.yichao.evilgodxu.data.music.playback.opus.OpusNativeDecoder
+import com.yichao.evilgodxu.data.music.playback.opus.OpusSpecificConfig
+import com.yichao.evilgodxu.utils.ignoreFailure
+import java.io.FileInputStream
+import java.nio.ByteBuffer
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.ensureActive
+
+/**
+ * 解码输出交给谁，只此一个口子。
+ *
+ * 频谱与响度两条分析共用同一套解码循环，差别全在这里：
+ * 频谱把 PCM 切成整窗后做 FFT，响度把 PCM 喂给 K 加权计量。
+ */
+internal interface PcmTarget {
+
+    /** 解码器声明的采样率；SBR 或容器声明不符时会中途改 */
+    fun onSampleRate(rate: Int)
+
+    suspend fun accept(buffer: ByteBuffer, offset: Int, size: Int, channels: Int, encoding: Int)
+
+    /** 收尾清仓，默认无事可做 */
+    suspend fun flush() = Unit
+}
+
+/**
+ * 整曲解码：选解码核、推进到 PCM、按块交出，不关心下游拿它做什么。
+ *
+ * 三条路径都只是「PCM 从哪来」：
+ * - 平台解码器（AAC 等自建核接不下的格式）
+ * - 容器逐帧 + 自建核（MP3 / Opus / ALAC）
+ * - 裸 FLAC 直接喂核（不需要容器的逐帧前进）
+ */
+internal object PcmDecode {
+
+    // ALAC MIME，系统无组件时自研接管
+    private const val MIME_ALAC = "audio/alac"
+
+    private const val CODEC_TIMEOUT_US = 10_000L
+    // 输入非阻塞轮询，喂满内部队列即取输出
+    private const val INPUT_POLL_TIMEOUT_US = 0L
+    // 已有输入在途时只取就绪输出，不占满超时
+    private const val OUTPUT_POLL_TIMEOUT_US = 0L
+    // 进程内解码的帧缓冲起始容量，超出即扩容
+    private const val INITIAL_FRAME_BYTES = 64 * 1024
+    // 裸 FLAC 流的开头标记，以及 ID3v2 标签头长度
+    private val FLAC_MARKER =
+        byteArrayOf('f'.code.toByte(), 'L'.code.toByte(), 'a'.code.toByte(), 'C'.code.toByte())
+    private val ID3_TAG = byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte())
+    private const val ID3_HEADER_BYTES = 10
+    // 核报「位流在解出预期内容之前结束」：帧跨在窗口外，该续读而不是跳帧
+    private const val STREAM_TRUNCATED = -2
+
+    /**
+     * 解整条音轨并交给 [target]。
+     * 没有可用解码器返回 false——只有 ALAC 允许这种收场，其余格式会抛异常给上层。
+     */
+    suspend fun drain(
+        extractor: MediaExtractor,
+        format: MediaFormat,
+        mime: String,
+        path: String,
+        target: PcmTarget,
+    ): Boolean {
+        // 进程内优先，与播放侧的渲染器顺序一致
+        // 自建核不接管（无 csd 或参数不支持）才回退平台解码器
+        val selfDecoder = inProcessDecoder(format, mime)
+        if (selfDecoder != null) {
+            if (selfDecoder is FlacNativeDecoder && isRawFlac(path)) {
+                drainFlacStream(path, selfDecoder, target)
+            } else {
+                drainInProcess(extractor, selfDecoder, target)
+            }
+            return true
+        }
+        val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT, 1)
+        val platformDecoder = openPlatformDecoder(format, mime) ?: return false
+        try {
+            drainCodec(platformDecoder, extractor, channels, target)
+        } finally {
+            ignoreFailure { platformDecoder.stop() }
+            ignoreFailure { platformDecoder.release() }
+        }
+        return true
+    }
+
+    // 回退路径：只有 alac 允许"解不了"收场，其余创建失败即算错误
+    private fun openPlatformDecoder(format: MediaFormat, mime: String): MediaCodec? {
+        val codec = try {
+            InProcessAudioDecoders.create(mime)
+        } catch (e: Exception) {
+            if (mime == MIME_ALAC) return null else throw e
+        }
+        return try {
+            codec.configure(format, null, null, 0)
+            codec.start()
+            codec
+        } catch (e: Exception) {
+            // 配置或启动失败，先释放再按缺失处理
+            ignoreFailure { codec.release() }
+            if (mime == MIME_ALAC) null else throw e
+        }
+    }
+
+    /**
+     * 按容器参数选解码核；不认识的格式返回 null，由上层放弃接管。
+     * MP3 没有 csd，参数就在 Format 里；其余格式从 csd-0 解析。
+     */
+    private fun inProcessDecoder(format: MediaFormat, mime: String): InProcessDecoder? {
+        if (MediaFormat.MIMETYPE_AUDIO_MPEG.equals(mime, ignoreCase = true)) {
+            val sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE, 0)
+            val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT, 0)
+            return if (Mp3NativeDecoder.isSupported(sampleRate, channels)) {
+                Mp3NativeDecoder(sampleRate, channels)
+            } else {
+                null
+            }
+        }
+        val buffer = format.getByteBuffer("csd-0") ?: return null
+        val csd = ByteArray(buffer.remaining()).also { buffer.duplicate().get(it) }
+        if (MediaFormat.MIMETYPE_AUDIO_OPUS.equals(mime, ignoreCase = true)) {
+            return OpusSpecificConfig.parse(csd)?.let {
+                OpusNativeDecoder(it.channelCount, csd = csd)
+            }
+        }
+        AlacSpecificConfig.parse(csd)?.let { return AlacNativeDecoder(it) }
+        FlacSpecificConfig.parse(csd)?.let { return FlacNativeDecoder(it) }
+        return null
+    }
+
+    // 主循环独占推进解码器并交出 PCM，不承担下游处理，两者可并行
+    private suspend fun drainCodec(
+        decoder: MediaCodec,
+        extractor: MediaExtractor,
+        containerChannels: Int,
+        target: PcmTarget,
+    ) {
+        val info = MediaCodec.BufferInfo()
+        var pcmEncoding = PcmFormat.ENCODING_16BIT
+        var channels = containerChannels
+        var inputEos = false
+        var outputEos = false
+        while (!outputEos) {
+            // 保持可取消，离开页面即中止
+            coroutineContext.ensureActive()
+            // 喂入：能喂多少喂多少；喂不进说明输入队列已满
+            var starved = inputEos
+            if (!inputEos) {
+                while (true) {
+                    val inIndex = decoder.dequeueInputBuffer(INPUT_POLL_TIMEOUT_US)
+                    if (inIndex < 0) {
+                        starved = true
+                        break
+                    }
+                    val sampleSize = extractor.sampleSize
+                    if (sampleSize < 0) {
+                        decoder.queueInputBuffer(
+                            inIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM,
+                        )
+                        inputEos = true
+                        starved = true
+                        break
+                    }
+                    val inputBuffer = decoder.getInputBuffer(inIndex)!!
+                    val size = extractor.readSampleData(inputBuffer, 0)
+                    decoder.queueInputBuffer(inIndex, 0, size, extractor.sampleTime, 0)
+                    extractor.advance()
+                }
+            }
+            // 连续取到取空，背压挂起时缓冲仍归本线程
+            while (true) {
+                // 无输入可喂时才真正等一个输出，其余时候只取已就绪的，
+                // 否则每轮都白等一个完整超时
+                val timeout = if (starved) CODEC_TIMEOUT_US else OUTPUT_POLL_TIMEOUT_US
+                val outIndex = decoder.dequeueOutputBuffer(info, timeout)
+                // 取到一帧后转入非阻塞，把已就绪的输出一次取空
+                starved = false
+                if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    // 规格以解码器为准，24bit 与 SBR 会改声明值
+                    val outputFormat = decoder.outputFormat
+                    pcmEncoding = PcmFormat.encodingOf(outputFormat)
+                    outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE, 0)
+                        .takeIf { it > 0 }?.let(target::onSampleRate)
+                    outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT, 0)
+                        .takeIf { it > 0 }?.let { channels = it }
+                    continue
+                }
+                // 取空即本轮结束，回到外层补喂输入
+                if (outIndex < 0) break
+                val isConfig = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
+                val outputBuffer =
+                    if (isConfig || info.size <= 0) null
+                    else decoder.getOutputBuffer(outIndex)
+                if (outputBuffer != null) {
+                    target.accept(outputBuffer, info.offset, info.size, channels, pcmEncoding)
+                }
+                decoder.releaseOutputBuffer(outIndex, false)
+                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
+                    outputEos = true
+                    break
+                }
+            }
+        }
+        target.flush()
+    }
+
+    // 进程内解码循环：容器每帧交一个样本，跨帧状态（MP3 的位储池与重叠窗）留在解码核里
+    private suspend fun drainInProcess(
+        extractor: MediaExtractor,
+        decoder: InProcessDecoder,
+        target: PcmTarget,
+    ) {
+        decoder.use { frameDecoder ->
+            val pcm = FramePcm()
+            var frame = ByteArray(INITIAL_FRAME_BYTES)
+            // 采样率取 csd：自建核解出的就是线性 PCM，不经 SBR
+            target.onSampleRate(frameDecoder.sampleRate)
+            while (true) {
+                coroutineContext.ensureActive()
+                // -1 表示样本表已读完
+                val sampleSize = extractor.sampleSize.toInt()
+                if (sampleSize < 0) break
+                if (sampleSize > frame.size) frame = ByteArray(sampleSize)
+                if (extractor.readSampleData(ByteBuffer.wrap(frame), 0) < 0) break
+                // 坏帧跳过而不是整首分析失败：单帧静音对统计影响可忽略
+                frameDecoder.decodeSkippingCorrupt(frame, sampleSize)
+                val decoded = pcm.encode(frameDecoder)
+                target.accept(
+                    buffer = decoded,
+                    offset = 0,
+                    size = decoded.limit(),
+                    channels = frameDecoder.channelCount,
+                    encoding = PcmFormat.ENCODING_FLOAT,
+                )
+                extractor.advance()
+            }
+        }
+        target.flush()
+    }
+
+    // 拆解复用：裸 FLAC 是自描述帧流，不需要容器逐帧前进
+    //
+    // 容器 advance() 在真机上 FLAC 要 170 µs/帧（同长度 AAC/MP3 只要 15 µs），
+    // 120 秒音频因此在解复用上花掉 1.9 s，而解码核自己只要 0.11 s。
+    // 这里按窗口把文件喂给核，由核报出每帧长度自己前进，解复用降到几十毫秒。
+    private suspend fun drainFlacStream(
+        path: String,
+        decoder: FlacNativeDecoder,
+        target: PcmTarget,
+    ) {
+        decoder.use { frameDecoder ->
+            val pcm = FramePcm()
+            target.onSampleRate(frameDecoder.sampleRate)
+            FileInputStream(path).use { input ->
+                val window = FlacFrameWindow(input)
+                // 首帧从文件头算起，让核自己越过 fLaC 标记与元数据块
+                var resync = true
+                while (true) {
+                    coroutineContext.ensureActive()
+                    if (window.available == 0 && !window.refill()) break
+                    if (resync) {
+                        frameDecoder.decodeSkippingCorrupt(
+                            window.buffer,
+                            window.start,
+                            window.available,
+                        )
+                        window.consume(frameDecoder.skippedBytes + frameDecoder.consumedBytes)
+                        resync = false
+                    } else {
+                        val status = frameDecoder.tryDecode(
+                            window.buffer,
+                            window.start,
+                            window.available,
+                        )
+                        if (status > 0) {
+                            window.consume(frameDecoder.consumedBytes)
+                        } else if (status == STREAM_TRUNCATED && !window.eof) {
+                            // 帧尾还在窗口外：续读后重来，不能当坏帧跳过
+                            if (window.available == window.buffer.size && !window.grow()) break
+                            if (!window.refill()) break
+                            continue
+                        } else {
+                            // 真坏帧：交给核重同步，找不到有效帧头就收工
+                            resync = true
+                            continue
+                        }
+                    }
+                    val decoded = pcm.encode(frameDecoder)
+                    target.accept(
+                        buffer = decoded,
+                        offset = 0,
+                        size = decoded.limit(),
+                        channels = frameDecoder.channelCount,
+                        encoding = PcmFormat.ENCODING_FLOAT,
+                    )
+                }
+            }
+        }
+        target.flush()
+    }
+
+    // 文件是否裸 FLAC 流：开头是 fLaC 标记，或 ID3v2 标签之后紧跟 fLaC
+    // Ogg 封装的 FLAC 帧被页切开，必须继续走容器
+    private fun isRawFlac(path: String): Boolean = runCatching {
+        FileInputStream(path).use { input ->
+            val head = ByteArray(ID3_HEADER_BYTES)
+            var filled = 0
+            while (filled < head.size) {
+                val read = input.read(head, filled, head.size - filled)
+                if (read < 0) break
+                filled += read
+                if (filled >= FLAC_MARKER.size && head.hasFlacMarker(0)) return@use true
+            }
+            if (filled < ID3_HEADER_BYTES || !head.hasId3Tag()) return@use false
+            // ID3v2 标签长度是 4 个 7 位字节，跳过标签体再看标记
+            val tagBytes = ((head[6].toInt() and 0x7F) shl 21) or
+                ((head[7].toInt() and 0x7F) shl 14) or
+                ((head[8].toInt() and 0x7F) shl 7) or
+                (head[9].toInt() and 0x7F)
+            input.skip(tagBytes.toLong())
+            val marker = ByteArray(FLAC_MARKER.size)
+            var read = 0
+            while (read < marker.size) {
+                val count = input.read(marker, read, marker.size - read)
+                if (count < 0) return@use false
+                read += count
+            }
+            marker.hasFlacMarker(0)
+        }
+    }.getOrDefault(false)
+
+    private fun ByteArray.hasFlacMarker(offset: Int): Boolean {
+        for (index in FLAC_MARKER.indices) {
+            if (this[offset + index] != FLAC_MARKER[index]) return false
+        }
+        return true
+    }
+
+    private fun ByteArray.hasId3Tag(): Boolean =
+        this[0] == ID3_TAG[0] && this[1] == ID3_TAG[1] && this[2] == ID3_TAG[2]
+}
