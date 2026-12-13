@@ -67,7 +67,8 @@ add_library(echotide_codec SHARED
         echotide_codec/opus/OpusRangeDecoder.cpp
         echotide_codec/opus/OpusSilk.cpp
         echotide_codec/opus/OpusTables.cpp
-        echotide_codec/opus/SilkTables.cpp)
+        echotide_codec/opus/SilkTables.cpp
+        echotide_codec/resample/ResamplerCore.cpp)
 
 # 体积优先：-Os 而不是 -O2；不开异常与 RTTI 即不生成 .eh_frame 与类型信息；
 # JVM 的 Int 溢出即回绕，解码算术要逐位对齐，故显式打开回绕。
@@ -81,3 +82,8 @@ target_compile_options(echotide_codec PRIVATE
 echotide_configure_shared_library(echotide_codec echotide_codec/export.map
         LINKER:--gc-sections
         LINKER:--exclude-libs,ALL)
+
+# 重采样的卷积是热循环，逐样本数十次双精度乘加：体积导向的 -Os 会把速率压掉一半以上。
+# 只这一份源码按 -O3 编，其余解码路径继续 -Os。
+set_source_files_properties(echotide_codec/resample/ResamplerCore.cpp
+        PROPERTIES COMPILE_OPTIONS "-O3")

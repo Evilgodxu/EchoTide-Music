@@ -1,35 +1,96 @@
 package com.yichao.evilgodxu.data.music.playback.usb
 
+import com.yichao.evilgodxu.data.music.playback.UsbExclusiveDeviceInfo
+import com.yichao.evilgodxu.data.music.playback.bitDepth
+
 /**
- * 为解码输出挑选设备播放格式，判据是逐位一致。
+ * 一次独占输出的档位：设备格式与写出采样率。
  *
- * 须 PCM、声道相等、采样率在档；否则 null 退回平台。
+ * [outputSampleRate] 与源采样率不同即由写出侧重采样，
+ * 设备接不下源采样率时照样直送，不退回共享混音。
+ */
+internal data class UsbOutputPlan(
+    val format: UsbAudioOutputFormat,
+    val outputSampleRate: Int,
+)
+
+/**
+ * 为解码输出挑选设备格式与写出采样率，优先逐位一致。
+ *
+ * 判据：PCM、声道相等、采样率在档；位深不足只能丢低位，一律不选。
  * 源位深不足 24 时取 24 位子槽；24 位及以上优先 32 位，为数字衰减留余量。
+ * 源采样率接不下时退回设备声明的档位重采样：取不高于源的最高档，没有则取最低档。
+ * [declaredRates] 是设备另行声明的档位（UAC2 的时钟），为空表示只按描述符判。
  */
 internal fun planUsbOutput(
     sampleRate: Int,
     channelCount: Int,
     sourceBitDepth: Int,
     candidates: List<UsbAudioOutputFormat>,
-): UsbAudioOutputFormat? {
+    declaredRates: List<Int> = emptyList(),
+): UsbOutputPlan? {
     if (sampleRate <= 0 || channelCount <= 0 || sourceBitDepth <= 0) return null
     val usable = candidates.filter { format ->
         format.formatTag == PCM_FORMAT_TAG &&
             format.channels == channelCount &&
-            rateAvailable(format, sampleRate) &&
-            // 容不下源位深只能丢低位，一律不选
             format.bitResolution >= sourceBitDepth
     }
-    // 先按余量挑，再退回最窄档
-    val headroom = if (sourceBitDepth >= HEADROOM_BIT_DEPTH) WIDE_HEADROOM_BIT_DEPTH else HEADROOM_BIT_DEPTH
-    return usable.narrowestAtLeast(maxOf(sourceBitDepth, headroom))
-        ?: usable.narrowestAtLeast(sourceBitDepth)
+    if (usable.isEmpty()) return null
+
+    val direct = usable.filter { format ->
+        rateAvailable(format, sampleRate) && rateDeclaredAs(declaredRates, sampleRate)
+    }
+    narrowestAtLeast(direct, sourceBitDepth)?.let { return UsbOutputPlan(it, sampleRate) }
+
+    // 连续区间取两端边界：够表达「降到最高档」与「升到最低档」两个方向
+    val resampleRates = if (declaredRates.isNotEmpty()) {
+        declaredRates.filter { rate -> usable.any { rateAvailable(it, rate) } }
+    } else {
+        usable.flatMap { format ->
+            if (format.continuousRates) listOf(format.minRate, format.maxRate) else format.rates
+        }.filter { it > 0 }.distinct()
+    }
+    val target = integerDivisorRate(sampleRate, resampleRates)
+        ?: resampleRates.filter { it <= sampleRate }.maxOrNull()
+        ?: resampleRates.minOrNull()
+    if (target == null || target == sampleRate) return null
+    val resampled = usable.filter { format ->
+        rateAvailable(format, target) && rateDeclaredAs(declaredRates, target)
+    }
+    val chosen = narrowestAtLeast(resampled, sourceBitDepth) ?: return null
+    return UsbOutputPlan(chosen, target)
 }
 
-/** 取不低于 minBits 的最窄一档，并列取窄子槽 */
-private fun List<UsbAudioOutputFormat>.narrowestAtLeast(minBits: Int): UsbAudioOutputFormat? =
-    filter { it.bitResolution >= minBits }
-        .minWithOrNull(compareBy<UsbAudioOutputFormat> { it.bitResolution }.thenBy { it.subslotBytes })
+/**
+ * 设备声明是否接得住这些参数，只按声明判，不实际接管。
+ * 声明缺项按可接处理：真正成败留给接管后的协商。
+ */
+internal fun UsbExclusiveDeviceInfo.canServe(
+    sampleRate: Int,
+    channelCount: Int,
+    sourceBitDepth: Int,
+): Boolean {
+    if (sampleRate <= 0 || channelCount <= 0 || sourceBitDepth <= 0) return false
+    val rateOk = supportedSampleRates.isEmpty() || sampleRate in supportedSampleRates
+    val channelOk = this.channelCount == null || this.channelCount == channelCount
+    val depthOk = supportedEncodings.isEmpty() ||
+        supportedEncodings.any { it.bitDepth >= sourceBitDepth }
+    return rateOk && channelOk && depthOk
+}
+
+/** 取不低于源位深、优先留出余量的最窄一档，并列取窄子槽 */
+private fun narrowestAtLeast(
+    candidates: List<UsbAudioOutputFormat>,
+    sourceBitDepth: Int,
+): UsbAudioOutputFormat? {
+    if (candidates.isEmpty()) return null
+    val headroom = if (sourceBitDepth >= HEADROOM_BIT_DEPTH) WIDE_HEADROOM_BIT_DEPTH else HEADROOM_BIT_DEPTH
+    return candidates.filter { it.bitResolution >= maxOf(sourceBitDepth, headroom) }.narrowest()
+        ?: candidates.filter { it.bitResolution >= sourceBitDepth }.narrowest()
+}
+
+private fun List<UsbAudioOutputFormat>.narrowest(): UsbAudioOutputFormat? =
+    minWithOrNull(compareBy<UsbAudioOutputFormat> { it.bitResolution }.thenBy { it.subslotBytes })
 
 /**
  * 常规留出的位深 24。
@@ -51,6 +112,17 @@ private fun rateAvailable(format: UsbAudioOutputFormat, sampleRate: Int): Boolea
     val declaresNothing = format.rates.isEmpty() && !format.continuousRates
     return declaresNothing || format.supportsRate(sampleRate)
 }
+
+/** 设备另行声明的档位不含该采样率即不当作直送，转去重采样 */
+private fun rateDeclaredAs(declaredRates: List<Int>, sampleRate: Int): Boolean =
+    declaredRates.isEmpty() || sampleRate in declaredRates
+
+/**
+ * 取源的整数分之一档，降采样时抽头最少、混叠最干净。
+ * 96k→48k、88.2k→44.1k、192k→96k 都走这一档，压不到再按最接近的档退。
+ */
+private fun integerDivisorRate(sourceRate: Int, rates: List<Int>): Int? =
+    rates.filter { it > 0 && it < sourceRate && sourceRate % it == 0 }.maxOrNull()
 
 /** 格式标签中表示 PCM（Type I）的取值 */
 private const val PCM_FORMAT_TAG = 1

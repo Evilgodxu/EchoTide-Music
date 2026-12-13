@@ -281,11 +281,13 @@ internal object PcmConversion {
         }
 
     private fun doubleToPcm32(value: Double): Int =
-        if (value < 0.0) {
-            (-value * Int.MIN_VALUE).toInt()
-        } else {
-            (value * Int.MAX_VALUE).toInt()
-        }
+        // 双精度到 32 位取四舍五入：截断会把误差留成向下的偏置，重采样输出不再有原始量化台阶
+        (value * ALIGNED_FULL_SCALE).roundToLong()
+            .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong())
+            .toInt()
+
+    /** 左对齐 32 位整型的满幅刻度 */
+    private const val ALIGNED_FULL_SCALE = 2147483648.0
 
     private fun pcm32ToFloat(pcm32Bit: Int): Float =
         if (pcm32Bit < 0) {

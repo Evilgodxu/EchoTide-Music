@@ -16,6 +16,7 @@ import com.yichao.evilgodxu.data.music.playback.AudioStreamSpec
 import com.yichao.evilgodxu.data.music.playback.PCM_CODEC_NAME
 import com.yichao.evilgodxu.data.music.playback.PcmConversion
 import com.yichao.evilgodxu.data.music.playback.PcmTrimmer
+import com.yichao.evilgodxu.data.music.playback.resample.PcmResampler
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -30,6 +31,7 @@ private const val SNAPSHOT_INTERVAL_MS = 5L
  *
  * 与 PcmAudioSink 并列，只区别在最后一公里。
  * claimInterface 收归接口后内核驱动被解绑。
+ * 设备接不下源采样率时由本层重采样到设备声明的档位，链路仍是独占，不退回共享混音。
  */
 @OptIn(UnstableApi::class)
 internal class UsbExclusiveAudioSink(
@@ -81,15 +83,26 @@ internal class UsbExclusiveAudioSink(
     /** 解码输出格式，写出统一为设备子槽排布 */
     private var inputFormat: Format? = null
 
-    /** 选定的设备格式，null 表示尚未选定 */
-    private var plan: UsbAudioOutputFormat? = null
+    /** 选定的设备档位，null 表示尚未选定 */
+    private var plan: UsbOutputPlan? = null
 
     /** 本次会话，由上层持有并归还，本类不关 */
     private var dac: UsbExclusiveDac? = null
 
+    /** 源采样率，与 [sampleRate] 不同即由 [resampler] 搬过去 */
+    private var sourceRate = 0
+
+    /** 设备写出采样率，等时流、位置换算与打包都按它算 */
     private var sampleRate = 0
     private var outputFrameBytes = 0
     private var subslotBytes = 0
+
+    /** 设备接不下源采样率时的搬移器；相同时为空，走整型直送 */
+    private var resampler: PcmResampler? = null
+    private var resamplerRates: IntArray? = null
+
+    /** 重采样交出的浮点源按它打包 */
+    private var resampledFormat: Format? = null
 
     /** 设备声明的有效位深，量化按它舍入，可与子槽位宽不等 */
     private var outputBitDepth = 0
@@ -123,6 +136,9 @@ internal class UsbExclusiveAudioSink(
     private var trimmer: PcmTrimmer? = null
 
     private var handledEndOfStream = false
+
+    /** 曲末最后一段是否已生成：裁剪滞留与重采样尾部只算一次 */
+    private var tailBuilt = false
 
     /** 曲末已排空，待播判定转为无 */
     private var drained = false
@@ -171,14 +187,15 @@ internal class UsbExclusiveAudioSink(
 
     /**
      * 本次格式能否由独占承接，只判定不产生副作用。
+     * 采样率接不下不算挡路：写出侧会重采样到设备声明的档位。
      */
     fun canHandle(format: Format, trackId: Long?): Boolean {
         val active = session() ?: return false
-        return selectFormat(active, format, trackId) != null
+        return selectPlan(active, format, trackId) != null
     }
 
     /**
-     * 选定设备格式并让设备就绪。
+     * 选定设备档位并让设备就绪。
      * 失败抛 ConfigurationException
      * 档位没变就沿用现有流，避免切歌顿挫。
      * 接口入口不知曲目，位深退回当前曲目。
@@ -189,7 +206,7 @@ internal class UsbExclusiveAudioSink(
         val format = audioSinkConfig.format
         val active = session()
             ?: throw AudioSink.ConfigurationException("独占会话不在（设备未接入或未授权）", format)
-        val selected = selectFormat(active, format, trackId)
+        val selected = selectPlan(active, format, trackId)
             ?: throw AudioSink.ConfigurationException("设备未声明匹配的播放格式", format)
         val channelMask = channelMaskOf(format)
 
@@ -203,25 +220,28 @@ internal class UsbExclusiveAudioSink(
         handledEndOfStream = false
         drained = false
         positionAdvancingReported = false
+        tailBuilt = false
         // 新数据即将写入，曲末静音到此为止，环回到正常取数
         silentHold = false
         checkpointPending = true
         // 新曲重新起算，旧锚点会推偏
         checkpoints.clear()
         pendingOutput = null
+        prepareResampler(selected, format)
 
         if (canReuseStream(active, selected, format, channelMask)) {
             // 流与端点保留，只更新记账
             dac = active
             plan = selected
-            sampleRate = format.sampleRate
-            subslotBytes = selected.subslotBytes
-            outputBitDepth = selected.bitResolution
-            outputFrameBytes = selected.frameBytes
+            sourceRate = format.sampleRate
+            sampleRate = selected.outputSampleRate
+            subslotBytes = selected.format.subslotBytes
+            outputBitDepth = selected.format.bitResolution
+            outputFrameBytes = selected.format.frameBytes
             outputChannelMask = channelMask
             // 复用不重建，原生暂停态须在此显式落一次：曲末静音留下的暂停没有别的出口会清掉
             output?.setPaused(paused)
-            publishOutputStreamSpec(selected, format.sampleRate)
+            publishOutputStreamSpec()
             return
         }
 
@@ -232,49 +252,80 @@ internal class UsbExclusiveAudioSink(
         lastFedMs = 0
         lastReportedUnderruns = 0
 
-        if (!active.prepareStream(selected, format.sampleRate)) {
+        if (!active.prepareStream(selected.format, selected.outputSampleRate)) {
             throw AudioSink.ConfigurationException("设备未接受该采样率", format)
         }
         dac = active
         plan = selected
-        sampleRate = format.sampleRate
-        subslotBytes = selected.subslotBytes
-        outputBitDepth = selected.bitResolution
-        outputFrameBytes = selected.frameBytes
+        sourceRate = format.sampleRate
+        sampleRate = selected.outputSampleRate
+        subslotBytes = selected.format.subslotBytes
+        outputBitDepth = selected.format.bitResolution
+        outputFrameBytes = selected.format.frameBytes
         outputChannelMask = channelMask
         // 端点一使能就得有人喂：等第一批真实数据到了再建流，中间的这段空档设备按欠载处理，
         // 输出的是一段无从预期的电平——听感就是起播或换档时那一声"啪"。建流即送静音，空档因此不存在
         ensureOutput()
-        publishOutputStreamSpec(selected, format.sampleRate)
+        publishOutputStreamSpec()
+    }
+
+    /**
+     * 需要重采样时备好搬移器，采样率与源编码相同的曲目沿用同一实例。
+     * 每个流都必须清空历史，否则上一曲的尾巴会被卷进来。
+     */
+    private fun prepareResampler(selected: UsbOutputPlan, format: Format) {
+        val rates = intArrayOf(
+            format.sampleRate,
+            selected.outputSampleRate,
+            format.channelCount,
+            format.pcmEncoding,
+        )
+        if (rates[0] == rates[1]) {
+            resampler?.close()
+            resampler = null
+            resamplerRates = null
+            resampledFormat = null
+            return
+        }
+        if (resampler == null || resamplerRates?.contentEquals(rates) != true) {
+            // 核在 native 持有内存，换参数时须显式释放
+            resampler?.close()
+            resampler = PcmResampler(rates[0], rates[1], rates[2], rates[3])
+            resamplerRates = rates
+        }
+        resampler?.reset()
+        // 重采样交出双精度，量化与增益留给打包处统一施加
+        resampledFormat = format.buildUpon().setPcmEncoding(C.ENCODING_PCM_DOUBLE).build()
     }
 
     /** 写出侧按设备子槽的有效位深出样，位宽以设备声明为准 */
-    private fun publishOutputStreamSpec(selected: UsbAudioOutputFormat, sampleRate: Int) {
+    private fun publishOutputStreamSpec() {
+        val selected = plan ?: return
         onOutputStreamChanged(
             AudioStreamSpec(
                 codec = PCM_CODEC_NAME,
                 sampleRate = sampleRate.takeIf { it > 0 },
-                bitWidth = selected.bitResolution.takeIf { it > 0 },
+                bitWidth = selected.format.bitResolution.takeIf { it > 0 },
                 isFloat = false,
-                channels = selected.channels.takeIf { it > 0 },
+                channels = selected.format.channels.takeIf { it > 0 },
             )
         )
     }
 
     /**
      * 现有等时流能否直接承接本次配置。
-     * 流在、同设备、档位不变、采样率不变。
+     * 流在、同设备、档位不变、源与写出采样率都不变。
      */
     private fun canReuseStream(
         active: UsbExclusiveDac,
-        selected: UsbAudioOutputFormat,
+        selected: UsbOutputPlan,
         format: Format,
         channelMask: Int,
     ): Boolean =
         output != null &&
             dac === active &&
             plan == selected &&
-            sampleRate == format.sampleRate &&
+            sourceRate == format.sampleRate &&
             outputChannelMask == channelMask
 
     /**
@@ -289,14 +340,14 @@ internal class UsbExclusiveAudioSink(
         PcmConversion.audioTrackChannelConfig(format.channelCount)
 
     /**
-     * 按源位深挑设备格式，挑不出即不成立。
-     * 位深优先按 trackId 取，避开界面滞后。
+     * 按源位深挑设备档位，挑不出即不成立。
+     * 位深优先按 trackId 取，避开界面滞后；采样率接不下时档位会带上重采样的目标速率。
      */
-    private fun selectFormat(
+    private fun selectPlan(
         active: UsbExclusiveDac,
         format: Format,
         trackId: Long?,
-    ): UsbAudioOutputFormat? =
+    ): UsbOutputPlan? =
         planUsbOutput(
             sampleRate = format.sampleRate,
             channelCount = format.channelCount,
@@ -304,6 +355,7 @@ internal class UsbExclusiveAudioSink(
                 ?: sourceBitDepth()
                 ?: sourceBitDepthOf(format.pcmEncoding),
             candidates = active.formats,
+            declaredRates = active.declaredSampleRates(),
         )
 
     /**
@@ -313,7 +365,7 @@ internal class UsbExclusiveAudioSink(
     fun planDiffers(format: Format, trackId: Long?): Boolean {
         val selected = plan ?: return false
         val active = session() ?: return false
-        val next = selectFormat(active, format, trackId) ?: return false
+        val next = selectPlan(active, format, trackId) ?: return false
         return next != selected
     }
 
@@ -328,7 +380,7 @@ internal class UsbExclusiveAudioSink(
             checkpoints.addLast(
                 PositionCheckpoint(
                     mediaTimeUs = presentationTimeUs.coerceAtLeast(0),
-                    outputPositionUs = framesToDurationUs(writtenFrames, format.sampleRate),
+                    outputPositionUs = framesToDurationUs(writtenFrames, sampleRate),
                     speed = PlaybackParameters.DEFAULT.speed,
                 )
             )
@@ -407,10 +459,13 @@ internal class UsbExclusiveAudioSink(
         handledEndOfStream = false
         drained = false
         positionAdvancingReported = false
+        tailBuilt = false
         checkpointPending = true
         checkpoints.clear()
         // 跳转后末段不再是文件尾，放弃尾裁照常播出
         trimmer?.flush()
+        // 跳转点两侧信号不连续，重采样器保留的历史会把旧段卷进来，须一并清掉
+        resampler?.reset()
     }
 
     /**
@@ -427,6 +482,10 @@ internal class UsbExclusiveAudioSink(
         dac = null
         plan = null
         inputFormat = null
+        resampler?.close()
+        resampler = null
+        resamplerRates = null
+        resampledFormat = null
     }
 
     /** 拆流并交还零带宽，接管由上层持有，此处不碰 */
@@ -442,8 +501,7 @@ internal class UsbExclusiveAudioSink(
             drained = true
             return
         }
-        val released = if (pendingOutput == null) trimmer?.onEndOfStream() else null
-        val remaining = pendingOutput ?: released?.let { convert(it, checkNotNull(inputFormat)) }
+        val remaining = pendingOutput ?: buildEndOfStreamTail()
         if (remaining != null) {
             val accepted = output.write(remaining, remaining.remaining() / outputFrameBytes)
             if (accepted < 0) {
@@ -453,7 +511,10 @@ internal class UsbExclusiveAudioSink(
                 return
             }
             writtenFrames += accepted
-            if (remaining.hasRemaining()) return
+            if (remaining.hasRemaining()) {
+                pendingOutput = remaining
+                return
+            }
             pendingOutput = null
         }
         // 排空必需，不等送完切歌会吃掉尾巴
@@ -465,6 +526,40 @@ internal class UsbExclusiveAudioSink(
         output.setPaused(true)
         handledEndOfStream = true
         drained = true
+    }
+
+    /**
+     * 曲末最后一段 PCM，设备子槽口径。
+     * 裁剪滞留要照常放出；重采样器还压着滤波器尾部，一并补零吐尽。
+     */
+    private fun buildEndOfStreamTail(): ByteBuffer? {
+        if (tailBuilt) return null
+        tailBuilt = true
+        val format = checkNotNull(inputFormat)
+        val released = trimmer?.onEndOfStream()
+        val resampler = resampler
+        if (resampler == null) {
+            return released?.takeIf { it.hasRemaining() }?.let { convert(it, format) }
+        }
+        val resampled = resampledFormat ?: return null
+        // convert 复用同一块转换缓冲，两段须当次拷走
+        val pieces = ArrayList<ByteArray>(2)
+        fun attach(chunk: ByteBuffer) {
+            if (!chunk.hasRemaining()) return
+            val copy = ByteArray(chunk.remaining())
+            chunk.get(copy)
+            pieces += copy
+        }
+        if (released != null && released.hasRemaining()) {
+            attach(convert(resampler.process(released), resampled))
+        }
+        attach(convert(resampler.drain(), resampled))
+        val total = pieces.sumOf { it.size }
+        if (total == 0) return null
+        val merged = ByteBuffer.allocateDirect(total).order(ByteOrder.nativeOrder())
+        pieces.forEach { merged.put(it) }
+        merged.flip()
+        return merged
     }
 
     override fun isEnded(): Boolean = output == null || (handledEndOfStream && !hasPendingData())
@@ -484,12 +579,11 @@ internal class UsbExclusiveAudioSink(
 
     override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
         val output = output ?: return AudioSink.CURRENT_POSITION_NOT_SET
-        val format = inputFormat ?: return AudioSink.CURRENT_POSITION_NOT_SET
         if (checkpoints.isEmpty()) return AudioSink.CURRENT_POSITION_NOT_SET
-        // 上限只钳输出位置，媒体时间含渲染器偏移
+        // 上限只钳输出位置，媒体时间含渲染器偏移；位置按写出采样率换算，重采样不改变时长
         val outputPositionUs = minOf(
-            framesToDurationUs(progressFrames(output), format.sampleRate),
-            framesToDurationUs(writtenFrames, format.sampleRate),
+            framesToDurationUs(progressFrames(output), sampleRate),
+            framesToDurationUs(writtenFrames, sampleRate),
         )
         var checkpoint = checkpoints.first()
         while (checkpoints.size > 1 && outputPositionUs >= checkpoints[1].outputPositionUs) {
@@ -578,8 +672,8 @@ internal class UsbExclusiveAudioSink(
         output?.let { return it }
         val active = checkNotNull(dac) { "建输出前必须先 configure" }
         val selected = checkNotNull(plan) { "建输出前必须先 configure" }
-        val created = openOutput(active, selected)
-            ?: rebuildOutput(active, selected)
+        val created = openOutput(active, selected.format)
+            ?: rebuildOutput(active, selected.format)
             ?: throw AudioSink.InitializationException(
                 "等时输出建立失败",
                 PlatformAudioTrack.STATE_UNINITIALIZED,
@@ -640,9 +734,13 @@ internal class UsbExclusiveAudioSink(
      * 无编码器延迟与填充时裁剪原样返回入参，整型零拷贝直送不受影响。
      */
     private fun convertTrimmed(source: ByteBuffer, format: Format): ByteBuffer {
-        val trimmed = trimmer?.trim(source) ?: return convert(source, format)
+        val trimmed = trimmer?.trim(source) ?: source
         if (!trimmed.hasRemaining()) return trimmed
-        return convert(trimmed, format)
+        val resampler = resampler
+        val resampled = resampledFormat
+        if (resampler == null || resampled == null) return convert(trimmed, format)
+        // 设备接不下源采样率：先搬到它的档位，再按浮点源打包
+        return convert(resampler.process(trimmed), resampled)
     }
 
     /**
@@ -675,6 +773,8 @@ internal class UsbExclusiveAudioSink(
             gainTo = target,
             bitResolution = outputBitDepth,
             dither = dither,
+            // 重采样后的信号没有原始量化台阶，落到设备位深时始终需要抖动
+            alwaysDither = resampler != null,
         )
         output.flip()
         return output
@@ -759,12 +859,15 @@ internal class UsbExclusiveAudioSink(
  * 解码输出位深，仅在源位深未知时兜底。
  * 浮点按 24 位计：取 32 会挡掉大量 24 位解码器。
  */
+@androidx.annotation.OptIn(UnstableApi::class)
 internal fun sourceBitDepthOf(pcmEncoding: Int): Int = when (pcmEncoding) {
     C.ENCODING_PCM_8BIT -> 8
     C.ENCODING_PCM_16BIT -> 16
     C.ENCODING_PCM_24BIT -> 24
     C.ENCODING_PCM_32BIT -> 32
     C.ENCODING_PCM_FLOAT -> 24
+    // 重采样交出的双精度没有量化台阶，按 32 位口径参与打包判定
+    C.ENCODING_PCM_DOUBLE -> 32
     else -> 0
 }
 

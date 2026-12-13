@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import androidx.core.content.ContextCompat
+import com.yichao.evilgodxu.data.music.playback.UsbExclusiveDeviceInfo
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.utils.ignoreFailure
 import java.io.Closeable
@@ -78,6 +79,12 @@ internal class UsbExclusiveOutput(
      */
     private var suspendedForFocus = false
 
+    /**
+     * 因本曲格式接不下而让出的设备声明。
+     * 归还后问不到设备，故趁接管还在时留一份，供后续曲目判定能否收回。
+     */
+    private var yielded: UsbExclusiveDeviceInfo? = null
+
     private var state: UsbExclusiveState = UsbExclusiveState.Disabled
 
     private val receiver = object : BroadcastReceiver() {
@@ -137,6 +144,38 @@ internal class UsbExclusiveOutput(
         if (!enabled || claim != null) return
         ensureRegistered()
         acquire(prompt = false)
+    }
+
+    /**
+     * 本曲设备接不下，让出设备。
+     *
+     * 继续持有会让平台也看不到它，共享输出只能落到扬声器。
+     * 开关与授权不动，遇上设备接得住的曲目再收回。
+     */
+    @Synchronized
+    fun yieldForUnsupportedTrack() {
+        val current = claim ?: return
+        // 声明只在接管期间问得到，归还后补不了
+        val info = current.declaredCapabilities()
+        releaseClaim()
+        yielded = info
+        publish(UsbExclusiveState.AwaitingDevice)
+    }
+
+    /**
+     * 新曲设备接得住就收回此前让出的设备。
+     * 只按声明判，接管成后由写出侧自行改道。
+     */
+    @Synchronized
+    fun reclaimAfterYield(sampleRate: Int, channelCount: Int, sourceBitDepth: Int) {
+        if (!enabled || claim != null || suspendedForFocus) return
+        val info = yielded ?: return
+        if (!info.canServe(sampleRate, channelCount, sourceBitDepth)) return
+        val manager = usbManager ?: return
+        val device = UsbExclusiveDac.attachedDacs(manager)
+            .firstOrNull { UsbExclusiveDac.deviceNameOf(it) == info.name } ?: return
+        if (!manager.hasPermission(device)) return
+        openClaim(manager, device)
     }
 
     @Synchronized
@@ -285,6 +324,7 @@ internal class UsbExclusiveOutput(
     private fun releaseClaim() {
         claim?.close()
         claim = null
+        yielded = null
     }
 
     private fun publish(next: UsbExclusiveState) {

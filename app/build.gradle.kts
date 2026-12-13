@@ -182,7 +182,8 @@ val apkVersionName = android.defaultConfig.versionName ?: "0.0.0"
 val nativeSizeBudget = mapOf(
     // Opus 的 CELT/SILK 核与规范表约占 48 KB；删除 AAC 核后实占 92 680 字节。
     // FLAC 热路径优化（LPC 1~12 阶展开、Rice 批量解码、PCM 按位深特化）另占约 4 KB。
-    "libechotide_codec.so" to 104 * 1024,
+    // 独占链路的双精度多相重采样核（Kaiser sinc 卷积 + JNI 入口，按 -O3 编）另占约 2.5 KB。
+    "libechotide_codec.so" to 108 * 1024,
     "libechotide_usb_iso.so" to 18 * 1024,
 )
 

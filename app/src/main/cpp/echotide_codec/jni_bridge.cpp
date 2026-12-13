@@ -19,6 +19,7 @@
 #include "mp3/Mp3DecoderCore.h"
 #include "opus/OpusDecoderCore.h"
 #include "opus/OpusPacket.h"
+#include "resample/ResamplerCore.h"
 
 namespace {
 
@@ -430,4 +431,73 @@ Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_destroyOpus(
     (void) env;
     (void) thiz;
     FreeDecoder(fromHandle<OpusHandle>(handle));
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_resample_NativeResampler_create(
+        JNIEnv* env, jobject thiz, jdoubleArray coefficients, jint phases, jint taps,
+        jint sourceStep, jint channels) {
+    (void) thiz;
+    if (coefficients == nullptr || phases <= 0 || taps <= 0 || sourceStep <= 0 || channels <= 0) {
+        return 0;
+    }
+    const jsize length = env->GetArrayLength(coefficients);
+    if (length != phases * taps) return 0;
+    auto* table = static_cast<double*>(std::malloc(sizeof(double) * static_cast<size_t>(length)));
+    if (table == nullptr) return 0;
+    env->GetDoubleArrayRegion(coefficients, 0, length, table);
+    auto* core = AllocDecoder<echotide::ResamplerCore>(table, phases, taps, sourceStep, channels);
+    std::free(table);
+    return reinterpret_cast<jlong>(core);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_resample_NativeResampler_process(
+        JNIEnv* env, jobject thiz, jlong handle, jobject input, jint inputOffset, jint frames,
+        jint encoding, jobject output, jint maxFrames) {
+    (void) thiz;
+    auto* core = fromHandle<echotide::ResamplerCore>(handle);
+    if (core == nullptr) return echotide::ResamplerCore::kStatusInvalidHandle;
+    const auto* inputAddress = static_cast<const uint8_t*>(env->GetDirectBufferAddress(input));
+    auto* outputAddress = static_cast<double*>(env->GetDirectBufferAddress(output));
+    if (inputAddress == nullptr || outputAddress == nullptr) {
+        return echotide::ResamplerCore::kStatusInvalidBuffer;
+    }
+    const jlong outputCapacity = env->GetDirectBufferCapacity(output);
+    if (outputCapacity < static_cast<jlong>(maxFrames) * core->channelCount() * 8) {
+        return echotide::ResamplerCore::kStatusInvalidBuffer;
+    }
+    return core->process(inputAddress, inputOffset, frames, encoding, outputAddress, maxFrames);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_resample_NativeResampler_drain(
+        JNIEnv* env, jobject thiz, jlong handle, jobject output, jint maxFrames) {
+    (void) thiz;
+    auto* core = fromHandle<echotide::ResamplerCore>(handle);
+    if (core == nullptr) return echotide::ResamplerCore::kStatusInvalidHandle;
+    auto* outputAddress = static_cast<double*>(env->GetDirectBufferAddress(output));
+    if (outputAddress == nullptr) return echotide::ResamplerCore::kStatusInvalidBuffer;
+    const jlong outputCapacity = env->GetDirectBufferCapacity(output);
+    if (outputCapacity < static_cast<jlong>(maxFrames) * core->channelCount() * 8) {
+        return echotide::ResamplerCore::kStatusInvalidBuffer;
+    }
+    return core->drain(outputAddress, maxFrames);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_resample_NativeResampler_reset(
+        JNIEnv* env, jobject thiz, jlong handle) {
+    (void) env;
+    (void) thiz;
+    auto* core = fromHandle<echotide::ResamplerCore>(handle);
+    if (core != nullptr) core->reset();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_resample_NativeResampler_destroy(
+        JNIEnv* env, jobject thiz, jlong handle) {
+    (void) env;
+    (void) thiz;
+    FreeDecoder(fromHandle<echotide::ResamplerCore>(handle));
 }

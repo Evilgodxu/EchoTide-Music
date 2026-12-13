@@ -31,6 +31,15 @@ data class UsbExclusiveDeviceInfo(
     val uacVersion: Int? = null,
 )
 
+/** 编码承载的位深，浮点按 32 位计 */
+internal val OutputEncoding.bitDepth: Int
+    get() = when (this) {
+        OutputEncoding.PCM_8BIT -> 8
+        OutputEncoding.PCM_16BIT -> 16
+        OutputEncoding.PCM_24BIT -> 24
+        OutputEncoding.PCM_32BIT, OutputEncoding.PCM_FLOAT -> 32
+    }
+
 /** 有效位深转展示编码，归不了一档返回 null */
 internal fun outputEncodingOfBitDepth(bitDepth: Int): OutputEncoding? = when (bitDepth) {
     8 -> OutputEncoding.PCM_8BIT

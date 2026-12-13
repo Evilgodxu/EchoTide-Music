@@ -41,6 +41,14 @@ internal class UsbOutputSink(
     private val onRouteChanged: (Boolean) -> Unit = {},
     /** 解码输出规格：两条路共用同一份解码格式，故在此单点上报 */
     private val onDecodedStreamChanged: (AudioStreamSpec) -> Unit = {},
+    /**
+     * 本曲独占接不下：交还设备。
+     * 继续持有会让平台也看不到它，共享输出只能落到扬声器。
+     */
+    private val onExclusiveYielded: () -> Unit = {},
+    /** 此前让出的设备遇上接得住的曲目：请求收回，接管成后本类自行改道 */
+    private val onExclusiveReclaimRequested:
+        (sampleRate: Int, channelCount: Int, sourceBitDepth: Int) -> Unit = { _, _, _ -> },
 ) : AudioSink {
 
     private enum class Route { PLATFORM, EXCLUSIVE }
@@ -141,6 +149,18 @@ internal class UsbOutputSink(
             onRouteChanged(next == Route.EXCLUSIVE)
         }
         if (next == Route.PLATFORM) {
+            val format = audioSinkConfig.format
+            if (exclusiveReady()) {
+                // 独占接不下本曲：交还设备，平台混音才认得到它
+                onExclusiveYielded()
+            } else {
+                // 让出过而此刻不在手：本曲接得住就收回，接管成后由 syncRouting 改道
+                onExclusiveReclaimRequested(
+                    format.sampleRate,
+                    format.channelCount,
+                    sourceBitDepthOf(format.pcmEncoding),
+                )
+            }
             platform.configure(audioSinkConfig)
         } else {
             try {

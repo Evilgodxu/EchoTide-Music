@@ -156,6 +156,16 @@ class MusicPlaybackService : MediaSessionService() {
                 playbackState.usbExclusiveRoute = exclusive
             },
             onDecodedStreamChanged = { spec -> playbackState.audioDecodedSpec = spec },
+            // 独占接不下本曲就交还设备，免得共享输出也找不到它而落到扬声器
+            onExclusiveYielded = {
+                if (::usbExclusiveOutput.isInitialized) usbExclusiveOutput.yieldForUnsupportedTrack()
+            },
+            // 新曲设备接得住就收回，接管成后路由自行改道
+            onExclusiveReclaimRequested = { sampleRate, channelCount, sourceBitDepth ->
+                if (::usbExclusiveOutput.isInitialized) {
+                    usbExclusiveOutput.reclaimAfterYield(sampleRate, channelCount, sourceBitDepth)
+                }
+            },
         )
         // 播放器装配全部收在引擎实现里
         engine = ExoPlayerEngine(this, outputSink)

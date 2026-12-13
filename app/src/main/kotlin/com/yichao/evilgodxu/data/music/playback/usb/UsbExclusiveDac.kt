@@ -29,8 +29,7 @@ internal class UsbExclusiveDac private constructor(
 ) : Closeable {
 
     /** 设备名，取不到产品名时退回节点名 */
-    val deviceName: String =
-        device.productName?.takeIf { it.isNotBlank() } ?: device.deviceName
+    val deviceName: String = deviceNameOf(device)
 
     /** 设备声明的可播放格式，供写出侧挑选 */
     val formats: List<UsbAudioOutputFormat> get() = descriptors.outputs
@@ -107,6 +106,12 @@ internal class UsbExclusiveDac private constructor(
         withDevice(null) { usbAudioDeviceInfo(deviceName, descriptors, control, clockRates) }
             // 独占是唯一读得到声明的路，留一份给诊断报告引用
             ?.also { UsbAudioCapabilities.remember(it) }
+
+    /**
+     * 设备声明的采样率档位：描述符并上 UAC2 时钟。
+     * 读不到返回空，由选档按描述符判。
+     */
+    fun declaredSampleRates(): List<Int> = declaredCapabilities()?.supportedSampleRates ?: emptyList()
 
     /**
      * 让设备按格式与采样率就绪，成功即可建流。
@@ -218,6 +223,10 @@ internal class UsbExclusiveDac private constructor(
         /** 当前接入的 USB 音频解码器；可能不止一台 */
         fun attachedDacs(manager: UsbManager): List<UsbDevice> =
             manager.deviceList.values.filter { UsbAudioInterfaces.isUsbAudioOutput(it) }
+
+        /** 设备名，取不到产品名时退回节点名；归还后仍按它认回同一台 */
+        fun deviceNameOf(device: UsbDevice): String =
+            device.productName?.takeIf { it.isNotBlank() } ?: device.deviceName
 
         fun isAudioDac(device: UsbDevice): Boolean = UsbAudioInterfaces.isUsbAudioOutput(device)
 
