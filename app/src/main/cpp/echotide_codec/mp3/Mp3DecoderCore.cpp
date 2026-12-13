@@ -785,8 +785,16 @@ void Mp3DecoderCore::aliasReduce(const GranuleChannel& granule, int32_t channel)
     }
 }
 
+int32_t Mp3DecoderCore::subbandLimit(int32_t channel) const {
+    const float* lines = lines_[channel];
+    for (int32_t line = kGranuleLines - 1; line >= 0; --line) {
+        if (lines[line] != 0.0f) return (line + kSlotsPerGranule) / kSlotsPerGranule;
+    }
+    return 0;
+}
+
 void Mp3DecoderCore::hybridFilterbank(const GranuleChannel& granule, int32_t channel,
-                                      int32_t slotBase) {
+                                      int32_t slotBase, int32_t subbandLimit) {
     int32_t longEnd = 0;
     int32_t shortStart = kShortBandCount;
     bandLayout(granule, &longEnd, &shortStart);
@@ -802,6 +810,16 @@ void Mp3DecoderCore::hybridFilterbank(const GranuleChannel& granule, int32_t cha
     for (int32_t band = 0; band < kBandCount; ++band) {
         const float* spectrum = lines_[channel] + band * kSlotsPerGranule;
         float* overlap = overlap_[channel][band];
+        float* destination = &subbandTime_[channel][slotBase][band];
+        if (band >= subbandLimit) {
+            // 全零子带：本帧的 IMDCT 结果必为零，只需搬出上帧重叠窗并把窗清零。
+            // 重叠窗里存的是已做过奇数子带倒置的值，原样搬出即可
+            for (int32_t i = 0; i < kSlotsPerGranule; ++i) {
+                destination[i * kBandCount] = overlap[i];
+                overlap[i] = 0.0f;
+            }
+            continue;
+        }
         const bool odd = (band & 1) != 0;
         float block[36];
         std::memset(block, 0, sizeof(block));
@@ -835,7 +853,6 @@ void Mp3DecoderCore::hybridFilterbank(const GranuleChannel& granule, int32_t cha
             for (int32_t i = 1; i < 36; i += 2) block[i] = -block[i];
         }
 
-        float* destination = &subbandTime_[channel][slotBase][band];
         for (int32_t i = 0; i < kSlotsPerGranule; ++i) {
             destination[i * kBandCount] = block[i] + overlap[i];
             overlap[i] = block[kSlotsPerGranule + i];
@@ -922,8 +939,11 @@ int32_t Mp3DecoderCore::decode(const uint8_t* data, int32_t length) {
         for (int32_t channel = 0; channel < channelCount_; ++channel) {
             reorderShort(side_.granule[granule][channel], channel);
             aliasReduce(side_.granule[granule][channel], channel);
+            // 子带界须在去混叠之后算：蝶形会把最后一个非零子带的能量写进下一个子带，
+            // 那些线同样要参与 IMDCT
+            const int32_t limit = subbandLimit(channel);
             hybridFilterbank(side_.granule[granule][channel], channel,
-                             granule * kSlotsPerGranule);
+                             granule * kSlotsPerGranule, limit);
         }
     }
 

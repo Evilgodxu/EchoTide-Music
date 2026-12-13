@@ -112,8 +112,14 @@ private:
                         int32_t dataEndBits);
     void stereoProcess(const GranuleChannel& left, const GranuleChannel& right);
     void reorderShort(const GranuleChannel& granule, int32_t channel);
+    /**
+     * 最后一个非零频域线所在的子带之后一位：其后的子带全是零，
+     * IMDCT 与去混叠不必算，只搬一次重叠窗。
+     */
+    int32_t subbandLimit(int32_t channel) const;
     void aliasReduce(const GranuleChannel& granule, int32_t channel);
-    void hybridFilterbank(const GranuleChannel& granule, int32_t channel, int32_t slotBase);
+    void hybridFilterbank(const GranuleChannel& granule, int32_t channel, int32_t slotBase,
+                          int32_t subbandLimit);
     void polyphaseSynthesis(int32_t channel, int32_t slotCount);
 
     /** 短块、混合块的带划分：混合块的低频带按长块处理 */
