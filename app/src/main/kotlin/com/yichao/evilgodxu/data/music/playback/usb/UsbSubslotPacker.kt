@@ -9,8 +9,14 @@ import kotlin.math.roundToLong
 /** 左对齐 32 位整型满幅对应的归一化刻度 */
 private const val ALIGNED_FULL_SCALE = 2147483648f
 
+/** 左对齐样本的总位宽 */
+private const val ALIGNED_BITS = 32
+
 /** 定点乘法右移前的舍入项：半个单位，语义同四舍五入 */
 private const val GAIN_ROUND_Q31 = 1L shl 30
+
+/** 抖动序列的默认种子；状态跨块延续，不会在块边界重复同一段噪声 */
+private const val DITHER_SEED = 0x9E3779B9.toInt()
 
 /**
  * 打包成设备子槽：样本左对齐 32 位，宽度由设备档位决定，优先 24 位。
@@ -22,6 +28,13 @@ private const val GAIN_ROUND_Q31 = 1L shl 30
  * 增益按**帧**从 [gainFrom] 线性走到 [gainTo]：块边界的增益跳变属于幅度不连续，听感是 zipper；
  * 改成块内斜坡后只有斜率在块边界变化，幅度连续。逐帧而非逐样本推进——同一帧内各声道必须同增益，
  * 否则声像会在斜坡期间偏移（AAudio 的 RampLinear、media3 的 rampUpVolume 同样按帧推进）。
+ *
+ * [bitResolution] 是设备声明的有效位深，可与子槽位宽不等（24 位放 4 字节槽）。
+ * 量化按有效位深舍入、不足位补零：设备按声明截断时，按字节舍入会把缩放余数留成向下的偏置。
+ *
+ * [dither] 只在「量化位深 ≤ 源位深」即没有子槽余量、且软件确实在缩放时施加。
+ * 此时量化误差落在可闻底噪里，三角分布抖动把与信号相关的失真换成白噪；
+ * 有子槽余量时误差远低于源 LSB，抖动只会抬高底噪，故不施加。满幅直送与静音同样不抖。
  */
 internal fun packToSubslot(
     source: ByteBuffer,
@@ -31,17 +44,22 @@ internal fun packToSubslot(
     frameBytes: Int,
     gainFrom: Float = 1f,
     gainTo: Float = gainFrom,
+    bitResolution: Int = subslotBytes * 8,
+    dither: TpdfDither? = null,
 ): Int {
     require(subslotBytes in 1..4) { "子槽宽度只能是 1..4 字节，收到 $subslotBytes" }
     require(frameBytes > 0) { "整帧字节数必须为正，收到 $frameBytes" }
+    require(bitResolution in 1..ALIGNED_BITS) { "有效位深只能是 1..$ALIGNED_BITS，收到 $bitResolution" }
     val bytesPerSample = PcmConversion.frameSize(pcmEncoding, 1)
     require(frameBytes % bytesPerSample == 0) {
         "整帧字节数 $frameBytes 不是单样本字节数 $bytesPerSample 的整数倍"
     }
+    val shift = ALIGNED_BITS - bitResolution
+    val ditherFor = if (shift > 0 && bitResolution <= sourceBitDepthOf(pcmEncoding)) dither else null
     return if (pcmEncoding == C.ENCODING_PCM_FLOAT) {
-        packFloat(source, output, subslotBytes, bytesPerSample, frameBytes, gainFrom, gainTo)
+        packFloat(source, output, subslotBytes, bytesPerSample, frameBytes, shift, gainFrom, gainTo, ditherFor)
     } else {
-        packInteger(source, output, pcmEncoding, subslotBytes, bytesPerSample, frameBytes, gainFrom, gainTo)
+        packInteger(source, output, pcmEncoding, subslotBytes, bytesPerSample, frameBytes, shift, gainFrom, gainTo, ditherFor)
     }
 }
 
@@ -52,8 +70,10 @@ private fun packFloat(
     subslotBytes: Int,
     bytesPerSample: Int,
     frameBytes: Int,
+    shift: Int,
     gainFrom: Float,
     gainTo: Float,
+    dither: TpdfDither?,
 ): Int {
     if (gainFrom != gainTo) {
         val frames = source.remaining() / frameBytes
@@ -63,12 +83,14 @@ private fun packFloat(
         var frame = 0
         var bytesInFrame = 0
         var gain = gainFrom
+        var ditherFor = dither
         while (source.remaining() >= bytesPerSample) {
             if (bytesInFrame == 0) {
                 gain = if (frame >= lastFrame) gainTo else gainFrom + delta * frame / lastFrame
+                ditherFor = dither?.takeIf { isScaling(gain) }
             }
             val sample = PcmConversion.readLittleEndianFloat(source)
-            writeSubslot(output, toAligned32(sample * gain), subslotBytes)
+            writeSample(output, toAligned32(sample * gain), subslotBytes, shift, ditherFor)
             bytesInFrame += bytesPerSample
             if (bytesInFrame >= frameBytes) {
                 bytesInFrame = 0
@@ -79,9 +101,10 @@ private fun packFloat(
     }
     // 满幅不动样本，省掉一次无意义的往返
     val unity = gainFrom >= 1f
+    val ditherFor = dither?.takeIf { isScaling(gainFrom) }
     while (source.remaining() >= bytesPerSample) {
         val sample = PcmConversion.readLittleEndianFloat(source)
-        writeSubslot(output, toAligned32(if (unity) sample else sample * gainFrom), subslotBytes)
+        writeSample(output, toAligned32(if (unity) sample else sample * gainFrom), subslotBytes, shift, ditherFor)
     }
     return consumeLeftover(source)
 }
@@ -94,8 +117,10 @@ private fun packInteger(
     subslotBytes: Int,
     bytesPerSample: Int,
     frameBytes: Int,
+    shift: Int,
     gainFrom: Float,
     gainTo: Float,
+    dither: TpdfDither?,
 ): Int {
     if (gainFrom != gainTo) {
         val frames = source.remaining() / frameBytes
@@ -104,13 +129,15 @@ private fun packInteger(
         var frame = 0
         var bytesInFrame = 0
         var gain = gainToQ31(gainFrom)
+        var ditherFor = dither
         while (source.remaining() >= bytesPerSample) {
             if (bytesInFrame == 0) {
                 val frameGain = if (frame >= lastFrame) gainTo else gainFrom + delta * frame / lastFrame
                 gain = gainToQ31(frameGain)
+                ditherFor = dither?.takeIf { isScaling(frameGain) }
             }
             val sample = PcmConversion.readAs32BitIntPcm(source, pcmEncoding)
-            writeSubslot(output, scaleQ31(sample, gain), subslotBytes)
+            writeSample(output, scaleQ31(sample, gain), subslotBytes, shift, ditherFor)
             bytesInFrame += bytesPerSample
             if (bytesInFrame >= frameBytes) {
                 bytesInFrame = 0
@@ -122,12 +149,16 @@ private fun packInteger(
     // 满幅不动样本：整型同宽时逐位无损
     val unity = gainFrom >= 1f
     val gain = gainToQ31(gainFrom)
+    val ditherFor = dither?.takeIf { isScaling(gainFrom) }
     while (source.remaining() >= bytesPerSample) {
         val sample = PcmConversion.readAs32BitIntPcm(source, pcmEncoding)
-        writeSubslot(output, if (unity) sample else scaleQ31(sample, gain), subslotBytes)
+        writeSample(output, if (unity) sample else scaleQ31(sample, gain), subslotBytes, shift, ditherFor)
     }
     return consumeLeftover(source)
 }
+
+/** 是否在缩放：满幅无需量化误差补偿，零增益必须保持数字静音 */
+private fun isScaling(gain: Float): Boolean = gain > 0f && gain < 1f
 
 /** 线性增益转 Q31，越界按 0..1 收口 */
 private fun gainToQ31(gain: Float): Long =
@@ -150,10 +181,27 @@ private fun consumeLeftover(source: ByteBuffer): Int {
     return leftover
 }
 
+/** 按有效位深量化后写入子槽，不满一字节的低位补零 */
+private fun writeSample(output: ByteBuffer, value: Int, subslotBytes: Int, shift: Int, dither: TpdfDither?) {
+    writeSubslot(output, if (shift == 0) value else quantize(value, shift, dither), subslotBytes)
+}
+
+/**
+ * 把左对齐样本舍到 2^[shift] 的整数倍。
+ *
+ * 半 LSB 偏移做四舍五入；[dither] 再叠加峰峰值 2 LSB 的三角分布噪声，
+ * 使量化误差与信号无关。结果按可表示范围钳住，满幅加舍入项不会越过 Int。
+ */
+private fun quantize(value: Int, shift: Int, dither: TpdfDither?): Int {
+    val noise = dither?.next(1L shl shift) ?: 0L
+    val units = ((value.toLong() + (1L shl (shift - 1)) + noise) shr shift)
+        .coerceIn((Int.MIN_VALUE shr shift).toLong(), (Int.MAX_VALUE shr shift).toLong())
+    return units.toInt() shl shift
+}
+
 /**
  * 写一个样本的高 subslotBytes 字节，小端。
- * 丢低位前按目标 LSB 四舍五入。
- * 不做抖动，深衰减靠子槽余量。
+ * 丢低位前按目标 LSB 四舍五入，不做抖动——抖动由 [quantize] 按有效位深施加。
  */
 internal fun writeSubslot(output: ByteBuffer, value: Int, subslotBytes: Int) {
     val skip = 4 - subslotBytes
@@ -179,4 +227,29 @@ internal fun readSubslot(source: ByteBuffer, subslotBytes: Int): Int {
         value = value or ((source.get().toInt() and 0xFF) shl (8 * (skip + index)))
     }
     return value
+}
+
+/**
+ * 三角分布抖动源，峰峰值 2 个 LSB。
+ *
+ * 每次取值消耗两个 16 位均匀样本，差值落在 (-LSB, LSB) 内、概率密度为三角，
+ * 正是量化所需的 PDF。xorshift32 自行实现，避免引入随机库；状态随实例跨块延续，
+ * 相邻块不会重复同一段噪声。
+ */
+internal class TpdfDither(seed: Int = DITHER_SEED) {
+
+    private var state: Int = if (seed == 0) DITHER_SEED else seed
+
+    /** 取一个 LSB 为 [lsb] 的抖动偏移 */
+    fun next(lsb: Long): Long = (((nextUnit().toLong() - nextUnit()) * lsb) shr 16)
+
+    // 取 16 位均匀样本，[0, 65535]
+    private fun nextUnit(): Int {
+        var x = state
+        x = x xor (x shl 13)
+        x = x xor (x ushr 17)
+        x = x xor (x shl 5)
+        state = x
+        return x and 0xFFFF
+    }
 }

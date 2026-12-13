@@ -6,6 +6,7 @@ import androidx.media3.common.util.UnstableApi
 import com.yichao.evilgodxu.data.music.playback.PcmConversion
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -280,6 +281,98 @@ class UsbSubslotPackerTest {
         )
     }
 
+    // 24 位源进 4 字节槽：量化须按有效位深，低 8 位补零，否则设备按声明截断会留下向下偏置
+    @Test
+    fun `24 位源在 4 字节槽中按有效位深清零低位`() {
+        val source = byteBuffer(0x44, 0xAC, 0x00)
+
+        val deep = pack(source, C.ENCODING_PCM_24BIT, subslotBytes = 4, gain = 0.373f, bitResolution = 24)
+        assertEquals("低 8 位应补零", 0, deep[0].toInt())
+
+        // 不按有效位深量化时余数留在低字节，可据此确认上述清零确实生效
+        val wide = pack(byteBuffer(0x44, 0xAC, 0x00), C.ENCODING_PCM_24BIT, subslotBytes = 4, gain = 0.373f)
+        assertTrue("期望低字节非零，实际 ${wide[0].toInt()}", wide[0].toInt() != 0)
+    }
+
+    // 无子槽余量且缩放时才抖动：误差被摊成白噪，且受一个 LSB 约束
+    @Test
+    fun `无余量缩放时叠加抖动`() {
+        val source = ByteBuffer.allocate(64 * 2).order(ByteOrder.nativeOrder())
+        repeat(64) { source.putShort(0x4000) }
+        source.flip()
+
+        val plain = pack(source.duplicate(), C.ENCODING_PCM_16BIT, 2, gain = 0.5f, bitResolution = 16)
+        val dithered = pack(source, C.ENCODING_PCM_16BIT, 2, gain = 0.5f, bitResolution = 16, dither = TpdfDither(7))
+
+        assertEquals(0x2000, s16(plain, 0))
+        assertTrue("抖动应改变样本", !dithered.contentEquals(plain))
+        (0 until 64).forEach { index ->
+            val value = s16(dithered, index)
+            assertTrue("第 $index 个样本越过一个 LSB：$value", value in 0x1FFF..0x2001)
+        }
+    }
+
+    // 满幅直送逐位无损，抖动不得介入
+    @Test
+    fun `满幅时不加抖动`() {
+        assertArrayEquals(
+            bytes(0x00, 0x40),
+            pack(byteBuffer(0x00, 0x40), C.ENCODING_PCM_16BIT, 2, gain = 1f, bitResolution = 16, dither = TpdfDither(7)),
+        )
+    }
+
+    // 静音必须保持数字静音，抖动不得把底噪垫起来
+    @Test
+    fun `零增益时不加抖动`() {
+        assertArrayEquals(
+            bytes(0x00, 0x00),
+            pack(byteBuffer(0x00, 0x40), C.ENCODING_PCM_16BIT, 2, gain = 0f, bitResolution = 16, dither = TpdfDither(7)),
+        )
+    }
+
+    // 有子槽余量时量化误差远低于源 LSB，抖动只会抬高底噪
+    @Test
+    fun `有子槽余量时不加抖动`() {
+        assertArrayEquals(
+            pack(byteBuffer(0x44, 0xAC, 0x00), C.ENCODING_PCM_24BIT, 4, gain = 0.5f, bitResolution = 32),
+            pack(
+                byteBuffer(0x44, 0xAC, 0x00),
+                C.ENCODING_PCM_24BIT,
+                4,
+                gain = 0.5f,
+                bitResolution = 32,
+                dither = TpdfDither(7),
+            ),
+        )
+    }
+
+    // 32 位输出的 LSB 上抖动无可闻意义，保持确定性结果
+    @Test
+    fun `32 位输出不加抖动`() {
+        assertArrayEquals(
+            pack(byteBuffer(0x79, 0x56, 0x34, 0x12), C.ENCODING_PCM_32BIT, 4, gain = 0.5f),
+            pack(
+                byteBuffer(0x79, 0x56, 0x34, 0x12),
+                C.ENCODING_PCM_32BIT,
+                4,
+                gain = 0.5f,
+                dither = TpdfDither(7),
+            ),
+        )
+    }
+
+    // 三角分布：峰峰值 2 LSB，均值不偏
+    @Test
+    fun `抖动峰值不超过一个 LSB 且均值归零`() {
+        val dither = TpdfDither(12345)
+        val lsb = 1L shl 16
+        val draws = (0 until 10000).map { dither.next(lsb) }
+
+        assertTrue("应落在 (-LSB, LSB) 内", draws.all { it > -lsb && it < lsb })
+        val mean = draws.sumOf { it.toDouble() } / draws.size
+        assertTrue("均值应接近零，实际 $mean", kotlin.math.abs(mean) < lsb / 100.0)
+    }
+
     private fun s16(bytes: ByteArray, index: Int): Int =
         (bytes[index * 2].toInt() and 0xFF) or (bytes[index * 2 + 1].toInt() shl 8)
 
@@ -296,11 +389,13 @@ class UsbSubslotPackerTest {
         gain: Float = 1f,
         gainTo: Float = gain,
         channels: Int = 1,
+        bitResolution: Int = subslotBytes * 8,
+        dither: TpdfDither? = null,
     ): ByteArray {
         // 按最坏情况每个源字节一字节
         val output = ByteBuffer.allocate(source.remaining() * subslotBytes).order(ByteOrder.nativeOrder())
         val frameBytes = PcmConversion.frameSize(encoding, channels)
-        packToSubslot(source, output, encoding, subslotBytes, frameBytes, gain, gainTo)
+        packToSubslot(source, output, encoding, subslotBytes, frameBytes, gain, gainTo, bitResolution, dither)
         val written = ByteArray(output.position())
         output.flip()
         output.get(written)

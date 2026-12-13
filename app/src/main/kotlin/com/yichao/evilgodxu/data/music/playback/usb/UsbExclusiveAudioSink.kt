@@ -90,7 +90,13 @@ internal class UsbExclusiveAudioSink(
     private var sampleRate = 0
     private var outputFrameBytes = 0
     private var subslotBytes = 0
+
+    /** 设备声明的有效位深，量化按它舍入，可与子槽位宽不等 */
+    private var outputBitDepth = 0
     private var outputChannelMask = AudioFormat.CHANNEL_INVALID
+
+    /** 抖动状态随实例跨块延续，避免相邻块重复同一段噪声 */
+    private val dither = TpdfDither()
 
     /**
      * 等时输出句柄，按易变发布。
@@ -210,6 +216,7 @@ internal class UsbExclusiveAudioSink(
             plan = selected
             sampleRate = format.sampleRate
             subslotBytes = selected.subslotBytes
+            outputBitDepth = selected.bitResolution
             outputFrameBytes = selected.frameBytes
             outputChannelMask = channelMask
             // 复用不重建，原生暂停态须在此显式落一次：曲末静音留下的暂停没有别的出口会清掉
@@ -232,6 +239,7 @@ internal class UsbExclusiveAudioSink(
         plan = selected
         sampleRate = format.sampleRate
         subslotBytes = selected.subslotBytes
+        outputBitDepth = selected.bitResolution
         outputFrameBytes = selected.frameBytes
         outputChannelMask = channelMask
         // 端点一使能就得有人喂：等第一批真实数据到了再建流，中间的这段空档设备按欠载处理，
@@ -665,6 +673,8 @@ internal class UsbExclusiveAudioSink(
             frameBytes = PcmConversion.frameSize(format.pcmEncoding, format.channelCount),
             gainFrom = from,
             gainTo = target,
+            bitResolution = outputBitDepth,
+            dither = dither,
         )
         output.flip()
         return output
