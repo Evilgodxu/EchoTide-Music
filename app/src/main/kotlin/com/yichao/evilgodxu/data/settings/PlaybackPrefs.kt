@@ -9,10 +9,15 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import com.yichao.evilgodxu.data.settings.settingsDataStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 // 播放设置的唯一事实源；界面与引擎共用这组键
+
+// 整个设置存在同一个 DataStore 里，任一键写入（含每三秒一次的位置落盘）
+// 都会让 data 重发同一份取值；各条写的都是副作用，去重后才只响应真变化
+private fun <T> Flow<T>.distinctSetting(): Flow<T> = distinctUntilChanged()
 
 private val miniPlayerEnabledKey = booleanPreferencesKey("mini_player_enabled")
 private val wordByWordRenderingKey = booleanPreferencesKey("word_by_word_rendering")
@@ -20,25 +25,25 @@ private val swipeToChangeTrackKey = booleanPreferencesKey("swipe_to_change_track
 private val backgroundFlowEnabledKey = booleanPreferencesKey("background_flow_enabled")
 
 fun Context.miniPlayerEnabledFlow(): Flow<Boolean> =
-    settingsDataStore.data.map { it[miniPlayerEnabledKey] ?: false }
+    settingsDataStore.data.map { it[miniPlayerEnabledKey] ?: false }.distinctSetting()
 
 // 默认开启，关闭后退化为整行高亮
 fun Context.wordByWordRenderingFlow(): Flow<Boolean> =
-    settingsDataStore.data.map { it[wordByWordRenderingKey] ?: true }
+    settingsDataStore.data.map { it[wordByWordRenderingKey] ?: true }.distinctSetting()
 
 // 默认开启，关闭后滑动不切歌
 fun Context.swipeToChangeTrackFlow(): Flow<Boolean> =
-    settingsDataStore.data.map { it[swipeToChangeTrackKey] ?: true }
+    settingsDataStore.data.map { it[swipeToChangeTrackKey] ?: true }.distinctSetting()
 
 // 默认关闭，开启后背景缓慢流动
 fun Context.backgroundFlowEnabledFlow(): Flow<Boolean> =
-    settingsDataStore.data.map { it[backgroundFlowEnabledKey] ?: false }
+    settingsDataStore.data.map { it[backgroundFlowEnabledKey] ?: false }.distinctSetting()
 
 // 默认关闭，开启后接管 USB 接口写出
 private val usbExclusiveOutputModeKey = booleanPreferencesKey("usb_raw_exclusive_mode")
 
 fun Context.usbExclusiveOutputModeFlow(): Flow<Boolean> =
-    settingsDataStore.data.map { it[usbExclusiveOutputModeKey] ?: false }
+    settingsDataStore.data.map { it[usbExclusiveOutputModeKey] ?: false }.distinctSetting()
 
 // 音量，单位 1/256 dB，空即未写
 private val exclusiveVolumeUnitsKey = intPreferencesKey("usb_exclusive_volume_units")
@@ -47,10 +52,10 @@ private val exclusiveVolumeUnitsKey = intPreferencesKey("usb_exclusive_volume_un
 private val volumeGainEnabledKey = booleanPreferencesKey("volume_gain_enabled")
 
 fun Context.volumeGainEnabledFlow(): Flow<Boolean> =
-    settingsDataStore.data.map { it[volumeGainEnabledKey] ?: false }
+    settingsDataStore.data.map { it[volumeGainEnabledKey] ?: false }.distinctSetting()
 
 fun Context.exclusiveVolumeUnitsFlow(): Flow<Int?> =
-    settingsDataStore.data.map { it[exclusiveVolumeUnitsKey] }
+    settingsDataStore.data.map { it[exclusiveVolumeUnitsKey] }.distinctSetting()
 
 suspend fun Context.saveExclusiveVolumeUnits(units: Int) = withContext(Dispatchers.IO) {
     settingsDataStore.edit { it[exclusiveVolumeUnitsKey] = units }

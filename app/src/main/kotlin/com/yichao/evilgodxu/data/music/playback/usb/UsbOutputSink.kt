@@ -251,6 +251,8 @@ internal class UsbOutputSink(
             exclusive.release()
             release()
             if (released) return@post
+            // 平台本就在承接：没有道要改，重配只会把现役缓冲整段丢掉
+            if (route == Route.PLATFORM) return@post
             val config = lastConfig ?: return@post
             val trackId = trackIdOf(config)
             // 改道由本类自发起，失败吞掉，下次重配会照常重来
