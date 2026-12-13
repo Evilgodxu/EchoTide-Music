@@ -33,8 +33,8 @@ internal object SpectrogramDecoder {
     // 输出行数 512：对数频率轴把低频压扁、高频拉伸，再密也画不满一像素
     // 取 512 后单行约一格 43Hz，屏幕与导出图都看不出差别
     private const val FREQ_ROWS = 512
-    // 帧数上限 2048，达到即两两合并封顶内存
-    private const val MAX_FRAMES = 2048
+    // 列数上限 2048：触顶即相邻两列等权归并、跨度翻倍，内存封顶且列与时间保持等距
+    private const val MAX_COLUMNS = 2048
     // 进度分 50 档回调，避免逐缓冲重组
     private const val PROGRESS_STEPS = 50
     private const val MICROS_PER_SECOND = 1_000_000L
@@ -343,49 +343,72 @@ internal object SpectrogramDecoder {
         override fun close() = NativeSpectrum.destroy(handle)
     }
 
-    // 逐帧累积与归一化，只由重排器单点调用
+    // 逐列累积与归一化，只由重排器单点调用
     // 模块内可见供基准与单测直接驱动
     internal class FrameCollector {
 
-        private val frames = ArrayList<FloatArray>()
+        // 已定稿的列，每列覆盖 blockFrames 个整窗
+        private val columns = ArrayList<FloatArray>()
+        // 正在累积的列及其已并入的窗数
+        private val pending = FloatArray(FREQ_ROWS)
+        private var pendingFrames = 0
+        // 每列覆盖的窗数：列数触顶时整体翻倍，保证列与时间始终等距
+        private var blockFrames = 1
 
-        // 收帧：达上限即两两合并，规模恒定
+        // 收帧：增量平均进当前列，攒满一列即定稿；列数触顶时整体归并
         fun store(frame: FloatArray) {
-            if (frames.size >= MAX_FRAMES) {
-                var write = 0
-                var read = 0
-                while (read + 1 < frames.size) {
-                    val merged = frames[read]
-                    val next = frames[read + 1]
-                    for (row in 0 until FREQ_ROWS) merged[row] = (merged[row] + next[row]) * 0.5f
-                    frames[write++] = merged
-                    read += 2
-                }
-                // 奇数时末尾落单一帧无处合并，原样保留
-                if (read < frames.size) frames[write++] = frames[read]
-                while (frames.size > write) frames.removeAt(frames.size - 1)
+            val inverse = 1f / (pendingFrames + 1)
+            for (row in 0 until FREQ_ROWS) {
+                pending[row] += (frame[row] - pending[row]) * inverse
             }
-            frames.add(frame)
+            pendingFrames++
+            if (pendingFrames < blockFrames) return
+            columns.add(pending.copyOf())
+            pending.fill(0f)
+            pendingFrames = 0
+            if (columns.size >= MAX_COLUMNS) compact()
+        }
+
+        // 相邻两列等权归并、跨度翻倍：所有列同步变化，时间轴仍按列等距
+        // 进行中的 pending 保留已并入的窗数，继续向新跨度累积
+        private fun compact() {
+            var write = 0
+            var read = 0
+            while (read + 1 < columns.size) {
+                val merged = columns[read]
+                val next = columns[read + 1]
+                for (row in 0 until FREQ_ROWS) merged[row] = (merged[row] + next[row]) * 0.5f
+                columns[write++] = merged
+                read += 2
+            }
+            // 上限是偶数，正常不会留下单列；真留下也原样保留
+            if (read < columns.size) columns[write++] = columns[read]
+            while (columns.size > write) columns.removeAt(columns.size - 1)
+            blockFrames *= 2
         }
 
         // 全局峰值为 0dB，映射到 0..255，无帧返回 null
         suspend fun build(sampleRate: Int, parts: Int): Spectrogram? {
-            if (frames.isEmpty()) return null
+            // 末尾不足一列也保留：只影响图的最右端，前面各列仍等距
+            val columnCount = columns.size + if (pendingFrames > 0) 1 else 0
+            if (columnCount == 0) return null
             var peak = 0f
-            for (frame in frames) {
-                for (power in frame) if (power > peak) peak = power
+            for (column in columns) {
+                for (power in column) if (power > peak) peak = power
+            }
+            if (pendingFrames > 0) {
+                for (power in pending) if (power > peak) peak = power
             }
             if (peak <= 0f) return null
-            val columns = frames.size
-            val values = ByteArray(columns * FREQ_ROWS)
+            val values = ByteArray(columnCount * FREQ_ROWS)
             coroutineScope {
-                val split = parts.coerceIn(1, columns)
+                val split = parts.coerceIn(1, columnCount)
                 (0 until split).map { part ->
                     async {
-                        val from = columns * part / split
-                        val to = columns * (part + 1) / split
+                        val from = columnCount * part / split
+                        val to = columnCount * (part + 1) / split
                         for (column in from until to) {
-                            val frame = frames[column]
+                            val frame = if (column < columns.size) columns[column] else pending
                             val base = column * FREQ_ROWS
                             for (row in 0 until FREQ_ROWS) {
                                 values[base + row] = DecibelTable.level(frame[row] / peak).toByte()
@@ -396,7 +419,7 @@ internal object SpectrogramDecoder {
             }
             return Spectrogram(
                 values = values,
-                columns = columns,
+                columns = columnCount,
                 rows = FREQ_ROWS,
                 sampleRate = sampleRate,
             )
