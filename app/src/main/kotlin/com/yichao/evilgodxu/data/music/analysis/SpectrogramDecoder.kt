@@ -201,6 +201,8 @@ internal object SpectrogramDecoder {
         private var stagedBytes = 0
         private var stagedChannels = 0
         private var stagedEncoding = PcmFormat.ENCODING_16BIT
+        // 解交织的中转，按块最大帧数扩容后复用；逐块分配会把 GC 压力压在解码线程上
+        private var mono = FloatArray(0)
 
         // 消费解码缓冲并返回帧数，换格式即清仓
         suspend fun feedBuffer(
@@ -249,13 +251,65 @@ internal object SpectrogramDecoder {
                 stagedBytes = 0
                 return
             }
-            val view = ByteBuffer.wrap(staging).order(ByteOrder.LITTLE_ENDIAN)
-            val converted = convertRange(view, 0, frames, channels, encoding)
-            for (sample in converted) {
-                pending[filled++] = sample
+            if (mono.size < frames) mono = FloatArray(frames)
+            downmix(frames, channels, encoding)
+            var index = 0
+            while (index < frames) {
+                pending[filled++] = mono[index++]
                 if (filled == FFT_SIZE) emitWindow(windows)
             }
             stagedBytes = 0
+        }
+
+        // 解交织成单声道浮点
+        // 16bit 与浮点是绝对主流，按字节下标直接读，省掉逐样本走 ByteBuffer 的类型分支；
+        // 算式与 PcmFormat.read 逐位一致，其余编码仍走通用读法
+        private fun downmix(frames: Int, channels: Int, encoding: Int) {
+            when (encoding) {
+                PcmFormat.ENCODING_16BIT -> {
+                    var offset = 0
+                    for (i in 0 until frames) {
+                        var acc = 0f
+                        for (c in 0 until channels) {
+                            val low = staging[offset].toInt() and 0xFF
+                            val high = staging[offset + 1].toInt() shl 8
+                            acc += (low or high).toShort().toFloat() / 32768f
+                            offset += 2
+                        }
+                        mono[i] = acc / channels
+                    }
+                }
+
+                PcmFormat.ENCODING_FLOAT -> {
+                    var offset = 0
+                    for (i in 0 until frames) {
+                        var acc = 0f
+                        for (c in 0 until channels) {
+                            val bits = (staging[offset].toInt() and 0xFF) or
+                                ((staging[offset + 1].toInt() and 0xFF) shl 8) or
+                                ((staging[offset + 2].toInt() and 0xFF) shl 16) or
+                                (staging[offset + 3].toInt() shl 24)
+                            acc += Float.fromBits(bits)
+                            offset += 4
+                        }
+                        mono[i] = acc / channels
+                    }
+                }
+
+                else -> {
+                    val view = ByteBuffer.wrap(staging).order(ByteOrder.LITTLE_ENDIAN)
+                    val bytesPerSample = PcmFormat.bytesPerSample(encoding)
+                    var cursor = 0
+                    for (i in 0 until frames) {
+                        var acc = 0f
+                        for (c in 0 until channels) {
+                            acc += PcmFormat.read(view, cursor, encoding)
+                            cursor += bytesPerSample
+                        }
+                        mono[i] = acc / channels
+                    }
+                }
+            }
         }
 
         // 整窗就绪：先拷贝后滑动，与逐样本直入同一次序
@@ -265,28 +319,6 @@ internal object SpectrogramDecoder {
             windows.send(IndexedWindow(index++, window))
             System.arraycopy(pending, HOP_SIZE, pending, 0, FFT_SIZE - HOP_SIZE)
             filled = FFT_SIZE - HOP_SIZE
-        }
-
-        // 解交织成单声道浮点，绝对下标可并行
-        private fun convertRange(
-            view: ByteBuffer,
-            from: Int,
-            to: Int,
-            channels: Int,
-            encoding: Int,
-        ): FloatArray {
-            val bytesPerSample = PcmFormat.bytesPerSample(encoding)
-            val out = FloatArray(to - from)
-            var cursor = from * channels * bytesPerSample
-            for (i in out.indices) {
-                var acc = 0f
-                for (c in 0 until channels) {
-                    acc += PcmFormat.read(view, cursor, encoding)
-                    cursor += bytesPerSample
-                }
-                out[i] = acc / channels
-            }
-            return out
         }
     }
 
