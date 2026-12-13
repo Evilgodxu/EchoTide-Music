@@ -31,6 +31,7 @@ UI → ViewModel → Repository → DataStore                事件自下而上
 - 写入一律 `suspend` + `DataStore.updateData {}`，整份原子提交，不做「内存先改、异步补写」；读取经 `catchPersistenceIo` 兜底 IO 异常。
 - `BootMirrorStore` 只是首帧缓存，语义仍以 DataStore 为准。
 - 应用语言同时写入系统 `LocaleManager`。
+- 旧键值直接废弃：改语义或换单位时删掉旧键与旧读写路径，不写兼容分支、不为既有用户做迁移，读不到就用默认值。
 
 ## 单元测试
 
