@@ -185,11 +185,11 @@ internal object StorageRegistry {
             listOf(File(MusicMetadataCache.mediaRoot(context), StoragePaths.AUDIO_DIR_NAME))
         },
         locations(StorageCategory.LYRIC) { context -> metadataLocations(context, MusicMetadataCache.lyricRoot(context)) },
-        // 中转文件，残留由冷启动回收
+        // 中转文件，残留只在存储页手动清理
         locations(StorageCategory.TEMP_FILE) { context -> tempFiles(context) },
         // 日志仅保留今日，清理时逐文件删
         locations(StorageCategory.LOG) { context -> logFiles(context) },
-        // 安装包校验后即删，隔日残留冷启动回收
+        // 安装包校验后即删，残留只在存储页手动清理
         locations(StorageCategory.UPDATE_PACKAGE) { context -> updatePackages(context) },
         // 基线配置标记由系统写入，删后重建
         locations(StorageCategory.PROFILE_INSTALL) { context -> profileFiles(context) },

@@ -6,7 +6,6 @@ import android.net.Uri
 import android.os.Process
 import android.provider.Settings
 import androidx.compose.runtime.staticCompositionLocalOf
-import com.yichao.evilgodxu.data.cache.CacheInventory
 import com.yichao.evilgodxu.data.music.PlaylistRefresher
 import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
 import com.yichao.evilgodxu.data.music.playback.ExternalPlaybackLoader
@@ -14,7 +13,6 @@ import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
 import com.yichao.evilgodxu.data.settings.miniPlayerEnabledFlow
 import com.yichao.evilgodxu.permission.bringAppToFront
 import com.yichao.evilgodxu.service.MusicPlaybackService
-import com.yichao.evilgodxu.utils.ignoreFailure
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -122,16 +120,12 @@ class MiniPlayerController(
         externalPlaybackLoader.release()
     }
 
-    /** 结束整个应用：清理中转文件后杀死进程 */
+    /** 结束整个应用：停服务后杀死进程；中转残留交由存储页手动清理 */
     fun exitApplication() {
         dismissMiniPlayer()
         externalPlaybackLoader.release()
         context.stopService(Intent(context, MusicPlaybackService::class.java))
-        exitScope.launch {
-            // 清理失败也要结束进程
-            ignoreFailure { CacheInventory.reclaimOnExit(context) }
-            Process.killProcess(Process.myPid())
-        }
+        exitScope.launch { Process.killProcess(Process.myPid()) }
     }
 
     private fun maybeShowMiniPlayer() {

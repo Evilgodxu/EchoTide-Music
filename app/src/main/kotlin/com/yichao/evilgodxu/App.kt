@@ -1,7 +1,6 @@
 package com.yichao.evilgodxu
 
 import android.app.Application
-import com.yichao.evilgodxu.data.cache.CacheInventory
 import com.yichao.evilgodxu.data.settings.AppLanguage
 import com.yichao.evilgodxu.data.settings.SettingsKeys
 import com.yichao.evilgodxu.data.settings.settingsDataStore
@@ -45,10 +44,6 @@ class App : Application() {
             ignoreFailure {
                 usbExclusiveOutputModeFlow().collect { setUsbAttachEntryEnabled(it) }
             }
-        }
-        // 冷启动清理上次遗留的中转文件
-        appScope.launch {
-            ignoreFailure { CacheInventory.reclaimOnColdStart(this@App) }
         }
     }
 }

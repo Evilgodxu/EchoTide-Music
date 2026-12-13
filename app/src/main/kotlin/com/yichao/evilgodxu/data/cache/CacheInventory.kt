@@ -3,22 +3,13 @@ package com.yichao.evilgodxu.data.cache
 import android.content.Context
 import android.os.Environment
 import android.provider.MediaStore
-import com.yichao.evilgodxu.data.music.metadata.CurrentCoverCache
-import com.yichao.evilgodxu.data.music.metadata.LargeCoverStore
 import com.yichao.evilgodxu.data.music.metadata.MusicMetadataCache
-import com.yichao.evilgodxu.data.music.metadata.ThumbnailDiskCache
 import com.yichao.evilgodxu.data.music.playback.clearSearchHistory
 import com.yichao.evilgodxu.data.persistence.StoragePaths
 import java.io.File
 
 /** 缓存台账：统计各类产出占用与明细，并按分类回收 */
 internal object CacheInventory {
-
-    // 安装包只回收隔日残留，避免删掉下载中
-    private const val STALE_UPDATE_PACKAGE_MS = 24 * 60 * 60 * 1000L
-
-    // 只回收静置 60s 外的 .tmp，避开写入
-    private const val TEMP_RESIDUE_GRACE_MS = 60_000L
 
     // 明细只列最大的这些项，其余只计数
     private const val DETAIL_LIMIT = 30
@@ -64,27 +55,6 @@ internal object CacheInventory {
     /** 一键清理：只清日志、更新包与搜索记录；阻塞 IO，须在 IO 线程调用 */
     suspend fun clearQuick(context: Context): Long =
         QUICK_CLEAR_CATEGORIES.sumOf { clear(context, it) }
-
-    /** 冷启动回收残留，返回释放字节数 */
-    fun reclaimOnColdStart(context: Context): Long {
-        var freedBytes = 0L
-        StorageRegistry.tempFiles(context).forEach { file -> freedBytes += deleteFileQuietly(file) }
-        val now = System.currentTimeMillis()
-        StorageRegistry.updatePackages(context)
-            .filter { now - it.lastModified() > STALE_UPDATE_PACKAGE_MS }
-            .forEach { file -> freedBytes += deleteFileQuietly(file) }
-        return freedBytes
-    }
-
-    /**
-     * 退出前回收封面中转；不动歌词目录
-     * 删除为阻塞 IO，须在 IO 线程调用
-     */
-    fun reclaimOnExit(context: Context) {
-        CurrentCoverCache.reclaimTempResidue(context, TEMP_RESIDUE_GRACE_MS)
-        LargeCoverStore.reclaimTempResidue(context, TEMP_RESIDUE_GRACE_MS)
-        ThumbnailDiskCache.reclaimTempResidue(context, TEMP_RESIDUE_GRACE_MS)
-    }
 
     // 残留分类按落点根动态解析，其余按登记落点
     private fun filesOf(context: Context, category: StorageCategory): List<File> =
@@ -133,12 +103,6 @@ internal object CacheInventory {
             if (location.isDirectory) location.deleteRecursively() else location.delete()
         }.getOrDefault(false)
         return if (deleted) size else 0L
-    }
-
-    // 回收失败不抛异常，按 0 计
-    private fun deleteFileQuietly(file: File): Long {
-        val size = file.length()
-        return if (runCatching { file.delete() }.getOrDefault(false)) size else 0L
     }
 
     // 按相对路径前缀删 Downloads 条目；无权限或无条目按 0 计
