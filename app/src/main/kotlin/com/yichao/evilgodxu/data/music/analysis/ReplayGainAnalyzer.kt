@@ -16,6 +16,7 @@ import com.yichao.evilgodxu.data.music.playback.opus.OpusSpecificConfig
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.utils.ignoreFailure
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -59,7 +60,7 @@ internal object ReplayGainAnalyzer {
             val selfDecoder = inProcessDecoder(mediaFormat, mime)
             decoder = if (selfDecoder == null) openDecoder(mediaFormat, mime) else null
             when {
-                selfDecoder != null -> drainInProcess(extractor, selfDecoder, sampleRate, sink)
+                selfDecoder != null -> drainInProcess(extractor, selfDecoder, sink)
                 decoder != null -> drainCodec(decoder, extractor, channels, sink)
                 else -> return@withContext null
             }
@@ -180,10 +181,10 @@ internal object ReplayGainAnalyzer {
     private suspend fun drainInProcess(
         extractor: MediaExtractor,
         decoder: InProcessDecoder,
-        sampleRate: Int,
         sink: DecodingSink,
     ) {
-        sink.onSampleRateChanged(sampleRate)
+        // 采样率取解码核，容器声明值可能与实际输出不同（如 Opus 恒为 48 kHz）
+        sink.onSampleRateChanged(decoder.sampleRate)
         decoder.use {
             val pcm = FramePcm()
             var frame = ByteArray(INITIAL_FRAME_BYTES)
@@ -217,6 +218,8 @@ internal object ReplayGainAnalyzer {
         }
 
         fun accept(buffer: ByteBuffer, offset: Int, size: Int, channels: Int, encoding: Int) {
+            // PCM 一律小端；平台与自建核给的直接缓冲视图未必是小端，读之前统一
+            buffer.order(ByteOrder.LITTLE_ENDIAN)
             val bytesPerSample = PcmFormat.bytesPerSample(encoding)
             val bytesPerFrame = bytesPerSample * channels
             if (bytesPerFrame <= 0) return

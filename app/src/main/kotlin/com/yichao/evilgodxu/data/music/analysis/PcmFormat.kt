@@ -3,8 +3,9 @@ package com.yichao.evilgodxu.data.music.analysis
 import android.media.MediaFormat
 import java.nio.ByteBuffer
 
-// MediaCodec 输出 PCM 的样本解释
+// MediaCodec 输出与自建解码核写出的 PCM 样本解释
 // 24bit 打包与 32bit 整型按数值比较
+// 读取依赖缓冲视图的字节序：调用方须给出小端视图（PCM 一律小端）
 internal object PcmFormat {
 
     const val ENCODING_16BIT = 2
@@ -32,7 +33,9 @@ internal object PcmFormat {
             val b0 = view.get(offset).toInt() and 0xFF
             val b1 = view.get(offset + 1).toInt() and 0xFF
             val b2 = view.get(offset + 2).toInt() and 0xFF
-            (((b2 shl 24) or (b1 shl 16) or (b0 shl 8)) shr 8) / 8388608f
+            // 先拼 24 位再按符号位扩展；直接 shl 24 再 shr 8 会把符号位一起移进来
+            val value = (b2 shl 16) or (b1 shl 8) or b0
+            (if (value and 0x800000 != 0) value - 0x1000000 else value) / 8388608f
         }
         ENCODING_8BIT -> ((view.get(offset).toInt() and 0xFF) - 128) / 128f
         else -> view.getShort(offset).toFloat() / 32768f
