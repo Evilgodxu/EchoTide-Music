@@ -55,6 +55,19 @@ internal class FlacNativeDecoder(private val config: FlacSpecificConfig) : InPro
     }
 
     /**
+     * 流式喂入用：解一帧并返回原始状态码，失败不抛。
+     * 调用方靠状态码区分「帧跨在缓冲边界外」与「帧真的坏了」——前者只该续读。
+     */
+    fun tryDecode(data: ByteArray, offset: Int, length: Int): Int {
+        val decoded = NativeCodec.decodeFlac(handle, data, offset, length)
+        if (decoded <= 0) return decoded
+        sampleCount = decoded
+        val consumed = NativeCodec.flacConsumedBytes(handle)
+        consumedBytes = if (consumed > 0) consumed else 0
+        return decoded
+    }
+
+    /**
      * 容错解一帧：先按给定位置解，失败就跳到下一个有效帧头再解。
      * 一段里连一个可解帧都没有，就用上一帧的块长补静音，让时间轴继续往前走。
      */

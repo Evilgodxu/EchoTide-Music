@@ -35,7 +35,7 @@ class WindowSlicerTest {
 
         val expected = referenceWindows(monoOf(FloatArray(shorts.size) { shorts[it] / 32768f }, channels))
         // 块大小不整除窗长，逼近真实节奏
-        val actual = collectWindows(pcm, channels, PcmFormat.ENCODING_16BIT, entryBytes = 1500, parts = 4)
+        val actual = collectWindows(pcm, channels, PcmFormat.ENCODING_16BIT, entryBytes = 1500)
 
         assertWindows(expected, actual)
     }
@@ -53,7 +53,7 @@ class WindowSlicerTest {
             .array()
 
         val expected = referenceWindows(monoOf(samples, channels))
-        val actual = collectWindows(pcm, channels, PcmFormat.ENCODING_FLOAT, entryBytes = 1600, parts = 4)
+        val actual = collectWindows(pcm, channels, PcmFormat.ENCODING_FLOAT, entryBytes = 1600)
 
         assertWindows(expected, actual)
     }
@@ -70,7 +70,7 @@ class WindowSlicerTest {
             .array()
 
         val expected = referenceWindows(monoOf(FloatArray(frames) { shorts[it] / 32768f }, channels))
-        val actual = collectWindows(pcm, channels, PcmFormat.ENCODING_16BIT, entryBytes = 10_000, parts = 1)
+        val actual = collectWindows(pcm, channels, PcmFormat.ENCODING_16BIT, entryBytes = 10_000)
 
         assertWindows(expected, actual)
     }
@@ -82,12 +82,11 @@ class WindowSlicerTest {
         channels: Int,
         encoding: Int,
         entryBytes: Int,
-        parts: Int,
     ): List<FloatArray> {
         val freeWindows = Channel<FloatArray>(FREE_WINDOW_COUNT)
         repeat(FREE_WINDOW_COUNT) { freeWindows.trySend(FloatArray(FFT_SIZE)) }
         val windows = Channel<SpectrogramDecoder.IndexedWindow>(Channel.UNLIMITED)
-        val slicer = SpectrogramDecoder.WindowSlicer(freeWindows, parts)
+        val slicer = SpectrogramDecoder.WindowSlicer(freeWindows)
 
         val entry = ByteBuffer.allocate(entryBytes).order(ByteOrder.LITTLE_ENDIAN)
         var cursor = 0
