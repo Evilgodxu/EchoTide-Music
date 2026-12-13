@@ -24,8 +24,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 // 预取窗口半径 500，整窗约千张，缓存共享
 internal const val COVER_PREFETCH_RADIUS = 500
 
-// 并发 4，过高会在 MediaProvider 排队
-internal const val COVER_PREFETCH_CONCURRENCY = 4
+// 预取批次并发 2：解码闸门共 4 路，留一半给可视项，滚动时可见封面不会被预取排在后面
+internal const val COVER_PREFETCH_CONCURRENCY = 2
 
 // 空转轮询 3s，兜住封面重写后的重扫；窗口没变时整窗重扫一遍只是徒增命中计数
 private const val COVER_PREFETCH_IDLE_POLL_MS = 3000L

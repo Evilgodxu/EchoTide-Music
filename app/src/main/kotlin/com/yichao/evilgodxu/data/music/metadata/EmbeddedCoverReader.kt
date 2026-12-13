@@ -9,7 +9,6 @@ import androidx.core.net.toUri
 import com.yichao.evilgodxu.log.CrashLogManager
 import java.nio.ByteBuffer
 import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
@@ -32,11 +31,11 @@ internal object EmbeddedCoverReader {
 
     /** 读内嵌封面并按 sizePx 解码；无封面或失败不含位图 */
     suspend fun read(context: Context, audioUri: String, path: String, sizePx: Int): Result =
-        withContext(Dispatchers.IO) {
+        withContext(THUMBNAIL_DECODE_DISPATCHER) {
             when (val picture = readPicture(context, audioUri, path)) {
                 is Picture.Found ->
                     // 字节已取到却解不出，说明数据损坏，不再重试
-                    decode(picture.bytes, sizePx)?.let { Result.Found(it) } ?: Result.Absent
+                    decodeBytes(picture.bytes, sizePx)?.let { Result.Found(it) } ?: Result.Absent
                 Picture.Absent -> Result.Absent
                 Picture.Unavailable -> Result.Unavailable
             }
@@ -44,11 +43,11 @@ internal object EmbeddedCoverReader {
 
     /** 读内嵌封面原图，失败 null */
     suspend fun readRawBytes(context: Context, audioUri: String, path: String): ByteArray? =
-        withContext(Dispatchers.IO) { (readPicture(context, audioUri, path) as? Picture.Found)?.bytes }
+        withContext(THUMBNAIL_DECODE_DISPATCHER) { (readPicture(context, audioUri, path) as? Picture.Found)?.bytes }
 
     /** 读内嵌原图并按长边上限解码，中间留取消检查点 */
     suspend fun readFitted(context: Context, audioUri: String, path: String, maxEdgePx: Int): Bitmap? =
-        withContext(Dispatchers.IO) {
+        withContext(THUMBNAIL_DECODE_DISPATCHER) {
             val picture = readPicture(context, audioUri, path) as? Picture.Found ?: return@withContext null
             ensureActive()
             decodeFitted(picture.bytes, maxEdgePx)
@@ -68,6 +67,8 @@ internal object EmbeddedCoverReader {
             return readPictureByContainerTags(context, audioUri, path, prefix)
                 ?: readPictureByRetriever(context, audioUri, path)
         }
+        // 自解析优先：命中即省掉 MMR 与平台解析的整趟往返，单首 33ms → 1–2ms
+        ContainerCoverReader.read(context, path, audioUri)?.let { return Picture.Found(it) }
         val retrieved = readPictureByRetriever(context, audioUri, path)
         if (retrieved is Picture.Found) return retrieved
         return prefix?.let { readPictureByContainerTags(context, audioUri, path, it) } ?: retrieved
@@ -130,8 +131,8 @@ internal object EmbeddedCoverReader {
         }
     }
 
-    // 解码参数与系统略缩图一致，输出可能大于请求尺寸
-    private fun decode(bytes: ByteArray, sizePx: Int): Bitmap? = runCatching {
+    /** 解内嵌图片字节；解码参数与系统略缩图一致，输出可能大于请求尺寸 */
+    internal fun decodeBytes(bytes: ByteArray, sizePx: Int): Bitmap? = runCatching {
         val request = sizePx.coerceAtLeast(1)
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE

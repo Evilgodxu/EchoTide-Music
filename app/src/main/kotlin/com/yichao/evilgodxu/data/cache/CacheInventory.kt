@@ -3,6 +3,7 @@ package com.yichao.evilgodxu.data.cache
 import android.content.Context
 import com.yichao.evilgodxu.data.music.metadata.CurrentCoverCache
 import com.yichao.evilgodxu.data.music.metadata.LargeCoverStore
+import com.yichao.evilgodxu.data.music.metadata.ThumbnailDiskCache
 import java.io.File
 
 /** 缓存台账：统计各类产出占用并回收；漏登记落入兜底行 */
@@ -53,6 +54,7 @@ internal object CacheInventory {
     fun reclaimOnExit(context: Context) {
         CurrentCoverCache.reclaimTempResidue(context, TEMP_RESIDUE_GRACE_MS)
         LargeCoverStore.reclaimTempResidue(context, TEMP_RESIDUE_GRACE_MS)
+        ThumbnailDiskCache.reclaimTempResidue(context, TEMP_RESIDUE_GRACE_MS)
     }
 
     /** 整清 cacheDir，并手动删日志与安装包 */

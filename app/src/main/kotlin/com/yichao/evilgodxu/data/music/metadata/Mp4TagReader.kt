@@ -27,6 +27,9 @@ internal object Mp4TagReader {
     // data 头：类型4 + 区域4 + 版本8
     private const val DATA_ATOM_HEADER_BYTES = 16
 
+    // 封面载荷上限，单独一档：图比文本大得多
+    private const val MAX_COVER_BYTES = 8 * 1024 * 1024
+
     // 需取值的原子：文本(含 ©lyr)、自由格式、lyr
     private val INTERESTING_TYPES: Set<String> =
         (Mp4TagSchema.ATOMS.values + Mp4TagSchema.FREE_FORM_ATOM + "lyr").toSet()
@@ -57,6 +60,17 @@ internal object Mp4TagReader {
             freeform[key]?.let { if (field !in result) result[field] = it }
         }
         return result.takeIf { it.isNotEmpty() }?.let { TrackTagFields.build { it.forEach { (f, v) -> put(f, v) } } }
+    }
+
+    /** 取首个 covr 的图片字节；没有封面或结构异常返回 null */
+    fun readCover(fileSize: Long?, readAt: (Long, Int) -> ByteArray?): ByteArray? {
+        val cursor = Cursor(fileSize ?: Long.MAX_VALUE, readAt)
+        val ilst = locateIlst(cursor) ?: return null
+        val cover = cursor.findBox(ilst.first, ilst.second, "covr") ?: return null
+        val length = cover.second - cover.first
+        if (length !in 1..MAX_COVER_BYTES.toLong()) return null
+        val payload = cursor.read(cover.first, length.toInt()) ?: return null
+        return readDataPayload(payload, 0, payload.size)
     }
 
     /** 遍历 ilst 标签原子，visit 返回 false 即停 */

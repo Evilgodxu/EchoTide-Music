@@ -11,7 +11,6 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -32,7 +31,7 @@ internal object MusicCoverLoader {
     private val lock = Mutex()
     private val inflight = mutableMapOf<Key, Deferred<Bitmap?>>()
     // 在飞取图不随调用方取消
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + THUMBNAIL_DECODE_DISPATCHER)
 
     /** 取曲目缩略图；无封面或失败返回 null */
     suspend fun load(context: Context, track: MusicTrack, sizePx: Int): Bitmap? {
@@ -91,23 +90,44 @@ internal object MusicCoverLoader {
         return load(context, track, SYSTEM_THUMBNAIL_MAX_SIZE_PX)
     }
 
-    private suspend fun decode(context: Context, track: MusicTrack, sizePx: Int): Bitmap? =
-        withContext(Dispatchers.IO) {
-            if (track.isMediaStoreIndexed) {
-                // 首选系统略缩图，随媒体扫描重建
-                val thumbnail = SystemThumbnailCache.get(track.audioUri, sizePx) ?: runCatching {
-                    val loaded = context.contentResolver.loadThumbnail(
-                        track.audioUri.toUri(),
-                        Size(sizePx, sizePx),
-                        null,
-                    )
-                    fitToSize(loaded, sizePx)
-                }.getOrNull()?.also { SystemThumbnailCache.put(track.audioUri, sizePx, it) }
-                if (thumbnail != null) return@withContext thumbnail
+    // 阻塞取图直接跑在解码闸门线程上；再套一层 withContext 会跳出限流回到无界线程池
+    private suspend fun decode(context: Context, track: MusicTrack, sizePx: Int): Bitmap? {
+        // 小档（列表/迷你）自解析优先：系统缩略图首次生成要按其队列逐张来（真机实测 27ms/张），
+        // 自解析 + 进程内解码约 16ms 且能走满闸门。大档仍交给系统，它跨启动已有落盘缩略图。
+        if (sizePx < SYSTEM_THUMBNAIL_MAX_SIZE_PX) {
+            ThumbnailDiskCache.load(context, track, sizePx)?.let {
+                SystemThumbnailCache.put(track.audioUri, sizePx, it)
+                return it
             }
-            // 一级兜底：回退内嵌原图并按请求尺寸缩放
-            EmbeddedCoverCache.cover(context, track, sizePx)
+            ContainerCoverReader.read(context, track.path, track.audioUri)
+                ?.let { bytes -> EmbeddedCoverReader.decodeBytes(bytes, sizePx) }
+                ?.let { decoded ->
+                    SystemThumbnailCache.put(track.audioUri, sizePx, decoded)
+                    ThumbnailDiskCache.save(context, track, sizePx, decoded)
+                    return decoded
+                }
         }
+        // 系统略缩图随媒体扫描重建；自解析接不下的容器在这里兜底
+        if (track.isMediaStoreIndexed) {
+            val thumbnail = providerThumbnail(context, track, sizePx)
+            if (thumbnail != null) {
+                if (sizePx < SYSTEM_THUMBNAIL_MAX_SIZE_PX) ThumbnailDiskCache.save(context, track, sizePx, thumbnail)
+                return thumbnail
+            }
+        }
+        // 一级兜底：回退内嵌原图并按请求尺寸缩放
+        return EmbeddedCoverCache.cover(context, track, sizePx)
+    }
+
+    private fun providerThumbnail(context: Context, track: MusicTrack, sizePx: Int): Bitmap? =
+        SystemThumbnailCache.get(track.audioUri, sizePx) ?: runCatching {
+            val loaded = context.contentResolver.loadThumbnail(
+                track.audioUri.toUri(),
+                Size(sizePx, sizePx),
+                null,
+            )
+            fitToSize(loaded, sizePx)
+        }.getOrNull()?.also { SystemThumbnailCache.put(track.audioUri, sizePx, it) }
 
     // 系统可能返回大于请求的图，统一收口到请求尺寸
     private fun fitToSize(bitmap: Bitmap, sizePx: Int): Bitmap {

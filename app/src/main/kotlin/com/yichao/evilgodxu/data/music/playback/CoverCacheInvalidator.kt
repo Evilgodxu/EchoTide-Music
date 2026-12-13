@@ -10,6 +10,7 @@ import com.yichao.evilgodxu.data.music.metadata.CurrentCoverCache
 import com.yichao.evilgodxu.data.music.metadata.EmbeddedCoverCache
 import com.yichao.evilgodxu.data.music.metadata.LargeCoverStore
 import com.yichao.evilgodxu.data.music.metadata.SystemThumbnailCache
+import com.yichao.evilgodxu.data.music.metadata.ThumbnailDiskCache
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
@@ -35,6 +36,8 @@ internal class CoverCacheInvalidator(
             context()?.let { context ->
                 CurrentCoverCache.clear(context)
                 LargeCoverStore.clear(context)
+                // 列表缩略图同为旧图
+                ThumbnailDiskCache.clear(context)
             }
         }
         coverRevision++
