@@ -46,6 +46,11 @@ UI → ViewModel → Repository → DataStore                事件自下而上
 - `checkReleaseBuilds = false`：发布前执行 `./gradlew :app:lintRelease` 或 `./gradlew check`。
 - 删 `UnusedResources` 前先查依赖库是否按名解析（解开 AAR 看 `values.xml`）。确认误报后在 `app/lint.xml` 定向 `ignore path` 并写明理由，不 `disable` 整个检查。
 
+## 真机测试
+
+- 正常测试用测试变体（debug），`:app:installDebug` 直接装，不为了保住 release 的数据反复构建覆盖安装 release 包。
+- 签名冲突时允许先卸载已装的发布变体，测试结束后再按需装回 release。
+
 ## 页面模块
 
 页面根包只放骨架：`XxxScreen.kt`、`XxxUiState.kt`、`XxxViewModel.kt`、`XxxEnvironment.kt`；其余文件进 `assembly/`、`component/` 或按业务语义新建的子目录。
