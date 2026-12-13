@@ -5,6 +5,7 @@ import com.yichao.evilgodxu.data.music.highlight.HIGHLIGHT_STORE
 import com.yichao.evilgodxu.data.music.metadata.CurrentCoverCache
 import com.yichao.evilgodxu.data.music.metadata.LargeCoverStore
 import com.yichao.evilgodxu.data.music.metadata.MusicMetadataCache
+import com.yichao.evilgodxu.data.music.metadata.ThumbnailDiskCache
 import com.yichao.evilgodxu.data.music.playback.BOOT_MIRROR_STORE
 import com.yichao.evilgodxu.data.music.playback.PLAYBACK_QUEUE_STORE
 import com.yichao.evilgodxu.data.music.playback.RECENT_PLAYED_STORE
@@ -21,160 +22,242 @@ import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.update.UPDATE_STORE
 import java.io.File
 
-/** 缓存分类，对应存储页一行；末三项为兜底分类 */
-enum class CacheCategory {
-    /** 封面缓存：当前曲目与首页大图 */
+/** 存储页分组：按用途划分，界面按此顺序成卡 */
+enum class StorageGroup {
+    /** 封面图：可重建 */
     IMAGE,
 
-    /** 中转文件，流程结束即删 */
-    TEMP_FILE,
+    /** 歌词与在线音频：可重建、可重下 */
+    MEDIA,
 
-    /** 运行日志：崩溃、异常与诊断信息 */
-    LOG,
+    /** 运行期文件：日志、中转、安装包、性能配置 */
+    RUNTIME,
 
-    /** 歌词展示缓存 */
-    LYRIC,
+    /** 播放现场与浏览痕迹 */
+    PLAYBACK,
 
-    /** 在线曲目落盘音频 */
-    AUDIO,
+    /** 音乐库：歌单与各类曲序 */
+    LIBRARY,
 
-    /** 更新安装包 */
-    UPDATE_PACKAGE,
-
-    /** 自定义歌单 */
-    PLAYLIST,
-
-    /** 歌手页曲序 */
-    ARTIST_ORDER,
-
-    /** 专辑页曲序 */
-    ALBUM_ORDER,
-
-    /** 收藏歌单曲序 */
-    FAVORITE_ORDER,
-
-    /** 代理音源 */
-    PROXY_SOURCE,
-
-    /** 最近播放记录 */
-    RECENT_PLAYED,
-
-    /** 搜索历史 */
-    SEARCH_HISTORY,
-
-    /** 播放列表缓存：上次播放队列的快照 */
-    PLAYLIST_CACHE,
-
-    /** 启动镜像：冷启动首帧播放现场 */
-    BOOT_MIRROR,
-
-    /** 待更新信息 */
-    UPDATE_INFO,
-
-    /** 设置与播放状态及背景取色 */
+    /** 设置与更新信息 */
     SETTINGS,
 
-    /** 心动高亮段：心动模式的分析结果 */
-    HIGHLIGHT,
-
-    /** 其它缓存：未主张产出，随清理一并回收 */
-    OTHER_CACHE,
-
-    /** 其它应用数据：专属目录内未主张产出 */
-    OTHER_APP_DATA,
-
-    /** 其它持久化：私有与公共目录内未主张产出 */
-    OTHER_PERSISTED,
+    /** 未登记的产出：按目录列明，不并入其它分类 */
+    UNCLAIMED,
 }
 
-/** 归属范围：界分存储页分卡与清理边界 */
-enum class CacheScope { CLEARABLE, APP_DATA, USER_DATA }
+/**
+ * 存储分类：一行明细
+ * [clearable] 为真表示删除后可由使用过程重建，纳入清理范围
+ */
+enum class StorageCategory(val group: StorageGroup, val clearable: Boolean) {
+    /** 当前曲目封面 */
+    COVER_CURRENT(StorageGroup.IMAGE, true),
 
-/** 单类缓存的产出占用 */
+    /** 首页与详情大图封面 */
+    COVER_LARGE(StorageGroup.IMAGE, true),
+
+    /** 列表与歌单缩略图 */
+    COVER_THUMBNAIL(StorageGroup.IMAGE, true),
+
+    /** 在线曲目落盘音频 */
+    AUDIO(StorageGroup.MEDIA, true),
+
+    /** 歌词缓存 */
+    LYRIC(StorageGroup.MEDIA, true),
+
+    /** 中转文件，流程结束即删 */
+    TEMP_FILE(StorageGroup.RUNTIME, true),
+
+    /** 运行日志：崩溃、异常与诊断信息 */
+    LOG(StorageGroup.RUNTIME, true),
+
+    /** 更新安装包 */
+    UPDATE_PACKAGE(StorageGroup.RUNTIME, true),
+
+    /** 系统写入的基线配置标记，删后由系统重建 */
+    PROFILE_INSTALL(StorageGroup.RUNTIME, true),
+
+    /** 最近播放记录 */
+    RECENT_PLAYED(StorageGroup.PLAYBACK, false),
+
+    /** 搜索历史 */
+    SEARCH_HISTORY(StorageGroup.PLAYBACK, true),
+
+    /** 播放列表缓存：上次播放队列的快照 */
+    PLAY_QUEUE(StorageGroup.PLAYBACK, false),
+
+    /** 启动镜像：冷启动首帧播放现场 */
+    BOOT_MIRROR(StorageGroup.PLAYBACK, false),
+
+    /** 心动高亮段：心动模式的分析结果 */
+    HIGHLIGHT(StorageGroup.PLAYBACK, false),
+
+    /** 自定义歌单 */
+    PLAYLIST(StorageGroup.LIBRARY, false),
+
+    /** 收藏歌单曲序 */
+    FAVORITE_ORDER(StorageGroup.LIBRARY, false),
+
+    /** 歌手页曲序 */
+    ARTIST_ORDER(StorageGroup.LIBRARY, false),
+
+    /** 专辑页曲序 */
+    ALBUM_ORDER(StorageGroup.LIBRARY, false),
+
+    /** 代理音源 */
+    PROXY_SOURCE(StorageGroup.LIBRARY, false),
+
+    /** 设置与播放状态及背景取色 */
+    SETTINGS(StorageGroup.SETTINGS, false),
+
+    /** 待更新信息 */
+    UPDATE_INFO(StorageGroup.SETTINGS, false),
+
+    /** 缓存目录里未登记的产出 */
+    RESIDUE_CACHE(StorageGroup.UNCLAIMED, true),
+
+    /** 私有目录里未登记的产出 */
+    RESIDUE_PRIVATE(StorageGroup.UNCLAIMED, false),
+
+    /** 外部专属目录里未登记的产出 */
+    RESIDUE_EXTERNAL(StorageGroup.UNCLAIMED, false),
+
+    /** 公共下载目录里未登记的产出 */
+    RESIDUE_MEDIA(StorageGroup.UNCLAIMED, false),
+}
+
+/** 一键清理的范围：只清可随时重建的痕迹，不动音频、歌词与封面 */
+val QUICK_CLEAR_CATEGORIES: Set<StorageCategory> = setOf(
+    StorageCategory.LOG,
+    StorageCategory.UPDATE_PACKAGE,
+    StorageCategory.SEARCH_HISTORY,
+)
+
+/** 单类产出占用 */
 data class CacheUsage(
-    val category: CacheCategory,
-    val scope: CacheScope,
+    val category: StorageCategory,
     val fileCount: Int,
     val sizeBytes: Long,
 )
 
-// 登记条目：归类、归属与落点；路径引用产出方入口
-internal class CacheEntry(
-    val category: CacheCategory,
-    val scope: CacheScope,
+/** 明细里的单个文件 */
+data class CacheFile(
+    val name: String,
+    val sizeBytes: Long,
+)
+
+/** 分类明细：文件按体积倒序，超出上限只保留最大的部分 */
+data class CacheDetail(
+    val category: StorageCategory,
+    val files: List<CacheFile>,
+    val totalCount: Int,
+)
+
+/** 登记条目：归类与落点；路径引用产出方入口 */
+internal class StorageEntry(
+    val category: StorageCategory,
     /** 具名持久化声明；目录类产出为 null */
     val persisted: PersistedData? = null,
     val resolve: (Context) -> List<File>,
 )
 
-// 落点根：根内未主张产出计入兜底分类
-internal class CacheRoot(
-    val category: CacheCategory,
-    val scope: CacheScope,
+/** 落点根：根内未主张的产出计入该根的残留分类 */
+internal class StorageRoot(
+    val category: StorageCategory,
     val resolve: (Context) -> File?,
 )
 
 /**
  * 产出登记表：存储页按此枚举统计
- * 落点须登记且不嵌套；名字引用 PersistedData
+ * 每个可写根都列在这里，未登记项会落到对应根名的残留分类，不会被静默漏掉
  */
 internal object StorageRegistry {
 
-    /** 登记条目：顺序即存储页展示顺序 */
-    val entries: List<CacheEntry> = listOf(
-        // 封面缓存：当前曲目一张，首页保留三张
-        CacheEntry(CacheCategory.IMAGE, CacheScope.CLEARABLE) { context ->
-            listOf(
-                CurrentCoverCache.location(context),
-                LargeCoverStore.location(context),
-            )
-        },
-        // 中转文件，残留由冷启动回收
-        CacheEntry(CacheCategory.TEMP_FILE, CacheScope.CLEARABLE) { context -> tempFiles(context) },
-        // 日志仅保留今日，清理时逐文件删
-        CacheEntry(CacheCategory.LOG, CacheScope.CLEARABLE) { context -> logFiles(context) },
-        // 歌词可重建，仅统计不自动回收
-        CacheEntry(CacheCategory.LYRIC, CacheScope.USER_DATA) { context ->
-            metadataLocations(context, MusicMetadataCache.lyricRoot(context))
-        },
-        // 在线音频随曲目删除，不自动回收
-        CacheEntry(CacheCategory.AUDIO, CacheScope.USER_DATA) { context ->
+    /** 登记条目：顺序即分类展示顺序 */
+    val entries: List<StorageEntry> = listOf(
+        // 图片缓存：目录整体可重建
+        locations(StorageCategory.COVER_CURRENT) { context -> listOf(CurrentCoverCache.location(context)) },
+        locations(StorageCategory.COVER_LARGE) { context -> listOf(LargeCoverStore.location(context)) },
+        locations(StorageCategory.COVER_THUMBNAIL) { context -> listOf(ThumbnailDiskCache.location(context)) },
+        // 在线音频与歌词：公共下载目录，另含私有兜底目录
+        locations(StorageCategory.AUDIO) { context ->
             listOf(File(MusicMetadataCache.mediaRoot(context), StoragePaths.AUDIO_DIR_NAME))
         },
+        locations(StorageCategory.LYRIC) { context -> metadataLocations(context, MusicMetadataCache.lyricRoot(context)) },
+        // 中转文件，残留由冷启动回收
+        locations(StorageCategory.TEMP_FILE) { context -> tempFiles(context) },
+        // 日志仅保留今日，清理时逐文件删
+        locations(StorageCategory.LOG) { context -> logFiles(context) },
         // 安装包校验后即删，隔日残留冷启动回收
-        CacheEntry(CacheCategory.UPDATE_PACKAGE, CacheScope.CLEARABLE) { context -> updatePackages(context) },
+        locations(StorageCategory.UPDATE_PACKAGE) { context -> updatePackages(context) },
+        // 基线配置标记由系统写入，删后重建
+        locations(StorageCategory.PROFILE_INSTALL) { context -> profileFiles(context) },
         // 以下为具名持久化数据
-        persisted(CacheCategory.PLAYLIST, CacheScope.USER_DATA, PLAYLISTS_STORE),
-        persisted(CacheCategory.ARTIST_ORDER, CacheScope.USER_DATA, ARTIST_ORDER_STORE),
-        persisted(CacheCategory.ALBUM_ORDER, CacheScope.USER_DATA, ALBUM_ORDER_STORE),
-        persisted(CacheCategory.FAVORITE_ORDER, CacheScope.USER_DATA, FAVORITE_ORDER_STORE),
-        persisted(CacheCategory.PROXY_SOURCE, CacheScope.USER_DATA, PROXY_SOURCE_STORE),
-        persisted(CacheCategory.RECENT_PLAYED, CacheScope.USER_DATA, RECENT_PLAYED_STORE),
-        persisted(CacheCategory.SEARCH_HISTORY, CacheScope.USER_DATA, SEARCH_HISTORY_STORE),
-        persisted(CacheCategory.PLAYLIST_CACHE, CacheScope.USER_DATA, PLAYBACK_QUEUE_STORE),
-        persisted(CacheCategory.BOOT_MIRROR, CacheScope.USER_DATA, BOOT_MIRROR_STORE),
-        persisted(CacheCategory.UPDATE_INFO, CacheScope.USER_DATA, UPDATE_STORE),
+        persisted(StorageCategory.RECENT_PLAYED, RECENT_PLAYED_STORE),
+        persisted(StorageCategory.SEARCH_HISTORY, SEARCH_HISTORY_STORE),
+        persisted(StorageCategory.PLAY_QUEUE, PLAYBACK_QUEUE_STORE),
+        persisted(StorageCategory.BOOT_MIRROR, BOOT_MIRROR_STORE),
+        persisted(StorageCategory.HIGHLIGHT, HIGHLIGHT_STORE),
+        persisted(StorageCategory.PLAYLIST, PLAYLISTS_STORE),
+        persisted(StorageCategory.FAVORITE_ORDER, FAVORITE_ORDER_STORE),
+        persisted(StorageCategory.ARTIST_ORDER, ARTIST_ORDER_STORE),
+        persisted(StorageCategory.ALBUM_ORDER, ALBUM_ORDER_STORE),
+        persisted(StorageCategory.PROXY_SOURCE, PROXY_SOURCE_STORE),
         // 设置与播放状态同一文件
-        persisted(CacheCategory.SETTINGS, CacheScope.USER_DATA, SETTINGS_STORE),
-        // 心动分析结果，重建需重扫全库
-        persisted(CacheCategory.HIGHLIGHT, CacheScope.USER_DATA, HIGHLIGHT_STORE),
+        persisted(StorageCategory.SETTINGS, SETTINGS_STORE),
+        persisted(StorageCategory.UPDATE_INFO, UPDATE_STORE),
     )
 
     /**
-     * 落点根：每个可写根目录一条，未主张产出落兜底行
+     * 落点根：每个可写根目录一条
      * 根之间不得包含，重合目录去重
      */
-    val roots: List<CacheRoot> = listOf(
-        CacheRoot(CacheCategory.OTHER_CACHE, CacheScope.CLEARABLE) { context -> context.cacheDir },
-        CacheRoot(CacheCategory.OTHER_PERSISTED, CacheScope.USER_DATA) { context -> context.filesDir },
-        CacheRoot(CacheCategory.OTHER_APP_DATA, CacheScope.APP_DATA) { context -> context.getExternalFilesDir(null) },
-        CacheRoot(CacheCategory.OTHER_PERSISTED, CacheScope.USER_DATA) { context ->
-            MusicMetadataCache.mediaRoot(context)
-        },
+    val roots: List<StorageRoot> = listOf(
+        StorageRoot(StorageCategory.RESIDUE_CACHE) { context -> context.cacheDir },
+        StorageRoot(StorageCategory.RESIDUE_PRIVATE) { context -> context.filesDir },
+        StorageRoot(StorageCategory.RESIDUE_EXTERNAL) { context -> context.getExternalFilesDir(null) },
+        StorageRoot(StorageCategory.RESIDUE_MEDIA) { context -> MusicMetadataCache.mediaRoot(context) },
     )
 
-    private fun persisted(category: CacheCategory, scope: CacheScope, data: PersistedData) =
-        CacheEntry(category, scope, persisted = data) { context -> listOf(data.locate(context)) }
+    /** 分类登记的落点；残留分类动态计算，此处返回空 */
+    fun locations(context: Context, category: StorageCategory): List<File> =
+        entries.filter { it.category == category }.flatMap { it.resolve(context) }
+
+    /** 已被主张的路径，供残留扫描剪枝 */
+    fun claimedPaths(context: Context): Set<String> =
+        entries.flatMap { entry -> entry.resolve(context).map { it.absolutePath } }.toSet()
+
+    /** 某个残留分类下的文件：根目录内未被任何条目主张的部分 */
+    fun residueFiles(context: Context, category: StorageCategory): List<File> {
+        val root = roots.firstOrNull { it.category == category }?.resolve(context) ?: return emptyList()
+        val claimed = claimedPaths(context)
+        val found = mutableListOf<File>()
+        collectUnclaimed(root, claimed) { found += it }
+        return found
+    }
+
+    private fun persisted(category: StorageCategory, data: PersistedData) =
+        StorageEntry(category, persisted = data) { context -> listOf(data.locate(context)) }
+
+    private fun locations(category: StorageCategory, resolve: (Context) -> List<File>) =
+        StorageEntry(category, resolve = resolve)
+
+    private fun collectUnclaimed(dir: File, claimedPaths: Set<String>, onUnclaimed: (File) -> Unit) {
+        val children = runCatching { dir.listFiles() }.getOrNull() ?: return
+        children.forEach { child ->
+            val path = child.absolutePath
+            when {
+                // 已被主张，整棵剪掉
+                path in claimedPaths -> Unit
+                // 部分主张则下钻，剩多少记多少
+                claimedPaths.any { it.startsWith(path + File.separator) } ->
+                    collectUnclaimed(child, claimedPaths, onUnclaimed)
+                // 无人主张，整份计入残留
+                else -> onUnclaimed(child)
+            }
+        }
+    }
 
     // cacheDir 中转文件，按前缀匹配
     internal fun tempFiles(context: Context): List<File> = context.cacheDir
@@ -194,6 +277,12 @@ internal object StorageRegistry {
         StoragePaths.UPDATE_DIR_NAME,
     )
         .listFiles { file -> file.isFile && file.extension.equals("apk", ignoreCase = true) }
+        ?.toList()
+        .orEmpty()
+
+    // 基线配置由系统在安装与更新时写入，按前缀匹配
+    internal fun profileFiles(context: Context): List<File> = context.filesDir
+        .listFiles { file -> file.isFile && StoragePaths.PROFILE_FILE_PREFIXES.any { file.name.startsWith(it) } }
         ?.toList()
         .orEmpty()
 

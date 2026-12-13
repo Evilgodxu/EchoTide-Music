@@ -1,12 +1,17 @@
 package com.yichao.evilgodxu.data.cache
 
 import android.content.Context
+import android.os.Environment
+import android.provider.MediaStore
 import com.yichao.evilgodxu.data.music.metadata.CurrentCoverCache
 import com.yichao.evilgodxu.data.music.metadata.LargeCoverStore
+import com.yichao.evilgodxu.data.music.metadata.MusicMetadataCache
 import com.yichao.evilgodxu.data.music.metadata.ThumbnailDiskCache
+import com.yichao.evilgodxu.data.music.playback.clearSearchHistory
+import com.yichao.evilgodxu.data.persistence.StoragePaths
 import java.io.File
 
-/** 缓存台账：统计各类产出占用并回收；漏登记落入兜底行 */
+/** 缓存台账：统计各类产出占用与明细，并按分类回收 */
 internal object CacheInventory {
 
     // 安装包只回收隔日残留，避免删掉下载中
@@ -15,35 +20,59 @@ internal object CacheInventory {
     // 只回收静置 60s 外的 .tmp，避开写入
     private const val TEMP_RESIDUE_GRACE_MS = 60_000L
 
-    /** 统计各类占用；遍历为阻塞 IO，须在 IO 线程调用 */
-    fun sample(context: Context): List<CacheUsage> {
-        val declared = StorageRegistry.entries.map { entry -> entry to entry.resolve(context) }
-        val claimedPaths = declared.flatMap { (_, files) -> files.map { it.absolutePath } }.toSet()
-        val unclaimed = unclaimedByCategory(context, claimedPaths)
-        return buildList {
-            declared.forEach { (entry, files) ->
-                val (fileCount, sizeBytes) = measureAll(files)
-                add(CacheUsage(entry.category, entry.scope, fileCount, sizeBytes))
-            }
-            // 兜底项排在末尾
-            unclaimed.forEach { (category, bucket) ->
-                val (fileCount, sizeBytes) = measureAll(bucket.files)
-                add(CacheUsage(category, bucket.scope, fileCount, sizeBytes))
-            }
-        }
+    // 明细只列最大的这些项，其余只计数
+    private const val DETAIL_LIMIT = 30
+
+    /** 统计全部分类占用；遍历为阻塞 IO，须在 IO 线程调用 */
+    fun sample(context: Context): List<CacheUsage> = StorageCategory.entries.map { category ->
+        val (fileCount, sizeBytes) = measureAll(filesOf(context, category))
+        CacheUsage(category, fileCount, sizeBytes)
     }
 
-    /** 单个文件或目录的占用字节；遍历为阻塞 IO，须在 IO 线程调用 */
-    fun sizeOf(location: File): Long = measure(location).second
+    /** 单类明细：按体积倒序，超出上限只留最大的；阻塞 IO，须在 IO 线程调用 */
+    fun detail(context: Context, category: StorageCategory): CacheDetail {
+        val files = filesOf(context, category)
+            .flatMap { flatten(it) }
+            .sortedByDescending { it.length() }
+        return CacheDetail(
+            category = category,
+            files = files.take(DETAIL_LIMIT).map { CacheFile(it.name, it.length()) },
+            totalCount = files.size,
+        )
+    }
+
+    /** 清理单个可清理分类，返回释放字节数；阻塞 IO，须在 IO 线程调用 */
+    suspend fun clear(context: Context, category: StorageCategory): Long {
+        if (!category.clearable) return 0L
+        // 搜索历史在内存里有副本，只走存储接口重置，不直接删文件
+        if (category == StorageCategory.SEARCH_HISTORY) {
+            clearSearchHistory(context)
+            return 0L
+        }
+        // 先经 MediaStore 删条目，避免留下无文件的幽灵行
+        when (category) {
+            StorageCategory.AUDIO -> deleteDownloadsUnder(context, downloadsSubDir(StoragePaths.AUDIO_DIR_NAME))
+            StorageCategory.LYRIC -> deleteDownloadsUnder(
+                context,
+                downloadsSubDir(MusicMetadataCache.LYRIC_DIR),
+            )
+            else -> Unit
+        }
+        return filesOf(context, category).sumOf { deleteRecursively(it) }
+    }
+
+    /** 一键清理：只清日志、更新包与搜索记录；阻塞 IO，须在 IO 线程调用 */
+    suspend fun clearQuick(context: Context): Long =
+        QUICK_CLEAR_CATEGORIES.sumOf { clear(context, it) }
 
     /** 冷启动回收残留，返回释放字节数 */
     fun reclaimOnColdStart(context: Context): Long {
         var freedBytes = 0L
-        StorageRegistry.tempFiles(context).forEach { file -> freedBytes += deleteQuietly(file) }
+        StorageRegistry.tempFiles(context).forEach { file -> freedBytes += deleteFileQuietly(file) }
         val now = System.currentTimeMillis()
         StorageRegistry.updatePackages(context)
             .filter { now - it.lastModified() > STALE_UPDATE_PACKAGE_MS }
-            .forEach { file -> freedBytes += deleteQuietly(file) }
+            .forEach { file -> freedBytes += deleteFileQuietly(file) }
         return freedBytes
     }
 
@@ -57,48 +86,19 @@ internal object CacheInventory {
         ThumbnailDiskCache.reclaimTempResidue(context, TEMP_RESIDUE_GRACE_MS)
     }
 
-    /** 整清 cacheDir，并手动删日志与安装包 */
-    suspend fun clearSystemCache(context: Context) {
-        // 整清 cacheDir；回写中转在 filesDir
-        context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
-        // 日志与安装包系统 API 覆盖不到，手动删
-        StorageRegistry.logFiles(context).forEach { deleteQuietly(it) }
-        StorageRegistry.updatePackages(context).forEach { deleteQuietly(it) }
-    }
-
-    // 落点根按绝对路径去重，避免同一目录重复统计
-    private fun effectiveRoots(context: Context): List<Pair<CacheRoot, File>> {
-        val seen = mutableSetOf<String>()
-        return StorageRegistry.roots.mapNotNull { root ->
-            val dir = root.resolve(context) ?: return@mapNotNull null
-            if (seen.add(dir.absolutePath)) root to dir else null
+    // 残留分类按落点根动态解析，其余按登记落点
+    private fun filesOf(context: Context, category: StorageCategory): List<File> =
+        if (category.group == StorageGroup.UNCLAIMED) {
+            StorageRegistry.residueFiles(context, category)
+        } else {
+            StorageRegistry.locations(context, category)
         }
-    }
 
-    // 未被主张的产出计入兜底；按路径判定，不按名字
-    private fun unclaimedByCategory(context: Context, claimedPaths: Set<String>): Map<CacheCategory, Unclaimed> {
-        val byCategory = LinkedHashMap<CacheCategory, Unclaimed>()
-        effectiveRoots(context).forEach { (root, dir) ->
-            val bucket = byCategory.getOrPut(root.category) { Unclaimed(root.scope) }
-            collectUnclaimedIn(dir, claimedPaths) { bucket.files += it }
-        }
-        return byCategory
-    }
-
-    private fun collectUnclaimedIn(dir: File, claimedPaths: Set<String>, onUnclaimed: (File) -> Unit) {
-        val children = runCatching { dir.listFiles() }.getOrNull() ?: return
-        children.forEach { child ->
-            val path = child.absolutePath
-            when {
-                // 已被主张，整棵剪掉
-                path in claimedPaths -> Unit
-                // 部分主张则下钻，剩多少记多少
-                claimedPaths.any { it.startsWith(path + File.separator) } ->
-                    collectUnclaimedIn(child, claimedPaths, onUnclaimed)
-                // 无人主张，整份计入兜底
-                else -> onUnclaimed(child)
-            }
-        }
+    // 明细按文件铺平，目录本身不计
+    private fun flatten(location: File): List<File> {
+        if (location.isFile) return listOf(location)
+        val children = runCatching { location.listFiles() }.getOrNull() ?: return emptyList()
+        return children.flatMap { flatten(it) }
     }
 
     private fun measureAll(locations: List<File>): Pair<Int, Long> {
@@ -126,11 +126,31 @@ internal object CacheInventory {
         return fileCount to sizeBytes
     }
 
+    // 目录先累计再整棵删除；失败不抛异常，按 0 计
+    private fun deleteRecursively(location: File): Long {
+        val size = measure(location).second
+        val deleted = runCatching {
+            if (location.isDirectory) location.deleteRecursively() else location.delete()
+        }.getOrDefault(false)
+        return if (deleted) size else 0L
+    }
+
     // 回收失败不抛异常，按 0 计
-    private fun deleteQuietly(file: File): Long {
+    private fun deleteFileQuietly(file: File): Long {
         val size = file.length()
         return if (runCatching { file.delete() }.getOrDefault(false)) size else 0L
     }
 
-    private class Unclaimed(val scope: CacheScope, val files: MutableList<File> = mutableListOf())
+    // 按相对路径前缀删 Downloads 条目；无权限或无条目按 0 计
+    private fun deleteDownloadsUnder(context: Context, relativePath: String): Int = runCatching {
+        context.contentResolver.delete(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
+            arrayOf("$relativePath%"),
+        )
+    }.getOrDefault(0)
+
+    // Download/<缓存根>/<子目录>/
+    private fun downloadsSubDir(dirName: String): String =
+        "${Environment.DIRECTORY_DOWNLOADS}/${MusicMetadataCache.CACHE_DIR_NAME}/$dirName/"
 }

@@ -17,7 +17,7 @@ import java.io.File
 internal object MusicMetadataCache {
     // 缓存根目录名，Download/YiChao
     internal const val CACHE_DIR_NAME = "YiChao"
-    private const val LYRIC_DIR = "Lyrics"
+    internal const val LYRIC_DIR = "Lyrics"
 
     // 公共下载目录，暂无等价 API
     @Suppress("DEPRECATION")

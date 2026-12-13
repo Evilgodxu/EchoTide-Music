@@ -5,11 +5,13 @@ import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.yichao.evilgodxu.data.cache.CacheInventory
+import com.yichao.evilgodxu.data.cache.StorageCategory
+import com.yichao.evilgodxu.data.cache.StorageGroup
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -24,7 +26,7 @@ class CacheViewModel(application: Application) : AndroidViewModel(application) {
 
     // 重采样：进入与下拉刷新共用
     fun refresh() {
-        if (_uiState.value.refreshing) return
+        if (_uiState.value.refreshing || _uiState.value.clearing) return
         _uiState.update { it.copy(refreshing = true) }
         viewModelScope.launch {
             try {
@@ -39,17 +41,64 @@ class CacheViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // 清 cacheDir 与日志/安装包，不含用户数据
-    fun clearSystemCache() {
-        if (_uiState.value.clearing) return
-        _uiState.update { it.copy(clearing = true) }
+    // 分组展开与收起，收起时连带关掉组内明细
+    fun toggleGroup(group: StorageGroup) {
+        val expanded = _uiState.value.expandedGroups
+        val closing = group in expanded
+        _uiState.update { state ->
+            val category = state.expandedCategory
+            state.copy(
+                expandedGroups = if (closing) expanded - group else expanded + group,
+                expandedCategory = category?.takeUnless { closing && it.group == group },
+                detail = state.detail?.takeUnless { closing && it.category.group == group },
+            )
+        }
+    }
+
+    // 分类行：展开则取明细，再点收起
+    fun toggleCategory(category: StorageCategory) {
+        if (_uiState.value.expandedCategory == category) {
+            _uiState.update { it.copy(expandedCategory = null, detail = null) }
+            return
+        }
+        _uiState.update { it.copy(expandedCategory = category, detail = null) }
+        viewModelScope.launch {
+            val detail = withContext(Dispatchers.IO) {
+                CacheInventory.detail(getApplication(), category)
+            }
+            // 期间换了分类就丢弃这次结果
+            _uiState.update { if (it.expandedCategory == category) it.copy(detail = detail) else it }
+        }
+    }
+
+    // 单类清理：仅可清理分类，结束后重采样
+    fun clearCategory(category: StorageCategory) {
+        if (!category.clearable || _uiState.value.clearing) return
+        _uiState.update { it.copy(clearingCategory = category) }
         viewModelScope.launch {
             try {
-                // 阻塞 IO 切到 IO 线程
-                withContext(Dispatchers.IO) { CacheInventory.clearSystemCache(getApplication()) }
+                withContext(Dispatchers.IO) { CacheInventory.clear(getApplication(), category) }
+                sampleUsage()
+                // 清空的分类收起明细
+                _uiState.update { state ->
+                    if (state.expandedCategory == category) state.copy(expandedCategory = null, detail = null) else state
+                }
+            } finally {
+                _uiState.update { it.copy(clearingCategory = null) }
+            }
+        }
+    }
+
+    // 一键清理：只清日志、更新包与搜索记录
+    fun clearQuick() {
+        if (_uiState.value.clearing) return
+        _uiState.update { it.copy(clearingAll = true, expandedCategory = null, detail = null) }
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { CacheInventory.clearQuick(getApplication()) }
                 sampleUsage()
             } finally {
-                _uiState.update { it.copy(clearing = false) }
+                _uiState.update { it.copy(clearingAll = false) }
             }
         }
     }

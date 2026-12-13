@@ -86,3 +86,8 @@ internal class SearchHistoryStore(context: Context, scope: CoroutineScope) {
         writeQueue.trySend(items)
     }
 }
+
+/** 清空搜索历史：存储页清理入口，内存副本随数据流同步 */
+internal suspend fun clearSearchHistory(context: Context) {
+    context.searchHistoryDataStore.updateData { SearchHistoryArchive() }
+}

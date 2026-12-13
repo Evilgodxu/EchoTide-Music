@@ -24,19 +24,37 @@ class StorageRegistryTest {
         assertEquals(categories.size, categories.toSet().size)
     }
 
-    // 分类须有条目或落点根兜底
+    // 每个分类都必须有落点：具名条目或落点根，二者只能取其一
     @Test
-    fun `每个分类都有条目或落点根`() {
-        val covered = (StorageRegistry.entries.map { it.category } + StorageRegistry.roots.map { it.category }).toSet()
-        assertEquals(CacheCategory.entries.toSet(), covered)
+    fun `每个分类都有唯一来源`() {
+        val fromEntries = StorageRegistry.entries.map { it.category }
+        val fromRoots = StorageRegistry.roots.map { it.category }
+        assertEquals(StorageCategory.entries.toSet(), (fromEntries + fromRoots).toSet())
+        assertEquals("分类被登记了两次", fromEntries.size, fromEntries.toSet().size)
+        assertEquals("落点根重复", fromRoots.size, fromRoots.toSet().size)
+        assertTrue("同一分类既是条目又是落点根", fromEntries.none { it in fromRoots })
     }
 
-    // 兜底分类不得同时登记为条目
+    // 未登记文件组只放落点根，其余组不得出现落点根
     @Test
-    fun `兜底分类不作为具名条目登记`() {
-        val catchAll = StorageRegistry.roots.map { it.category }.toSet()
-        val registered = StorageRegistry.entries.map { it.category }.filter { it in catchAll }
-        assertTrue("兜底分类被当成具名条目登记：$registered", registered.isEmpty())
+    fun `残留分类与落点根一一对应`() {
+        val residueRoots = StorageRegistry.roots.map { it.category }
+        val unclaimed = StorageCategory.entries.filter { it.group == StorageGroup.UNCLAIMED }.toSet()
+        assertEquals(unclaimed, residueRoots.toSet())
+    }
+
+    // 只有可清理分类会出现在清理范围，未登记组里只开放缓存目录
+    @Test
+    fun `可清理分类限于可重建产出`() {
+        val expected = StorageCategory.entries.filter { it.clearable }.toSet()
+        assertTrue(
+            "未登记组只允许缓存目录参与清理",
+            expected.filter { it.group == StorageGroup.UNCLAIMED }.toSet() == setOf(StorageCategory.RESIDUE_CACHE),
+        )
+        assertTrue(
+            "音乐库与设置不得可清理",
+            expected.none { it.group == StorageGroup.LIBRARY || it.group == StorageGroup.SETTINGS },
+        )
     }
 
     // 文件名由形态推导，错则统计为空

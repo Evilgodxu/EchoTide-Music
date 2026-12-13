@@ -25,11 +25,13 @@ internal fun CachePane(innerPadding: PaddingValues) {
     LaunchedEffect(Unit) { viewModel.refresh() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
     CacheUsageGroups(
-        usages = uiState.usages,
-        clearing = uiState.clearing,
-        refreshing = uiState.refreshing,
+        state = uiState,
         onRefresh = viewModel::refresh,
-        onClear = viewModel::clearSystemCache,
+        onToggleGroup = viewModel::toggleGroup,
+        onToggleCategory = viewModel::toggleCategory,
+        onClearCategory = viewModel::clearCategory,
+        onClearQuick = viewModel::clearQuick,
         innerPadding = innerPadding,
     )
 }
+
