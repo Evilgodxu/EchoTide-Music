@@ -33,6 +33,12 @@ constexpr int kReapWaitMs = 5;
 /** 停机后等待在飞 URB 回收的上限：超时即放弃释放其内存（见析构），不再无限等下去 */
 constexpr int kDrainTimeoutMs = 200;
 
+/** 暂停/恢复的淡化时长（毫秒） */
+constexpr int kPauseFadeMs = 20;
+
+/** 淡化尾巴的缓冲字节数：48k/24bit 立体声下远超 20ms 所需 */
+constexpr int kFadeBufferBytes = 32 * 1024;
+
 /**
  * 环满后判设备是否还在消费的时限（毫秒）。
  *
@@ -252,6 +258,11 @@ UsbIsoStream::~UsbIsoStream() {
         ring_ = nullptr;
         ringBytes_ = 0;
     }
+    if (fadeBuffer_ != nullptr) {
+        free(fadeBuffer_);
+        fadeBuffer_ = nullptr;
+        fadeBufferBytes_ = 0;
+    }
     if (!abandoned_.load()) freeStorage();
     // 关闭本层自己复制的那份 fd（见 start）。停机后回收线程已 join，此时不再有 ioctl 在飞
     if (fd_ >= 0) {
@@ -331,6 +342,13 @@ bool UsbIsoStream::start(const Config& config) {
     ringBytes_ = size_t(config_.ringBytes);
     ring_ = static_cast<uint8_t*>(calloc(ringBytes_, 1));
     if (ring_ == nullptr) return false;
+    fadeBufferBytes_ = size_t(kFadeBufferBytes);
+    fadeBuffer_ = static_cast<uint8_t*>(calloc(fadeBufferBytes_, 1));
+    if (fadeBuffer_ == nullptr) return false;
+    fadePublished_.store(0);
+    fadeConsumed_.store(0);
+    // 新建的流从静音起：头几帧淡入，别让设备在任意幅度上突然起振
+    fadeInRemaining_.store(fadeFrames(), std::memory_order_release);
     ringWrite_.store(0);
     ringRead_.store(0);
     lastReadSeen_ = 0;
@@ -484,12 +502,32 @@ void UsbIsoStream::flushRing() {
  * 等环的不是同一条线程。故任何腾出空间的一方都要负责唤醒。
  */
 void UsbIsoStream::setPaused(bool paused) {
-    const bool resumed = !paused && paused_.load();
+    const bool wasPaused = paused_.load();
+    if (paused == wasPaused) return;
+    if (paused) {
+        // 暂停前把即将送出的那一段压成斜坡：直接切静音就是那一声异响的来源
+        beginPauseFade();
+    } else {
+        // 恢复后前若干帧淡入，接上被斜坡打断的波形
+        fadeInRemaining_.store(fadeFrames(), std::memory_order_release);
+    }
+    const bool resumed = !paused && wasPaused;
     paused_.store(paused);
     // 暂停期间读位置不动是既定行为（[fillAndSubmit] 不取环），停滞计时不能把它累计进去：
     // 否则暂停一秒以上，恢复后的第一笔写入就会把设备判成失联。两个方向都重置基准，见 write
     lastProgressMs_.store(NowMs(), std::memory_order_relaxed);
     if (resumed) pthread_cond_broadcast(&ringCv_);
+}
+
+void UsbIsoStream::waitFadeSubmitted(int32_t timeoutMs) {
+    const int64_t deadline = NowMs() + timeoutMs;
+    while (NowMs() < deadline) {
+        if (fadeConsumed_.load(std::memory_order_acquire) >=
+            fadePublished_.load(std::memory_order_acquire)) {
+            return;
+        }
+        usleep(1000);
+    }
 }
 
 void UsbIsoStream::stop() {
@@ -626,8 +664,11 @@ void UsbIsoStream::fillAndSubmit(usbdevfs_urb* urb) {
     if (!running_.load()) return;
 
     const bool paused = paused_.load();
-    // 暂停期间不从环里取数据：环里攒着的正是"已写出而未播出"的部分，取走它等于把待播量抹平
-    const bool consuming = !paused;
+    // 暂停期间不从环里取数据：环里攒着的正是"已写出而未播出"的部分，取走它等于把待播量抹平。
+    // 例外是暂停淡出的尾巴：它已经复制出来，必须照常送完，设备才是在零电平上停下的
+    const bool fadePending = fadeConsumed_.load(std::memory_order_acquire) <
+            fadePublished_.load(std::memory_order_acquire);
+    const bool consuming = !paused || fadePending;
     uint8_t* buffer = slot->buffer;
     size_t offset = 0;
     size_t realBytes = 0;
@@ -636,8 +677,13 @@ void UsbIsoStream::fillAndSubmit(usbdevfs_urb* urb) {
         const size_t want = size_t(nextPacketFrames()) * size_t(config_.frameBytes);
         size_t got = 0;
         if (consuming) {
-            // 取数据不进锁——数据面靠原子位置的获取/释放语义同步，见 readRing 与头文件的字段说明
-            got = readRing(buffer + offset, want);
+            got = takeFade(buffer + offset, want);
+            if (got < want && !paused) {
+                // 取数据不进锁——数据面靠原子位置的获取/释放语义同步，见 readRing 与头文件的字段说明
+                const size_t fromRing = readRing(buffer + offset + got, want - got);
+                if (fromRing > 0) applyFadeIn(buffer + offset + got, fromRing);
+                got += fromRing;
+            }
         }
         if (got < want) {
             // 补零而非缩短包长：等时端点上短包会让设备的时间轴出现缺口并产生可闻的断续
@@ -794,6 +840,92 @@ size_t UsbIsoStream::ringUsed() const {
     const size_t write = ringWrite_.load(std::memory_order_acquire);
     const size_t read = ringRead_.load(std::memory_order_acquire);
     return write > read ? write - read : 0;
+}
+
+int32_t UsbIsoStream::fadeFrames() const {
+    const int32_t frames = int32_t(int64_t(config_.sampleRate) * kPauseFadeMs / 1000);
+    return frames > 0 ? frames : 1;
+}
+
+void UsbIsoStream::beginPauseFade() {
+    if (!running_.load() || fadeBuffer_ == nullptr) return;
+    // 上一段尾巴还没送完就不叠加
+    if (fadeConsumed_.load(std::memory_order_acquire) <
+        fadePublished_.load(std::memory_order_acquire)) {
+        return;
+    }
+    const size_t frameBytes = size_t(config_.frameBytes);
+    const int32_t subslot = config_.subslotBytes;
+    if (frameBytes == 0 || subslot == 0) return;
+    size_t wanted = size_t(fadeFrames()) * frameBytes;
+    if (wanted > fadeBufferBytes_) wanted = fadeBufferBytes_;
+    const size_t usable = std::min(wanted, ringUsed()) / frameBytes * frameBytes;
+    const size_t count = usable / frameBytes;
+    if (count < 2) return;
+    // 从读位置复制：这一段在写位置之前，不会被生产者改写
+    const size_t read = ringRead_.load(std::memory_order_relaxed);
+    const size_t start = read % ringBytes_;
+    const size_t first = std::min(usable, ringBytes_ - start);
+    std::memcpy(fadeBuffer_, ring_ + start, first);
+    if (first < usable) std::memcpy(fadeBuffer_ + first, ring_, usable - first);
+    const int32_t channels = config_.frameBytes / subslot;
+    for (size_t frame = 0; frame < count; ++frame) {
+        // 首帧原值、末帧到零：与在飞段相接处不产生阶跃
+        const int64_t gainQ15 = 32767 - int64_t(32767) * int64_t(frame) / int64_t(count - 1);
+        uint8_t* base = fadeBuffer_ + frame * frameBytes;
+        for (int32_t channel = 0; channel < channels; ++channel) {
+            scaleFadeSample(base + size_t(channel) * size_t(subslot), int32_t(gainQ15));
+        }
+    }
+    // 这段音频已经复制出来，环里不必再留：否则恢复播放时会重复这一小段
+    advanceRingRead(read + usable);
+    fadeConsumed_.store(0, std::memory_order_relaxed);
+    // 释放语义：斜坡先写完，回收线程才会看到新的发布量
+    fadePublished_.store(count * frameBytes, std::memory_order_release);
+}
+
+size_t UsbIsoStream::takeFade(uint8_t* destination, size_t bytes) {
+    const size_t published = fadePublished_.load(std::memory_order_acquire);
+    const size_t consumed = fadeConsumed_.load(std::memory_order_relaxed);
+    if (consumed >= published) return 0;
+    const size_t take = std::min(bytes, published - consumed);
+    std::memcpy(destination, fadeBuffer_ + consumed, take);
+    fadeConsumed_.store(consumed + take, std::memory_order_release);
+    return take;
+}
+
+void UsbIsoStream::applyFadeIn(uint8_t* data, size_t bytes) {
+    int32_t remaining = fadeInRemaining_.load(std::memory_order_acquire);
+    if (remaining <= 0) return;
+    const size_t frameBytes = size_t(config_.frameBytes);
+    const int32_t subslot = config_.subslotBytes;
+    if (frameBytes == 0 || subslot == 0) return;
+    const int32_t channels = config_.frameBytes / subslot;
+    const int32_t total = fadeFrames();
+    const size_t frames = bytes / frameBytes;
+    for (size_t frame = 0; frame < frames && remaining > 0; ++frame) {
+        const int32_t gainQ15 = 32767 - int32_t(int64_t(32767) * int64_t(remaining) / total);
+        uint8_t* base = data + frame * frameBytes;
+        for (int32_t channel = 0; channel < channels; ++channel) {
+            scaleFadeSample(base + size_t(channel) * size_t(subslot), gainQ15);
+        }
+        --remaining;
+    }
+    fadeInRemaining_.store(remaining, std::memory_order_release);
+}
+
+void UsbIsoStream::scaleFadeSample(uint8_t* sample, int32_t gainQ15) const {
+    const int subslot = config_.subslotBytes;
+    const int skip = 4 - subslot;
+    uint32_t aligned = 0;
+    for (int i = 0; i < subslot; ++i) {
+        aligned |= uint32_t(sample[i]) << (8 * (skip + i));
+    }
+    const int64_t scaled = (int64_t(static_cast<int32_t>(aligned)) * int64_t(gainQ15)) >> 15;
+    const int32_t value = static_cast<int32_t>(scaled);
+    for (int i = 0; i < subslot; ++i) {
+        sample[i] = uint8_t((uint32_t(value) >> (8 * (skip + i))) & 0xFF);
+    }
 }
 
 size_t UsbIsoStream::readRing(uint8_t* destination, size_t bytes) {

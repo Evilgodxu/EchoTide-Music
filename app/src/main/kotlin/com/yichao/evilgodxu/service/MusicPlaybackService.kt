@@ -147,8 +147,9 @@ class MusicPlaybackService : MediaSessionService() {
             exclusiveReady = {
                 ::usbExclusiveOutput.isInitialized && usbExclusiveOutput.currentSession() != null
             },
-            // 链路失效即归还设备，避免重复失败
+            // 链路失效即归还设备；先拆掉独占流，免得设备被收走时流还挂在旧端点上
             onExclusiveFailed = {
+                exclusiveSink.release()
                 playbackState.audioFault = AudioFault.DEVICE
                 if (::usbExclusiveOutput.isInitialized) usbExclusiveOutput.onStreamFailed()
             },
@@ -158,6 +159,8 @@ class MusicPlaybackService : MediaSessionService() {
             onDecodedStreamChanged = { spec -> playbackState.audioDecodedSpec = spec },
             // 独占接不下本曲就交还设备，免得共享输出也找不到它而落到扬声器
             onExclusiveYielded = {
+                // 先拆流：交还设备前流不能还挂在即将被收回的端点上
+                exclusiveSink.release()
                 if (::usbExclusiveOutput.isInitialized) usbExclusiveOutput.yieldForUnsupportedTrack()
             },
             // 新曲设备接得住就收回，接管成后路由自行改道
@@ -243,7 +246,12 @@ class MusicPlaybackService : MediaSessionService() {
         // 开关开着不等于接管成功，成色另由路由上报
         serviceScope.launch {
             usbExclusiveOutputModeFlow().collect { enabled ->
-                usbExclusiveOutput.setEnabled(enabled)
+                if (enabled) {
+                    usbExclusiveOutput.setEnabled(true)
+                } else {
+                    // 关闭独占会收走设备：先经路由拆流再放手
+                    outputSink.runRelease { usbExclusiveOutput.setEnabled(false) }
+                }
             }
         }
         // 增益开关落到运行时，施加只在此处

@@ -26,6 +26,9 @@ private const val STATS_INTERVAL_MS = 250L
 /** 进度快照的复用间隔：比渲染侧的 10ms 唤醒更短，界面上看不到滞后 */
 private const val SNAPSHOT_INTERVAL_MS = 5L
 
+/** 停机前等淡出尾巴取进 URB 的上限；到点就按原路收尾 */
+private const val FADE_SUBMIT_TIMEOUT_MS = 100
+
 /**
  * USB 独占输出：经自写 usbfs 等时层直送。
  *
@@ -469,12 +472,14 @@ internal class UsbExclusiveAudioSink(
     }
 
     /**
-     * 资源作废，改道与重建都走这里。
-     * flush 只丢数据，reset 才拆流。
+     * 资源作废。
+     *
+     * 只丢数据、不拆流：切歌时媒体3 会先 flush 再 reset，若这里顺手把流拆了，
+     * 下一次 configure 就得关一次端点、重写一次时钟——设备当场响一声。
+     * 真正的拆除交给 release：失焦让出、独占开关、链路失效与播放器释放都会走它。
      */
     override fun reset() {
         flush()
-        closeStream()
     }
 
     override fun release() {
@@ -721,7 +726,10 @@ internal class UsbExclusiveAudioSink(
      */
     private fun dropStream() {
         val current = output ?: return
-        current.setPaused(false)
+        // 换档前先把淡出尾巴送进 URB：直接停机就把它连根丢掉，阶跃照旧。
+        // 已暂停时暂停那一刻已触发起坡，不必再触发
+        if (!paused) current.setPaused(true)
+        current.waitFadeSubmitted(FADE_SUBMIT_TIMEOUT_MS)
         current.flushRing()
         current.stop()
         current.close()

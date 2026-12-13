@@ -109,9 +109,15 @@ internal class UsbExclusiveDac private constructor(
 
     /**
      * 设备声明的采样率档位：描述符并上 UAC2 时钟。
-     * 读不到返回空，由选档按描述符判。
+     * 首次读取后缓存——流式播放期间再发控制请求，部分 DAC 会当场响一下。
      */
-    fun declaredSampleRates(): List<Int> = declaredCapabilities()?.supportedSampleRates ?: emptyList()
+    @Volatile
+    private var declaredRates: List<Int>? = null
+
+    fun declaredSampleRates(): List<Int> {
+        declaredRates?.let { return it }
+        return (declaredCapabilities()?.supportedSampleRates ?: emptyList()).also { declaredRates = it }
+    }
 
     /**
      * 让设备按格式与采样率就绪，成功即可建流。

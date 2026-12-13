@@ -111,6 +111,9 @@ public:
     /** 停止送流；可重复调用 */
     void stop();
 
+    /** 等暂停淡出的尾巴全部取进 URB；[timeoutMs] 到点即返回，不无限等 */
+    void waitFadeSubmitted(int32_t timeoutMs);
+
     Stats stats() const;
 
 private:
@@ -135,6 +138,13 @@ private:
     uint32_t nextPacketFrames();
     void onFeedback(const uint8_t* data, int length);
     size_t readRing(uint8_t* destination, size_t bytes);
+    /** 暂停前把即将送出的那一段压成斜坡：复制到独立的尾巴缓冲，环被冲刷也不受影响 */
+    void beginPauseFade();
+    size_t takeFade(uint8_t* destination, size_t bytes);
+    /** 恢复后对前若干帧施加淡入 */
+    void applyFadeIn(uint8_t* data, size_t bytes);
+    void scaleFadeSample(uint8_t* sample, int32_t gainQ15) const;
+    int32_t fadeFrames() const;
     /**
      * 把读位置推进到 [target]，只增不减。
      *
@@ -215,6 +225,17 @@ private:
     std::atomic<size_t> ringWrite_{0};
     /** 读位置（单调递增，取模得下标）：只由回收线程推进 */
     std::atomic<size_t> ringRead_{0};
+
+    /**
+     * 暂停/恢复用的淡化尾巴：暂停时从环的读位置复制并压坡，回收线程优先于环数据取用。
+     * 与环同一套单生产者单消费者约定，交接靠发布计数的获取/释放语义。
+     */
+    uint8_t* fadeBuffer_ = nullptr;
+    size_t fadeBufferBytes_ = 0;
+    std::atomic<size_t> fadePublished_{0};
+    std::atomic<size_t> fadeConsumed_{0};
+    /** 恢复后还要淡入的帧数 */
+    std::atomic<int32_t> fadeInRemaining_{0};
 
     /**
      * 等环空间的等待设施：**只有播放线程会在它上面等**（环满时在此等回收线程腾出空间）。

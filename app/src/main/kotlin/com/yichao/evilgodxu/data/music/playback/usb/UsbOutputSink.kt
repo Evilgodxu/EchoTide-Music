@@ -243,12 +243,12 @@ internal class UsbOutputSink(
     fun runRelease(release: () -> Unit) {
         val handler = playbackHandler
         if (handler == null) {
-            exclusive.reset()
+            exclusive.release()
             release()
             return
         }
         handler.post {
-            exclusive.reset()
+            exclusive.release()
             release()
             if (released) return@post
             val config = lastConfig ?: return@post

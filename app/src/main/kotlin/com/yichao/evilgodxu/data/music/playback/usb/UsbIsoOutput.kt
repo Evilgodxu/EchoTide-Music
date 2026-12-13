@@ -49,6 +49,9 @@ internal object UsbIsoNative {
 
     external fun stop(handle: Long)
 
+    /** 等暂停淡出的尾巴取进 URB；只在停机路径用 */
+    external fun waitFadeSubmitted(handle: Long, timeoutMs: Int)
+
     external fun close(handle: Long)
 
     /** 填入复用数组：已送出帧数、欠载次数 */
@@ -132,6 +135,11 @@ internal class UsbIsoOutput private constructor(
 
     fun stop() {
         if (!closed) UsbIsoNative.stop(handle)
+    }
+
+    /** 等暂停淡出的尾巴取进 URB；只在停机路径用，播放线程可接受这段等待 */
+    fun waitFadeSubmitted(timeoutMs: Int) {
+        if (!closed) UsbIsoNative.waitFadeSubmitted(handle, timeoutMs)
     }
 
     fun stats(): Stats {
