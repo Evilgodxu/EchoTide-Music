@@ -9,6 +9,8 @@ import android.os.LocaleList
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import com.yichao.evilgodxu.LocalAppUiState
 import com.yichao.evilgodxu.data.settings.AppLanguage
@@ -87,9 +89,13 @@ fun ProvideLocalizedContext(
     content: @Composable () -> Unit,
 ) {
     val appUiState = LocalAppUiState.current
-    val localizedContext = localizationManager.createLocalizedContext(
-        localizationManager.resolveLanguage(appUiState.language),
-    )
+    val locale = localizationManager.resolveLanguage(appUiState.language)
+    val baseContext = LocalContext.current
+    // 语言与系统配置不变就复用，主题等无关状态变化不重建 Context
+    val configuration = LocalConfiguration.current
+    val localizedContext = remember(localizationManager, baseContext, locale, configuration) {
+        localizationManager.createLocalizedContext(locale)
+    }
     // 替换后显式保留结果回调宿主
     val registryOwner = LocalActivityResultRegistryOwner.current
     CompositionLocalProvider(

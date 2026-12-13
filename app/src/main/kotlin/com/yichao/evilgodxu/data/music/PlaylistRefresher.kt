@@ -32,21 +32,16 @@ class PlaylistRefresher(
         context: Context,
         state: MusicPlaybackState,
         restoreCurrent: Boolean,
+        // 调用方已取到的曲库签名，省一次全表查询
+        scannedSignature: String? = null,
         afterMerge: suspend () -> Unit = {},
     ) {
+        // 互斥只保证不并发扫描；扫描态是界面读数，由本次调用独占
         scanMutex.withLock {
-            val started = withContext(Dispatchers.Main) {
-                if (state.isScanning) {
-                    false
-                } else {
-                    state.isScanning = true
-                    true
-                }
-            }
-            if (!started) return@withLock
+            withContext(Dispatchers.Main) { state.isScanning = true }
             try {
-                // 签名先于扫描取，扫描期新曲目下轮补上
-                val scannedSignature = MusicScanner.signature(context)
+                // 签名须先于扫描取，扫描期新增曲目留给下轮
+                val signature = scannedSignature ?: MusicScanner.signature(context)
                 val tracks = MusicScanner.scan(context)
                 // 合并、索引与排序放 IO，避免占用主线程
                 val sortedLibrary = withContext(Dispatchers.IO) {
@@ -111,9 +106,7 @@ class PlaylistRefresher(
                     if (restoreCurrent) restoreCurrentTrack(state)
                 }
                 // 签名落盘，冷启动据此跳过扫描
-                scannedSignature?.let { signature ->
-                    state.writeLibrarySignature(signature)
-                }
+                signature?.let { state.writeLibrarySignature(it) }
                 afterMerge()
             } finally {
                 withContext(Dispatchers.Main + NonCancellable) {

@@ -45,12 +45,6 @@ internal object CurrentCoverCache {
         }
     }
 
-    /** 冷启动首帧同步预置，仅 onCreate 调用 */
-    fun loadBlocking(context: Context, audioUri: String) {
-        if (peek(audioUri) != null) return
-        decode(fileFor(context, audioUri))?.let { resident = audioUri to it }
-    }
-
     /** 确保封面已落盘并返回位图，失败 null */
     suspend fun ensure(context: Context, audioUri: String, decodeSource: suspend () -> Bitmap?): Bitmap? {
         load(context, audioUri)?.let { return it }
@@ -64,11 +58,6 @@ internal object CurrentCoverCache {
         generation++
         resident = null
         withContext(Dispatchers.IO) { runCatching { location(context).deleteRecursively() } }
-    }
-
-    /** 回收未改名的 .tmp 残留 */
-    fun reclaimTempResidue(context: Context, olderThanMs: Long) {
-        reclaimTempResidueIn(location(context), TEMP_SUFFIX, olderThanMs)
     }
 
     // 先写中转再改名，避免半截封面

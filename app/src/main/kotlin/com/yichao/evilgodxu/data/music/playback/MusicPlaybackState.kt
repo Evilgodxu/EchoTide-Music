@@ -12,6 +12,7 @@ import com.yichao.evilgodxu.data.music.PlaylistRefresher
 import com.yichao.evilgodxu.data.music.metadata.CurrentCoverCache
 import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
 import com.yichao.evilgodxu.data.music.metadata.MusicMetadataCache
+import com.yichao.evilgodxu.data.music.model.LyricLine
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
@@ -29,6 +30,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 class MusicPlaybackState(
     val appContext: Context,
@@ -581,24 +583,33 @@ class MusicPlaybackState(
     fun seedFromBootMirror(context: Context) {
         val snapshot = bootMirrorStore.read(context) ?: return
         val track = snapshot.track
-        // 歌词随首帧读出，须与补全路径一致应用手动偏移
-        val lines = track.lyricCachePath
-            .takeIf { MusicMetadataCache.isValid(context, it) }
-            ?.let { MusicMetadataCache.loadLyrics(context, it) }
-            ?.let { if (track.lyricOffsetMs != 0L) MusicMetadataCache.shiftLyrics(it, track.lyricOffsetMs) else it }
-            .orEmpty()
-        // 封面位图同步驻留，避免占位符
-        CurrentCoverCache.loadBlocking(context, track.audioUri)
         // 首帧列表未恢复，下标先置 -1
         currentIndex = -1
-        currentTrack = track.copy(lyricLines = lines)
+        currentTrack = track
         currentPosition = snapshot.position
         duration = track.duration
         playMode = PlayMode.entries.getOrElse(snapshot.modeOrdinal) { PlayMode.RepeatAll }
         snapshot.colorUri?.let { backgroundColors.adopt(it, snapshot.colors) }
         pendingSavedUri = track.audioUri
         pendingResumePosition = currentPosition
+        // 歌词与封面要读盘解码，交给播放作用域；首帧先用镜像取色铺底
+        playbackScope.launch {
+            CurrentCoverCache.load(context, track.audioUri)
+            val lines = withContext(Dispatchers.IO) { readSeedLyrics(context, track) }
+            if (lines.isEmpty()) return@launch
+            // 期间可能已被恢复流程换掉曲目，只在同曲且仍无歌词时回填
+            currentTrack?.takeIf { it.audioUri == track.audioUri && it.lyricLines.isEmpty() }
+                ?.let { currentTrack = it.copy(lyricLines = lines) }
+        }
     }
+
+    // 镜像里的歌词随首帧读出，须与补全路径一致应用手动偏移
+    private fun readSeedLyrics(context: Context, track: MusicTrack): List<LyricLine> =
+        track.lyricCachePath
+            .takeIf { MusicMetadataCache.isValid(context, it) }
+            ?.let { MusicMetadataCache.loadLyrics(context, it) }
+            ?.let { if (track.lyricOffsetMs != 0L) MusicMetadataCache.shiftLyrics(it, track.lyricOffsetMs) else it }
+            .orEmpty()
 
     // 同步落盘启动镜像，供下次首帧取用
     private fun persistBootMirror() {

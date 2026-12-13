@@ -9,6 +9,7 @@ import com.yichao.evilgodxu.data.settings.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -22,15 +23,12 @@ class MainViewModel(
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
 
     init {
+        // 两个派生流同源，合成一次下发，避免同帧两次重组
         viewModelScope.launch {
-            settingsRepository.settings.collect { settings ->
-                _uiState.update { it.copy(themeMode = settings.themeMode) }
-            }
-        }
-        viewModelScope.launch {
-            settingsRepository.appLanguage.collect { language ->
-                _uiState.update { it.copy(language = language) }
-            }
+            combine(settingsRepository.settings, settingsRepository.appLanguage, ::Pair)
+                .collect { (settings, language) ->
+                    _uiState.update { it.copy(themeMode = settings.themeMode, language = language) }
+                }
         }
     }
 }

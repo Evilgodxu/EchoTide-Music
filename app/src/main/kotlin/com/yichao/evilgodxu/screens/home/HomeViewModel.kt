@@ -55,13 +55,25 @@ class HomeViewModel(
         viewModelScope.launch {
             val context = getApplication<Application>()
             val state = playbackState
+            // 权限已到手、恢复与比对还没走完，先摆出扫描态，避免首帧闪「曲库为空」
+            state.isScanning = true
             // 先恢复持久化歌单，避免扫描覆盖缓存
             state.restoreSavedState(context)
-            if (needsLibraryScan(context, state)) {
-                playlistRefresher.refresh(context, state, restoreCurrent = true)
+            // 签名只取一次：比对与扫描共用，扫描器另有全表查询
+            val signature = MusicScanner.signature(context)
+            if (needsLibraryScan(state, signature)) {
+                playlistRefresher.refresh(
+                    context = context,
+                    state = state,
+                    restoreCurrent = true,
+                    scannedSignature = signature,
+                )
                 // 封面与歌词并行，先就绪先可见
                 launch { state.artworkCache.warmUpArtwork(context) }
                 metadataEnricher.enrichAndCleanup(context, state)
+            } else {
+                // 无需重扫，扫描态由刷新器的收尾负责，这里自行撤下
+                state.isScanning = false
             }
             // 副歌扫描排在歌词后，避免争同一批文件；无变化时重复调用无代价
             state.highlightScan.ensureScan()
@@ -69,9 +81,9 @@ class HomeViewModel(
     }
 
     /** 是否需要重扫：无缓存、签名变化或取不到签名都重扫 */
-    private suspend fun needsLibraryScan(context: Application, state: MusicPlaybackState): Boolean {
+    private suspend fun needsLibraryScan(state: MusicPlaybackState, current: String?): Boolean {
         val saved = state.readLibrarySignature() ?: return true
-        val current = MusicScanner.signature(context) ?: return true
+        if (current == null) return true
         if (current != saved) return true
         // 签名相同但曲目更少即补扫；只判少，外部曲目不算
         val scannedCount = saved.substringBefore(':').toIntOrNull() ?: return true

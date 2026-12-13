@@ -67,11 +67,6 @@ internal object ThumbnailDiskCache {
         dir.deleteRecursively()
     }
 
-    /** 回收未改名的 .tmp 残留 */
-    fun reclaimTempResidue(context: Context, olderThanMs: Long) {
-        reclaimTempResidueIn(location(context), TEMP_SUFFIX, olderThanMs)
-    }
-
     // 键含文件修改时间与尺寸，两者任一变化都落到新文件
     private fun fileFor(context: Context, track: MusicTrack, sizePx: Int): File {
         val key = "${track.audioUri.hashCode()}-${track.audioUri.length}-${track.fileModifiedMs}-$sizePx"

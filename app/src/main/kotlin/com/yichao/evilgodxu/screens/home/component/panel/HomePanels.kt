@@ -7,6 +7,10 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import com.yichao.evilgodxu.navigation.LocalScreenActive
@@ -14,7 +18,11 @@ import com.yichao.evilgodxu.screens.home.component.playlist.PlaylistPanel
 import com.yichao.evilgodxu.screens.home.component.search.OnlineSearchPanel
 import com.yichao.evilgodxu.theme.AppMotion
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+
+// 邻居页预组合延时：首帧落定后再补，避免与启动争主线程
+private const val NEIGHBOR_PREFETCH_DELAY_MS = 500L
 
 // 并列页面，拖动吸附由 Pager 结算
 @Composable
@@ -33,6 +41,12 @@ internal fun HomePanels(
     val ownerActive = LocalScreenActive.current
     val scrolling = pagerState.isScrollInProgress
     val currentPage = pagerState.currentPage
+    // 邻居页预组合延后到首帧之后，冷启动不为看不见的页面付组合成本
+    var neighborPages by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        delay(NEIGHBOR_PREFETCH_DELAY_MS)
+        neighborPages = 1
+    }
     // 切页意图在此执行：意图留在状态里，动画被打断或 Pager 重建后仍会按目标落位
     val pageRequest = panelState.pageRequest
     LaunchedEffect(pagerState, pageRequest) {
@@ -63,8 +77,8 @@ internal fun HomePanels(
             !panelState.audioInfoVisible &&
             !panelState.playlistImmersive &&
             !panelState.playlistSwipeBack,
-        // 三页常驻合成树，避免切页重建
-        beyondViewportPageCount = HomePage.entries.size,
+        // 首帧只组合当前页；邻居页稍后补上，滑动仍是即见
+        beyondViewportPageCount = neighborPages,
         key = { HomePage.entries[it] },
     ) { index ->
         // 滑动中相邻页可见，两页都保持活跃；落定后只留当前页

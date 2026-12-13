@@ -145,11 +145,6 @@ internal object LargeCoverStore {
         }
     }
 
-    /** 回收未改名的 .tmp 残留 */
-    fun reclaimTempResidue(context: Context, olderThanMs: Long) {
-        reclaimTempResidueIn(location(context), TEMP_SUFFIX, olderThanMs)
-    }
-
     // 文件名由音频 URI 推导
     private fun fileFor(context: Context, audioUri: String): File =
         File(location(context), "large_cover_${audioUri.hashCode().toUInt().toString(16)}.webp")
