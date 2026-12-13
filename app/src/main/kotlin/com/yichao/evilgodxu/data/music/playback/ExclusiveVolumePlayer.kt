@@ -17,8 +17,8 @@ import com.google.common.util.concurrent.ListenableFuture
 internal class ExclusiveVolumePlayer(
     player: Player,
     private val volume: ExclusiveVolume,
-    /** 档位变化出口，供落盘；读盘恢复不经此处 */
-    private val onStepChanged: (Int) -> Unit = {},
+    /** 音量变化出口，供落盘，单位 1/256 dB；读盘恢复不经此处 */
+    private val onVolumeChanged: (Int) -> Unit = {},
 ) : ForwardingSimpleBasePlayer(player) {
 
     private var remote = false
@@ -30,9 +30,9 @@ internal class ExclusiveVolumePlayer(
         invalidateState()
     }
 
-    /** 读盘恢复档位，不触发落盘回调 */
-    fun restoreStep(step: Int) {
-        if (volume.setStep(step)) invalidateState()
+    /** 读盘恢复音量，单位 1/256 dB；不触发落盘回调 */
+    fun restoreUnits(units: Int) {
+        if (volume.restoreVolume(units)) invalidateState()
     }
 
     /** 可用档位区间变化后刷新对外状态；须主线程 */
@@ -56,7 +56,7 @@ internal class ExclusiveVolumePlayer(
                     .addAll(DEVICE_VOLUME_COMMANDS)
                     .build(),
             )
-            // 上下限随设备硬件音量能力收窄，一格仍是 0.5dB
+            // 上下限随设备硬件音量能力收窄，一格跟随设备步进（不小于 0.5dB）
             .setDeviceInfo(
                 DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE)
                     .setMinVolume(volume.currentMinStep)
@@ -83,7 +83,7 @@ internal class ExclusiveVolumePlayer(
 
     private fun applyStep(value: Int): ListenableFuture<*> {
         if (this.volume.setStep(value)) {
-            onStepChanged(this.volume.currentStep)
+            onVolumeChanged(this.volume.currentVolumeUnits)
             invalidateState()
         }
         return Futures.immediateVoidFuture()

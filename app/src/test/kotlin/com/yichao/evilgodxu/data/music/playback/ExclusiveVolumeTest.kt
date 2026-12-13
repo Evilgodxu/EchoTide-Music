@@ -6,51 +6,28 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.pow
 
-/** 档位→增益：-80dB 到 0dB，逐级 0.5dB */
+/** 音量以 1/256 dB 为事实，档位刻度无硬件时 0.5dB、接管后跟随设备步进 */
 class ExclusiveVolumeTest {
 
     private val tolerance = 0.0005f
 
-    // 满档 0dB，打包器不缩放
+    // 默认 -30dB，起播不满幅
     @Test
-    fun `最高档为增益 1`() {
-        assertEquals(1f, stepToGain(EXCLUSIVE_VOLUME_STEPS), tolerance)
-    }
+    fun `默认音量为负三十分贝`() {
+        val volume = ExclusiveVolume()
 
-    // 每级 0.5dB，降 20 级为 -10dB
-    @Test
-    fun `每二十档降低十分贝`() {
-        assertEquals(0.316228f, stepToGain(EXCLUSIVE_VOLUME_STEPS - 20), tolerance)
+        assertEquals(EXCLUSIVE_VOLUME_DEFAULT_UNITS, volume.currentVolumeUnits)
+        assertEquals(EXCLUSIVE_VOLUME_STEPS - 60, volume.currentStep)
+        assertEquals(10f.pow(-30f / 20f), volume.gain(), tolerance)
     }
 
     // 0 档 -80dB 即 1e-4，非零
     @Test
     fun `最低档为负八十分贝`() {
-        assertEquals(1e-4f, stepToGain(0), tolerance)
-    }
-
-    // 越界取端点，不放大也不为负
-    @Test
-    fun `越界档位钳到两端`() {
-        assertEquals(stepToGain(EXCLUSIVE_VOLUME_STEPS), stepToGain(EXCLUSIVE_VOLUME_STEPS + 5))
-        assertEquals(stepToGain(0), stepToGain(-5))
-    }
-
-    // 逐级单调，否则级数或衰减写反
-    @Test
-    fun `增益随档位递增`() {
-        val gains = (0..EXCLUSIVE_VOLUME_STEPS).map(::stepToGain)
-
-        assertEquals(gains.sorted(), gains)
-    }
-
-    // 默认 -30dB，起播不满幅
-    @Test
-    fun `默认档为负三十分贝`() {
         val volume = ExclusiveVolume()
+        volume.setStep(0)
 
-        assertEquals(EXCLUSIVE_VOLUME_DEFAULT_STEP, volume.currentStep)
-        assertEquals(0.031623f, volume.gain(), tolerance)
+        assertEquals(1e-4f, volume.gain(), tolerance)
     }
 
     // 写入带钳制，如实回答是否真的变了
@@ -58,25 +35,26 @@ class ExclusiveVolumeTest {
     fun `设置档位会钳制并回报变化`() {
         val volume = ExclusiveVolume()
 
-        assertTrue(volume.setStep(EXCLUSIVE_VOLUME_DEFAULT_STEP + 1))
-        assertFalse("同值写入不算变化", volume.setStep(EXCLUSIVE_VOLUME_DEFAULT_STEP + 1))
+        assertTrue(volume.setStep(volume.currentStep + 1))
+        assertFalse("同值写入不算变化", volume.setStep(volume.currentStep))
         assertTrue(volume.setStep(EXCLUSIVE_VOLUME_STEPS + 10))
         assertEquals(EXCLUSIVE_VOLUME_STEPS, volume.currentStep)
+        assertEquals(0, volume.currentVolumeUnits)
         volume.setStep(-10)
         assertEquals(0, volume.currentStep)
     }
 
-    // 静音只归零增益，档位保留
+    // 静音只归零增益，音量保留
     @Test
-    fun `静音不丢失当前档位`() {
+    fun `静音不丢失当前音量`() {
         val volume = ExclusiveVolume()
-        val step = volume.currentStep
+        val units = volume.currentVolumeUnits
 
         assertTrue(volume.setMuted(true))
         assertEquals(0f, volume.gain(), tolerance)
-        assertEquals(step, volume.currentStep)
+        assertEquals(units, volume.currentVolumeUnits)
         volume.setMuted(false)
-        assertEquals(stepToGain(step), volume.gain(), tolerance)
+        assertEquals(10f.pow(-30f / 20f), volume.gain(), tolerance)
     }
 
     // 区间内的档位交给设备，软件不再衰减
@@ -85,30 +63,28 @@ class ExclusiveVolumeTest {
         val volume = ExclusiveVolume()
         volume.setHardwareRange(HardwareVolumeRange(min = -12800, max = 0, res = 128))
 
-        volume.setStep(EXCLUSIVE_VOLUME_STEPS)
+        volume.setStep(volume.currentMaxStep)
         assertEquals(0, volume.hardwareValue())
         assertEquals(1f, volume.gain(), tolerance)
 
-        volume.setStep(EXCLUSIVE_VOLUME_STEPS - 20)
+        volume.setStep(volume.currentMaxStep - 20)
         assertEquals(-2560, volume.hardwareValue())
         assertEquals(1f, volume.gain(), tolerance)
     }
 
-    // 设备下限以下不再有档位，区间收窄到能表达的档
+    // 区间随设备收窄，档位序号以区间下限为 0
     @Test
     fun `档位区间随设备能力收窄`() {
         val volume = ExclusiveVolume()
-        volume.setStep(10)
+        volume.setHardwareRange(HardwareVolumeRange(min = -12800, max = 0, res = 128))
 
-        assertTrue("低于设备下限的档位要抬到下限", volume.setHardwareRange(HardwareVolumeRange(min = -12800, max = 0, res = 128)))
-        assertEquals(60, volume.currentMinStep)
-        assertEquals(EXCLUSIVE_VOLUME_STEPS, volume.currentMaxStep)
-        assertEquals(60, volume.currentStep)
-        assertEquals(-12800, volume.hardwareValue())
-        assertEquals(1f, volume.gain(), tolerance)
+        assertEquals(0, volume.currentMinStep)
+        assertEquals(100, volume.currentMaxStep)
+        assertEquals(40, volume.currentStep)
+        assertEquals(-7680, volume.hardwareValue())
 
-        assertFalse("区间外的写入被拒", volume.setStep(10))
-        assertEquals(60, volume.currentStep)
+        volume.setStep(volume.currentMaxStep + 10)
+        assertEquals(volume.currentMaxStep, volume.currentStep)
     }
 
     // 归还设备后回到全数字衰减
@@ -116,13 +92,14 @@ class ExclusiveVolumeTest {
     fun `清除硬件区间后恢复数字衰减`() {
         val volume = ExclusiveVolume()
         volume.setHardwareRange(HardwareVolumeRange(min = -12800, max = 0, res = 128))
-        volume.setStep(EXCLUSIVE_VOLUME_STEPS - 20)
+        volume.setStep(volume.currentMaxStep - 20)
         volume.setHardwareRange(null)
 
-        assertEquals(stepToGain(EXCLUSIVE_VOLUME_STEPS - 20), volume.gain(), tolerance)
+        assertEquals(-2560, volume.currentVolumeUnits)
+        assertEquals(10f.pow(-10f / 20f), volume.gain(), tolerance)
     }
 
-    // 区间放宽不改动档位
+    // 区间放宽不改动音量
     @Test
     fun `清除硬件区间后档位区间复原`() {
         val volume = ExclusiveVolume()
@@ -133,15 +110,62 @@ class ExclusiveVolumeTest {
         assertEquals(EXCLUSIVE_VOLUME_STEPS, volume.currentMaxStep)
     }
 
-    // 设备步进粗于档位时取最近的档，差额由软件补足
+    // 设备步进粗于 0.5dB：档位粒度随之变粗，每档都精确落在硬件栅格上
     @Test
-    fun `按设备步进量化档位`() {
+    fun `档位步长跟随设备步进`() {
         val volume = ExclusiveVolume()
-        volume.setHardwareRange(HardwareVolumeRange(min = -12800, max = 0, res = 256))
-        // -1.5dB 落在 -1dB 与 -2dB 之间，取更近的 -1dB
-        volume.setStep(EXCLUSIVE_VOLUME_STEPS - 3)
+        volume.setHardwareRange(HardwareVolumeRange(min = -10752, max = 0, res = 256))
 
+        assertEquals(42, volume.currentMaxStep)
+        volume.setStep(42)
+        assertEquals(0, volume.hardwareValue())
+        volume.setStep(41)
         assertEquals(-256, volume.hardwareValue())
-        assertEquals(10f.pow(-0.5f / 20f), volume.gain(), tolerance)
+        assertEquals(1f, volume.gain(), tolerance)
+    }
+
+    // 设备步进细于 0.5dB：取不小于 0.5dB 的最细整数倍，仍精确落栅格
+    @Test
+    fun `细于半档的设备按最细整数倍取步长`() {
+        val volume = ExclusiveVolume()
+        volume.setHardwareRange(HardwareVolumeRange(min = -10752, max = 0, res = 51))
+
+        // 153 个单位的档位步长即 0.6dB，上限向内对齐后为 -42
+        assertEquals(70, volume.currentMaxStep)
+        volume.setStep(70)
+        assertEquals(-42, volume.hardwareValue())
+        assertEquals(1f, volume.gain(), tolerance)
+    }
+
+    // 连续设备可写任意 1/256dB，步长回到 0.5dB 基准
+    @Test
+    fun `连续步进的设备按半档取步长`() {
+        val volume = ExclusiveVolume()
+        volume.setHardwareRange(HardwareVolumeRange(min = -10752, max = 0, res = 0))
+
+        assertEquals(84, volume.currentMaxStep)
+        volume.setStep(84)
+        assertEquals(0, volume.hardwareValue())
+    }
+
+    // 高于 0dB 的档位没有对应源量程，上限收口到 0dB
+    @Test
+    fun `设备上限高于零分贝时收口到零分贝`() {
+        val volume = ExclusiveVolume()
+        volume.setHardwareRange(HardwareVolumeRange(min = -2560, max = 512, res = 128))
+
+        volume.setStep(volume.currentMaxStep)
+        assertEquals(0, volume.hardwareValue())
+    }
+
+    // 接管时把已有音量对齐到设备栅格
+    @Test
+    fun `接管时把音量对齐到设备栅格`() {
+        val volume = ExclusiveVolume()
+
+        volume.setHardwareRange(HardwareVolumeRange(min = -10000, max = 0, res = 256))
+
+        assertEquals(-7696, volume.currentVolumeUnits)
+        assertEquals(-7696, volume.hardwareValue())
     }
 }

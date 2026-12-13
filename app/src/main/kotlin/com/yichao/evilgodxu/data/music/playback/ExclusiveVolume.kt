@@ -1,19 +1,21 @@
 package com.yichao.evilgodxu.data.music.playback
 
 import kotlin.math.pow
-import kotlin.math.roundToInt
 
-/** 独占音量：160 级、每级 0.5dB */
+/**
+ * 无硬件音量时的档数：-80dB 到 0dB，每档 0.5dB。
+ * 硬件接管后档数与步长都由设备决定。
+ */
 internal const val EXCLUSIVE_VOLUME_STEPS = 160
 
-/** 每级衰减，单位 dB */
-private const val STEP_DB = 0.5f
+/** 基准步长，单位 1/256 dB：0.5dB × 256 */
+private const val BASE_STEP_UNITS = 128
 
-/** 每级对应的硬件音量单位数：0.5dB × 256 */
-private const val STEP_VOLUME_UNITS = 128
+/** 软件衰减下限 -80dB，单位 1/256 dB */
+private const val MIN_VOLUME_UNITS = -80 * 256
 
-/** 默认档位 -30dB，之后按上次取值恢复 */
-internal const val EXCLUSIVE_VOLUME_DEFAULT_STEP = 100
+/** 默认音量 -30dB，单位 1/256 dB；之后按上次取值恢复 */
+internal const val EXCLUSIVE_VOLUME_DEFAULT_UNITS = -30 * 256
 
 /**
  * 设备硬件音量区间，单位 1/256 dB。
@@ -22,14 +24,18 @@ internal const val EXCLUSIVE_VOLUME_DEFAULT_STEP = 100
 internal data class HardwareVolumeRange(val min: Int, val max: Int, val res: Int)
 
 /**
- * 应用自持音量：160 级 0dB，0 级 -80dB
- * 与系统音量无关，音量键经会话远端通道落到这里。
- * 档位是唯一事实；跨线程读写，故 volatile。
+ * 应用自持音量：以 1/256 dB 为唯一事实，与系统音量无关。
+ * 音量键经会话远端通道落到这里。
+ *
+ * 对外仍是档位序号，但刻度随设备走：无硬件音量时 -80..0dB、每档 0.5dB；
+ * 接管后区间取设备能表达的范围，步长取设备步进的整数倍且不小于 0.5dB，
+ * 因此每一档都精确落在硬件栅格上，数字增益恒为 1。
+ * 跨线程读写，故 volatile。
  */
-internal class ExclusiveVolume(initialStep: Int = EXCLUSIVE_VOLUME_DEFAULT_STEP) {
+internal class ExclusiveVolume(initialUnits: Int = EXCLUSIVE_VOLUME_DEFAULT_UNITS) {
 
     @Volatile
-    private var step = initialStep.coerceIn(0, EXCLUSIVE_VOLUME_STEPS)
+    private var volumeUnits = initialUnits.coerceIn(MIN_VOLUME_UNITS, 0)
 
     // 静音是会话临时状态，不落盘
     @Volatile
@@ -42,65 +48,80 @@ internal class ExclusiveVolume(initialStep: Int = EXCLUSIVE_VOLUME_DEFAULT_STEP)
     @Volatile
     private var hardware: HardwareVolumeRange? = null
 
-    /** 可用档位下限：硬件接管后抬到设备能表达的最低档 */
+    /** 区间下限，单位 1/256 dB */
     @Volatile
-    private var minStep = 0
+    private var minUnits = MIN_VOLUME_UNITS
 
-    /** 可用档位上限：设备满幅低于 0dB 时会低于满量程 */
+    /** 区间上限，单位 1/256 dB；设备满幅低于 0dB 时会低于满量程 */
     @Volatile
-    private var maxStep = EXCLUSIVE_VOLUME_STEPS
+    private var maxUnits = 0
 
-    val currentStep: Int get() = step
+    /** 每档步长，单位 1/256 dB；接管后跟随设备步进 */
+    @Volatile
+    private var stepUnits = BASE_STEP_UNITS
 
-    val currentMinStep: Int get() = minStep
+    /** 当前音量，单位 1/256 dB，落盘用 */
+    val currentVolumeUnits: Int get() = volumeUnits
 
-    val currentMaxStep: Int get() = maxStep
+    /** 当前档位序号，0 为区间下限 */
+    val currentStep: Int get() = (volumeUnits - minUnits) / stepUnits
+
+    val currentMinStep: Int get() = 0
+
+    val currentMaxStep: Int get() = (maxUnits - minUnits) / stepUnits
 
     val isMuted: Boolean get() = muted
 
     /**
      * 接管到支持硬件音量的设备时启用，归还时传 null 回到全数字衰减。
-     * 档位区间同时收窄到设备能表达的档，区间外不再出现写了也不起作用的档。
-     * 返回当前档位是否因此被钳。
+     * 区间收窄到设备能表达的范围，步长跟随设备步进；返回当前音量是否因此被改写。
      */
     fun setHardwareRange(range: HardwareVolumeRange?): Boolean {
         hardware = range
         if (range == null) {
-            minStep = 0
-            maxStep = EXCLUSIVE_VOLUME_STEPS
+            stepUnits = BASE_STEP_UNITS
+            minUnits = MIN_VOLUME_UNITS
+            maxUnits = 0
         } else {
-            minStep = (EXCLUSIVE_VOLUME_STEPS + ceilDiv(range.min, STEP_VOLUME_UNITS))
-                .coerceIn(0, EXCLUSIVE_VOLUME_STEPS)
-            maxStep = (EXCLUSIVE_VOLUME_STEPS + Math.floorDiv(range.max, STEP_VOLUME_UNITS))
-                .coerceIn(minStep, EXCLUSIVE_VOLUME_STEPS)
+            // 高于 0dB 的档位没有对应的源量程，低于 -80dB 也超出自持刻度，两端一律收口
+            minUnits = range.min.coerceIn(MIN_VOLUME_UNITS, 0)
+            maxUnits = range.max.coerceIn(minUnits, 0)
+            stepUnits = stepUnitsFor(range.res)
+            // 上限向内对齐到步长栅格，写入永不越过设备声明
+            maxUnits = minUnits + (maxUnits - minUnits) / stepUnits * stepUnits
         }
-        val clamped = step.coerceIn(minStep, maxStep)
-        if (clamped == step) return false
-        step = clamped
+        val snapped = snapToGrid(volumeUnits).coerceIn(minUnits, maxUnits)
+        if (snapped == volumeUnits) return false
+        volumeUnits = snapped
         return true
     }
 
-    /** 当前档位在设备侧应写的值；无硬件或区间无效时为 null */
-    fun hardwareValue(): Int? = hardware?.let(::quantize)
+    /** 当前音量在设备侧应写的值；无硬件或区间无效时为 null */
+    fun hardwareValue(): Int? = hardware?.let { volumeUnits }
 
     /**
      * 当前应施加的线性增益，取值 0..1；写出侧每块缓冲读一次。
-     * 硬件落到的部分不再重复衰减，只有量化差额留在软件侧。
+     * 档位恒落在设备栅格上，硬件接管期间响度全由设备承担。
      */
     fun gain(): Float {
         if (muted) return 0f
-        val range = hardware ?: return stepToGain(step)
-        // 设备步进粗于档位时量化结果可能高于目标，软件只减不增，避免削顶
-        val digitalUnits = (stepVolumeUnits() - quantize(range)).coerceAtMost(0)
-        if (digitalUnits == 0) return 1f
-        return 10f.pow(digitalUnits / 256f / 20f)
+        if (hardware != null) return 1f
+        return 10f.pow(volumeUnits / 256f / 20f)
     }
 
-    /** 写入档位，返回是否变了 */
+    /** 写入档位序号，返回是否变了；越界按区间两端收口 */
     fun setStep(value: Int): Boolean {
-        val next = value.coerceIn(minStep, maxStep)
-        if (next == step) return false
-        step = next
+        val units = minUnits + value.coerceIn(0, currentMaxStep) * stepUnits
+        if (units == volumeUnits) return false
+        volumeUnits = units
+        return true
+    }
+
+    /** 读盘恢复音量，单位 1/256 dB；落不上当前栅格时取最近档 */
+    fun restoreVolume(units: Int): Boolean {
+        val next = snapToGrid(units.coerceIn(MIN_VOLUME_UNITS, 0)).coerceIn(minUnits, maxUnits)
+        if (next == volumeUnits) return false
+        volumeUnits = next
         return true
     }
 
@@ -110,23 +131,23 @@ internal class ExclusiveVolume(initialStep: Int = EXCLUSIVE_VOLUME_DEFAULT_STEP)
         return true
     }
 
-    /** 当前档位相对满幅的音量，单位 1/256 dB，0 为满幅 */
-    private fun stepVolumeUnits(): Int = (step - EXCLUSIVE_VOLUME_STEPS) * STEP_VOLUME_UNITS
-
-    /** 取设备能表达的最接近值，不越过两端 */
-    private fun quantize(range: HardwareVolumeRange): Int {
-        val clamped = stepVolumeUnits().coerceIn(range.min, range.max)
-        if (range.res <= 1) return clamped
-        val steps = ((clamped - range.min).toDouble() / range.res).roundToInt()
-        return (range.min + steps * range.res).coerceIn(range.min, range.max)
+    /** 取最近的栅格值，拖到两档之间时不会停在落不上硬件的音量上 */
+    private fun snapToGrid(units: Int): Int {
+        val offset = units - minUnits
+        return minUnits + Math.round(offset.toDouble() / stepUnits).toInt() * stepUnits
     }
-}
 
-
-/** 档位转线性增益，满幅为 0dB */
-internal fun stepToGain(step: Int): Float {
-    val clamped = step.coerceIn(0, EXCLUSIVE_VOLUME_STEPS)
-    return 10f.pow((clamped - EXCLUSIVE_VOLUME_STEPS) * STEP_DB / 20f)
+    /**
+     * 设备步进对应的档位步长。
+     * 大于 0.5dB 直接取设备步进；小于 0.5dB 时取不小于 0.5dB 的最细整数倍，
+     * 既保住每档精确落栅格，也避免超细步进把档数撑到几百。
+     */
+    private fun stepUnitsFor(res: Int): Int = when {
+        // 连续设备可写任意 1/256 dB 值
+        res <= 0 -> BASE_STEP_UNITS
+        res >= BASE_STEP_UNITS -> res
+        else -> res * ceilDiv(BASE_STEP_UNITS, res)
+    }
 }
 
 /** 向上取整的整数除法，除数为正 */

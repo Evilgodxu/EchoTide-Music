@@ -1,6 +1,8 @@
 package com.yichao.evilgodxu.data.music.playback.usb
 
+import com.yichao.evilgodxu.data.music.playback.HardwareVolumeRange
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** 控制请求打错时设备静默忽略，须逐位核对 */
@@ -80,5 +82,29 @@ class UsbAudioRequestsTest {
         assertEquals(listOf(0x00, 0xF6), UsbAudioRequests.volumeValue(-2560).map { it.toInt() and 0xFF })
         assertEquals(-2560, UsbAudioRequests.signed16(UsbAudioRequests.volumeValue(-2560), 0))
         assertEquals(0, UsbAudioRequests.signed16(UsbAudioRequests.volumeValue(0), 0))
+    }
+
+    // UAC1 的区间由 MIN / MAX / RES 三次应答拼成
+    @Test
+    fun `UAC1 音量区间取三次应答`() {
+        val range = UsbAudioRequests.volumeRange(
+            minReply = UsbAudioRequests.volumeValue(-12800),
+            maxReply = UsbAudioRequests.volumeValue(0),
+            res = 128,
+        )
+
+        assertEquals(HardwareVolumeRange(min = -12800, max = 0, res = 128), range)
+    }
+
+    // 下限不低于上限即无从表达区间，按不支持硬件音量处理
+    @Test
+    fun `UAC1 音量区间下限不低于上限时无效`() {
+        assertNull(
+            UsbAudioRequests.volumeRange(
+                minReply = UsbAudioRequests.volumeValue(0),
+                maxReply = UsbAudioRequests.volumeValue(0),
+                res = 128,
+            )
+        )
     }
 }

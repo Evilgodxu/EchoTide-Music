@@ -35,8 +35,8 @@ import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveAudioSink
 import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveOutput
 import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveState
 import com.yichao.evilgodxu.data.music.playback.usb.UsbOutputSink
-import com.yichao.evilgodxu.data.settings.exclusiveVolumeStepFlow
-import com.yichao.evilgodxu.data.settings.saveExclusiveVolumeStep
+import com.yichao.evilgodxu.data.settings.exclusiveVolumeUnitsFlow
+import com.yichao.evilgodxu.data.settings.saveExclusiveVolumeUnits
 import com.yichao.evilgodxu.data.settings.usbExclusiveOutputModeFlow
 import com.yichao.evilgodxu.data.settings.volumeGainEnabledFlow
 import com.yichao.evilgodxu.log.CrashLogManager
@@ -163,8 +163,8 @@ class MusicPlaybackService : MediaSessionService() {
         playbackState.playNextHoldChanged = { hold -> engine.setHoldAtItemEnd(hold) }
         playbackState.syncPlayNextHold()
         // 接管期间报远端音量，归还即交还系统
-        exclusiveVolumePlayer = ExclusiveVolumePlayer(engine.sessionPlayer, exclusiveVolume) { step ->
-            persistExclusiveVolume(step)
+        exclusiveVolumePlayer = ExclusiveVolumePlayer(engine.sessionPlayer, exclusiveVolume) { units ->
+            persistExclusiveVolume(units)
             pushExclusiveVolume()
         }
         // 界面音量入口：与音量键同源，含落盘与播报
@@ -240,10 +240,10 @@ class MusicPlaybackService : MediaSessionService() {
         serviceScope.launch {
             volumeGainEnabledFlow().collect { playbackState.setVolumeGainEnabled(it) }
         }
-        // 起播前恢复上次音量档位
+        // 起播前恢复上次音量
         serviceScope.launch {
-            applicationContext.exclusiveVolumeStepFlow().first()?.let {
-                exclusiveVolumePlayer.restoreStep(it)
+            applicationContext.exclusiveVolumeUnitsFlow().first()?.let {
+                exclusiveVolumePlayer.restoreUnits(it)
                 pushExclusiveVolume()
             }
         }
@@ -261,11 +261,11 @@ class MusicPlaybackService : MediaSessionService() {
     }
 
     /** 延时合并长按改档，仅末次落盘；进程被杀只丢最近一次 */
-    private fun persistExclusiveVolume(step: Int) {
+    private fun persistExclusiveVolume(units: Int) {
         persistVolumeJob?.cancel()
         persistVolumeJob = serviceScope.launch {
             delay(VOLUME_PERSIST_DELAY_MS)
-            applicationContext.saveExclusiveVolumeStep(step)
+            applicationContext.saveExclusiveVolumeUnits(units)
         }
     }
 
@@ -288,13 +288,13 @@ class MusicPlaybackService : MediaSessionService() {
         if (dac == null) return
         val value = exclusiveVolume.hardwareValue()
         if (value != null && dac.setHardwareVolume(value)) {
-            if (clamped) persistExclusiveVolume(exclusiveVolume.currentStep)
+            if (clamped) persistExclusiveVolume(exclusiveVolume.currentVolumeUnits)
             return
         }
         // 写不进去就不能假定硬件在替我们衰减：先尽量把设备抬回满幅，再交回软件
         range?.let { dac.setHardwareVolume(it.max) }
         val fellBack = exclusiveVolume.setHardwareRange(null)
-        if (clamped || fellBack) persistExclusiveVolume(exclusiveVolume.currentStep)
+        if (clamped || fellBack) persistExclusiveVolume(exclusiveVolume.currentVolumeUnits)
     }
 
     /**

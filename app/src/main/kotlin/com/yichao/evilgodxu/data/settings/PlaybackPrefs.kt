@@ -40,8 +40,8 @@ private val usbExclusiveOutputModeKey = booleanPreferencesKey("usb_raw_exclusive
 fun Context.usbExclusiveOutputModeFlow(): Flow<Boolean> =
     settingsDataStore.data.map { it[usbExclusiveOutputModeKey] ?: false }
 
-// 音量 0..160，每级 0.5 dB，空即未写
-private val exclusiveVolumeStepKey = intPreferencesKey("usb_exclusive_volume_step")
+// 音量，单位 1/256 dB，空即未写
+private val exclusiveVolumeUnitsKey = intPreferencesKey("usb_exclusive_volume_units")
 
 // 默认关闭，开启后按 ReplayGain 增益
 private val volumeGainEnabledKey = booleanPreferencesKey("volume_gain_enabled")
@@ -49,11 +49,11 @@ private val volumeGainEnabledKey = booleanPreferencesKey("volume_gain_enabled")
 fun Context.volumeGainEnabledFlow(): Flow<Boolean> =
     settingsDataStore.data.map { it[volumeGainEnabledKey] ?: false }
 
-fun Context.exclusiveVolumeStepFlow(): Flow<Int?> =
-    settingsDataStore.data.map { it[exclusiveVolumeStepKey] }
+fun Context.exclusiveVolumeUnitsFlow(): Flow<Int?> =
+    settingsDataStore.data.map { it[exclusiveVolumeUnitsKey] }
 
-suspend fun Context.saveExclusiveVolumeStep(step: Int) = withContext(Dispatchers.IO) {
-    settingsDataStore.edit { it[exclusiveVolumeStepKey] = step }
+suspend fun Context.saveExclusiveVolumeUnits(units: Int) = withContext(Dispatchers.IO) {
+    settingsDataStore.edit { it[exclusiveVolumeUnitsKey] = units }
 }
 
 suspend fun Context.saveUsbExclusiveOutputMode(enabled: Boolean) = withContext(Dispatchers.IO) {

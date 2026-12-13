@@ -25,6 +25,9 @@ internal object UsbAudioRequests {
     /** UAC1 的类请求：读写各有独立的请求码 */
     const val SET_CUR = 0x01
     const val GET_CUR = 0x81
+    const val GET_MIN = 0x82
+    const val GET_MAX = 0x83
+    const val GET_RES = 0x84
 
     /** UAC2 读写共用码，方向看 bmRequestType */
     const val UAC2_CUR = 0x01
@@ -58,6 +61,17 @@ internal object UsbAudioRequests {
     /** 音量取值为 1/256 dB 的有符号 16 位 */
     fun volumeValue(value256: Int): ByteArray =
         ByteArray(2) { index -> ((value256 shr (8 * index)) and 0xFF).toByte() }
+
+    /**
+     * UAC1 的三次独立应答拼成区间。
+     * 下限不低于上限即无效，RES 读不到按连续（0）处理。
+     */
+    fun volumeRange(minReply: ByteArray, maxReply: ByteArray, res: Int): HardwareVolumeRange? {
+        val min = signed16(minReply, 0)
+        val max = signed16(maxReply, 0)
+        if (min >= max) return null
+        return HardwareVolumeRange(min = min, max = max, res = res)
+    }
 
     fun unsigned16(bytes: ByteArray, offset: Int): Int =
         (bytes[offset].toInt() and 0xFF) or ((bytes[offset + 1].toInt() and 0xFF) shl 8)
@@ -215,13 +229,16 @@ internal class UsbAudioControl(
 
     /**
      * 读音量区间，只取第一个子区间。
-     * UAC1 没有 RANGE 请求，按不支持硬件音量处理。
+     * UAC2 问 RANGE；UAC1 分三次读 MIN / MAX / RES，RES 不应答按连续处理。
      */
     fun readVolumeRange(featureUnit: UsbAudioFeatureUnit): HardwareVolumeRange? {
-        if (uacVersion != 2) return null
         val channel = volumeChannel(featureUnit) ?: return null
         val index = UsbAudioRequests.featureUnitIndex(featureUnit.unitId, controlInterface)
         val value = UsbAudioRequests.featureUnitValue(UsbAudioRequests.CONTROL_VOLUME, channel)
+        return if (uacVersion == 2) readUac2VolumeRange(value, index) else readUac1VolumeRange(value, index)
+    }
+
+    private fun readUac2VolumeRange(value: Int, index: Int): HardwareVolumeRange? {
         val head = ByteArray(2)
         if (!controlIn(UsbAudioRequests.UAC2_RANGE, value, index, head, head.size)) return null
         val count = UsbAudioRequests.unsigned16(head, 0)
@@ -236,6 +253,20 @@ internal class UsbAudioControl(
             max = max,
             res = UsbAudioRequests.unsigned16(reply, 6),
         )
+    }
+
+    private fun readUac1VolumeRange(value: Int, index: Int): HardwareVolumeRange? {
+        val minReply = ByteArray(2)
+        if (!controlIn(UsbAudioRequests.GET_MIN, value, index, minReply, minReply.size)) return null
+        val maxReply = ByteArray(2)
+        if (!controlIn(UsbAudioRequests.GET_MAX, value, index, maxReply, maxReply.size)) return null
+        val resReply = ByteArray(2)
+        val res = if (controlIn(UsbAudioRequests.GET_RES, value, index, resReply, resReply.size)) {
+            UsbAudioRequests.unsigned16(resReply, 0)
+        } else {
+            0
+        }
+        return UsbAudioRequests.volumeRange(minReply, maxReply, res)
     }
 
     /** 设置音量 1/256 dB，硬件缩放，数据本身不参与 */
