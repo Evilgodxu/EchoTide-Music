@@ -63,6 +63,8 @@ internal object PcmDecode {
     private const val OUTPUT_POLL_TIMEOUT_US = 0L
     // 进程内解码的帧缓冲起始容量，超出即扩容
     private const val INITIAL_FRAME_BYTES = 64 * 1024
+    // Ogg Opus 单包上限 1275 字节，给足余量
+    private const val INITIAL_PACKET_BYTES = 8 * 1024
     // 裸 PCM 的读缓冲起始容量，按容器单次给出的块自动扩容
     private const val INITIAL_PCM_BYTES = 256 * 1024
     // ALAC 并行解码的线程上限，与频谱变换线程同档
@@ -93,6 +95,8 @@ internal object PcmDecode {
                 drainFlacStream(path, selfDecoder, target)
             } else if (selfDecoder is AlacNativeDecoder) {
                 drainAlacParallel(extractor, selfDecoder, target)
+            } else if (selfDecoder is OpusNativeDecoder && isOggOpus(path)) {
+                drainOggOpus(path, selfDecoder, target)
             } else {
                 drainInProcess(extractor, selfDecoder, target)
             }
@@ -299,6 +303,51 @@ internal object PcmDecode {
         }
         target.flush()
     }
+
+    /**
+     * Ogg Opus 直读：容器逐包前进在真机上要 40 µs/包，120 秒音频光解复用就 220 ms，
+     * 而 Opus 包本身就是 Ogg 页里的独立净荷，跳过容器直接读页更快。
+     * 前两个包（OpusHead / OpusTags）由读取器跳过，这里只喂音频包。
+     */
+    private suspend fun drainOggOpus(
+        path: String,
+        template: OpusNativeDecoder,
+        target: PcmTarget,
+    ) {
+        template.use { decoder ->
+            OggOpusStream(path).use { stream ->
+                val pcm = FramePcm()
+                val packet = ByteArray(INITIAL_PACKET_BYTES)
+                target.onSampleRate(decoder.sampleRate)
+                while (true) {
+                    coroutineContext.ensureActive()
+                    val size = stream.next(packet)
+                    if (size < 0) break
+                    decoder.decodeSkippingCorrupt(packet, size)
+                    if (decoder.sampleCount <= 0) continue
+                    val decoded = pcm.encode(decoder)
+                    target.accept(
+                        buffer = decoded,
+                        offset = 0,
+                        size = decoded.limit(),
+                        channels = decoder.channelCount,
+                        encoding = PcmFormat.ENCODING_FLOAT,
+                    )
+                }
+            }
+        }
+        target.flush()
+    }
+
+    // 文件是否 Ogg 封装：只有页流才能绕开容器，其它封装继续走提取器
+    private fun isOggOpus(path: String): Boolean = runCatching {
+        FileInputStream(path).use { input ->
+            val magic = ByteArray(4)
+            input.read(magic) == 4 &&
+                magic[0] == 'O'.code.toByte() && magic[1] == 'g'.code.toByte() &&
+                magic[2] == 'g'.code.toByte() && magic[3] == 'S'.code.toByte()
+        }
+    }.getOrDefault(false)
 
     /**
      * ALAC 并行解码：帧间不共享预测状态，每线程一份解码核各解一帧。
