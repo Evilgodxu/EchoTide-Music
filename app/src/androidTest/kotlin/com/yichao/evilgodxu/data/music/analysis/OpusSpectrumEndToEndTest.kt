@@ -186,6 +186,53 @@ class OpusSpectrumEndToEndTest {
     }
 
     /**
+     * 立体声 SILK 走单声道解码：左 440 Hz、右 880 Hz，降混后两个音都要在。
+     * 只取一个声道或降混错误时，会只剩一条谱线。
+     */
+    @Test
+    fun `立体声 SILK 降混后两个声道的音都保留`() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val name = "opus-silk-stereo-32k.opus"
+        val file = File(context.cacheDir, name).apply {
+            writeBytes(instrumentation.context.assets.open("audio/$name").use { it.readBytes() })
+        }
+        try {
+            val track = MusicTrack(
+                id = 7L,
+                path = file.absolutePath,
+                audioUri = "file:${file.absolutePath}",
+                title = name,
+                artist = name,
+                duration = 3_000L,
+                albumId = 0L,
+            )
+            val matrix = runBlocking {
+                withContext(Dispatchers.Default) { SpectrogramDecoder.decode(track) }
+            }
+            assertNotNull("$name 没有产出频谱矩阵", matrix)
+            val column = matrix!!.columns / 2
+            val rowHz = matrix.sampleRate / 2.0 / matrix.rows
+            fun peakNear(hz: Int): Float {
+                val center = (hz / rowHz).toInt()
+                var peak = 0f
+                for (row in (center - 3)..(center + 3)) {
+                    if (row in 0 until matrix.rows) {
+                        peak = maxOf(peak, matrix.intensityAt(column, row))
+                    }
+                }
+                return peak
+            }
+            val left = peakNear(440)
+            val right = peakNear(880)
+            assertTrue("440 Hz 峰值 $left 偏低，左声道可能没被混入", left > 0.5f)
+            assertTrue("880 Hz 峰值 $right 偏低，右声道可能没被混入", right > 0.5f)
+        } finally {
+            file.delete()
+        }
+    }
+
+    /**
      * 耗时标尺：120 秒 Opus 走完整条链路，重复三次取最好。
      * 进度到 0.99 的时刻即解码收尾，后半段是变换清空与归一化。
      */
@@ -312,7 +359,7 @@ class OpusSpectrumEndToEndTest {
                         if (slice) {
                             drainWithSlicing(extractor, format, mime, file.path)
                         } else {
-                            PcmDecode.drain(extractor, format, mime, file.path, CountingSink())
+                            PcmDecode.drain(extractor, format, mime, file.path, CountingSink(), mono = true)
                         }
                     }
                 }
@@ -354,7 +401,7 @@ class OpusSpectrumEndToEndTest {
                 slicer.flush(windows)
             }
         }
-        PcmDecode.drain(extractor, format, mime, path, sink)
+        PcmDecode.drain(extractor, format, mime, path, sink, mono = true)
         windows.close()
         consumer.join()
     }
@@ -421,6 +468,7 @@ class OpusSpectrumEndToEndTest {
         val REAL_FIXTURES = listOf(
             "opus-celt-stereo-128k.opus",
             "opus-silk-mono-12k.opus",
+            "opus-silk-stereo-32k.opus",
         )
         // 峰值允许偏两行半，抵消单频在 Hann 窗下的泄漏与行内平均
         const val ROW_TOLERANCE = 2.5

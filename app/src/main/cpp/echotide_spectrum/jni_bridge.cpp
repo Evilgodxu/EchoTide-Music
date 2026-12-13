@@ -45,6 +45,26 @@ Java_com_yichao_evilgodxu_data_music_analysis_NativeSpectrum_analyse(
 }
 
 JNIEXPORT void JNICALL
+Java_com_yichao_evilgodxu_data_music_analysis_NativeSpectrum_accumulate(
+    JNIEnv* env, jclass, jfloatArray pending, jfloatArray frame, jfloat scale) {
+    if (pending == nullptr || frame == nullptr) return;
+    const jsize count = env->GetArrayLength(pending);
+    if (count <= 0 || env->GetArrayLength(frame) < count) return;
+    auto* acc = static_cast<jfloat*>(env->GetPrimitiveArrayCritical(pending, nullptr));
+    if (acc == nullptr) return;
+    auto* src = static_cast<jfloat*>(env->GetPrimitiveArrayCritical(frame, nullptr));
+    if (src == nullptr) {
+        env->ReleasePrimitiveArrayCritical(pending, acc, JNI_ABORT);
+        return;
+    }
+    for (jsize i = 0; i < count; ++i) {
+        acc[i] += (src[i] - acc[i]) * scale;
+    }
+    env->ReleasePrimitiveArrayCritical(frame, src, JNI_ABORT);
+    env->ReleasePrimitiveArrayCritical(pending, acc, 0);
+}
+
+JNIEXPORT void JNICALL
 Java_com_yichao_evilgodxu_data_music_analysis_NativeSpectrum_destroy(
     JNIEnv*, jclass, jlong handle) {
     echotide::destroyScratch(fromHandle(handle));

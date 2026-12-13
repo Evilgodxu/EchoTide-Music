@@ -101,7 +101,8 @@ internal object SpectrogramDecoder {
                 launch {
                     try {
                         // 无可用解码器时不产出窗口，收集器自然交回 null
-                        PcmDecode.drain(extractor, mediaFormat, mime, track.path, sink)
+                        // 频谱只要单声道，让 Opus 解码核直接降混
+                        PcmDecode.drain(extractor, mediaFormat, mime, track.path, sink, mono = true)
                     } finally {
                         // 关闭窗口通道即通知变换线程收工
                         windows.close()
@@ -350,7 +351,12 @@ internal object SpectrogramDecoder {
 
     // 逐列累积与归一化，只由重排器单点调用
     // 模块内可见供基准与单测直接驱动
-    internal class FrameCollector {
+    internal class FrameCollector(
+        // 累积放 native：512 行循环若在重排锁内跑，解释执行要 150 µs/窗；
+        // 单测在 JVM 上没有 so，可注入纯 Kotlin 实现
+        private val accumulate: (pending: FloatArray, frame: FloatArray, scale: Float) -> Unit =
+            { pending, frame, scale -> NativeSpectrum.accumulate(pending, frame, scale) },
+    ) {
 
         // 已定稿的列，每列覆盖 blockFrames 个整窗
         private val columns = ArrayList<FloatArray>()
@@ -361,11 +367,9 @@ internal object SpectrogramDecoder {
         private var blockFrames = 1
 
         // 收帧：增量平均进当前列，攒满一列即定稿；列数触顶时整体归并
+        // 累积在 native 里做：512 行循环若在重排锁内跑，解释执行要 150 µs/窗
         fun store(frame: FloatArray) {
-            val inverse = 1f / (pendingFrames + 1)
-            for (row in 0 until FREQ_ROWS) {
-                pending[row] += (frame[row] - pending[row]) * inverse
-            }
+            accumulate(pending, frame, 1f / (pendingFrames + 1))
             pendingFrames++
             if (pendingFrames < blockFrames) return
             columns.add(pending.copyOf())

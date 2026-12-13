@@ -18,6 +18,9 @@ internal object NativeSpectrum {
     /** 逐窗变换，out 的长度即频带数 */
     external fun analyse(handle: Long, samples: FloatArray, out: FloatArray)
 
+    /** 逐列增量平均：pending += (frame - pending) * scale，两个数组等长 */
+    external fun accumulate(pending: FloatArray, frame: FloatArray, scale: Float)
+
     /** 释放句柄 */
     external fun destroy(handle: Long)
 }

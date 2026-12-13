@@ -15,7 +15,7 @@ class FrameCollectorTest {
 
     @Test
     fun `列数未达上限时每窗一列`() = runBlocking {
-        val collector = SpectrogramDecoder.FrameCollector()
+        val collector = collector()
         val windows = 1000
         repeat(windows) { collector.store(frame(HIGH)) }
         val matrix = collector.build(SAMPLE_RATE, 2)!!
@@ -24,7 +24,7 @@ class FrameCollectorTest {
 
     @Test
     fun `列数触顶后时间轴仍等距`() = runBlocking {
-        val collector = SpectrogramDecoder.FrameCollector()
+        val collector = collector()
         val windows = 4096
         repeat(windows) { index ->
             collector.store(frame(if (index < windows / 2) HIGH else LOW))
@@ -47,6 +47,13 @@ class FrameCollectorTest {
     }
 
     private fun frame(level: Float) = FloatArray(ROWS) { level }
+
+    // JVM 单测没有 so，用与 native 等价的纯 Kotlin 累积
+    private fun collector() = SpectrogramDecoder.FrameCollector { pending, frame, scale ->
+        for (row in pending.indices) {
+            pending[row] += (frame[row] - pending[row]) * scale
+        }
+    }
 
     private companion object {
         const val SAMPLE_RATE = 48_000

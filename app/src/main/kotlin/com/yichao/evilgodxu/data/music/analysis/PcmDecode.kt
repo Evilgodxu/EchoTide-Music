@@ -86,10 +86,11 @@ internal object PcmDecode {
         mime: String,
         path: String,
         target: PcmTarget,
+        mono: Boolean = false,
     ): Boolean {
         // 进程内优先，与播放侧的渲染器顺序一致
         // 自建核不接管（无 csd 或参数不支持）才回退平台解码器
-        val selfDecoder = inProcessDecoder(format, mime)
+        val selfDecoder = inProcessDecoder(format, mime, mono)
         if (selfDecoder != null) {
             if (selfDecoder is FlacNativeDecoder && isRawFlac(path)) {
                 drainFlacStream(path, selfDecoder, target)
@@ -172,7 +173,11 @@ internal object PcmDecode {
      * 按容器参数选解码核；不认识的格式返回 null，由上层放弃接管。
      * MP3 没有 csd，参数就在 Format 里；其余格式从 csd-0 解析。
      */
-    private fun inProcessDecoder(format: MediaFormat, mime: String): InProcessDecoder? {
+    private fun inProcessDecoder(
+        format: MediaFormat,
+        mime: String,
+        mono: Boolean,
+    ): InProcessDecoder? {
         if (MediaFormat.MIMETYPE_AUDIO_MPEG.equals(mime, ignoreCase = true)) {
             val sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE, 0)
             val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT, 0)
@@ -186,7 +191,8 @@ internal object PcmDecode {
         val csd = ByteArray(buffer.remaining()).also { buffer.duplicate().get(it) }
         if (MediaFormat.MIMETYPE_AUDIO_OPUS.equals(mime, ignoreCase = true)) {
             return OpusSpecificConfig.parse(csd)?.let {
-                OpusNativeDecoder(it.channelCount, csd = csd)
+                // 分析只要单声道：让解码核降混，省一次 IMDCT 与一半 JNI 传输
+                OpusNativeDecoder(it.channelCount, csd = csd, outputChannels = if (mono) 1 else 0)
             }
         }
         AlacSpecificConfig.parse(csd)?.let { return AlacNativeDecoder(it) }
