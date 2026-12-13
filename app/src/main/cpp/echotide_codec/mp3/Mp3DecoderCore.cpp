@@ -1,5 +1,6 @@
 #include "Mp3DecoderCore.h"
 
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -10,12 +11,44 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 
-/** 整数 |is|^(4/3)，0..15 查表，更大的值用立方根现算 */
-const float kPow43[16] = {
+/** 整数 |is|^(4/3)：0..15 的精确常数，更大的值查全表 */
+const float kPow43Small[16] = {
     0.0f, 1.0f, 2.5198421f, 4.3267487f, 6.3496042f,
     8.5498797f, 10.9027236f, 13.3905178f, 16.0f, 18.7207542f,
     21.5443469f, 24.4637806f, 27.4731418f, 30.5673298f, 33.7413909f, 36.9908640f,
 };
+
+/** 全表上限：15 + 13 位 linbits 的最大值 */
+constexpr int32_t kPow43Limit = 15 + (1 << 13);
+
+/**
+ * |is|^(4/3) 全表，首次使用时按与逐样本计算完全相同的算式生成。
+ *
+ * 大于 15 的样本在高码率流里很常见（linbits 展开），逐样本 cbrt 是热点。
+ * 表用进程级指针 + 原子交接发布，不用函数内静态量：那会引入 __cxa_guard 一整套守卫运行时，
+ * 实测把 libc++abi 的栈展开设施一并拖进包里，多出约 28 KB。
+ */
+std::atomic<float*> gPow43Table{nullptr};
+
+const float* Pow43Table() {
+    float* table = gPow43Table.load(std::memory_order_acquire);
+    if (table != nullptr) return table;
+    auto* fresh = static_cast<float*>(std::malloc(sizeof(float) * kPow43Limit));
+    if (fresh == nullptr) return nullptr;
+    for (int32_t i = 0; i < 16; ++i) fresh[i] = kPow43Small[i];
+    for (int32_t i = 16; i < kPow43Limit; ++i) {
+        const float magnitude = static_cast<float>(i);
+        fresh[i] = magnitude * std::cbrt(magnitude);
+    }
+    float* expected = nullptr;
+    if (gPow43Table.compare_exchange_strong(expected, fresh, std::memory_order_release,
+                                            std::memory_order_acquire)) {
+        return fresh;
+    }
+    // 输了竞争：另一线程先发布，丢掉自己这份
+    std::free(fresh);
+    return expected;
+}
 
 /** 采样率对应的比例因子带行号：MPEG-1 三档、MPEG-2 三档、MPEG-2.5 三档依次排 */
 int32_t BandIndexOf(int32_t sampleRate) {
@@ -85,12 +118,6 @@ void SplitScalefactors(int32_t* slen, int32_t value, int32_t n1, int32_t n2, int
     slen[2] = SplitOne(n2, value, &value);
     slen[1] = SplitOne(n1, value, &value);
     slen[0] = value;
-}
-
-float Pow43(int32_t value) {
-    if (value < 16) return kPow43[value];
-    const float magnitude = static_cast<float>(value);
-    return magnitude * std::cbrt(magnitude);
 }
 
 /** 2^(exponent/4)：指数可为负，按四分之一档拆成移位与常数 */
@@ -474,7 +501,7 @@ void Mp3DecoderCore::computeExponents(const GranuleChannel& granule, int32_t cha
     for (int32_t band = 0; band < longEnd; ++band) {
         const int32_t bias = pretab != nullptr ? pretab[band] : 0;
         const int32_t value = gain - ((factors[band] + bias) << shift);
-        for (int32_t i = 0; i < bands.longSizes[band]; ++i) exponents_[cursor++] = value;
+        for (int32_t i = 0; i < bands.longSizes[band]; ++i) scales_[cursor++] = ExponentScale(value);
     }
     if (shortStart < kShortBandCount) {
         int32_t factorIndex = longEnd;
@@ -484,18 +511,20 @@ void Mp3DecoderCore::computeExponents(const GranuleChannel& granule, int32_t cha
                 const int32_t value =
                     gain - (granule.subblockGain[window] << 3) -
                     (factors[factorIndex++] << shift);
-                for (int32_t i = 0; i < length; ++i) exponents_[cursor++] = value;
+                for (int32_t i = 0; i < length; ++i) scales_[cursor++] = ExponentScale(value);
             }
         }
     }
-    // 用不到的尾部按零指数，反量化不会走到那里，只是避免读到旧值
-    for (; cursor < kGranuleLines; ++cursor) exponents_[cursor] = 0;
+    // 用不到的尾部按零增益，反量化不会走到那里，只是避免读到旧值
+    for (; cursor < kGranuleLines; ++cursor) scales_[cursor] = 0.0f;
 }
 
 int32_t Mp3DecoderCore::readHuffman(const GranuleChannel& granule, int32_t channel,
                                     MsbBitReader& reader, int32_t dataEndBits) {
     float* out = lines_[channel];
     std::memset(out, 0, sizeof(float) * kGranuleLines);
+    // 表指针只取一次：静态局部量的守卫判断不该落在逐样本路径上
+    const float* pow43 = Pow43Table();
 
     int32_t index = 0;
     for (int32_t region = 0; region < 3; ++region) {
@@ -552,7 +581,10 @@ int32_t Mp3DecoderCore::readHuffman(const GranuleChannel& granule, int32_t chann
                     value += static_cast<int32_t>(reader.read(selector.lineBits));
                 }
                 const int32_t line = index + side;
-                const float magnitude = Pow43(value) * ExponentScale(exponents_[line]);
+                // 表分配失败时退回逐样本计算，不让解码直接崩
+                const float magnitude = (pow43 != nullptr
+                        ? pow43[value]
+                        : static_cast<float>(value) * std::cbrt(static_cast<float>(value))) * scales_[line];
                 out[line] = reader.read(1) != 0 ? -magnitude : magnitude;
             }
             index += 2;
@@ -571,7 +603,7 @@ int32_t Mp3DecoderCore::readHuffman(const GranuleChannel& granule, int32_t chann
         for (int32_t bit = 3; bit >= 0; --bit) {
             if (((symbol >> bit) & 1) == 0) continue;
             const int32_t line = index + 3 - bit;
-            const float magnitude = ExponentScale(exponents_[line]);
+            const float magnitude = scales_[line];
             out[line] = reader.read(1) != 0 ? -magnitude : magnitude;
         }
         index += 4;

@@ -23,6 +23,7 @@ public:
         data_ = data;
         sizeBits_ = sizeBits;
         pos_ = 0;
+        cachedWordByte_ = -1;
     }
 
     int32_t position() const { return pos_; }
@@ -57,12 +58,18 @@ public:
         if (count <= 0) return 0;
         const int32_t bitOffset = pos_ & 7;
         if (pos_ >= 0 && pos_ + count <= sizeBits_) {
-            // 尾部补齐 8 字节，0..7 位偏移下的 32 位取位都落在缓冲内
-            uint64_t word;
-            std::memcpy(&word, data_ + (pos_ >> 3), sizeof(word));
-            word = __builtin_bswap64(word);
+            // 尾部补齐 8 字节，0..7 位偏移下的 32 位取位都落在缓冲内。
+            // 同一字节窗口内的连续取位复用同一份 64 位字：Huffman 每符号两次取位，
+            // 逐次 memcpy+bswap 的开销比解码本身还大，故按字节偏移缓存，跨字节时才重取。
+            const int32_t byteOffset = pos_ >> 3;
+            if (byteOffset != cachedWordByte_) {
+                uint64_t word;
+                std::memcpy(&word, data_ + byteOffset, sizeof(word));
+                cachedWord_ = __builtin_bswap64(word);
+                cachedWordByte_ = byteOffset;
+            }
             const uint32_t mask = count == 32 ? 0xFFFFFFFFu : ((1u << count) - 1u);
-            return static_cast<uint32_t>(word >> (64 - bitOffset - count)) & mask;
+            return static_cast<uint32_t>(cachedWord_ >> (64 - bitOffset - count)) & mask;
         }
         // 越界与尾部：逐位取，缺失的位按 0 补
         uint32_t result = 0;
@@ -154,6 +161,9 @@ private:
     const uint8_t* data_;
     int32_t sizeBits_;
     int32_t pos_;
+    /** 缓存的 64 位取位窗口与它对应的字节偏移；-1 表示需要重取 */
+    mutable uint64_t cachedWord_ = 0;
+    mutable int32_t cachedWordByte_ = -1;
 };
 
 }  // namespace echotide

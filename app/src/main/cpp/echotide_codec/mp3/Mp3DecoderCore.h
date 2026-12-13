@@ -141,8 +141,8 @@ private:
     /** 反量化后的频域线，按 [声道][576] 排布 */
     float lines_[kMaxChannels][kGranuleLines];
 
-    /** 每个频域线的指数，与 lines_ 一一对应 */
-    int32_t exponents_[kGranuleLines];
+    /** 每个频域线的指数增益 2^(exponent/4)，与 lines_ 一一对应；逐粒预计算，免去逐样本 ldexp */
+    float scales_[kGranuleLines];
 
     /** 混合滤波器组输出：[声道][36 个时间槽][32 个带] */
     float subbandTime_[kMaxChannels][kMaxSlots][kBandCount];
