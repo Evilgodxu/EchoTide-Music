@@ -64,6 +64,11 @@ android {
         }
     }
 
+    androidResources {
+        // 仅中文：滤掉依赖库的其他语种资源，避免全量翻译撑大资源表
+        localeFilters += listOf("zh")
+    }
+
     buildTypes {
         release {
             optimization {
