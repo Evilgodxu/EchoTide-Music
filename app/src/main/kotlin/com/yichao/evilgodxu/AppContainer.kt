@@ -1,7 +1,6 @@
 package com.yichao.evilgodxu
 
 import android.app.Application
-import android.content.pm.PackageManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -17,7 +16,6 @@ import com.yichao.evilgodxu.data.repository.DataStoreSettingsRepository
 import com.yichao.evilgodxu.data.repository.SettingsRepository
 import com.yichao.evilgodxu.floatingwindow.LocalMiniPlayerController
 import com.yichao.evilgodxu.floatingwindow.MiniPlayerController
-import com.yichao.evilgodxu.localization.LocalizationManager
 import com.yichao.evilgodxu.update.LocalUpdateViewModel
 import com.yichao.evilgodxu.update.UpdateStore
 import com.yichao.evilgodxu.update.UpdateViewModel
@@ -32,8 +30,6 @@ class AppContainer(val application: Application) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val settingsRepository: SettingsRepository by lazy { DataStoreSettingsRepository(application) }
-
-    val localizationManager: LocalizationManager by lazy { LocalizationManager(application) }
 
     val playlistStore: PlaylistStore by lazy { PlaylistStore(application, appScope) }
 
@@ -71,14 +67,7 @@ class AppContainer(val application: Application) {
     val updateStore: UpdateStore by lazy { UpdateStore(application, appScope) }
 
     val updateViewModel: UpdateViewModel by lazy {
-        UpdateViewModel(application, settingsRepository, localizationManager, updateStore)
-    }
-
-    // 应用版本号：冷启动读取一次
-    val appVersion: String by lazy {
-        application.packageManager
-            .getPackageInfo(application.packageName, PackageManager.PackageInfoFlags.of(0L))
-            .versionName.orEmpty()
+        UpdateViewModel(application, updateStore)
     }
 }
 
@@ -123,10 +112,6 @@ val LocalSettingsRepository = staticCompositionLocalOf<SettingsRepository> {
     error("SettingsRepository is not provided")
 }
 
-val LocalLocalizationManager = staticCompositionLocalOf<LocalizationManager> {
-    error("LocalizationManager is not provided")
-}
-
 // 界面树根部统一注入应用级依赖
 @Composable
 fun ProvideAppDependencies(container: AppContainer, content: @Composable () -> Unit) {
@@ -143,7 +128,6 @@ fun ProvideAppDependencies(container: AppContainer, content: @Composable () -> U
         LocalPlaylistRefresher provides container.playlistRefresher,
         LocalApplication provides container.application,
         LocalSettingsRepository provides container.settingsRepository,
-        LocalLocalizationManager provides container.localizationManager,
         content = content,
     )
 }

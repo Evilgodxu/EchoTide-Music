@@ -25,8 +25,6 @@ val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(
 
 object SettingsKeys {
     val THEME_MODE = stringPreferencesKey("theme_mode")
-    // 语言落 DataStore，驱动热切换
-    val LANGUAGE = stringPreferencesKey("language")
     // 上次选中的搜索平台
     val SEARCH_SOURCE = stringPreferencesKey("search_source")
 }
@@ -38,17 +36,6 @@ enum class ThemeMode(val value: String) {
 
     companion object {
         fun fromValue(value: String): ThemeMode = entries.find { it.value == value } ?: SYSTEM
-    }
-}
-
-enum class AppLanguage(val languageTag: String?) {
-    SYSTEM(null),
-    CHINESE("zh"),
-    ENGLISH("en");
-
-    companion object {
-        // 未知值或缺键回落到跟随系统
-        fun fromTag(tag: String?): AppLanguage = entries.find { it.languageTag == tag } ?: SYSTEM
     }
 }
 

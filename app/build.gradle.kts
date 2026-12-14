@@ -64,20 +64,6 @@ android {
         }
     }
 
-    androidResources {
-        // 禁用按语言分包，支持应用内语言切换
-        localeFilters += listOf("zh", "en")
-        // AGP 生成 locale_config，避免手写漂移
-        generateLocaleConfig = true
-    }
-
-    // 语言资源不分包，确保运行时语言切换可用
-    bundle {
-        language {
-            enableSplit = false
-        }
-    }
-
     buildTypes {
         release {
             optimization {

@@ -66,10 +66,9 @@
 │       │   │   ├── persistence/         #   Persisted-data declarations & shared paths (single source of truth for on-disk file names)
 │       │   │   ├── playlist/            #   Playlist store (smart / custom), grouping & per-artist track order
 │       │   │   ├── repository/          #   Settings repository
-│       │   │   └── settings/            #   Settings DataStore, playback & playback-layout preferences, system app-locale mirror
+│       │   │   └── settings/            #   Settings DataStore, playback & playback-layout preferences
 │       │   ├── floatingwindow/          # Mini player overlay manager & controller
 │       │   │   └── miniplayer/          #   Mini player overlay / compact bar / expandable playlist
-│       │   ├── localization/            # In-app language management
 │       │   ├── log/                     # CrashLogManager
 │       │   ├── navigation/              # Layered-overlay root (AppRoot / AppDestination)
 │       │   ├── permission/              # Permission checks, settings-page round trips & return-to-foreground
@@ -79,7 +78,7 @@
 │       │   │   │   ├── compact/         #     Portrait assembly (compact/player: portrait player)
 │       │   │   │   ├── expanded/        #     Landscape assembly (expanded/player: landscape player)
 │       │   │   │   └── component/       #     analysis / audioinfo / bar / dialog / panel / permission / player / playlist (incl. playlist/expanded) / queue / search / shell / swipe
-│       │   │   ├── settings/            #   Settings (in-page levels: appearance & language / playback / lyric layout / proxy sources / storage / about)
+│       │   │   ├── settings/            #   Settings (in-page levels: appearance / playback / lyric layout / proxy sources / storage / about)
 │       │   │   │   ├── assembly/        #     Assembly
 │       │   │   │   ├── component/       #     appearance / cache / dialog / entry / info / playback / proxy
 │       │   │   │   └── level/           #     In-page levels (typography / storage)
@@ -94,10 +93,10 @@
 │       │   ├── App.kt                   # Application entry (holds singletons & CompositionLocals)
 │       │   ├── AppContainer.kt          # Manually wired container of shared singletons
 │       │   ├── AppContent.kt            # Root composable (navigation host & global dialogs)
-│       │   ├── MainActivity.kt          # Sole Activity (system bars, external intents, app locale)
+│       │   ├── MainActivity.kt          # Sole Activity (system bars, external intents)
 │       │   └── MainViewModel.kt         # Activity-scoped ViewModel (incl. AppUiState)
 │       ├── cpp/                         # Native layer: usbfs isochronous transfer for USB exclusive output (JNI bridge + isochronous stream)
-│       └── res/                         # Resources (values / values-en)
+│       └── res/                         # Resources (values)
 ├── baselineprofile/                     # Baseline & startup profile source set
 ├── gradle/
 │   ├── libs.versions.toml               # Version catalog (dependency management)

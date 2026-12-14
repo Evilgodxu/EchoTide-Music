@@ -26,8 +26,6 @@ import com.yichao.evilgodxu.data.music.proxy.ProxyParseResult
 import com.yichao.evilgodxu.permission.PermissionReturnMonitor
 import com.yichao.evilgodxu.theme.SystemBarAppearance
 import com.yichao.evilgodxu.floatingwindow.MiniPlayerController
-import com.yichao.evilgodxu.localization.LocalizationManager
-import com.yichao.evilgodxu.localization.ProvideLocalizedContext
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
@@ -61,22 +59,16 @@ class MainActivity : ComponentActivity() {
     // 手动 DI：经 Application 取单例
     private val app: App
         get() = application as App
-    private val localizationManager: LocalizationManager
-        get() = app.container.localizationManager
     private val miniPlayerController: MiniPlayerController
         get() = app.container.miniPlayerController
     private val activityViewModel: MainViewModel by viewModels {
         viewModelFactory {
             initializer {
-                MainViewModel(
-                    settingsRepository = app.container.settingsRepository,
-                    appVersion = app.container.appVersion,
-                )
+                MainViewModel(settingsRepository = app.container.settingsRepository)
             }
         }
     }
 
-    // 语言由系统应用语言偏好预置，无需自建镜像
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -86,8 +78,6 @@ class MainActivity : ComponentActivity() {
         // 关掉导航栏强制对比度，让背景真透明，占位由界面侧避让
         window.isNavigationBarContrastEnforced = false
         setupSystemBars()
-        // 绑定 Activity，使独立窗口切语言时同步资源
-        localizationManager.bindActivity(this)
 
         handleExternalIntent(intent)
         lifecycle.addObserver(object : DefaultLifecycleObserver {
@@ -104,20 +94,17 @@ class MainActivity : ComponentActivity() {
             val appUiState by activityViewModel.uiState.collectAsStateWithLifecycle()
             ProvideAppDependencies(app.container) {
                 CompositionLocalProvider(LocalAppUiState provides appUiState) {
-                    ProvideLocalizedContext(localizationManager) {
-                        AppContent()
-                    }
+                    AppContent()
                 }
             }
         }
     }
 
     override fun onDestroy() {
-        // 解除语言与系统栏回调的持有，避免泄漏
+        // 解除系统栏回调的持有，避免泄漏
         stopSystemBarsAutoHide()
         window.decorView.removeOnLayoutChangeListener(layoutOrientationListener)
         SystemBarAppearance.onChanged = null
-        localizationManager.unbindActivity(this)
         super.onDestroy()
     }
 

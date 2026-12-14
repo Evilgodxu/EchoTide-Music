@@ -3,7 +3,6 @@ package com.yichao.evilgodxu.screens.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yichao.evilgodxu.data.repository.SettingsRepository
-import com.yichao.evilgodxu.data.settings.AppLanguage
 import com.yichao.evilgodxu.data.settings.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,9 +26,6 @@ class SettingsViewModel(
             settingsRepository.settings.collect { settings ->
                 _uiState.update { it.copy(themeMode = settings.themeMode) }
             }
-        }
-        viewModelScope.launch {
-            _uiState.update { it.copy(language = settingsRepository.getAppLanguage()) }
         }
         viewModelScope.launch {
             settingsRepository.playbackSettings.collect { playback ->
@@ -126,14 +122,6 @@ class SettingsViewModel(
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch {
             settingsRepository.saveThemeMode(mode)
-        }
-    }
-
-    fun setLanguage(language: AppLanguage) {
-        _uiState.update { it.copy(language = language) }
-        environment.applyLanguage(language)
-        viewModelScope.launch {
-            settingsRepository.setAppLanguage(language)
         }
     }
 

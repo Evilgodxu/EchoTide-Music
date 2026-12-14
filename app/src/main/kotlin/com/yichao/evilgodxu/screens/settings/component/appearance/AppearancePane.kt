@@ -6,7 +6,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.res.stringResource
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.data.settings.AppLanguage
 import com.yichao.evilgodxu.data.settings.ThemeMode
 import com.yichao.evilgodxu.screens.settings.component.SettingsScrollColumn
 import com.yichao.evilgodxu.screens.settings.component.entry.SettingsEntry
@@ -14,16 +13,14 @@ import com.yichao.evilgodxu.screens.settings.component.entry.SettingsSwitchRow
 import com.yichao.evilgodxu.ui.component.section.GroupCard
 import com.yichao.evilgodxu.ui.icons.AppIcons
 
-/** 语言外观页：主题、语言、渲染三组 */
+/** 外观页：主题与渲染两组 */
 @Composable
-internal fun AppearanceLanguagePane(
+internal fun AppearancePane(
     themeMode: ThemeMode,
-    language: AppLanguage,
     wordByWordRendering: Boolean,
     backgroundFlow: Boolean,
     innerPadding: PaddingValues,
     onThemeClick: (Offset) -> Unit,
-    onShowLanguageDialog: () -> Unit,
     onWordByWordRenderingChange: (Boolean) -> Unit,
     onBackgroundFlowChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -38,17 +35,6 @@ internal fun AppearanceLanguagePane(
                     ThemeMode.LIGHT -> stringResource(R.string.theme_light)
                 },
                 onClickWithPosition = onThemeClick,
-            )
-        }
-        GroupCard(title = stringResource(R.string.settings_language_title)) {
-            SettingsEntry(
-                icon = AppIcons.Language,
-                title = when (language) {
-                    AppLanguage.SYSTEM -> stringResource(R.string.language_system)
-                    AppLanguage.CHINESE -> stringResource(R.string.language_chinese)
-                    AppLanguage.ENGLISH -> stringResource(R.string.language_english)
-                },
-                onClick = onShowLanguageDialog,
             )
         }
         GroupCard(title = stringResource(R.string.settings_section_rendering)) {

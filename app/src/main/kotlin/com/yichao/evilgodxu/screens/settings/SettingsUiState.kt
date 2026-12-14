@@ -1,14 +1,13 @@
 package com.yichao.evilgodxu.screens.settings
 
 import com.yichao.evilgodxu.data.music.proxy.ProxySourceSpec
-import com.yichao.evilgodxu.data.settings.AppLanguage
 import com.yichao.evilgodxu.data.settings.PlaybackSettings
 import com.yichao.evilgodxu.data.settings.ThemeMode
 
 /** 设置页内层级：换层级只换标题与内容 */
 enum class SettingsPage {
     ROOT,
-    APPEARANCE_LANGUAGE,
+    APPEARANCE,
     PLAYBACK_MODE,
     TYPOGRAPHY,
     PROXY_SOURCE,
@@ -19,7 +18,6 @@ data class SettingsUiState(
     // 当前层级：返回先退层，根页再交导航栈
     val page: SettingsPage = SettingsPage.ROOT,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val language: AppLanguage = AppLanguage.SYSTEM,
     // 播放设置整组入状态
     val playback: PlaybackSettings = PlaybackSettings(),
     // 等待用户从悬浮窗授权页返回

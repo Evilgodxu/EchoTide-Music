@@ -7,23 +7,16 @@
     <!-- 设置页 -->
     <string name="settings_title">设置</string>
     <string name="settings_theme_title">主题</string>
-    <string name="settings_language_title">语言</string>
     <string name="settings_section_appearance">外观</string>
-    <string name="settings_entry_appearance_language">语言外观</string>
-    <string name="settings_entry_appearance_language_desc">主题、语言与渲染</string>
+    <string name="settings_entry_appearance">主题与渲染</string>
+    <string name="settings_entry_appearance_desc">主题与渲染效果</string>
     <string name="settings_section_rendering">渲染</string>
     <string name="settings_theme_dialog_title">选择主题</string>
-    <string name="settings_language_dialog_title">选择语言</string>
 
     <!-- 主题选项 -->
     <string name="theme_system">跟随系统</string>
     <string name="theme_light">始终浅色</string>
     <string name="theme_dark">始终深色</string>
-
-    <!-- 语言选项 -->
-    <string name="language_system">跟随系统</string>
-    <string name="language_chinese">简体中文</string>
-    <string name="language_english">English</string>
 
     <!-- 通用 -->
     <string name="back">返回</string>

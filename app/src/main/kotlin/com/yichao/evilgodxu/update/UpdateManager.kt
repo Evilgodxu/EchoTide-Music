@@ -29,7 +29,7 @@ sealed class DownloadState {
     data object Idle : DownloadState()
     data class Downloading(val progress: Float) : DownloadState()
     data object Success : DownloadState()
-    data class Failed(val errorMessage: String) : DownloadState()
+    data object Failed : DownloadState()
 }
 
 object UpdateManager {

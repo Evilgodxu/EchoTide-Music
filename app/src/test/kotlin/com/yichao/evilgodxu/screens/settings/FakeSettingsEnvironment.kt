@@ -1,7 +1,6 @@
 package com.yichao.evilgodxu.screens.settings
 
 import com.yichao.evilgodxu.data.music.proxy.ProxySourceSpec
-import com.yichao.evilgodxu.data.settings.AppLanguage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,7 +15,6 @@ class FakeSettingsEnvironment(
 
     var overlayMonitorStarted = false
     var overlayMonitorStopped = false
-    var appliedLanguage: AppLanguage? = null
 
     private val sourcesState = MutableStateFlow<List<ProxySourceSpec>>(emptyList())
 
@@ -33,10 +31,6 @@ class FakeSettingsEnvironment(
     override suspend fun removeProxySource(name: String) = Unit
 
     override suspend fun sampleCacheBytes(): Long = cacheBytes
-
-    override fun applyLanguage(language: AppLanguage) {
-        appliedLanguage = language
-    }
 
     override fun canDrawOverlays(): Boolean = overlayGranted
 

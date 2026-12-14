@@ -4,40 +4,33 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yichao.evilgodxu.data.repository.SettingsRepository
-import com.yichao.evilgodxu.data.settings.AppLanguage
 import com.yichao.evilgodxu.data.settings.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-// 应用级状态持有者：聚合主题与语言，不写回
+// 应用级状态持有者：默认主题随设置回流，不写回
 class MainViewModel(
     private val settingsRepository: SettingsRepository,
-    appVersion: String,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(AppUiState(version = appVersion))
+    private val _uiState = MutableStateFlow(AppUiState())
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
 
     init {
-        // 两个派生流同源，合成一次下发，避免同帧两次重组
         viewModelScope.launch {
-            combine(settingsRepository.settings, settingsRepository.appLanguage, ::Pair)
-                .collect { (settings, language) ->
-                    _uiState.update { it.copy(themeMode = settings.themeMode, language = language) }
-                }
+            settingsRepository.settings.collect { settings ->
+                _uiState.update { it.copy(themeMode = settings.themeMode) }
+            }
         }
     }
 }
 
-// 应用级 UI 状态：主题、语言与版本
+// 应用级 UI 状态：主题
 data class AppUiState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val language: AppLanguage = AppLanguage.SYSTEM,
-    val version: String = "",
 )
 
 // 应用级状态下发通道；默认值供预览与单测

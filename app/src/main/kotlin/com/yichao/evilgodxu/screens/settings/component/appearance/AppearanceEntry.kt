@@ -7,14 +7,14 @@ import com.yichao.evilgodxu.screens.settings.component.entry.SettingsEntry
 import com.yichao.evilgodxu.ui.component.section.GroupCard
 import com.yichao.evilgodxu.ui.icons.AppIcons
 
-// 语言外观入口，页内层级展开
+// 外观入口，页内层级展开
 @Composable
 fun AppearanceEntry(onClick: () -> Unit) {
     GroupCard(title = stringResource(R.string.settings_section_appearance)) {
         SettingsEntry(
             icon = AppIcons.Palette,
-            title = stringResource(R.string.settings_entry_appearance_language),
-            subtitle = stringResource(R.string.settings_entry_appearance_language_desc),
+            title = stringResource(R.string.settings_entry_appearance),
+            subtitle = stringResource(R.string.settings_entry_appearance_desc),
             onClick = onClick,
         )
     }

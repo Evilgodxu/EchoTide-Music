@@ -2,7 +2,6 @@ package com.yichao.evilgodxu.screens.settings
 
 import com.yichao.evilgodxu.data.music.proxy.ProxySourceSpec
 import com.yichao.evilgodxu.data.repository.FakeSettingsRepository
-import com.yichao.evilgodxu.data.settings.AppLanguage
 import com.yichao.evilgodxu.data.settings.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -72,8 +71,8 @@ class SettingsViewModelTest {
         advanceUntilIdle()
         assertEquals(SettingsPage.ROOT, viewModel.uiState.value.page)
 
-        viewModel.openPage(SettingsPage.APPEARANCE_LANGUAGE)
-        assertEquals(SettingsPage.APPEARANCE_LANGUAGE, viewModel.uiState.value.page)
+        viewModel.openPage(SettingsPage.APPEARANCE)
+        assertEquals(SettingsPage.APPEARANCE, viewModel.uiState.value.page)
 
         viewModel.backToRoot()
         assertEquals(SettingsPage.ROOT, viewModel.uiState.value.page)
@@ -161,21 +160,6 @@ class SettingsViewModelTest {
 
         assertTrue(environment.overlayMonitorStopped)
         assertFalse(viewModel.uiState.value.overlayPermissionPending)
-    }
-
-    @Test
-    fun `语言切换交给环境应用并落库`() = runTest(dispatcher) {
-        val repository = FakeSettingsRepository()
-        val environment = FakeSettingsEnvironment()
-        val viewModel = viewModel(repository, environment)
-
-        advanceUntilIdle()
-        viewModel.setLanguage(AppLanguage.CHINESE)
-        advanceUntilIdle()
-
-        assertEquals(AppLanguage.CHINESE, environment.appliedLanguage)
-        assertEquals(AppLanguage.CHINESE, viewModel.uiState.value.language)
-        assertEquals(AppLanguage.CHINESE, repository.getAppLanguage())
     }
 
     @Test

@@ -22,7 +22,7 @@ internal fun SettingsPane(
     modifier: Modifier = Modifier,
 ) {
     SettingsScrollColumn(innerPadding = innerPadding, modifier = modifier) {
-        AppearanceEntry(onClick = { onOpenPage(SettingsPage.APPEARANCE_LANGUAGE) })
+        AppearanceEntry(onClick = { onOpenPage(SettingsPage.APPEARANCE) })
         PlaybackModeEntry(onClick = { onOpenPage(SettingsPage.PLAYBACK_MODE) })
         TypographyEntry(onClick = { onOpenPage(SettingsPage.TYPOGRAPHY) })
         ProxySourceEntry(

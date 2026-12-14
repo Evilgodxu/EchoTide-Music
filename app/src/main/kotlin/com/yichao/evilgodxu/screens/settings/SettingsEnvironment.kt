@@ -8,8 +8,6 @@ import com.yichao.evilgodxu.data.music.api.MusicHttpClient
 import com.yichao.evilgodxu.data.music.proxy.ProxyParseResult
 import com.yichao.evilgodxu.data.music.proxy.ProxySourceSpec
 import com.yichao.evilgodxu.data.music.proxy.ProxySourceStore
-import com.yichao.evilgodxu.data.settings.AppLanguage
-import com.yichao.evilgodxu.localization.LocalizationManager
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.permission.OverlayGrantMonitor
 import com.yichao.evilgodxu.permission.bringAppToFront
@@ -37,9 +35,6 @@ interface SettingsEnvironment {
 
     suspend fun sampleCacheBytes(): Long
 
-    // 语言热切换属界面侧动作
-    fun applyLanguage(language: AppLanguage)
-
     fun canDrawOverlays(): Boolean
 
     fun startOverlayGrantMonitor()
@@ -50,7 +45,6 @@ interface SettingsEnvironment {
 // Android 实现，逐项委托
 class AndroidSettingsEnvironment(
     private val context: Context,
-    private val localizationManager: LocalizationManager,
     private val proxySourceStore: ProxySourceStore,
 ) : SettingsEnvironment {
 
@@ -98,11 +92,6 @@ class AndroidSettingsEnvironment(
 
     override suspend fun sampleCacheBytes(): Long = withContext(Dispatchers.IO) {
         CacheInventory.sample(context).sumOf { it.sizeBytes }
-    }
-
-    override fun applyLanguage(language: AppLanguage) {
-        localizationManager.applyAppLocale(localizationManager.resolveLanguage(language))
-        localizationManager.applySystemLocale(language)
     }
 
     override fun canDrawOverlays(): Boolean = Settings.canDrawOverlays(context)

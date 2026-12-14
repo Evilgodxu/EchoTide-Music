@@ -66,10 +66,9 @@
 │       │   │   ├── persistence/         #   持久化落点声明与共享路径(磁盘文件名的唯一事实来源)
 │       │   │   ├── playlist/            #   歌单存储(智能 / 自定义)、分组与歌手页曲序
 │       │   │   ├── repository/          #   设置仓库
-│       │   │   └── settings/            #   设置 DataStore、播放与播放页排版偏好、系统应用语言镜像
+│       │   │   └── settings/            #   设置 DataStore、播放与播放页排版偏好
 │       │   ├── floatingwindow/          # 迷你播放器悬浮窗管理与控制器
 │       │   │   └── miniplayer/          #   迷你播放器浮层 / 紧凑条 / 展开式播放列表
-│       │   ├── localization/            # 应用内多语言管理
 │       │   ├── log/                     # CrashLogManager
 │       │   ├── navigation/              # 分层覆盖层根容器(AppRoot / AppDestination)
 │       │   ├── permission/              # 权限检查、系统授权页往返与授权后回到前台
@@ -79,7 +78,7 @@
 │       │   │   │   ├── compact/         #     竖屏组装器(compact/player:竖屏播放器)
 │       │   │   │   ├── expanded/        #     横屏组装器(expanded/player:横屏播放器)
 │       │   │   │   └── component/       #     analysis / audioinfo / bar / dialog / panel / permission / player / playlist(含 playlist/expanded)/ queue / search / shell / swipe
-│       │   │   ├── settings/            #   设置(页内层级: 外观语言 / 播放 / 歌词排版 / 代理音源 / 存储 / 关于)
+│       │   │   ├── settings/            #   设置(页内层级: 外观 / 播放 / 歌词排版 / 代理音源 / 存储 / 关于)
 │       │   │   │   ├── assembly/        #     组装器
 │       │   │   │   ├── component/       #     appearance / cache / dialog / entry / info / playback / proxy
 │       │   │   │   └── level/           #     页内层级(typography / storage)
@@ -94,10 +93,10 @@
 │       │   ├── App.kt                   # Application 入口(持有单例与组合局部)
 │       │   ├── AppContainer.kt          # 手动装配的共享单例容器
 │       │   ├── AppContent.kt            # 根可组合项(导航宿主与全局弹窗)
-│       │   ├── MainActivity.kt          # 唯一 Activity(系统栏、外部意图、应用语言)
+│       │   ├── MainActivity.kt          # 唯一 Activity(系统栏与外部意图)
 │       │   └── MainViewModel.kt         # Activity 专属 ViewModel(含 AppUiState)
 │       ├── cpp/                         # 原生层:USB 独占的 usbfs 等时传输(JNI 桥 + 等时流)
-│       └── res/                         # 资源(values / values-en)
+│       └── res/                         # 资源(values)
 ├── baselineprofile/                     # 基准配置与启动配置源集
 ├── gradle/
 │   ├── libs.versions.toml               # 版本目录(依赖管理)

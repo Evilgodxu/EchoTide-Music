@@ -21,11 +21,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.yichao.evilgodxu.LocalApplication
 import com.yichao.evilgodxu.LocalProxySourceStore
-import com.yichao.evilgodxu.LocalLocalizationManager
 import com.yichao.evilgodxu.LocalSettingsRepository
 import com.yichao.evilgodxu.screens.settings.assembly.SettingsAssembly
-import com.yichao.evilgodxu.data.settings.AppLanguage
-import com.yichao.evilgodxu.screens.settings.component.dialog.LanguageSelectionDialog
 import com.yichao.evilgodxu.screens.settings.component.dialog.ThemeSelectionDialog
 import com.yichao.evilgodxu.theme.LocalThemeTransitionController
 import com.yichao.evilgodxu.theme.StatusBarStyleEffect
@@ -40,14 +37,13 @@ fun SettingsScreen(
 ) {
     val application = LocalApplication.current
     val settingsRepository = LocalSettingsRepository.current
-    val localizationManager = LocalLocalizationManager.current
     val proxySourceStore = LocalProxySourceStore.current
     val viewModel: SettingsViewModel = viewModel(
         factory = viewModelFactory {
             initializer {
                 SettingsViewModel(
                     settingsRepository = settingsRepository,
-                    environment = AndroidSettingsEnvironment(application, localizationManager, proxySourceStore),
+                    environment = AndroidSettingsEnvironment(application, proxySourceStore),
                 )
             }
         },
@@ -86,16 +82,7 @@ fun SettingsScreen(
 
     // 弹层挂在骨架层，组装器只上抛请求
     var showThemeDialog by remember { mutableStateOf(false) }
-    var showLanguageDialog by remember { mutableStateOf(false) }
-    var pendingLanguage by remember { mutableStateOf<AppLanguage?>(null) }
     var pendingThemeClickPosition by remember { mutableStateOf(Offset.Zero) }
-
-    // 下一帧再切语言，避免闪现旧语言
-    LaunchedEffect(pendingLanguage) {
-        val language = pendingLanguage ?: return@LaunchedEffect
-        pendingLanguage = null
-        viewModel.setLanguage(language)
-    }
 
     // 尺寸类在此计算后下传
     SettingsAssembly(
@@ -108,7 +95,6 @@ fun SettingsScreen(
             pendingThemeClickPosition = position
             showThemeDialog = true
         },
-        onShowLanguageDialog = { showLanguageDialog = true },
         onMiniPlayerEnabledChange = viewModel::setMiniPlayerEnabled,
         onWordByWordRenderingChange = viewModel::setWordByWordRendering,
         onSwipeToChangeTrackChange = viewModel::setSwipeToChangeTrack,
@@ -132,17 +118,6 @@ fun SettingsScreen(
                 revealThemeAt(pendingThemeClickPosition)
                 viewModel.setThemeMode(mode)
                 showThemeDialog = false
-            },
-        )
-    }
-
-    if (showLanguageDialog) {
-        LanguageSelectionDialog(
-            currentLanguage = uiState.language,
-            onDismiss = { showLanguageDialog = false },
-            onLanguageSelected = { language ->
-                showLanguageDialog = false
-                pendingLanguage = language
             },
         )
     }

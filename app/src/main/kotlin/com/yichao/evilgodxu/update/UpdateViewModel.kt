@@ -4,8 +4,6 @@ import android.app.Application
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.yichao.evilgodxu.data.repository.SettingsRepository
-import com.yichao.evilgodxu.localization.LocalizationManager
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.Flow
@@ -17,8 +15,6 @@ import kotlinx.coroutines.launch
 // 更新状态单例：主页与设置页共用，对话框全局弹出
 class UpdateViewModel(
     application: Application,
-    private val settingsRepository: SettingsRepository,
-    private val localizationManager: LocalizationManager,
     private val updateStore: UpdateStore,
 ) : AndroidViewModel(application) {
 
@@ -74,15 +70,10 @@ class UpdateViewModel(
         val info = _updateInfo.value ?: return
         _downloadState.value = DownloadState.Downloading(0f)
         viewModelScope.launch {
-            // 按应用语言构造本地化 Context 取文案
-            val language = settingsRepository.getAppLanguage()
-            val localizedContext = localizationManager.createLocalizedContext(
-                localizationManager.resolveLanguage(language),
-            )
             val success = try {
-                UpdateManager.downloadAndInstall(updateStore, localizedContext, info) { progress ->
+                UpdateManager.downloadAndInstall(updateStore, context, info) { progress ->
                     _downloadState.value = if (progress < 0f) {
-                        DownloadState.Failed("download_failed")
+                        DownloadState.Failed
                     } else {
                         DownloadState.Downloading(progress)
                     }
@@ -102,7 +93,7 @@ class UpdateViewModel(
                 _downloadState.value = DownloadState.Success
                 _showUpdateDialog.value = false
             } else if (_downloadState.value !is DownloadState.Failed) {
-                _downloadState.value = DownloadState.Failed("download_failed")
+                _downloadState.value = DownloadState.Failed
             }
         }
     }

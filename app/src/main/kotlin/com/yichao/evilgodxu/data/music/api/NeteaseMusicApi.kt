@@ -115,23 +115,6 @@ internal object NeteaseMusicApi : OnlineMusicSource {
         }
     }
 
-    // 试听片段如实返回，由调用方决定
-    suspend fun getSongUrlInfo(songId: Long, level: String = "standard"): SongUrlInfo? = withContext(Dispatchers.IO) {
-        try {
-            val root = requestEapi("song/enhance/player/url/v1", eapiSongUrlPayload(songId, level))
-            val data = root.optJSONArray("data")?.optJSONObject(0) ?: return@withContext null
-            val url = data.optString("url", "")
-            if (url.isBlank()) return@withContext null
-            val hasFreeTrial = data.has("freeTrialInfo") && !data.isNull("freeTrialInfo")
-            SongUrlInfo(url = ensureHttps(url), trial = hasFreeTrial)
-        } catch (e: Exception) {
-            CrashLogManager.logException("NeteaseMusicApi", "获取歌曲播放地址失败", e)
-            null
-        }
-    }
-
-    data class SongUrlInfo(val url: String, val trial: Boolean)
-
     // null 表示该层级不可用（无版权/试听受限）
     suspend fun songUrl(songId: Long, quality: MusicQuality): String? {
         val level = when (quality) {
@@ -140,7 +123,18 @@ internal object NeteaseMusicApi : OnlineMusicSource {
             MusicQuality.HIGH -> "exhigh"
             MusicQuality.STANDARD -> "standard"
         }
-        return getSongUrlInfo(songId, level)?.url
+        return withContext(Dispatchers.IO) {
+            try {
+                val root = requestEapi("song/enhance/player/url/v1", eapiSongUrlPayload(songId, level))
+                val data = root.optJSONArray("data")?.optJSONObject(0) ?: return@withContext null
+                val url = data.optString("url", "")
+                if (url.isBlank()) return@withContext null
+                ensureHttps(url)
+            } catch (e: Exception) {
+                CrashLogManager.logException("NeteaseMusicApi", "获取歌曲播放地址失败", e)
+                null
+            }
+        }
     }
 
     suspend fun songDetail(songId: Long): NeteaseSongSearchResult? = withContext(Dispatchers.IO) {

@@ -18,7 +18,7 @@ import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.screens.settings.SettingsPage
 import com.yichao.evilgodxu.screens.settings.SettingsUiState
 import com.yichao.evilgodxu.screens.settings.component.SettingsPane
-import com.yichao.evilgodxu.screens.settings.component.appearance.AppearanceLanguagePane
+import com.yichao.evilgodxu.screens.settings.component.appearance.AppearancePane
 import com.yichao.evilgodxu.screens.settings.component.playback.PlaybackModePane
 import com.yichao.evilgodxu.screens.settings.component.proxy.ProxySourcePane
 import com.yichao.evilgodxu.screens.settings.level.storage.CachePane
@@ -39,7 +39,6 @@ internal fun SettingsAssembly(
     onPageBack: () -> Unit,
     onOpenPage: (SettingsPage) -> Unit,
     onThemeClick: (Offset) -> Unit,
-    onShowLanguageDialog: () -> Unit,
     onMiniPlayerEnabledChange: (Boolean) -> Unit,
     onWordByWordRenderingChange: (Boolean) -> Unit,
     onSwipeToChangeTrackChange: (Boolean) -> Unit,
@@ -65,8 +64,8 @@ internal fun SettingsAssembly(
             PageTopBar(
                 title = when (page) {
                     SettingsPage.ROOT -> stringResource(R.string.settings_title)
-                    SettingsPage.APPEARANCE_LANGUAGE ->
-                        stringResource(R.string.settings_entry_appearance_language)
+                    SettingsPage.APPEARANCE ->
+                        stringResource(R.string.settings_entry_appearance)
                     SettingsPage.PLAYBACK_MODE -> stringResource(R.string.settings_entry_playback_mode)
                     SettingsPage.TYPOGRAPHY -> stringResource(R.string.settings_typography_title)
                     SettingsPage.PROXY_SOURCE -> stringResource(R.string.settings_entry_proxy_source)
@@ -105,14 +104,12 @@ internal fun SettingsAssembly(
                             onVersionClick = onVersionClick,
                         )
 
-                        SettingsPage.APPEARANCE_LANGUAGE -> AppearanceLanguagePane(
+                        SettingsPage.APPEARANCE -> AppearancePane(
                             themeMode = uiState.themeMode,
-                            language = uiState.language,
                             wordByWordRendering = uiState.playback.wordByWordRendering,
                             backgroundFlow = uiState.playback.backgroundFlow,
                             innerPadding = innerPadding,
                             onThemeClick = onThemeClick,
-                            onShowLanguageDialog = onShowLanguageDialog,
                             onWordByWordRenderingChange = onWordByWordRenderingChange,
                             onBackgroundFlowChange = onBackgroundFlowChange,
                         )
