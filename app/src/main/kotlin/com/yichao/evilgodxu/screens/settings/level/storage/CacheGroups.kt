@@ -325,7 +325,11 @@ private fun CategoryRow(
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            text = stringResource(R.string.cache_file_count, usage.fileCount),
+            text = pluralStringResource(
+                R.plurals.cache_file_count,
+                usage.fileCount,
+                usage.fileCount,
+            ),
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = AppAlpha.Secondary),
         )
@@ -413,8 +417,9 @@ private fun CategoryDetail(
         }
         if (detail.totalCount > detail.files.size) {
             Text(
-                text = stringResource(
-                    R.string.cache_detail_truncated,
+                text = pluralStringResource(
+                    R.plurals.cache_detail_truncated,
+                    detail.totalCount,
                     detail.files.size,
                     detail.totalCount,
                 ),

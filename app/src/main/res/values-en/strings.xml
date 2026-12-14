@@ -394,10 +394,16 @@
         <item quantity="one">%1$d category · %2$s</item>
         <item quantity="other">%1$d categories · %2$s</item>
     </plurals>
-    <string name="cache_file_count">%1$d files</string>
+    <plurals name="cache_file_count">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
     <string name="cache_detail_loading">Reading…</string>
     <string name="cache_detail_empty">No files</string>
-    <string name="cache_detail_truncated">Showing the largest %1$d of %2$d items</string>
+    <plurals name="cache_detail_truncated">
+        <item quantity="one">Showing the largest %1$d of %2$d item</item>
+        <item quantity="other">Showing the largest %1$d of %2$d items</item>
+    </plurals>
     <string name="cache_category_cover_current">Current cover</string>
     <string name="cache_category_cover_large">Large covers</string>
     <string name="cache_category_cover_thumbnail">Cover thumbnails</string>
