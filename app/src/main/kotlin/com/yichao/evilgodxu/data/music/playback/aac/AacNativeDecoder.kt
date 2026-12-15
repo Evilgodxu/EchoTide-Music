@@ -1,0 +1,58 @@
+package com.yichao.evilgodxu.data.music.playback.aac
+
+import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
+import com.yichao.evilgodxu.data.music.playback.codec.NativeCodec
+import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
+import java.nio.ByteBuffer
+
+/**
+ * AAC 访问单元解码，解算在 native（vendored FDK 解码核）。
+ *
+ * 一个输入缓冲是一个访问单元：mp4 与裸 .aac 都是这个形状——media3 会为 .aac 合成一份
+ * AudioSpecificConfig 并把 ADTS 帧头剥掉，所以码流参数一律由 csd 给出。
+ * 采样率与声道数以核内报告为准：HE-AAC 的 SBR 生效后采样率会翻倍，容器给的值不一定准。
+ * 本类不做线程安全保证：实例由单个解码线程独占。
+ */
+internal class AacNativeDecoder(
+    csd: ByteArray,
+    override val sampleRate: Int,
+    override val channelCount: Int,
+) : InProcessDecoder {
+
+    private val handle: Long = NativeCodec.createAac(csd).also {
+        require(it != 0L) { "AAC 码流参数不受支持" }
+    }
+
+    override var sampleCount: Int = 0
+        private set
+
+    override fun decode(data: ByteArray, length: Int) {
+        val decoded = NativeCodec.decodeAac(handle, data, 0, length)
+        if (decoded < 0) throw IllegalArgumentException(NativeCodec.describe(decoded))
+        sampleCount = decoded
+    }
+
+    /** 首帧之后核才知道实际输出参数；构造时用的是容器值 */
+    fun actualSampleRate(): Int = NativeCodec.aacSampleRate(handle)
+
+    fun actualChannelCount(): Int = NativeCodec.aacChannelCount(handle)
+
+    /** 跳转或换流后清解码状态，避免上一段的窗与预测拖进来 */
+    fun reset() {
+        NativeCodec.resetAac(handle)
+        sampleCount = 0
+    }
+
+    override fun frameByteCount(encoding: PcmEncoding): Int =
+        sampleCount * channelCount * encoding.bytesPerSample
+
+    override fun writePcm(out: ByteBuffer, encoding: PcmEncoding): Int {
+        val written = NativeCodec.writePcmAac(handle, out, encoding.ordinal)
+        if (written < 0) throw IllegalArgumentException(NativeCodec.describe(written))
+        return written
+    }
+
+    override fun close() {
+        NativeCodec.destroyAac(handle)
+    }
+}

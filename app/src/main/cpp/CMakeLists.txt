@@ -68,7 +68,8 @@ add_library(echotide_codec SHARED
         echotide_codec/opus/OpusSilk.cpp
         echotide_codec/opus/OpusTables.cpp
         echotide_codec/opus/SilkTables.cpp
-        echotide_codec/resample/ResamplerCore.cpp)
+        echotide_codec/resample/ResamplerCore.cpp
+        echotide_codec/aac/AacDecoderCore.cpp)
 
 # 体积优先：-Os 而不是 -O2；不开异常与 RTTI 即不生成 .eh_frame 与类型信息；
 # JVM 的 Int 溢出即回绕，解码算术要逐位对齐，故显式打开回绕。
@@ -82,6 +83,41 @@ target_compile_options(echotide_codec PRIVATE
 echotide_configure_shared_library(echotide_codec echotide_codec/export.map
         LINKER:--gc-sections
         LINKER:--exclude-libs,ALL)
+
+# —— AAC：vendored FDK 解码子集 ——
+#
+# 只解不编：库里放的是 libAACdec 与其解码链路依赖（SBR、传输、PCM、工具、SYS、
+# 算术编码、DRC、MPEG Surround），编码器与 xHE 编码器整块不入库。
+# 上游文件保持原样（含 NOTICE），改动能不进上游；本库自己的形状全在 aac/AacDecoderCore。
+# 源码量一百多个文件且随上游版本整块替换，这里按目录整取，不逐个手写列表。
+set(FDK_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/echotide_codec/aac/fdk)
+# 只取各模块 src 目录本层的实现：arm/、mips/、x86/ 等子目录是按目标架构按需 include 的，
+# 单独编译会直接报错（"Do not compile this file separately"）。
+file(GLOB FDK_SOURCES CONFIGURE_DEPENDS
+        ${FDK_ROOT}/libAACdec/src/*.cpp
+        ${FDK_ROOT}/libSBRdec/src/*.cpp
+        ${FDK_ROOT}/libMpegTPDec/src/*.cpp
+        ${FDK_ROOT}/libPCMutils/src/*.cpp
+        ${FDK_ROOT}/libFDK/src/*.cpp
+        ${FDK_ROOT}/libSYS/src/*.cpp
+        ${FDK_ROOT}/libArithCoding/src/*.cpp
+        ${FDK_ROOT}/libDRCdec/src/*.cpp
+        ${FDK_ROOT}/libSACdec/src/*.cpp)
+target_sources(echotide_codec PRIVATE ${FDK_SOURCES})
+target_include_directories(echotide_codec PRIVATE
+        ${FDK_ROOT}
+        ${FDK_ROOT}/libAACdec/include
+        ${FDK_ROOT}/libSBRdec/include
+        ${FDK_ROOT}/libMpegTPDec/include
+        ${FDK_ROOT}/libPCMutils/include
+        ${FDK_ROOT}/libFDK/include
+        ${FDK_ROOT}/libSYS/include
+        ${FDK_ROOT}/libArithCoding/include
+        ${FDK_ROOT}/libDRCdec/include
+        ${FDK_ROOT}/libSACdec/include)
+# 上游代码不按本库的口径写，警示一律关掉；构建日期串是上游的差异检测用，进包即元数据，去掉。
+set_source_files_properties(${FDK_SOURCES} PROPERTIES
+        COMPILE_OPTIONS "-w;-DSUPPRESS_BUILD_DATE_INFO")
 
 # —— 频谱库 ——
 #

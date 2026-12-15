@@ -14,6 +14,7 @@
 #include "codec_common/CodecStatus.h"
 #include "codec_common/MsbBitReader.h"
 #include "codec_common/PcmWriter.h"
+#include "aac/AacDecoderCore.h"
 #include "alac/AlacDecoderCore.h"
 #include "flac/FlacDecoderCore.h"
 #include "mp3/Mp3DecoderCore.h"
@@ -434,6 +435,100 @@ Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_destroyOpus(
     (void) env;
     (void) thiz;
     FreeDecoder(fromHandle<OpusHandle>(handle));
+}
+
+// —— AAC ——
+//
+// 码流参数来自容器的 AudioSpecificConfig。media3 对裸 .aac 也会合成这份 ASC，
+// 并把帧头剥掉，所以这里只有一条路：裸访问单元 + ASC。
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_createAac(
+        JNIEnv* env, jobject thiz, jbyteArray csd) {
+    (void) thiz;
+    if (csd == nullptr) return 0;
+    const jsize length = env->GetArrayLength(csd);
+    if (length <= 0) return 0;
+    uint8_t* config = CopyToScratch(env, csd, 0, length);
+    if (config == nullptr) return 0;
+    echotide::AacConfig aacConfig;
+    aacConfig.csd = config;
+    aacConfig.csdSize = length;
+    auto* core = AllocDecoder<echotide::AacDecoderCore>(aacConfig);
+    if (core == nullptr || !core->isOpen()) {
+        FreeDecoder(core);
+        return 0;
+    }
+    return reinterpret_cast<jlong>(core);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_decodeAac(
+        JNIEnv* env, jobject thiz, jlong handle, jbyteArray data, jint offset, jint length) {
+    (void) thiz;
+    auto* core = fromHandle<echotide::AacDecoderCore>(handle);
+    if (core == nullptr) return echotide::kInvalidHandle;
+    if (length <= 0 || offset < 0) return echotide::kEmptyFrame;
+    const uint8_t* frame = CopyToScratch(env, data, offset, length);
+    if (frame == nullptr) return echotide::kOutputTooSmall;
+    return core->decode(frame, length);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_aacSampleRate(
+        JNIEnv* env, jobject thiz, jlong handle) {
+    (void) env;
+    (void) thiz;
+    auto* core = fromHandle<echotide::AacDecoderCore>(handle);
+    if (core == nullptr) return echotide::kInvalidHandle;
+    return core->sampleRate();
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_aacChannelCount(
+        JNIEnv* env, jobject thiz, jlong handle) {
+    (void) env;
+    (void) thiz;
+    auto* core = fromHandle<echotide::AacDecoderCore>(handle);
+    if (core == nullptr) return echotide::kInvalidHandle;
+    return core->channelCount();
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_writePcmAac(
+        JNIEnv* env, jobject thiz, jlong handle, jobject out, jint encoding) {
+    (void) thiz;
+    auto* core = fromHandle<echotide::AacDecoderCore>(handle);
+    if (core == nullptr) return echotide::kInvalidHandle;
+    const int32_t samples = core->sampleCount();
+    if (samples <= 0) return echotide::kStateMismatch;
+    auto* destination = static_cast<uint8_t*>(env->GetDirectBufferAddress(out));
+    if (destination == nullptr) return echotide::kOutputTooSmall;
+
+    const auto pcmEncoding = static_cast<echotide::PcmEncoding>(encoding);
+    const int32_t channelCount = core->channelCount();
+    const int32_t byteCount = echotide::PcmFrameByteCount(samples, channelCount, pcmEncoding);
+    if (env->GetDirectBufferCapacity(out) < byteCount) return echotide::kOutputTooSmall;
+    // 核输出固定 16 位，位深如实传入，宽输出的左移补齐由 PcmWriter 统一处理
+    echotide::WritePcm(core->channels(), samples, channelCount, 16, pcmEncoding, destination);
+    return byteCount;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_resetAac(
+        JNIEnv* env, jobject thiz, jlong handle) {
+    (void) env;
+    (void) thiz;
+    auto* core = fromHandle<echotide::AacDecoderCore>(handle);
+    if (core != nullptr) core->reset();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_destroyAac(
+        JNIEnv* env, jobject thiz, jlong handle) {
+    (void) env;
+    (void) thiz;
+    FreeDecoder(fromHandle<echotide::AacDecoderCore>(handle));
 }
 
 extern "C" JNIEXPORT jlong JNICALL

@@ -95,6 +95,30 @@ internal object NativeCodec {
 
     external fun destroyOpus(handle: Long)
 
+    /**
+     * 建 AAC 解码核。csd 为 AudioSpecificConfig（esds 的 DecoderSpecificInfo）；
+     * 裸 .aac 由 media3 合成同一份 ASC 并剥掉帧头，走的也是这条路。
+     * 对象类型不在支持范围时返回 0，调用方按不支持处理。
+     */
+    external fun createAac(csd: ByteArray): Long
+
+    /** 解一个访问单元；返回本帧每声道样本数，为负即失败码 */
+    external fun decodeAac(handle: Long, data: ByteArray, offset: Int, length: Int): Int
+
+    /** 码流实际输出的采样率（SBR 会翻倍）；首帧之前为 0 */
+    external fun aacSampleRate(handle: Long): Int
+
+    /** 码流实际输出的声道数；首帧之前为 0 */
+    external fun aacChannelCount(handle: Long): Int
+
+    /** 把刚解出的那一帧写成 PCM，直接写进 out（须为直接缓冲）；返回写入字节数 */
+    external fun writePcmAac(handle: Long, out: ByteBuffer, encoding: Int): Int
+
+    /** 流不连续：丢掉重叠窗与预测状态，下次从新流的帧头开始 */
+    external fun resetAac(handle: Long)
+
+    external fun destroyAac(handle: Long)
+
     /** 负返回码的说明，与 native 侧 Status 一一对应 */
     fun describe(status: Int): String = when (status) {
         STATUS_EMPTY_FRAME -> "空样本"

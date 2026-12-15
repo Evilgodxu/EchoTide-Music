@@ -1,0 +1,29 @@
+Echo Tide — additional permission under GNU AGPL version 3 section 7
+
+If you modify this Program, or any covered work, by linking or combining it with
+the Fraunhofer FDK AAC Codec Library for Android ("FDK AAC", the sources under
+app/src/main/cpp/echotide_codec/aac/fdk/), the licensors of this Program grant you
+additional permission to convey the resulting work. Corresponding Source for a
+non-source form of such a combination shall include the source code for the parts
+of FDK AAC used as well as that of the covered work.
+
+This additional permission does not alter the terms that apply to FDK AAC itself.
+Redistribution of FDK AAC, in source or binary form, remains subject to the
+"Software License for The Fraunhofer FDK AAC Codec Library for Android", which is
+reproduced in app/src/main/cpp/echotide_codec/aac/fdk/NOTICE. In particular, that
+license requires retaining its full text, making the corresponding source
+available to recipients of binaries, not charging copyright license fees, and
+renaming modified versions. FDK AAC grants no patent license of any kind.
+
+---
+
+Echo Tide — GNU AGPL 第 7 条附加许可（中文说明，非正式文本，以上英文为准）
+
+将本程序与 Fraunhofer FDK AAC 编解码库（源码位于
+app/src/main/cpp/echotide_codec/aac/fdk/）链接或结合后形成的作品，本程序的
+许可人额外允许你传播。
+
+该附加许可不改变 FDK AAC 自身适用的条款：其源码与二进制分发仍须遵守
+app/src/main/cpp/echotide_codec/aac/fdk/NOTICE 中的 Fraunhofer 许可，
+包括保留许可全文、向二进制接收者提供对应源码、不收取版权许可费、
+修改版须改名；该许可不授予任何专利许可。
