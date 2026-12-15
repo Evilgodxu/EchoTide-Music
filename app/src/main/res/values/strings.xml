@@ -545,6 +545,7 @@
     <string name="update_dialog_open_browser">前往</string>
     <string name="update_toast_up_to_date">已是最新版本</string>
     <string name="update_toast_error">检查更新失败，请稍后重试</string>
+    <string name="playback_notification_channel">正在播放</string>
     <string name="update_notification_title">忆潮音乐更新</string>
     <string name="update_notification_downloading">正在下载 %1$s</string>
 

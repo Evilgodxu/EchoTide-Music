@@ -11,7 +11,6 @@ import androidx.media3.session.SessionToken
 import androidx.core.net.toUri
 import com.yichao.evilgodxu.data.music.highlight.Highlight
 import com.yichao.evilgodxu.data.music.highlight.HighlightStore
-import com.yichao.evilgodxu.data.music.metadata.panelArtworkUri
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.model.PlayMode
 import com.yichao.evilgodxu.service.MusicPlaybackService
@@ -134,7 +133,7 @@ private fun toMediaItem(track: MusicTrack, clip: Highlight? = null): MediaItem =
         }
         .build()
 
-// 播放器项展示元数据，含系统面板封面
+// 播放器项展示元数据，供系统媒体会话读取
 private fun mediaMetadataFor(track: MusicTrack): MediaMetadata {
     val metadata = MediaMetadata.Builder()
         .setTitle(track.title)
@@ -142,8 +141,6 @@ private fun mediaMetadataFor(track: MusicTrack): MediaMetadata {
     // ALBUM 与 PLAYING_TIME，未知不填
     track.albumName.takeIf { it.isNotBlank() }?.let { metadata.setAlbumTitle(it) }
     track.duration.takeIf { it > 0 }?.let { metadata.setDurationMs(it) }
-    // 本地曲给系统封面 URI，在线曲给地址
-    panelArtworkUri(track)?.let { metadata.setArtworkUri(it) }
     return metadata.build()
 }
 

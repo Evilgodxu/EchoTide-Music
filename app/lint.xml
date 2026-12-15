@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- media3-session 按名解析通知图标，故排除误报 -->
 <lint>
     <!-- 弃用 API 提级为 error，须迁移 -->
     <issue id="Deprecated" severity="error" />
     <issue id="UnsafeOptInUsageError" severity="error" />
-    <issue id="UnusedResources">
-        <ignore path="src/main/res/drawable-nodpi/media3_icon_circular_play.png" />
-    </issue>
 </lint>

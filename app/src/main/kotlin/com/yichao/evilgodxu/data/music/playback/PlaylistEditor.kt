@@ -94,7 +94,7 @@ internal class PlaylistEditor(private val state: MusicPlaybackState) {
         state.currentTrack = state.currentTrack?.let { if (it.id == updated.id) updated else it }
         state.defaultPlaylist = replace(state.defaultPlaylist)
         state.persistPlaylist()
-        // 通知栏读播放器项，当前曲目须刷新 MediaItem
+        // 系统媒体会话读播放器项，当前曲目须刷新 MediaItem
         if (state.currentTrack?.id == updated.id) {
             state.playbackScope.launch { refreshLoadedTrackMetadata(state, updated) }
         }

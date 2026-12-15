@@ -1,6 +1,5 @@
 package com.yichao.evilgodxu.service
 
-import android.app.NotificationManager
 import android.content.Intent
 import android.view.KeyEvent
 import android.media.AudioFocusRequest
@@ -76,11 +75,8 @@ class MusicPlaybackService : MediaSessionService() {
     /** 音量落盘的延时任务：合并长按的连续改档 */
     private var persistVolumeJob: Job? = null
 
-    /** 前台补发是否已排队：同一时刻只排一次，避免自激成通知风暴 */
-    private var foregroundRepostPending = false
-
-    /** 本次起播已补发次数，前台建立或停止后归零 */
-    private var foregroundRepostAttempts = 0
+    /** 自实现播放通知：展示与前台状态都归它接管 */
+    private lateinit var notification: PlaybackNotification
 
     /** 硬件音量写入串行化：连续改档时保证最后一次生效 */
     private val volumeWriteMutex = Mutex()
@@ -129,6 +125,8 @@ class MusicPlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         audioManager = getSystemService(AudioManager::class.java)
+        notification = PlaybackNotification(this, serviceScope) { mediaSession?.platformToken }
+        notification.createChannel()
         // 平台输出：非独占一律由它写出，固定浮点并以低延迟模式申请
         val platformSink = PcmAudioSink(
             C.ENCODING_PCM_FLOAT,
@@ -213,6 +211,11 @@ class MusicPlaybackService : MediaSessionService() {
                     // 停在曲末：由插队队列接管下一首
                     handleEndOfMediaItem(playbackState)
                 }
+                refreshNotification()
+            }
+
+            override fun onPlaybackStateChanged(state: EnginePlaybackState) {
+                refreshNotification()
             }
 
             override fun onError(errorCodeName: String, message: String?, cause: Throwable?) {
@@ -236,6 +239,7 @@ class MusicPlaybackService : MediaSessionService() {
             // 起播意图由入口决定，避免 seek 或换列表自动起播
         })
         mediaSession = MediaSession.Builder(this, SkipProxyPlayer(exclusiveVolumePlayer))
+            .setSessionActivity(notification.contentIntent)
             .setCallback(sessionCallback)
             .build()
         // 独占自订阅接入与授权，此处只喂开关；成色不由开关代替
@@ -287,6 +291,46 @@ class MusicPlaybackService : MediaSessionService() {
                     outputSink.syncRouting()
                 }
         }
+        // 曲目与封面版本变化时刷新通知
+        serviceScope.launch {
+            snapshotFlow { playbackState.currentTrack to playbackState.coverRevision }
+                .distinctUntilChanged()
+                .collect { refreshNotification() }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (::engine.isInitialized) {
+            when (intent?.action) {
+                PlaybackNotification.ACTION_TOGGLE ->
+                    if (engine.playWhenReady) engine.pause() else engine.setPlayWhenReady(true)
+                PlaybackNotification.ACTION_PREVIOUS -> handlePreviousTrack()
+                PlaybackNotification.ACTION_NEXT -> handleNextTrack()
+                PlaybackNotification.ACTION_DISMISS -> if (!isPlaybackInProgress()) stopPlayback()
+            }
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    /** 通知唯一刷新入口：状态取自引擎与播放状态，前台条件与前台服务一致 */
+    private fun refreshNotification() {
+        if (!::notification.isInitialized || !::engine.isInitialized) return
+        // 队列尚未落定：推进中保留旧通知，停着则收掉服务
+        if (engine.sessionPlayer.currentTimeline.isEmpty) {
+            if (!isPlaybackInProgress()) {
+                notification.clear()
+                stopSelf()
+            }
+            return
+        }
+        notification.update(
+            track = playbackState.currentTrack,
+            playWhenReady = engine.playWhenReady,
+            isPlaying = engine.isPlaying,
+            foreground = isPlaybackInProgress(),
+            positionMs = engine.sessionPlayer.currentPosition.coerceAtLeast(0L),
+            coverRevision = playbackState.coverRevision,
+        )
     }
 
     /** 延时合并长按改档，仅末次落盘；进程被杀只丢最近一次 */
@@ -371,9 +415,6 @@ class MusicPlaybackService : MediaSessionService() {
     /** 音量落盘合并窗口 */
     private companion object {
         const val VOLUME_PERSIST_DELAY_MS = 500L
-        // 前台补发：让出一轮主循环再判断，且限次，防自激
-        const val FOREGROUND_REPOST_DELAY_MS = 100L
-        const val FOREGROUND_REPOST_MAX = 3
     }
 
     /** 拦截媒体键的上一首/下一首 */
@@ -499,67 +540,14 @@ class MusicPlaybackService : MediaSessionService() {
         return mediaSession
     }
 
-    /**
-     * 后台起播（媒体键、蓝牙键、车机、耳机插拔、外部 Intent）时，前台服务的建立要等播放器进入可播状态；
-     * 在那之前这条线程会一直拿着播放器的锁。
-     *
-     * 而媒体3 在这里调的是 pauseAllPlayersAndStopSelf：只要当时「未处于前台」，就把正在播的曲目暂停并
-     * 结束服务。调度优先级再高也救不回一条被暂停的播放，故本服务**不执行**默认实现，改按「服务还要不要
-     * 存在」处理——前台状态由 [onUpdateNotification] 的补发兜住。
-     */
+    /** 任务被移除时只保留仍在推进的播放，其余直接收服务 */
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // 在播或缓冲中：进程仍有存在意义，播放不动
-        if (isPlaybackInProgress()) return
-        // 未在推进：前台是否还在决定服务是否还要等下一次起播
-        if (!isPlaybackOngoing) stopPlayback()
+        if (!isPlaybackInProgress()) stopPlayback()
     }
 
-    /**
-     * 通知与前台状态的唯一出口：停止时机、无时间线时的保留、丢失前台后的补发都在这里。
-     *
-     * media3 在会话没有时间线时不出通知，还会顺手 stopForeground；那一下会把进程从可感知降成后台，
-     * 播放线程与送流线程随之被移进后台调度组（只许小核、受后台配额）。恢复中、队列刚要重建时都会
-     * 短暂没有时间线，故这种情形在本服务里**不执行**默认实现：已有通知与前台状态原样留着，
-     * 等时间线回来再按新内容刷新。
-     */
+    /** 通知由本服务自实现：不调用父类，media3 通知链不会启动 */
     override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
-        val timelineReady = !engine.sessionPlayer.currentTimeline.isEmpty
-        if (timelineReady) super.onUpdateNotification(session, startInForegroundRequired)
-        if (!isPlaybackInProgress() && !timelineReady) {
-            // 没有可播内容又不推进：服务没有存在的理由
-            stopSelf()
-            return
-        }
-        // 已在放而前台没建立起来（后台起播被延后、或刚被降级）：补一次，让进程回到可感知
-        if (isPlaybackInProgress() && !isPlaybackOngoing) {
-            requestForegroundRepost()
-        } else {
-            // 前台已在或已停：下次起播重新给足补发次数
-            foregroundRepostAttempts = 0
-        }
-    }
-
-    /**
-     * 请求一次前台补发。
-     *
-     * 刷新本身必须离开当前回调再触发：媒体3 会经 [onUpdateNotification] 同步回到这里，
-     * 前台状态没建立起来时条件始终成立，就地触发等于在自己身上递归，每轮都带一次
-     * 同步的通知与前台服务往返，主线程很快被钉死（表现为无异常的卡死）。
-     * 故先让出一轮主循环，只为一次补发排队，并限次重试。
-     */
-    private fun requestForegroundRepost() {
-        if (foregroundRepostPending || foregroundRepostAttempts >= FOREGROUND_REPOST_MAX) return
-        foregroundRepostPending = true
-        serviceScope.launch {
-            try {
-                // 让出这一轮，等通知控制器连上、播放状态落定后再判断
-                delay(FOREGROUND_REPOST_DELAY_MS)
-                foregroundRepostAttempts++
-                if (isPlaybackInProgress() && !isPlaybackOngoing) triggerNotificationUpdate()
-            } finally {
-                foregroundRepostPending = false
-            }
-        }
+        refreshNotification()
     }
 
     // playWhenReady 或缓冲中即会话推进
@@ -569,6 +557,7 @@ class MusicPlaybackService : MediaSessionService() {
     fun stopPlayback() {
         abandonAudioFocus()
         engine.stop()
+        if (::notification.isInitialized) notification.clear()
         mediaSession?.release()
         mediaSession = null
         stopSelf()
@@ -584,6 +573,7 @@ class MusicPlaybackService : MediaSessionService() {
         playbackState.setExclusiveVolumeStep = null
         playbackState.exclusiveVolumeMinStep = null
         playbackState.exclusiveVolumeMaxStep = null
+        if (::notification.isInitialized) notification.clear()
         mediaSession?.release()
         mediaSession = null
         engine.release()
