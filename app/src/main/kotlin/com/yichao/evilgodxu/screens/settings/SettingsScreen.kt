@@ -21,8 +21,10 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.yichao.evilgodxu.LocalApplication
 import com.yichao.evilgodxu.LocalProxySourceStore
+import com.yichao.evilgodxu.LocalReplayGainBatch
 import com.yichao.evilgodxu.LocalSettingsRepository
 import com.yichao.evilgodxu.screens.settings.assembly.SettingsAssembly
+import com.yichao.evilgodxu.screens.settings.component.dialog.GainBatchDialog
 import com.yichao.evilgodxu.screens.settings.component.dialog.ThemeSelectionDialog
 import com.yichao.evilgodxu.theme.LocalThemeTransitionController
 import com.yichao.evilgodxu.theme.StatusBarStyleEffect
@@ -38,12 +40,13 @@ fun SettingsScreen(
     val application = LocalApplication.current
     val settingsRepository = LocalSettingsRepository.current
     val proxySourceStore = LocalProxySourceStore.current
+    val replayGainBatch = LocalReplayGainBatch.current
     val viewModel: SettingsViewModel = viewModel(
         factory = viewModelFactory {
             initializer {
                 SettingsViewModel(
                     settingsRepository = settingsRepository,
-                    environment = AndroidSettingsEnvironment(application, proxySourceStore),
+                    environment = AndroidSettingsEnvironment(application, proxySourceStore, replayGainBatch),
                 )
             }
         },
@@ -101,6 +104,7 @@ fun SettingsScreen(
         onBackgroundFlowChange = viewModel::setBackgroundFlow,
         onUsbExclusiveOutputChange = viewModel::setUsbExclusiveOutput,
         onVolumeGainChange = viewModel::setVolumeGain,
+        onGainBatchClick = viewModel::openGainBatch,
         onVersionClick = { updateViewModel.checkForUpdate(force = true) },
         onProxySourceImport = viewModel::importProxySource,
         onProxySourceToggle = viewModel::setProxySourceEnabled,
@@ -108,6 +112,15 @@ fun SettingsScreen(
         onProxyImportMessageDismiss = viewModel::clearProxyImportMessage,
         modifier = modifier,
     )
+
+    // 批量增益计算进度：收起后任务继续，回到本页仍可接着看
+    if (uiState.gainBatch.visible) {
+        GainBatchDialog(
+            state = uiState.gainBatch,
+            onStart = viewModel::startGainBatch,
+            onDismiss = viewModel::dismissGainBatch,
+        )
+    }
 
     if (showThemeDialog) {
         ThemeSelectionDialog(

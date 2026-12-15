@@ -5,7 +5,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.data.music.analysis.GainBatchState
 import com.yichao.evilgodxu.screens.settings.component.SettingsScrollColumn
+import com.yichao.evilgodxu.screens.settings.component.entry.SettingsActionRow
 import com.yichao.evilgodxu.screens.settings.component.entry.SettingsSwitchRow
 import com.yichao.evilgodxu.ui.component.section.GroupCard
 
@@ -16,11 +18,13 @@ internal fun PlaybackModePane(
     swipeToChangeTrack: Boolean,
     usbExclusiveOutput: Boolean,
     volumeGain: Boolean,
+    gainBatch: GainBatchState,
     innerPadding: PaddingValues,
     onMiniPlayerEnabledChange: (Boolean) -> Unit,
     onSwipeToChangeTrackChange: (Boolean) -> Unit,
     onUsbExclusiveOutputChange: (Boolean) -> Unit,
     onVolumeGainChange: (Boolean) -> Unit,
+    onGainBatchClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     SettingsScrollColumn(innerPadding = innerPadding, modifier = modifier) {
@@ -44,6 +48,20 @@ internal fun PlaybackModePane(
                 description = stringResource(R.string.settings_volume_gain_desc),
                 checked = volumeGain,
                 onCheckedChange = onVolumeGainChange,
+            )
+            // 收起对话框后任务继续，入口直接显示进度
+            SettingsActionRow(
+                title = stringResource(R.string.settings_gain_batch_title),
+                description = if (gainBatch.running) {
+                    stringResource(
+                        R.string.settings_gain_batch_desc_running,
+                        (gainBatch.done + 1).coerceAtMost(gainBatch.total),
+                        gainBatch.total,
+                    )
+                } else {
+                    stringResource(R.string.settings_gain_batch_desc)
+                },
+                onClick = onGainBatchClick,
             )
             SettingsSwitchRow(
                 title = stringResource(R.string.settings_usb_exclusive_title),

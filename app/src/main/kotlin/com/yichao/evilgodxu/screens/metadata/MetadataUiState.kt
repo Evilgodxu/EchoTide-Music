@@ -60,6 +60,8 @@ data class MetadataUiState(
     val fillOverwrite: Boolean = false,
     // 增益计算中，拒绝重复触发
     val replayGainComputing: Boolean = false,
+    // 本次已算出过结果：入口转为重新计算
+    val replayGainCalculated: Boolean = false,
     // 保存结果提示，可被下次覆盖
     val message: String? = null,
     val messageIsError: Boolean = false,

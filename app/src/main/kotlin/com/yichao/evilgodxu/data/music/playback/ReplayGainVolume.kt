@@ -61,6 +61,13 @@ internal class ReplayGainVolume(
         }
     }
 
+    /** 文件标签被改写：丢掉按曲目缓存的值，当前曲目按新标签重算 */
+    fun invalidate() {
+        cache.clear()
+        loadedKey = null
+        onTrackChanged()
+    }
+
     private suspend fun readTags(context: Context, track: MusicTrack): Pair<Double?, Double?>? {
         val tags = TrackMetadataEditor.read(context, track) ?: return null
         val gain = parseReplayGainDb(tags.fields[TagField.REPLAY_GAIN_TRACK_GAIN]) ?: return null

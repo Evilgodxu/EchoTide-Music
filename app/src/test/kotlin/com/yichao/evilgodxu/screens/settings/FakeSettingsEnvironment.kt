@@ -1,5 +1,6 @@
 package com.yichao.evilgodxu.screens.settings
 
+import com.yichao.evilgodxu.data.music.analysis.GainBatchState
 import com.yichao.evilgodxu.data.music.proxy.ProxySourceSpec
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +20,33 @@ class FakeSettingsEnvironment(
     private val sourcesState = MutableStateFlow<List<ProxySourceSpec>>(emptyList())
 
     override val proxySources: StateFlow<List<ProxySourceSpec>> = sourcesState.asStateFlow()
+
+    // 批量增益：只记录触发，任务模拟由测试自行推进状态
+    private val gainBatchState = MutableStateFlow(GainBatchState())
+
+    override val gainBatch: StateFlow<GainBatchState> = gainBatchState.asStateFlow()
+
+    var gainBatchOpened = false
+    var gainBatchStarted = false
+    var gainBatchDismissed = false
+
+    fun setGainBatch(value: GainBatchState) {
+        gainBatchState.value = value
+    }
+
+    override fun openGainBatch() {
+        gainBatchOpened = true
+        gainBatchState.value = GainBatchState(visible = true, total = 3)
+    }
+
+    override fun startGainBatch() {
+        gainBatchStarted = true
+    }
+
+    override fun dismissGainBatch() {
+        gainBatchDismissed = true
+        gainBatchState.value = GainBatchState()
+    }
 
     fun setSources(value: List<ProxySourceSpec>) {
         sourcesState.value = value

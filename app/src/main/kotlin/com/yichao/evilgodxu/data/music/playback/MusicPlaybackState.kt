@@ -335,6 +335,11 @@ class MusicPlaybackState(
         replayGainVolume.applyEnabled(enabled)
     }
 
+    /** 增益标签被批量改写后作废缓存，当前曲目按新值生效 */
+    internal fun invalidateReplayGainTags() {
+        playbackScope.launch { replayGainVolume.invalidate() }
+    }
+
     internal val progress = PlaybackProgressTracker(
         scope = { playbackScope },
         controller = { mediaController },

@@ -4,6 +4,8 @@ import android.content.Context
 import android.provider.Settings
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.cache.CacheInventory
+import com.yichao.evilgodxu.data.music.analysis.GainBatchState
+import com.yichao.evilgodxu.data.music.analysis.ReplayGainBatchController
 import com.yichao.evilgodxu.data.music.api.MusicHttpClient
 import com.yichao.evilgodxu.data.music.proxy.ProxyParseResult
 import com.yichao.evilgodxu.data.music.proxy.ProxySourceSpec
@@ -35,6 +37,15 @@ interface SettingsEnvironment {
 
     suspend fun sampleCacheBytes(): Long
 
+    // 批量增益计算：状态流与触发口，任务本身在应用作用域
+    val gainBatch: StateFlow<GainBatchState>
+
+    fun openGainBatch()
+
+    fun startGainBatch()
+
+    fun dismissGainBatch()
+
     fun canDrawOverlays(): Boolean
 
     fun startOverlayGrantMonitor()
@@ -46,6 +57,7 @@ interface SettingsEnvironment {
 class AndroidSettingsEnvironment(
     private val context: Context,
     private val proxySourceStore: ProxySourceStore,
+    private val gainBatchController: ReplayGainBatchController,
 ) : SettingsEnvironment {
 
     override val appVersion: String
@@ -93,6 +105,15 @@ class AndroidSettingsEnvironment(
     override suspend fun sampleCacheBytes(): Long = withContext(Dispatchers.IO) {
         CacheInventory.sample(context).sumOf { it.sizeBytes }
     }
+
+    override val gainBatch: StateFlow<GainBatchState>
+        get() = gainBatchController.state
+
+    override fun openGainBatch() = gainBatchController.open()
+
+    override fun startGainBatch() = gainBatchController.start()
+
+    override fun dismissGainBatch() = gainBatchController.dismiss()
 
     override fun canDrawOverlays(): Boolean = Settings.canDrawOverlays(context)
 

@@ -1,0 +1,212 @@
+package com.yichao.evilgodxu.screens.settings.component.dialog
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.data.music.analysis.GainBatchStage
+import com.yichao.evilgodxu.data.music.analysis.GainBatchState
+import com.yichao.evilgodxu.theme.AppSpacing
+import com.yichao.evilgodxu.ui.component.AppDialog
+
+// 进度圈尺寸：与歌词任务进度一致
+private val PROGRESS_SIZE = 36.dp
+private val PROGRESS_STROKE = 3.dp
+
+/**
+ * 批量增益计算对话框：确认 → 处理中 → 完成，三个阶段的卡片与按钮同款。
+ * 处理中收起即后台继续，入口行仍显示进度。
+ */
+@Composable
+internal fun GainBatchDialog(
+    state: GainBatchState,
+    onStart: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (!state.visible) return
+    when (state.stage) {
+        GainBatchStage.CONFIRM -> ConfirmContent(state, onStart, onDismiss)
+        GainBatchStage.RUNNING -> RunningContent(state, onDismiss)
+        GainBatchStage.FINISHED -> FinishedContent(state, onDismiss)
+    }
+}
+
+// 开跑前交代范围：整库重写文件不轻，先给出曲目数
+@Composable
+private fun ConfirmContent(state: GainBatchState, onStart: () -> Unit, onDismiss: () -> Unit) {
+    val empty = state.total <= 0
+    AppDialog(
+        onDismiss = onDismiss,
+        title = stringResource(R.string.settings_gain_batch_title),
+        scrollable = false,
+        buttons = {
+            DialogButton(
+                text = stringResource(R.string.settings_gain_batch_cancel),
+                onClick = onDismiss,
+            )
+            DialogButton(
+                text = stringResource(R.string.settings_gain_batch_start),
+                primary = true,
+                enabled = !empty,
+                onClick = onStart,
+            )
+        },
+    ) {
+        Text(
+            text = if (empty) {
+                stringResource(R.string.settings_gain_batch_empty)
+            } else {
+                stringResource(R.string.settings_gain_batch_confirm, state.total)
+            },
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+// 处理中：进度圈 + 计数 + 当前曲名
+@Composable
+private fun RunningContent(state: GainBatchState, onBackground: () -> Unit) {
+    AppDialog(
+        onDismiss = onBackground,
+        title = stringResource(R.string.settings_gain_batch_title),
+        scrollable = false,
+        buttons = {
+            DialogButton(
+                text = stringResource(R.string.settings_gain_batch_background),
+                onClick = onBackground,
+            )
+        },
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            val fraction = state.fraction
+            if (fraction == null) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(PROGRESS_SIZE),
+                    strokeWidth = PROGRESS_STROKE,
+                )
+            } else {
+                CircularProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier.size(PROGRESS_SIZE),
+                    strokeWidth = PROGRESS_STROKE,
+                )
+            }
+            Spacer(Modifier.height(AppSpacing.Gap))
+            Text(
+                text = stringResource(
+                    R.string.settings_gain_batch_progress,
+                    (state.done + 1).coerceAtMost(state.total),
+                    state.total,
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+            )
+            Text(
+                text = state.currentTitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+// 完成：给出成功与失败数，失败多为解不了码的曲目
+@Composable
+private fun FinishedContent(state: GainBatchState, onDismiss: () -> Unit) {
+    AppDialog(
+        onDismiss = onDismiss,
+        title = stringResource(R.string.settings_gain_batch_title),
+        scrollable = false,
+        buttons = {
+            DialogButton(
+                text = stringResource(R.string.settings_gain_batch_close),
+                primary = true,
+                onClick = onDismiss,
+            )
+        },
+    ) {
+        Text(
+            text = stringResource(
+                R.string.settings_gain_batch_done,
+                state.total - state.failed,
+                state.failed,
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (state.failed > 0) {
+            Spacer(Modifier.height(AppSpacing.Gap))
+            Text(
+                text = stringResource(R.string.settings_gain_batch_failed_hint),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+// 对话框按钮：与导入框同款，主按钮用主色
+@Composable
+private fun RowScope.DialogButton(
+    text: String,
+    primary: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.weight(1f),
+        shape = RoundedCornerShape(10.dp),
+        color = when {
+            !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+            primary -> MaterialTheme.colorScheme.primary
+            else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+        },
+        enabled = enabled,
+        onClick = onClick,
+    ) {
+        Text(
+            text = text,
+            color = when {
+                !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                primary -> MaterialTheme.colorScheme.onPrimary
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(vertical = 10.dp),
+        )
+    }
+}

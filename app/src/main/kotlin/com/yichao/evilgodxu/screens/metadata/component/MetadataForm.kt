@@ -255,9 +255,14 @@ internal fun MetadataForm(
         MetadataSection(
             title = stringResource(R.string.metadata_section_replay_gain),
             action = {
+                // 算出过一次就换成重算图标，随时可再来一遍
+                val recompute = uiState.replayGainCalculated
                 MetadataSectionAction(
-                    icon = AppIcons.QueryStats,
-                    contentDescription = stringResource(R.string.metadata_replay_gain_compute),
+                    icon = if (recompute) AppIcons.Refresh else AppIcons.QueryStats,
+                    contentDescription = stringResource(
+                        if (recompute) R.string.metadata_replay_gain_recompute
+                        else R.string.metadata_replay_gain_compute,
+                    ),
                     busy = uiState.replayGainComputing,
                     enabled = !uiState.saving && !uiState.loading,
                     onClick = onReplayGainCompute,

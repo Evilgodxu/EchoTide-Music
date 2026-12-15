@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.yichao.evilgodxu.data.music.PlaylistRefresher
+import com.yichao.evilgodxu.data.music.analysis.ReplayGainBatchController
 import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.proxy.ProxySourceStore
@@ -66,6 +67,16 @@ class AppContainer(val application: Application) {
     // 更新检查单例：主页与设置页共享状态
     val updateStore: UpdateStore by lazy { UpdateStore(application, appScope) }
 
+    // 批量增益计算：跑在应用作用域，离开设置页不中断
+    val replayGainBatch: ReplayGainBatchController by lazy {
+        ReplayGainBatchController(
+            context = application,
+            scope = appScope,
+            libraryTracks = { playbackState.libraryTracks },
+            onApplied = { playbackState.invalidateReplayGainTags() },
+        )
+    }
+
     val updateViewModel: UpdateViewModel by lazy {
         UpdateViewModel(application, updateStore)
     }
@@ -112,6 +123,11 @@ val LocalSettingsRepository = staticCompositionLocalOf<SettingsRepository> {
     error("SettingsRepository is not provided")
 }
 
+// 批量增益计算跨页共用，进度不随设置页销毁丢失
+val LocalReplayGainBatch = staticCompositionLocalOf<ReplayGainBatchController> {
+    error("ReplayGainBatchController is not provided")
+}
+
 // 界面树根部统一注入应用级依赖
 @Composable
 fun ProvideAppDependencies(container: AppContainer, content: @Composable () -> Unit) {
@@ -128,6 +144,7 @@ fun ProvideAppDependencies(container: AppContainer, content: @Composable () -> U
         LocalPlaylistRefresher provides container.playlistRefresher,
         LocalApplication provides container.application,
         LocalSettingsRepository provides container.settingsRepository,
+        LocalReplayGainBatch provides container.replayGainBatch,
         content = content,
     )
 }

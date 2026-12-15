@@ -1,5 +1,6 @@
 package com.yichao.evilgodxu.screens.settings
 
+import com.yichao.evilgodxu.data.music.analysis.GainBatchState
 import com.yichao.evilgodxu.data.music.proxy.ProxySourceSpec
 import com.yichao.evilgodxu.data.settings.PlaybackSettings
 import com.yichao.evilgodxu.data.settings.ThemeMode
@@ -30,4 +31,6 @@ data class SettingsUiState(
     val proxyImportFailed: Boolean = false,
     // 缓存合计，供入口显示
     val cacheTotalBytes: Long = 0L,
+    // 批量增益计算进度，任务本身在应用作用域
+    val gainBatch: GainBatchState = GainBatchState(),
 )

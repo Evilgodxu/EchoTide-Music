@@ -114,6 +114,7 @@ class MetadataViewModel(
                 fillApplying = false,
                 fillOverwrite = false,
                 replayGainComputing = false,
+                replayGainCalculated = false,
             )
         }
         loadTags(target)
@@ -473,7 +474,7 @@ class MetadataViewModel(
 
     // 音量增益自算
 
-    /** 整曲解码算单曲增益、峰值与参考响度；专辑增益不参与 */
+    /** 整曲解码算单曲增益、峰值与参考响度；专辑增益不参与。可重复点击重算 */
     fun onReplayGainCompute() {
         val state = _uiState.value
         if (state.replayGainComputing || state.loading || !state.editable) return
@@ -500,6 +501,7 @@ class MetadataViewModel(
             _uiState.update {
                 it.copy(
                     replayGainComputing = false,
+                    replayGainCalculated = true,
                     messageIsError = false,
                     message = message(R.string.metadata_replay_gain_done),
                 )

@@ -45,6 +45,7 @@ internal fun SettingsAssembly(
     onBackgroundFlowChange: (Boolean) -> Unit,
     onUsbExclusiveOutputChange: (Boolean) -> Unit,
     onVolumeGainChange: (Boolean) -> Unit,
+    onGainBatchClick: () -> Unit,
     onVersionClick: () -> Unit,
     onProxySourceImport: (String) -> Unit,
     onProxySourceToggle: (String, Boolean) -> Unit,
@@ -119,11 +120,13 @@ internal fun SettingsAssembly(
                             swipeToChangeTrack = uiState.playback.swipeToChangeTrack,
                             usbExclusiveOutput = uiState.playback.usbExclusiveOutput,
                             volumeGain = uiState.playback.volumeGain,
+                            gainBatch = uiState.gainBatch,
                             innerPadding = innerPadding,
                             onMiniPlayerEnabledChange = onMiniPlayerEnabledChange,
                             onSwipeToChangeTrackChange = onSwipeToChangeTrackChange,
                             onUsbExclusiveOutputChange = onUsbExclusiveOutputChange,
                             onVolumeGainChange = onVolumeGainChange,
+                            onGainBatchClick = onGainBatchClick,
                         )
 
                         // 排版与存储自带状态，只放进内容区

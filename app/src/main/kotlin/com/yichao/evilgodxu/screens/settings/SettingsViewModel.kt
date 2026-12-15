@@ -38,6 +38,12 @@ class SettingsViewModel(
                 _uiState.update { it.copy(proxySources = sources) }
             }
         }
+        // 批量增益计算进度由应用级任务驱动
+        viewModelScope.launch {
+            environment.gainBatch.collect { batch ->
+                _uiState.update { it.copy(gainBatch = batch) }
+            }
+        }
         refreshCacheUsage()
     }
 
@@ -108,6 +114,14 @@ class SettingsViewModel(
             settingsRepository.setUsbExclusiveOutput(enabled)
         }
     }
+
+    // 批量重算曲库增益标签，先确认再开跑
+    fun openGainBatch() = environment.openGainBatch()
+
+    fun startGainBatch() = environment.startGainBatch()
+
+    // 处理中只收起对话框，任务继续跑
+    fun dismissGainBatch() = environment.dismissGainBatch()
 
     // 层级只记去向
     fun openPage(page: SettingsPage) {

@@ -1,5 +1,7 @@
 package com.yichao.evilgodxu.screens.settings
 
+import com.yichao.evilgodxu.data.music.analysis.GainBatchStage
+import com.yichao.evilgodxu.data.music.analysis.GainBatchState
 import com.yichao.evilgodxu.data.music.proxy.ProxySourceSpec
 import com.yichao.evilgodxu.data.repository.FakeSettingsRepository
 import com.yichao.evilgodxu.data.settings.ThemeMode
@@ -228,5 +230,47 @@ class SettingsViewModelTest {
         advanceUntilIdle()
 
         assertEquals(2048L, viewModel.uiState.value.cacheTotalBytes)
+    }
+
+    @Test
+    fun `批量增益的打开与收起透传到环境`() = runTest(dispatcher) {
+        val environment = FakeSettingsEnvironment()
+        val viewModel = viewModel(environment = environment)
+
+        advanceUntilIdle()
+        viewModel.openGainBatch()
+        advanceUntilIdle()
+
+        assertTrue(environment.gainBatchOpened)
+        assertTrue(viewModel.uiState.value.gainBatch.visible)
+
+        viewModel.dismissGainBatch()
+        advanceUntilIdle()
+
+        assertTrue(environment.gainBatchDismissed)
+        assertFalse(viewModel.uiState.value.gainBatch.visible)
+    }
+
+    @Test
+    fun `批量增益进度随环境状态回流`() = runTest(dispatcher) {
+        val environment = FakeSettingsEnvironment()
+        val viewModel = viewModel(environment = environment)
+
+        advanceUntilIdle()
+        environment.setGainBatch(
+            GainBatchState(
+                visible = true,
+                stage = GainBatchStage.RUNNING,
+                total = 10,
+                done = 4,
+                currentTitle = "示例曲目",
+            ),
+        )
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value.gainBatch
+        assertTrue(state.running)
+        assertEquals(0.4f, state.fraction)
+        assertEquals("示例曲目", state.currentTitle)
     }
 }
