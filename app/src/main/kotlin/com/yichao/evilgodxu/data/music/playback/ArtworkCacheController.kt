@@ -6,6 +6,7 @@ import com.yichao.evilgodxu.data.music.metadata.CurrentCoverCache
 import com.yichao.evilgodxu.data.music.metadata.LargeCoverStore
 import com.yichao.evilgodxu.data.music.metadata.MusicCoverLoader
 import com.yichao.evilgodxu.data.music.metadata.extractCoverBackgroundColors
+import com.yichao.evilgodxu.data.music.metadata.listCoverThumbnailSizePx
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -57,12 +58,13 @@ internal class ArtworkCacheController(
         }
     }
 
-    /** 扫描完成后预热封面：按专辑去重，取色只算当前曲 */
+    /** 扫描完成后预热封面：按专辑去重预热列表档，取色只算当前曲 */
     fun warmUpArtwork(context: Context) {
         val tracks = libraryTracks()
         if (tracks.isEmpty()) return
         currentTrack()?.let(::cacheCurrentCoverAndColor)
         val currentId = currentTrack()?.id
+        val warmSizePx = listCoverThumbnailSizePx(context.resources.displayMetrics.density)
         artworkWarmupJob?.cancel()
         artworkWarmupJob = scope().launch {
             tracks.asSequence()
@@ -70,7 +72,7 @@ internal class ArtworkCacheController(
                 .distinctBy { if (it.albumId > 0L) "album:${it.albumId}" else "track:${it.id}" }
                 .forEach { representative ->
                     if (!isActive) return@launch
-                    MusicCoverLoader.prefetch(context, representative, CurrentCoverCache.THUMBNAIL_SIZE)
+                    MusicCoverLoader.prefetch(context, representative, warmSizePx)
                 }
         }
     }

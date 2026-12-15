@@ -7,7 +7,6 @@ import androidx.compose.runtime.setValue
 import com.yichao.evilgodxu.data.music.metadata.CoverColorCache
 import com.yichao.evilgodxu.data.music.metadata.CoverSkipRegistry
 import com.yichao.evilgodxu.data.music.metadata.CurrentCoverCache
-import com.yichao.evilgodxu.data.music.metadata.EmbeddedCoverCache
 import com.yichao.evilgodxu.data.music.metadata.LargeCoverStore
 import com.yichao.evilgodxu.data.music.metadata.SystemThumbnailCache
 import com.yichao.evilgodxu.data.music.metadata.ThumbnailDiskCache
@@ -26,7 +25,6 @@ internal class CoverCacheInvalidator(
     /** 全部作废后才推进版本号；整段不可取消 */
     suspend fun bumpCoverRevision() {
         SystemThumbnailCache.clear()
-        EmbeddedCoverCache.clear()
         CoverSkipRegistry.clear()
         CoverColorCache.clear()
         // 持久化取色出自旧封面，一并作废

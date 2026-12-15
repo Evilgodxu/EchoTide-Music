@@ -115,7 +115,6 @@ class ThumbnailDecodeBenchmarkTest {
         report.line("并行 | 整库耗时ms | 张/秒 | p50ms | p90ms | UI迟到p95 | UI迟到max | 未取到")
         for (parallelism in END_TO_END_LEVELS) {
             SystemThumbnailCache.clear()
-            EmbeddedCoverCache.clear()
             val dispatcher = Dispatchers.IO.limitedParallelism(parallelism)
             val probe = UiProbe().also { it.start() }
             val latencies = LongArray(tracks.size)
@@ -159,7 +158,7 @@ class ThumbnailDecodeBenchmarkTest {
         report.line("曲目 ${local.size} 首，请求边长 ${sizePx}px，调用方一次全量发起（等同 Compose 同时起一堆效果）")
         report.line("轮次 | 整库耗时ms | 张/秒 | p50ms | p90ms | p99ms | CPU秒 | 折合核 | UI迟到p95 | 未取到")
         repeat(END_TO_END_REPEATS) { round ->
-            EmbeddedCoverCache.clear()
+            SystemThumbnailCache.clear()
             val probe = UiProbe().also { it.start() }
             val latencies = LongArray(local.size)
             var missing = 0
@@ -336,7 +335,6 @@ class ThumbnailDecodeBenchmarkTest {
             }
             val phase = if (round == 0) "冷" else "热"
             SystemThumbnailCache.clear()
-            EmbeddedCoverCache.clear()
             val latencies = LongArray(tracks.size)
             var missing = 0
             val cpuStart = processCpuSeconds()

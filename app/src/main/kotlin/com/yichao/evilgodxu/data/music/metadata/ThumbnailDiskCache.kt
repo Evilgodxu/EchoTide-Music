@@ -18,6 +18,8 @@ internal object ThumbnailDiskCache {
 
     private const val DIR_NAME = "thumbnail"
     private const val TEMP_SUFFIX = ".tmp"
+    // 缓存命名版本：键或档位策略变化时递增，旧文件在下次写入时清掉
+    private const val FILE_PREFIX = "t2_"
     private const val JPEG_QUALITY = 85
 
     // 文件数与总字节双上限，按最近使用淘汰
@@ -54,6 +56,7 @@ internal object ThumbnailDiskCache {
                 temp.delete()
                 return
             }
+            removeStale(dir, target, track, sizePx)
             prune(dir)
         }.onFailure {
             CrashLogManager.logException(TAG, "缩略图落盘失败: ${track.audioUri}", it)
@@ -69,16 +72,39 @@ internal object ThumbnailDiskCache {
 
     // 键含文件修改时间与尺寸，两者任一变化都落到新文件
     private fun fileFor(context: Context, track: MusicTrack, sizePx: Int): File {
-        val key = "${track.audioUri.hashCode()}-${track.audioUri.length}-${track.fileModifiedMs}-$sizePx"
-        return File(location(context), "t_$key.jpg")
+        val key = "${uriKey(track)}-${track.fileModifiedMs}-$sizePx"
+        return File(location(context), "$FILE_PREFIX$key.jpg")
+    }
+
+    private fun uriKey(track: MusicTrack): String =
+        "${track.audioUri.hashCode()}-${track.audioUri.length}"
+
+    // 同一曲目同一档位只留当前修改时间对应的文件，旧键随保存清掉
+    private fun removeStale(dir: File, target: File, track: MusicTrack, sizePx: Int) {
+        val prefix = "$FILE_PREFIX${uriKey(track)}-"
+        val suffix = "-$sizePx.jpg"
+        dir.listFiles()?.forEach { file ->
+            if (file.name != target.name && file.name.startsWith(prefix) && file.name.endsWith(suffix)) {
+                file.delete()
+            }
+        }
     }
 
     private fun prune(dir: File) {
         val files = dir.listFiles()?.filter { it.isFile && !it.name.endsWith(TEMP_SUFFIX) } ?: return
-        var count = files.size
-        var total = files.sumOf { it.length() }
+        // 旧版命名的缓存直接清掉，不参与配额
+        val current = files.filter { file ->
+            if (file.name.startsWith(FILE_PREFIX)) {
+                true
+            } else {
+                file.delete()
+                false
+            }
+        }
+        var count = current.size
+        var total = current.sumOf { it.length() }
         if (count <= MAX_FILES && total <= MAX_BYTES) return
-        files.sortedBy { it.lastModified() }.forEach { file ->
+        current.sortedBy { it.lastModified() }.forEach { file ->
             if (count <= MAX_FILES && total <= MAX_BYTES) return@forEach
             val length = file.length()
             if (runCatching { file.delete() }.getOrDefault(false)) {

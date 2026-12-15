@@ -1,6 +1,7 @@
 package com.yichao.evilgodxu.ui.component
 
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -36,6 +37,16 @@ class CoverThumbnailSizeTest {
         DENSITIES.forEach { density ->
             val size = listCoverThumbnailSize(Density(density))
             assertEquals("density=$density 的请求档位 $size 未落在步长上", 0, size % STEP_PX)
+        }
+    }
+
+    @Test
+    fun `近邻小图请求统一收敛到列表档`() {
+        DENSITIES.forEach { density ->
+            val d = Density(density)
+            val listSize = listCoverThumbnailSize(d)
+            assertEquals("density=$density 的迷你光碟档位应与列表档一致", listSize, coverThumbnailSize(d, 27.2.dp))
+            assertEquals("density=$density 的背景取样档位应与列表档一致", listSize, coverThumbnailSize(d, 20.dp))
         }
     }
 

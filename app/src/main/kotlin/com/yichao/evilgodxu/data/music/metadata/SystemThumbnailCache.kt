@@ -3,7 +3,7 @@ package com.yichao.evilgodxu.data.music.metadata
 import android.graphics.Bitmap
 import android.util.LruCache
 
-// 略缩图内存缓存，不落盘；键含尺寸，封面重写后需清空
+// 略缩图内存缓存，不落盘；所有曲目与所有档位共用，封面重写后需清空
 internal object SystemThumbnailCache {
 
     private data class Key(val audioUri: String, val sizePx: Int)
@@ -18,9 +18,8 @@ internal object SystemThumbnailCache {
     /** 取已解码略缩图，未命中返回 null */
     fun get(audioUri: String, sizePx: Int): Bitmap? = cache.get(Key(audioUri, sizePx))
 
-    /** 回填解码结果；512 档每首一张 1MB 且没有读方，驻留它只会把字节预算吃满 */
+    /** 回填解码结果；按位图真实内存计入统一预算，大档与列表档由 LruCache 一同淘汰 */
     fun put(audioUri: String, sizePx: Int, bitmap: Bitmap) {
-        if (sizePx >= MusicCoverLoader.SYSTEM_THUMBNAIL_MAX_SIZE_PX) return
         cache.put(Key(audioUri, sizePx), bitmap)
     }
 

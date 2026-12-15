@@ -3,6 +3,7 @@ package com.yichao.evilgodxu.ui.component
 import android.util.LruCache
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import com.yichao.evilgodxu.data.music.metadata.CoverColorCache
 import com.yichao.evilgodxu.data.music.metadata.CurrentCoverCache
@@ -63,20 +64,26 @@ internal object CoverFlowFrameStore {
     fun start(state: MusicPlaybackState) {
         if (started) return
         started = true
+        // 与显示端同一小图档，避免多解一份不同尺寸
+        val thumbnailSizePx = listCoverThumbnailSize(
+            Density(state.appContext.resources.displayMetrics.density),
+        )
         scope.launch {
             snapshotFlow { state.currentTrack to state.coverRevision }
                 // 换曲即弃掉上一轮等待与现算
-                .collectLatest { (track, revision) -> track?.let { prepare(it, revision) } }
+                .collectLatest { (track, revision) ->
+                    track?.let { prepare(it, revision, thumbnailSizePx) }
+                }
         }
     }
 
     // 尺寸、取图与取色口径与显示端一致
-    private suspend fun prepare(track: MusicTrack, coverRevision: Int) {
+    private suspend fun prepare(track: MusicTrack, coverRevision: Int, thumbnailSizePx: Int) {
         delay(PREPARE_DELAY_MS)
         val size = viewport
         if (size.width <= 0 || size.height <= 0) return
         // 按显示端同一顺序取内存封面
-        val cover = MusicCoverLoader.cachedThumbnail(track, COVER_BACKGROUND_SAMPLE_SIZE)
+        val cover = MusicCoverLoader.cachedThumbnail(track, thumbnailSizePx)
             ?: CurrentCoverCache.peek(track.audioUri)
             ?: return
         // 优先命中预取取色，未命中现算并回填

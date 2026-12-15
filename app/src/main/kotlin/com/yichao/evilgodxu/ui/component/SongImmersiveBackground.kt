@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.createBitmap
@@ -54,9 +55,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.max
 import kotlin.math.roundToInt
-
-// 封面取样 64px，取色与代现算共用
-internal const val COVER_BACKGROUND_SAMPLE_SIZE = 64
 
 // 帧边长为视口 1/16，像素量约 1/256
 private const val COVER_BACKGROUND_DOWNSAMPLE = 16
@@ -223,8 +221,8 @@ internal fun SongImmersiveBackground(
     val restoredColor = playbackState.restoredBackgroundColorFor(track)
     // 预取取色，切歌首帧即可用
     val cachedColors = remember(audioUri, coverRevision) { audioUri?.let { CoverColorCache.get(it) } }
-    // 与封面共用系统缩略图，重写后重新取色
-    val thumbnailState = rememberThumbnailState(track, COVER_BACKGROUND_SAMPLE_SIZE)
+    // 与列表共用同一小图档，避免背景单独再解一份 64px
+    val thumbnailState = rememberThumbnailState(track, listCoverThumbnailSize(LocalDensity.current))
     val thumbnail = thumbnailState.bitmap
     var extracted by remember(audioUri, coverRevision) { mutableStateOf(cachedColors) }
     // 取色未定论时沿用旧底色，避免闪黑

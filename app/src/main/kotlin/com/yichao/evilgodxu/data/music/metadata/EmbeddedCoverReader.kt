@@ -31,14 +31,16 @@ internal object EmbeddedCoverReader {
 
     /** 读内嵌封面并按 sizePx 解码；无封面或失败不含位图 */
     suspend fun read(context: Context, audioUri: String, path: String, sizePx: Int): Result =
-        withContext(THUMBNAIL_DECODE_DISPATCHER) {
-            when (val picture = readPicture(context, audioUri, path)) {
-                is Picture.Found ->
-                    // 字节已取到却解不出，说明数据损坏，不再重试
-                    decodeBytes(picture.bytes, sizePx)?.let { Result.Found(it) } ?: Result.Absent
-                Picture.Absent -> Result.Absent
-                Picture.Unavailable -> Result.Unavailable
-            }
+        withContext(THUMBNAIL_DECODE_DISPATCHER) { readOnCaller(context, audioUri, path, sizePx) }
+
+    /** 在调用方所在解码线程直接读取，不再切调度器；调用方须已处于解码闸门 */
+    fun readOnCaller(context: Context, audioUri: String, path: String, sizePx: Int): Result =
+        when (val picture = readPicture(context, audioUri, path)) {
+            is Picture.Found ->
+                // 字节已取到却解不出，说明数据损坏，不再重试
+                decodeBytes(picture.bytes, sizePx)?.let { Result.Found(it) } ?: Result.Absent
+            Picture.Absent -> Result.Absent
+            Picture.Unavailable -> Result.Unavailable
         }
 
     /** 读内嵌封面原图，失败 null */
