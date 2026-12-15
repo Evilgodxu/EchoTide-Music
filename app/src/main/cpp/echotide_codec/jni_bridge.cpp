@@ -516,8 +516,8 @@ Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_writePcmAac(
     const int32_t channelCount = core->channelCount();
     const int32_t byteCount = echotide::PcmFrameByteCount(samples, channelCount, pcmEncoding);
     if (env->GetDirectBufferCapacity(out) < byteCount) return echotide::kOutputTooSmall;
-    // 核输出固定 16 位，位深如实传入，宽输出的左移补齐由 PcmWriter 统一处理
-    echotide::WritePcm(core->channels(), samples, channelCount, 16, pcmEncoding, destination);
+    // 核输出浮点，满刻度 ±1，过冲原样保留；窄位深的量化由 PcmWriter 统一处理
+    echotide::WritePcmFloat(core->channels(), samples, channelCount, pcmEncoding, destination);
     return byteCount;
 }
 

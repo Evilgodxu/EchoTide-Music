@@ -175,7 +175,7 @@ configurations, and the app provides no runtime cracking service of any kind.
 - The NetEase Cloud Music search service once referenced [Qplayer](https://github.com/TIMER-err/qplayer)
 - List drag-reorder references [Reorderable](https://github.com/Calvin-LL/Reorderable) through an equivalent implementation, and is not consumed as a dependency
 - The Kotlin-native search services for NetEase Cloud Music, Kugou, Kuwo and QQ are implemented based on [musicdl](https://github.com/CharlesPikachu/musicdl)
-- AAC decoding (LC / HE-AAC / HE-AAC v2 / LD / ELD / USAC) is taken from the decoder subset of [Fraunhofer FDK AAC](https://github.com/mstorsjo/fdk-aac) 3.0.0, decoder path only, trimmed and rebuilt to this project's conventions; the upstream license is reproduced in [app/src/main/cpp/echotide_codec/aac/fdk/NOTICE](app/src/main/cpp/echotide_codec/aac/fdk/NOTICE)
+- AAC decoding (LC / HE-AAC / HE-AAC v2 / LD / ELD / USAC) is taken from the decoder subset of [Fraunhofer FDK AAC](https://github.com/mstorsjo/fdk-aac) 3.0.0, decoder path only, trimmed and rebuilt to this project's conventions; the upstream license is reproduced in [app/src/main/cpp/echotide_codec/aac/fdk/NOTICE](app/src/main/cpp/echotide_codec/aac/fdk/NOTICE). One local extension was added to the vendored decoder: the `AAC_PCM_OUTPUT_FLOAT` parameter (`libAACdec/src/aacdecoder_lib.cpp`) hands out the time signal before the INT_PCM quantization, so peaks above full scale are preserved instead of clipped
 - App icon designed by 「新建文件夹001」 ([Xiaohongshu profile](https://xhslink.cn/o/1dZk6ujEe8N), ID 5282478962), used with permission
 
 ## License

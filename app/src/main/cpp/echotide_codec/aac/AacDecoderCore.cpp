@@ -79,6 +79,8 @@ AacDecoderCore::AacDecoderCore(const AacConfig& config) {
 
     // 音乐不做电平限制，也不做双声道下混：限制器会给动态大的段落加泵感
     aacDecoder_SetParam(handle_, AAC_PCM_LIMITER_ENABLE, 0);
+    // 直接取 16 位量化之前的浮点，峰值不再被夹在满刻度（见头文件说明）
+    aacDecoder_SetParam(handle_, AAC_PCM_OUTPUT_FLOAT, 1);
     // 输出按 WAV 声道顺序，与其它解码核交给 PcmWriter 的排布一致
     aacDecoder_SetParam(handle_, AAC_PCM_OUTPUT_CHANNEL_MAPPING, 1);
     // 只要单声道时让核自己降混，省一半 PCM 与下游一次逐样本求和
@@ -86,10 +88,10 @@ AacDecoderCore::AacDecoderCore(const AacConfig& config) {
         aacDecoder_SetParam(handle_, AAC_PCM_MAX_OUTPUT_CHANNELS, config.outputChannels);
     }
 
-    pcm_ = static_cast<INT_PCM*>(
-            std::malloc(sizeof(INT_PCM) * kMaxChannels * kMaxFrameSamples));
-    planar_ = static_cast<int32_t*>(
-            std::malloc(sizeof(int32_t) * kMaxChannels * kMaxFrameSamples));
+    pcm_ = static_cast<float*>(
+            std::malloc(sizeof(float) * kMaxChannels * kMaxFrameSamples));
+    planar_ = static_cast<float*>(
+            std::malloc(sizeof(float) * kMaxChannels * kMaxFrameSamples));
     if (pcm_ == nullptr || planar_ == nullptr) {
         std::free(pcm_);
         std::free(planar_);
@@ -127,7 +129,8 @@ int32_t AacDecoderCore::decode(const uint8_t* data, int32_t length) {
     }
 
     const int32_t status = MapDecoderError(
-            aacDecoder_DecodeFrame(handle_, pcm_, kMaxChannels * kMaxFrameSamples, 0));
+          aacDecoder_DecodeFrame(handle_, reinterpret_cast<INT_PCM*>(pcm_),
+                                 kMaxChannels * kMaxFrameSamples, 0));
     if (status != kOk) {
         sampleCount_ = 0;
         return status;
@@ -143,12 +146,12 @@ int32_t AacDecoderCore::decode(const uint8_t* data, int32_t length) {
     sampleRate_ = info->sampleRate;
     sampleCount_ = info->frameSize;
 
-    // FDK 交出的是交错 PCM；摊平成逐声道，交给统一的 PcmWriter
+    // FDK 交出的是交错浮点 PCM；摊平成逐声道，交给统一的 PcmWriter
     for (int32_t channel = 0; channel < kMaxChannels; ++channel) {
         channelPointers_[channel] = planar_ + channel * kMaxFrameSamples;
     }
     for (int32_t index = 0; index < sampleCount_; ++index) {
-        const INT_PCM* frame = pcm_ + index * channelCount_;
+        const float* frame = pcm_ + index * channelCount_;
         for (int32_t channel = 0; channel < channelCount_; ++channel) {
             planar_[channel * kMaxFrameSamples + index] = frame[channel];
         }
@@ -159,7 +162,8 @@ int32_t AacDecoderCore::decode(const uint8_t* data, int32_t length) {
 void AacDecoderCore::reset() {
     if (handle_ == nullptr || pcm_ == nullptr) return;
     // 带 AACDEC_INTR 解一帧只为清状态，返回值按设计忽略
-    aacDecoder_DecodeFrame(handle_, pcm_, kMaxChannels * kMaxFrameSamples, AACDEC_INTR);
+    aacDecoder_DecodeFrame(handle_, reinterpret_cast<INT_PCM*>(pcm_),
+                           kMaxChannels * kMaxFrameSamples, AACDEC_INTR);
     sampleCount_ = 0;
 }
 

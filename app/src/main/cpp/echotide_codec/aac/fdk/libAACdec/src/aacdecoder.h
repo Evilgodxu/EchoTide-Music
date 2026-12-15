@@ -321,6 +321,8 @@ This structure is allocated once for each CPE. */
   UCHAR limiterEnableUser; /*!< The limiter configuration requested by the
                               library user */
   UCHAR limiterEnableCurr; /*!< The current limiter configuration.         */
+  UCHAR pcmOutputFloat;    /*!< Echotide extension: write float PCM instead of
+                              INT_PCM (see AAC_PCM_OUTPUT_FLOAT). */
 
   FIXP_DBL extGain[1]; /*!< Gain that must be applied to the output signal. */
   UINT extGainDelay;   /*!< Delay that must be accounted for extGain. */

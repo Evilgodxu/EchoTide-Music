@@ -1,7 +1,8 @@
 // AAC 解码核：包住 vendored 的 FDK AAC 解码器（aac/fdk/），对外只露与本库其它解码核一致的形状。
 //
-// FDK 是定点实现，对外的 PCM 类型写死为 16 位（machine_type.h 的 INT_PCM），所以本核的
-// 输出位深固定 16；写 24/32 位或浮点由 PcmWriter 统一左移补齐，不在核内再插一层量化。
+// FDK 是定点实现（machine_type.h 的 INT_PCM 是 16 位），但内部时间信号是 Q23 的 FIXP_DBL，
+// 量化成 16 位只发生在最后的输出阶段。本核打开 AAC_PCM_OUTPUT_FLOAT，直接从那一层取浮点，
+// 保住 8 位余量——过冲（> 0 dBFS）因此不会被夹在满刻度上，峰值可当真峰值用。
 #ifndef ECHOTIDE_CODEC_AAC_DECODER_CORE_H_
 #define ECHOTIDE_CODEC_AAC_DECODER_CORE_H_
 
@@ -55,8 +56,8 @@ public:
     int32_t channelCount() const { return channelCount_; }
     int32_t sampleRate() const { return sampleRate_; }
 
-    /** 逐声道指针，供 PcmWriter 使用；位深固定 16 */
-    const int32_t* const* channels() const { return channelPointers_; }
+    /** 逐声道浮点指针，供 PcmWriter 使用；满刻度 ±1，过冲原样保留 */
+    const float* const* channels() const { return channelPointers_; }
 
 private:
     HANDLE_AACDECODER handle_ = nullptr;
@@ -64,9 +65,10 @@ private:
     int32_t channelCount_ = 0;
     int32_t sampleRate_ = 0;
     int32_t sampleCount_ = 0;
-    INT_PCM* pcm_ = nullptr;
-    int32_t* planar_ = nullptr;
-    const int32_t* channelPointers_[kMaxChannels] = {};
+    // FDK 按 float 写这个缓冲（AAC_PCM_OUTPUT_FLOAT），按样本数计长，与 INT_PCM 时代一致
+    float* pcm_ = nullptr;
+    float* planar_ = nullptr;
+    const float* channelPointers_[kMaxChannels] = {};
 };
 
 }  // namespace echotide

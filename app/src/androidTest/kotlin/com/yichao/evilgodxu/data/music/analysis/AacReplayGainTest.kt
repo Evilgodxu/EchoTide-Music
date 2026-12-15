@@ -41,8 +41,9 @@ class AacReplayGainTest {
                 val measured = runBlocking { ReplayGainAnalyzer.analyze(track) }
                 if (measured == null) {
                     failures += "$name 算不出响度"
-                } else if (measured.loudnessLufs !in -60.0..0.0 || measured.peak !in 0.0..1.0) {
-                    // 音乐素材不该落在数字静音或满刻度之外，越界说明声道或位深读错了
+                } else if (measured.loudnessLufs !in -60.0..0.0 || measured.peak !in 0.0..2.0) {
+                    // 音乐素材不该落在数字静音之外；峰值可过满刻度（解码核给浮点，过冲不裁），
+                    // 越界说明声道或位深读错了
                     failures += "$name 数值越界：${measured.loudnessLufs} LUFS / ${measured.peak}"
                 } else {
                     report.line(

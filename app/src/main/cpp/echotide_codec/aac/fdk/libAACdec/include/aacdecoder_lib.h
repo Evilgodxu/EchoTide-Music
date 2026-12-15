@@ -640,6 +640,15 @@ typedef enum {
                                            in ms. Default configuration is 50
                                            ms. Adjustable time must be larger
                                            than 0 ms. */
+  AAC_PCM_OUTPUT_FLOAT =
+      0x0030, /*!< Echotide extension: float PCM output. \n
+                   0: write INT_PCM samples as before (default). \n
+                   1: reinterpret the ::aacDecoder_DecodeFrame output buffer as
+                 float and write normalized samples (+-1.0 = INT_PCM full scale)
+                 instead. The internal Q23 headroom is kept, so overshoot above
+                 0 dBFS survives instead of being saturated to the INT_PCM
+                 range. Only effective with the limiter disabled, since the
+                 limiter itself works on the INT_PCM domain. */
   AAC_PCM_MIN_OUTPUT_CHANNELS =
       0x0011, /*!< Minimum number of PCM output channels. If higher than the
                  number of encoded audio channels, a simple channel extension is

@@ -730,7 +730,19 @@ LINKSPEC_CPP AAC_DECODER_ERROR aacDecoder_SetParam(
       if (value < -2 || value > 1) {
         return AAC_DEC_SET_PARAM_FAIL;
       }
+      /* Float output taps the signal before the limiter, they cannot coexist */
+      if (value == 1 && self->pcmOutputFloat != 0) {
+        return AAC_DEC_SET_PARAM_FAIL;
+      }
       self->limiterEnableUser = value;
+      break;
+
+    case AAC_PCM_OUTPUT_FLOAT:
+      self->pcmOutputFloat = (value != 0) ? 1 : 0;
+      if (self->pcmOutputFloat != 0) {
+        self->limiterEnableUser = 0;
+        self->limiterEnableCurr = 0;
+      }
       break;
 
     case AAC_PCM_LIMITER_ATTACK_TIME:
@@ -1146,6 +1158,32 @@ static INT aacDecoder_EstimateNumberOfLostFrames(HANDLE_AACDECODER self) {
   transportDec_GetMissingAccessUnitCount(&n, self->hInput);
 
   return n;
+}
+
+/**
+ * Echotide extension: write the time signal as normalized float PCM.
+ *
+ * The INT_PCM path shifts the Q(15 + scale) signal right by "scale" and
+ * saturates it to 16 bit; the same math in float keeps the 8 bit of headroom
+ * the decoder carries, so overshoot above full scale stays visible.
+ */
+static void writeFloatPcm(INT_PCM *pTimeData, const PCM_DEC *pTimeData2,
+                          const INT numChannels, const INT frameSize,
+                          const INT scale, const INT interleaved) {
+  float *out = (float *)pTimeData;
+  float factor = 1.0f;
+  for (INT i = 0; i < 15 + scale; i++) factor *= 0.5f;
+  if (interleaved) {
+    const INT total = numChannels * frameSize;
+    for (INT i = 0; i < total; i++) out[i] = (float)pTimeData2[i] * factor;
+  } else {
+    for (INT ch = 0; ch < numChannels; ch++) {
+      const PCM_DEC *in = pTimeData2 + ch * frameSize;
+      for (INT i = 0; i < frameSize; i++) {
+        out[i * numChannels + ch] = (float)in[i] * factor;
+      }
+    }
+  }
 }
 
 LINKSPEC_CPP AAC_DECODER_ERROR aacDecoder_DecodeFrame(HANDLE_AACDECODER self,
@@ -1997,7 +2035,16 @@ LINKSPEC_CPP AAC_DECODER_ERROR aacDecoder_DecodeFrame(HANDLE_AACDECODER self,
       /* If numChannels = 1 we do not need interleaving. The same applies if SBR
       or MPS are used, since their output is interleaved already (resampled or
       not) */
-      if ((self->streamInfo.numChannels == 1) || (self->sbrEnabled) ||
+      if (self->pcmOutputFloat != 0) {
+        /* Echotide extension: hand out the signal before the INT_PCM
+           quantization, so overshoot above 0 dBFS is not saturated away. */
+        writeFloatPcm(pTimeData, pTimeData2, self->streamInfo.numChannels,
+                      self->streamInfo.frameSize, pcmLimiterScale,
+                      (self->streamInfo.numChannels == 1) || (self->sbrEnabled) ||
+                              (self->mpsEnableCurr)
+                          ? 1
+                          : 0);
+      } else if ((self->streamInfo.numChannels == 1) || (self->sbrEnabled) ||
           (self->mpsEnableCurr)) {
         scaleValuesSaturate(
             pTimeData, pTimeData2,

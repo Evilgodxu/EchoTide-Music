@@ -261,7 +261,7 @@ class AllFormatReplayGainTest {
             }
             if (peakValue != null && (peakValue.isNaN() || peakValue.isInfinite() || peakValue <= 0.0 || peakValue > 2.0)) {
                 // 浮点解码核不裁波形，有损编码的过冲可以压过满刻度（Opus 实测 +2.8 dBFS），
-                // 只要不是离谱大就按正常；16bit 通路（平台解码器、WAV）测得 1.0000 即被裁过
+                // 只要不是离谱大就按正常；16bit 通路（平台的 Vorbis 解码、16bit WAV）测得 1.0000 即被裁过
                 anomalies += "$name 峰值越界：$peakValue"
             }
             if (columns != null && rows != null) {
