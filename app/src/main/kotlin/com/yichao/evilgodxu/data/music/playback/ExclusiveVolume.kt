@@ -75,6 +75,9 @@ internal class ExclusiveVolume(initialUnits: Int = EXCLUSIVE_VOLUME_DEFAULT_UNIT
     /**
      * 接管到支持硬件音量的设备时启用，归还时传 null 回到全数字衰减。
      * 区间收窄到设备能表达的范围，步长跟随设备步进；返回当前音量是否因此被改写。
+     *
+     * 生效即表示设备侧已按 [previewHardwareValue] 写好：先写设备、再调此处，
+     * 中途软件仍在衰减，最多偏轻；顺序反了会出现「软件已满幅、设备还没降下来」的满音量窗口。
      */
     fun setHardwareRange(range: HardwareVolumeRange?): Boolean {
         hardware = range
@@ -83,12 +86,10 @@ internal class ExclusiveVolume(initialUnits: Int = EXCLUSIVE_VOLUME_DEFAULT_UNIT
             minUnits = MIN_VOLUME_UNITS
             maxUnits = 0
         } else {
-            // 高于 0dB 的档位没有对应的源量程，低于 -80dB 也超出自持刻度，两端一律收口
-            minUnits = range.min.coerceIn(MIN_VOLUME_UNITS, 0)
-            maxUnits = range.max.coerceIn(minUnits, 0)
-            stepUnits = stepUnitsFor(range.res)
-            // 上限向内对齐到步长栅格，写入永不越过设备声明
-            maxUnits = minUnits + (maxUnits - minUnits) / stepUnits * stepUnits
+            val grid = gridOf(range)
+            minUnits = grid.min
+            maxUnits = grid.max
+            stepUnits = grid.step
         }
         val snapped = snapToGrid(volumeUnits).coerceIn(minUnits, maxUnits)
         if (snapped == volumeUnits) return false
@@ -96,7 +97,16 @@ internal class ExclusiveVolume(initialUnits: Int = EXCLUSIVE_VOLUME_DEFAULT_UNIT
         return true
     }
 
-    /** 当前音量在设备侧应写的值；无硬件或区间无效时为 null */
+    /**
+     * 接管前预演：该区间下当前音量应写进设备的值，不改动任何状态。
+     * 设备写成功后再调 [setHardwareRange]，两者算出的音量必然一致。
+     */
+    fun previewHardwareValue(range: HardwareVolumeRange): Int {
+        val grid = gridOf(range)
+        return snapToGrid(volumeUnits, grid.min, grid.step).coerceIn(grid.min, grid.max)
+    }
+
+    /** 当前音量在设备侧应写的值；无硬件区间时为 null */
     fun hardwareValue(): Int? = hardware?.let { volumeUnits }
 
     /**
@@ -132,10 +142,26 @@ internal class ExclusiveVolume(initialUnits: Int = EXCLUSIVE_VOLUME_DEFAULT_UNIT
     }
 
     /** 取最近的栅格值，拖到两档之间时不会停在落不上硬件的音量上 */
-    private fun snapToGrid(units: Int): Int {
-        val offset = units - minUnits
-        return minUnits + Math.round(offset.toDouble() / stepUnits).toInt() * stepUnits
+    private fun snapToGrid(units: Int): Int = snapToGrid(units, minUnits, stepUnits)
+
+    private fun snapToGrid(units: Int, min: Int, step: Int): Int {
+        val offset = units - min
+        return min + Math.round(offset.toDouble() / step).toInt() * step
     }
+
+    /**
+     * 设备区间折成可用栅格。
+     * 高于 0dB 的档位没有对应的源量程，低于 -80dB 也超出自持刻度，两端一律收口；
+     * 上限向内对齐到步长栅格，写入永不越过设备声明。
+     */
+    private fun gridOf(range: HardwareVolumeRange): VolumeGrid {
+        val min = range.min.coerceIn(MIN_VOLUME_UNITS, 0)
+        val step = stepUnitsFor(range.res)
+        val max = min + (range.max.coerceIn(min, 0) - min) / step * step
+        return VolumeGrid(min, max, step)
+    }
+
+    private class VolumeGrid(val min: Int, val max: Int, val step: Int)
 
     /**
      * 设备步进对应的档位步长。

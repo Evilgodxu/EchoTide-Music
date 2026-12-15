@@ -273,6 +273,19 @@ internal object PcmConversion {
 
     fun constrain(value: Double, min: Double, max: Double): Double = value.coerceIn(min, max)
 
+    /**
+     * 左对齐 32 位样本乘线性增益，末尾一次四舍五入，越界饱和。
+     * 增益可大于 1：安静曲目要抬，抬过头按满幅截住，不回绕。
+     * 单次双精度乘只在 32 位末尾舍一等，比先压到 16/24 位再乘干净。
+     */
+    fun scalePcm32(pcm32Bit: Int, gain: Float): Int {
+        if (gain == 1f) return pcm32Bit
+        return (pcm32Bit.toDouble() * gain)
+            .roundToLong()
+            .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong())
+            .toInt()
+    }
+
     private fun floatToPcm32(value: Float): Int =
         if (value < 0f) {
             (-value * Int.MIN_VALUE).toInt()

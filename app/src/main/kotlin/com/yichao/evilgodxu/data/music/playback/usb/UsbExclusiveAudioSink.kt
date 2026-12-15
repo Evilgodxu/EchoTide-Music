@@ -47,6 +47,11 @@ internal class UsbExclusiveAudioSink(
      * 绕开混音器后须自己施加。
      */
     private val appVolume: () -> Float = { 1f },
+    /**
+     * 曲目增益（音量增益），关闭或无标签时为 1。
+     * 可大于 1：安静曲目要抬上来，播放器音量那条 0..1 的路走不了。
+     */
+    private val trackGain: () -> Float = { 1f },
     /** 当前曲目源位深，未知时退回解码输出位深 */
     private val sourceBitDepth: () -> Int? = { null },
     /**
@@ -469,6 +474,9 @@ internal class UsbExclusiveAudioSink(
         trimmer?.flush()
         // 跳转点两侧信号不连续，重采样器保留的历史会把旧段卷进来，须一并清掉
         resampler?.reset()
+        // 同理，上一段流的增益也不该跨过来：跳转与换曲本就是断点，直接对齐到当前目标，
+        // 否则新曲第一块会整块从旧增益爬到新增益，曲首那一下仍然偏响
+        appliedGain = targetGain()
     }
 
     /**
@@ -762,10 +770,11 @@ internal class UsbExclusiveAudioSink(
         val target = targetGain()
         val from = appliedGain
         appliedGain = target
-        // 源排布已是设备排布（整型同宽）且全程满幅：原样直送，既不做归一化往返，也不占转换缓冲。
+        // 源排布已是设备排布（整型同宽）且全程恰好满幅：原样直送，既不做归一化往返，也不占转换缓冲。
         // 这一条让整型同宽时逐位无损，而不只是走一遍浮点再回来。
+        // 判据必须是等于 1 而非不小于：曲目增益可能大于 1，那种情况必须走缩放。
         // 直送要求直接缓冲（原生侧按地址取数），堆缓冲仍走转换
-        if (from >= 1f && target >= 1f && subslotBytes == bytesPerSample && source.isDirect &&
+        if (from == 1f && target == 1f && subslotBytes == bytesPerSample && source.isDirect &&
             isDeviceOrderedInteger(format.pcmEncoding)
         ) {
             return source
@@ -789,10 +798,11 @@ internal class UsbExclusiveAudioSink(
     }
 
     /**
-     * 线性增益 = 播放器音量 × 应用音量。
-     * 满幅时打包器不缩放。
+     * 线性增益 = 播放器音量 × 应用音量 × 曲目增益。
+     * 满幅时打包器不缩放；曲目增益可越过 1，上限由峰值与 [MAX_PCM_GAIN] 兜住。
      */
-    private fun targetGain(): Float = (volume * appVolume()).coerceIn(0f, 1f)
+    private fun targetGain(): Float =
+        (volume * appVolume() * trackGain()).coerceIn(0f, MAX_PCM_GAIN)
 
     private fun scratchBuffer(size: Int): ByteBuffer {
         val current = scratch

@@ -64,7 +64,11 @@ suspend fun playTrackAt(
         }
         val controller = getController(context, state)
         // 起播前落定源位深与声道，避免轨道回调同步读头
-        withContext(Dispatchers.IO) { state.recordSourceBitDepthBeforePlayback(track) }
+        withContext(Dispatchers.IO) {
+            state.recordSourceBitDepthBeforePlayback(track)
+            // 增益同批落定：换曲回调晚于首个缓冲块，等它再取值曲首会按上一首的系数响
+            state.prepareTrackGain(track)
+        }
         // 队列项由片段表推出，装载不含解析
         val items = state.cachedMediaItems ?: withContext(Dispatchers.IO) {
             state.playlist.map { trackItem -> toMediaItem(trackItem, clipFor(state, trackItem)) }.also {

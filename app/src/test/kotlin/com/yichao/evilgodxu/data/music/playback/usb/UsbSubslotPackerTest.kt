@@ -62,6 +62,19 @@ class UsbSubslotPackerTest {
         assertArrayEquals(bytes(0x00, 0x40), output)
     }
 
+    // 抬增益：安静曲目的增益可越过 1，越界按满幅饱和而不是回绕
+    @Test
+    fun `抬增益按峰值缩放且越界饱和`() {
+        assertArrayEquals(
+            bytes(0x00, 0x00, 0x18),
+            pack(byteBuffer(0x00, 0x10), C.ENCODING_PCM_16BIT, subslotBytes = 3, gain = 1.5f),
+        )
+        assertArrayEquals(
+            bytes(0xFF, 0xFF, 0xFF, 0x7F),
+            pack(byteBuffer(0x00, 0x00, 0x00, 0x40), C.ENCODING_PCM_32BIT, subslotBytes = 4, gain = 4f),
+        )
+    }
+
     // 进更宽槽仍逐位无损
     @Test
     fun `16 位源在更宽子槽中零填充`() {

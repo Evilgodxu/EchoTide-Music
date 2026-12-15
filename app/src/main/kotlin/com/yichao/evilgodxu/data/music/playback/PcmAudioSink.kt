@@ -33,6 +33,11 @@ internal class PcmAudioSink(
     private val outputEncoding: Int,
     /** 是否申请低延迟模式，仅系统混音路径有效 */
     private val preferLowLatency: () -> Boolean = { false },
+    /**
+     * 曲目增益（音量增益），关闭或无标签时为 1。
+     * 系统媒体音量仍由混音器施加，这里只补它表达不了的那部分（可大于 1）。
+     */
+    private val trackGain: () -> Float = { 1f },
     /** 音轨建立后回报实际写出规格，供音频信息面板展示 */
     private val onOutputStreamChanged: (AudioStreamSpec) -> Unit = {},
 ) : AudioSink {
@@ -490,7 +495,7 @@ internal class PcmAudioSink(
         val frameLimit = source.position() + frameBytes
         val sourceLimit = source.limit()
         source.limit(frameLimit)
-        packIntPcm(source, output, format.pcmEncoding, outputEncoding)
+        packIntPcm(source, output, format.pcmEncoding, outputEncoding, gain = trackGain())
         source.limit(sourceLimit)
         // 停到整帧末尾，零头不再参与下次写入
         source.position(frameLimit)
@@ -590,12 +595,14 @@ internal fun packIntPcm(
     output: ByteBuffer,
     inputEncoding: Int,
     outputEncoding: Int,
+    gain: Float = 1f,
 ): Int {
     val bytesPerSample = PcmConversion.frameSize(inputEncoding, 1)
     while (source.remaining() >= bytesPerSample) {
+        val sample = PcmConversion.readAs32BitIntPcm(source, inputEncoding)
         PcmConversion.write32BitIntPcm(
             output,
-            PcmConversion.readAs32BitIntPcm(source, inputEncoding),
+            PcmConversion.scalePcm32(sample, gain),
             outputEncoding,
         )
     }

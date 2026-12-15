@@ -315,25 +315,31 @@ class MusicPlaybackState(
     )
     // 心动模式自行退出的原因，消费后清空
     var highlightExitNotice by highlightPolicy::exitNotice
-    // ReplayGain：按本曲标签调整播放器音量
-    private var highlightFadeRef: HighlightFadeController? = null
+    // ReplayGain：按本曲标签算系数，由写出侧按块施加
     internal val replayGainVolume = ReplayGainVolume(
         scope = { playbackScope },
         context = { appContext },
         currentTrack = { currentTrack },
-        onApplied = { highlightFadeRef?.syncFadeVolume() },
     )
     internal val highlightFade = HighlightFadeController(
         playMode = { playMode },
         currentTrack = { currentTrack },
         mediaController = { mediaController },
-        replayGain = { replayGainVolume.linear },
-    ).also { highlightFadeRef = it }
+    )
+
+    /** 曲目增益系数，写出侧每块读一次；关闭或本曲无标签时为 1 */
+    val trackGain: Float get() = replayGainVolume.linear
 
     /** 把音量增益开关落到运行时，当前曲目立即生效 */
     internal fun setVolumeGainEnabled(enabled: Boolean) {
         replayGainVolume.applyEnabled(enabled)
     }
+
+    /**
+     * 起播前落定该曲的增益系数；须在 IO 线程调用，由起播路径装载队列前调用。
+     * 换曲回调晚于首个缓冲块，等它再取值曲首就会按上一首的系数响出去。
+     */
+    internal suspend fun prepareTrackGain(track: MusicTrack?) = replayGainVolume.prepare(track)
 
     /** 增益标签被批量改写后作废缓存，当前曲目按新值生效 */
     internal fun invalidateReplayGainTags() {

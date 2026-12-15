@@ -16,6 +16,15 @@ class IntPcmConversionTest {
     private val int24 = C.ENCODING_PCM_24BIT
     private val int32 = C.ENCODING_PCM_32BIT
 
+    // 增益可大于 1，越界按满幅饱和，绝不回绕
+    @Test
+    fun `增益越界按满幅饱和`() {
+        assertEquals(0x18000000, PcmConversion.scalePcm32(0x10000000, 1.5f))
+        assertEquals(Int.MAX_VALUE, PcmConversion.scalePcm32(Int.MAX_VALUE / 2, 4f))
+        assertEquals(Int.MIN_VALUE, PcmConversion.scalePcm32(Int.MIN_VALUE / 2, 4f))
+        assertEquals("满幅不动样本", 0x10000000, PcmConversion.scalePcm32(0x10000000, 1f))
+    }
+
     @Test
     fun `打包 24 位原样通过`() {
         val samples = byteArrayOf(

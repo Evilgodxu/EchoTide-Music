@@ -15,8 +15,20 @@ private const val ALIGNED_BITS = 32
 /** 定点乘法右移前的舍入项：半个单位，语义同四舍五入 */
 private const val GAIN_ROUND_Q31 = 1L shl 30
 
+/** Q31 的满幅增益（即 1 倍），超过它就得换算法避免乘积溢出 */
+private const val GAIN_UNITY_Q31 = 1L shl 31
+
+/** 左对齐 32 位满幅刻度，与增益同量纲 */
+private const val ALIGNED_FULL_SCALE_Q31 = 2147483648.0
+
 /** 抖动序列的默认种子；状态跨块延续，不会在块边界重复同一段噪声 */
 private const val DITHER_SEED = 0x9E3779B9.toInt()
+
+/**
+ * 增益上限 +12dB。
+ * 增益由标签峰值封顶，理论不会越界；这里只兜住坏标签，避免一路算到削波。
+ */
+internal const val MAX_PCM_GAIN = 4f
 
 /**
  * 打包成设备子槽：样本左对齐 32 位，宽度由设备档位决定，优先 24 位。
@@ -104,7 +116,7 @@ private fun packFloat(
         return consumeLeftover(source)
     }
     // 满幅不动样本，省掉一次无意义的往返
-    val unity = gainFrom >= 1f
+    val unity = gainFrom == 1f
     val ditherFor = if (alwaysDither) dither else dither?.takeIf { isScaling(gainFrom) }
     while (source.remaining() >= bytesPerSample) {
         val sample = PcmConversion.readLittleEndianFloat(source)
@@ -152,7 +164,7 @@ private fun packInteger(
         return consumeLeftover(source)
     }
     // 满幅不动样本：整型同宽时逐位无损
-    val unity = gainFrom >= 1f
+    val unity = gainFrom == 1f
     val gain = gainToQ31(gainFrom)
     val ditherFor = if (alwaysDither) dither else dither?.takeIf { isScaling(gainFrom) }
     while (source.remaining() >= bytesPerSample) {
@@ -162,16 +174,30 @@ private fun packInteger(
     return consumeLeftover(source)
 }
 
-/** 是否在缩放：满幅无需量化误差补偿，零增益必须保持数字静音 */
-private fun isScaling(gain: Float): Boolean = gain > 0f && gain < 1f
+/**
+ * 是否在缩放：满幅无需量化误差补偿，零增益必须保持数字静音。
+ * 抬增益同样会落量化台阶，故只要不是恰好 1 都算。
+ */
+private fun isScaling(gain: Float): Boolean = gain > 0f && gain != 1f
 
-/** 线性增益转 Q31，越界按 0..1 收口 */
+/** 线性增益转 Q31，越界按 0..[MAX_PCM_GAIN] 收口 */
 private fun gainToQ31(gain: Float): Long =
-    (gain.coerceIn(0f, 1f).toDouble() * ALIGNED_FULL_SCALE).roundToLong()
+    (gain.coerceIn(0f, MAX_PCM_GAIN).toDouble() * ALIGNED_FULL_SCALE).roundToLong()
 
-/** 32 位样本乘 Q31 增益，末尾一次四舍五入 */
-private fun scaleQ31(value: Int, gainQ31: Long): Int =
-    ((value.toLong() * gainQ31 + GAIN_ROUND_Q31) shr 31).toInt()
+/** 32 位样本乘 Q31 增益，末尾一次四舍五入；抬增益越界按满幅饱和，不回绕 */
+private fun scaleQ31(value: Int, gainQ31: Long): Int {
+    // 抬增益时 value × gainQ31 会越过 Long 的 63 位，改走双精度：尾数够表示 32 位样本与增益之积，
+    // 末尾仍只舍一次；过载由 coerceIn 饱和
+    if (gainQ31 > GAIN_UNITY_Q31) {
+        return (value.toDouble() * (gainQ31 / ALIGNED_FULL_SCALE_Q31))
+            .roundToLong()
+            .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong())
+            .toInt()
+    }
+    return ((value.toLong() * gainQ31 + GAIN_ROUND_Q31) shr 31)
+        .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong())
+        .toInt()
+}
 
 /**
  * 归一化浮点转左对齐 32 位，越界按定标钳住。

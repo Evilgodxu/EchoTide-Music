@@ -5,13 +5,12 @@ import com.yichao.evilgodxu.data.music.highlight.HighlightStore
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.model.PlayMode
 
-/** 播放器音量的唯一写入方：片段斜坡 × 音量增益 */
+/** 播放器音量的唯一写入方：片段斜坡。
+ * 曲目增益不走这里——播放器音量契约是 0..1，抬不上去，交给写出侧按峰值缩放。 */
 internal class HighlightFadeController(
     private val playMode: () -> PlayMode,
     private val currentTrack: () -> MusicTrack?,
     private val mediaController: () -> MediaController?,
-    // 增益系数，关闭或无标签时为 1
-    private val replayGain: () -> Float,
 ) {
 
     private companion object {
@@ -40,8 +39,7 @@ internal class HighlightFadeController(
         } else {
             1f
         }
-        // 播放器音量限 0..1，增益只做衰减
-        val target = fade * replayGain().coerceIn(0f, 1f)
-        if (controller.volume != target) controller.volume = target
+        // 播放器音量限 0..1，这里只承担片段斜坡
+        if (controller.volume != fade) controller.volume = fade
     }
 }

@@ -32,6 +32,7 @@ import com.yichao.evilgodxu.data.music.playback.handleEndOfMediaItem
 import com.yichao.evilgodxu.data.music.playback.handleTracksChanged
 import com.yichao.evilgodxu.data.music.playback.playTrackAt
 import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveAudioSink
+import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveDac
 import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveOutput
 import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveState
 import com.yichao.evilgodxu.data.music.playback.usb.UsbOutputSink
@@ -132,6 +133,8 @@ class MusicPlaybackService : MediaSessionService() {
         val platformSink = PcmAudioSink(
             C.ENCODING_PCM_FLOAT,
             preferLowLatency = { true },
+            // 音量增益不经播放器音量：那条路是 0..1，抬不动安静曲目
+            trackGain = { playbackState.trackGain },
             onOutputStreamChanged = { spec -> playbackState.recordOutputSpec(spec) },
         )
         // 独占与平台在设备层互斥，配置时二选一
@@ -141,6 +144,8 @@ class MusicPlaybackService : MediaSessionService() {
             },
             // 独占绕开混音器，由写出侧施加自持音量
             appVolume = { exclusiveVolume.gain() },
+            // 音量增益与档位无关，硬件接管期间也仍在软件侧按块缩放
+            trackGain = { playbackState.trackGain },
             // 位深按源格式选，未知时退回解码位深
             sourceBitDepth = { playbackState.currentSourceBitDepth },
             // 换曲时界面仍是上一曲，位深按配置里的曲目 id 取
@@ -296,8 +301,9 @@ class MusicPlaybackService : MediaSessionService() {
     /**
      * 接管成色变化时同步硬件音量。
      *
-     * 接管成立即读区间并把当前档位写进设备，起播不会先按设备旧音量出声；
-     * 设备不支持或写失败就回到全数字衰减，否则会误以为有人替我们衰减而音量偏大。
+     * 控制传输要等设备应答，一律放 IO 线程并与改档写入串行，主线程只做状态刷新。
+     * 两侧不同时满幅：接管先写设备、写成功再让软件让位；归还先让软件接回衰减、再抬设备。
+     * 顺序反了会有一段「软件 1.0 × 设备 0dB」的窗口，一整个缓冲块的满音量就这么泼出去。
      */
     private fun syncExclusiveVolumeHardware(claimed: Boolean) {
         val dac = if (claimed && ::usbExclusiveOutput.isInitialized) {
@@ -305,20 +311,38 @@ class MusicPlaybackService : MediaSessionService() {
         } else {
             null
         }
-        val range = dac?.hardwareVolumeRange()
-        val clamped = exclusiveVolume.setHardwareRange(range)
-        // 区间一变，界面与媒体会话都要拿到新的上下限
-        serviceScope.launch { exclusiveVolumePlayer.refreshVolumeRange() }
-        if (dac == null) return
-        val value = exclusiveVolume.hardwareValue()
-        if (value != null && dac.setHardwareVolume(value)) {
-            if (clamped) persistExclusiveVolume(exclusiveVolume.currentVolumeUnits)
+        if (dac == null) {
+            // 已无会话可写：软件立刻接回衰减，设备留在原档也只多不少
+            val fellBack = exclusiveVolume.setHardwareRange(null)
+            serviceScope.launch { exclusiveVolumePlayer.refreshVolumeRange() }
+            if (fellBack) persistExclusiveVolume(exclusiveVolume.currentVolumeUnits)
             return
         }
-        // 写不进去就不能假定硬件在替我们衰减：先尽量把设备抬回满幅，再交回软件
-        range?.let { dac.setHardwareVolume(it.max) }
+        serviceScope.launch(Dispatchers.IO) {
+            volumeWriteMutex.withLock {
+                applyHardwareVolume(dac)
+            }
+        }
+    }
+
+    /** 接管一次：读区间、写设备、写成了才让软件让位；须在 [volumeWriteMutex] 内调用 */
+    private suspend fun applyHardwareVolume(dac: UsbExclusiveDac) {
+        val range = dac.hardwareVolumeRange()
+        if (range != null) {
+            val value = exclusiveVolume.previewHardwareValue(range)
+            if (dac.setHardwareVolume(value)) {
+                // 设备已衰减到位，此刻才把区间交给硬件：中间只会重复衰减，不会突然变响
+                val clamped = exclusiveVolume.setHardwareRange(range)
+                serviceScope.launch { exclusiveVolumePlayer.refreshVolumeRange() }
+                if (clamped) persistExclusiveVolume(exclusiveVolume.currentVolumeUnits)
+                return
+            }
+            // 写不进去就不能假定设备在替我们衰减：抬回满幅，全部交回软件
+            dac.setHardwareVolume(range.max)
+        }
         val fellBack = exclusiveVolume.setHardwareRange(null)
-        if (clamped || fellBack) persistExclusiveVolume(exclusiveVolume.currentVolumeUnits)
+        serviceScope.launch { exclusiveVolumePlayer.refreshVolumeRange() }
+        if (fellBack) persistExclusiveVolume(exclusiveVolume.currentVolumeUnits)
     }
 
     /**

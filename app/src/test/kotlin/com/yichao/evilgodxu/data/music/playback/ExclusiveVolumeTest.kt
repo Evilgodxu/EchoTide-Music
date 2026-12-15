@@ -168,4 +168,19 @@ class ExclusiveVolumeTest {
         assertEquals(-7696, volume.currentVolumeUnits)
         assertEquals(-7696, volume.hardwareValue())
     }
+
+    // 先写设备、再启用区间靠的就是这个不变式：预演值必须等于接管后的实际值
+    @Test
+    fun `预演值与接管后的音量一致`() {
+        val volume = ExclusiveVolume()
+        val range = HardwareVolumeRange(min = -10000, max = 0, res = 256)
+
+        val preview = volume.previewHardwareValue(range)
+        assertEquals("预演不得改动当前音量", EXCLUSIVE_VOLUME_DEFAULT_UNITS, volume.currentVolumeUnits)
+        assertEquals("区间未启用前软件仍承担衰减", 10f.pow(-30f / 20f), volume.gain(), tolerance)
+
+        volume.setHardwareRange(range)
+        assertEquals(preview, volume.hardwareValue())
+        assertEquals(preview, volume.currentVolumeUnits)
+    }
 }
