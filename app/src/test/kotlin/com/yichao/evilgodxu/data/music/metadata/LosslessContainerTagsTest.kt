@@ -146,6 +146,35 @@ class LosslessContainerTagsTest {
         assertEquals("ID3 ", rewritten.asAscii(dataOffset + 8 + size + 1, 4))
     }
 
+    // 既有标签为 v2.3 时写入沿用该版本，增益字段须能读回
+    @Test
+    fun `v23 标签的 WAV 增益字段可读回`() {
+        val existing = Id3v2Tag.replaceFrames(null, "标题", "艺术家", null, null, null, 3)!!
+        val source = wavFile(
+            wavChunk("fmt ", ByteArray(16)),
+            wavChunk("data", audioPayload()),
+            wavChunk("ID3 ", Id3v2Tag.buildTag(existing, 3)),
+        )
+        val gain = TrackTagFields.build {
+            put(TagField.REPLAY_GAIN_TRACK_GAIN, "-7.21 dB")
+            put(TagField.REPLAY_GAIN_TRACK_PEAK, "0.987654")
+            put(TagField.REPLAY_GAIN_REFERENCE_LOUDNESS, "-18.00 LUFS")
+        }
+        val rewrite = LosslessContainerTags.write(source, gain, null, false)
+        assertNotNull(rewrite)
+        val rewritten = apply(source, rewrite!!)
+        // 标签块版本沿用 v2.3
+        val tag = wavPayloadOf(rewritten, "ID3 ")
+        assertEquals(3, tag[3].toInt() and 0xFF)
+        // 增益字段与既有文本都读得回
+        val fields = LosslessContainerTags.readFields(rewritten, rewritten, 0L, null)
+        assertEquals("-7.21 dB", fields[TagField.REPLAY_GAIN_TRACK_GAIN])
+        assertEquals("0.987654", fields[TagField.REPLAY_GAIN_TRACK_PEAK])
+        assertEquals("-18.00 LUFS", fields[TagField.REPLAY_GAIN_REFERENCE_LOUDNESS])
+        assertEquals("标题", fields[TagField.TITLE])
+        assertEquals("艺术家", fields[TagField.ARTIST])
+    }
+
     @Test
     fun `ID3 标签保留外来帧并替换目标帧`() {
         val existing = ByteArrayOutputStream()

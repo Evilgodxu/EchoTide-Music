@@ -340,9 +340,13 @@ internal object Id3v2Tag {
         else -> String(bytes, StandardCharsets.UTF_8)
     }
 
-    // UTF-16 无 BOM 时按零字节分布推断字节序
+    // UTF-16：BOM 决定字节序，无 BOM 时按零字节分布推断
     private fun decodeUtf16(bytes: ByteArray, littleEndian: Boolean?): String {
-        val little = littleEndian ?: inferUtf16Endianness(bytes)
+        val little = when {
+            bytes.size >= 2 && bytes[0] == 0xff.toByte() && bytes[1] == 0xfe.toByte() -> true
+            bytes.size >= 2 && bytes[0] == 0xfe.toByte() && bytes[1] == 0xff.toByte() -> false
+            else -> littleEndian ?: inferUtf16Endianness(bytes)
+        }
         val text = if (little) String(bytes, StandardCharsets.UTF_16LE) else String(bytes, StandardCharsets.UTF_16BE)
         return text.removePrefix("\uFEFF")
     }
@@ -370,13 +374,14 @@ internal object Id3v2Tag {
         }
     }
 
-    // 跳过以 0 结尾的字段，返回其后位置
+    // 跳过以 0 结尾的字段，返回其后位置；UTF-16 按字符宽度对齐扫描，
+    // 否则会把 ASCII 字符的高位 0 与结尾首字节拼成假结尾，字段值整体错位
     private fun skipTerminated(data: ByteArray, start: Int, end: Int, encoding: Int): Int {
         val width = terminatorWidth(encoding)
         var p = start
         while (p + width <= end) {
-            if (data[p] == 0.toByte() && (width == 1 || data[p + 1] == 0.toByte())) return p + width
-            p++
+            if ((0 until width).all { data[p + it] == 0.toByte() }) return p + width
+            p += width
         }
         return end
     }

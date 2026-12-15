@@ -240,6 +240,39 @@ class Id3v2TagTest {
     }
 
     @Test
+    fun `ReplayGain 在 v3 用 UTF-16 且可读回`() {
+        // v2.3 没有 UTF-8，描述符与值都是 UTF-16，结尾是两个 0 字节
+        val fields = TrackTagFields.build {
+            put(TagField.REPLAY_GAIN_TRACK_GAIN, "-7.21 dB")
+            put(TagField.REPLAY_GAIN_TRACK_PEAK, "0.987654")
+            put(TagField.REPLAY_GAIN_REFERENCE_LOUDNESS, "-18.00 LUFS")
+        }
+        val tag = Id3v2Tag.buildTag(
+            Id3v2Tag.replaceFrames(null, fields, null, removeCover = false, version = 3)!!,
+            3,
+        )
+        assertEquals("-7.21 dB", Id3v2Tag.readTxxx(tag, 0, "REPLAYGAIN_TRACK_GAIN"))
+
+        // 描述符结尾不能按单字节扫描：字符高位 0 与结尾首字节会拼成假结尾
+        val readBack = Id3v2Tag.readFields(tag, 0)
+        assertEquals("-7.21 dB", readBack[TagField.REPLAY_GAIN_TRACK_GAIN])
+        assertEquals("0.987654", readBack[TagField.REPLAY_GAIN_TRACK_PEAK])
+        assertEquals("-18.00 LUFS", readBack[TagField.REPLAY_GAIN_REFERENCE_LOUDNESS])
+    }
+
+    @Test
+    fun `v3 自定义帧描述符非空时取值不错位`() {
+        val other = byteArrayOf(1) + byteArrayOf(0xff.toByte(), 0xfe.toByte()) +
+            "OTHER".toByteArray(StandardCharsets.UTF_16LE) + byteArrayOf(0, 0) +
+            byteArrayOf(0xff.toByte(), 0xfe.toByte()) + "保留值".toByteArray(StandardCharsets.UTF_16LE)
+        val tag = Id3v2Tag.buildTag(
+            frames { Id3v2Tag.frame(this, "TXXX", other, 3) },
+            3,
+        )
+        assertEquals("保留值", Id3v2Tag.readTxxx(tag, 0, "OTHER"))
+    }
+
+    @Test
     fun `未改动字段保留原帧`() {
         // 只写标题，其余帧不得抹掉
         val existingFields = TrackTagFields.build {
