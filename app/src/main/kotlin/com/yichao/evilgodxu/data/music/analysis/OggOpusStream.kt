@@ -4,20 +4,24 @@ import java.io.BufferedInputStream
 import java.io.FileInputStream
 
 /**
- * Ogg 页里的 Opus 音频包流：跳过 OpusHead 与 OpusTags，按包交给解码核。
+ * Ogg 页里的音频包流：跳过 [headerPackets] 个头部包，其后按包交给解码核。
  *
  * 频谱与响度分析只要 PCM，不需要 MediaExtractor 的逐包前进：
  * 真机上容器 advance() 约 40 µs/包，120 秒 Opus 光解复用就花 220 ms。
  * 这里按页读、按段拼包，跨页包靠 lacing 的 255 续段还原。
  * 只接受从文件头就是 OggS 的单条逻辑流；链式流与其它封装交回容器处理。
  */
-internal class OggOpusStream(path: String) : AutoCloseable {
+internal class OggOpusStream(
+    path: String,
+    headerPackets: Int = SKIP_PACKETS,
+    maxPacketBytes: Int = MAX_PACKET_BYTES,
+) : AutoCloseable {
 
     private val input = BufferedInputStream(FileInputStream(path), IO_BUFFER_BYTES)
     private val header = ByteArray(PAGE_HEADER_BYTES)
     private val segments = ByteArray(MAX_SEGMENTS)
     private val page = ByteArray(MAX_PAGE_BYTES)
-    private val packet = ByteArray(MAX_PACKET_BYTES)
+    private val packet = ByteArray(maxPacketBytes)
 
     private var segmentCount = 0
     private var segmentIndex = 0
@@ -25,8 +29,8 @@ internal class OggOpusStream(path: String) : AutoCloseable {
     private var packetLength = 0
     // 当前包是否跨到下一页；跳过的包也要跟踪，续页标记才对得上
     private var partial = false
-    // 前两个包是 OpusHead 与 OpusTags，不是音频
-    private var skipPackets = SKIP_PACKETS
+    // 头部包不是音频，按构造参数跳过（Opus 是两个，Ogg FLAC 的映射头由调用方先读）
+    private var skipPackets = headerPackets
     private var serial = -1
     private var finished = false
 

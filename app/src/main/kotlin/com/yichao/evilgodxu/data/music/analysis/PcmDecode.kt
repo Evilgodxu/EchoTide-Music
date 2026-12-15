@@ -17,6 +17,7 @@ import com.yichao.evilgodxu.data.music.playback.opus.OpusNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.opus.OpusSpecificConfig
 import com.yichao.evilgodxu.utils.ignoreFailure
 import java.io.FileInputStream
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.coroutines.coroutineContext
@@ -77,6 +78,8 @@ internal object PcmDecode {
     private const val ALAC_OUTPUT_BYTES = 64 * 1024
     // 核报「位流在解出预期内容之前结束」：帧跨在窗口外，该续读而不是跳帧
     private const val STREAM_TRUNCATED = -2
+    // 探测 Ogg FLAC 映射头要看的字节数，足够跨过首页页头与段表
+    private const val OGG_FLAC_PROBE_BYTES = 1024
 
     /**
      * 解整条音轨并交给 [target]。
@@ -129,6 +132,8 @@ internal object PcmDecode {
             if (mime == MIME_ALAC) return null else throw e
         }
         return try {
+            // 平台解码器输出位深由解码器自己定（Vorbis 这类只给 16bit），
+            // 要浮点得另开一条路，这里维持容器给的格式
             codec.configure(format, null, null, 0)
             codec.start()
             codec
@@ -396,6 +401,31 @@ internal object PcmDecode {
         }
     }.getOrDefault(false)
 
+    // 文件是否 Ogg 封装的 FLAC：页头之后紧跟 FLAC 映射头
+    private fun isOggFlac(path: String): Boolean = runCatching {
+        FileInputStream(path).use { input ->
+            val head = ByteArray(OGG_FLAC_PROBE_BYTES)
+            var filled = 0
+            while (filled < head.size) {
+                val read = input.read(head, filled, head.size - filled)
+                if (read < 0) break
+                filled += read
+            }
+            if (filled < 5) return@use false
+            val ogg = head[0] == 'O'.code.toByte() && head[1] == 'g'.code.toByte() &&
+                head[2] == 'g'.code.toByte() && head[3] == 'S'.code.toByte()
+            if (!ogg) return@use false
+            // 映射头两种写法都认：新版 0x7F "FLAC"，旧版 "OggFLAC"
+            (0 until filled - 5).any { index ->
+                (head[index] == 0x7F.toByte() &&
+                    head[index + 1] == 'F'.code.toByte() && head[index + 2] == 'L'.code.toByte() &&
+                    head[index + 3] == 'A'.code.toByte() && head[index + 4] == 'C'.code.toByte()) ||
+                    (head[index] == 'O'.code.toByte() && head[index + 1] == 'g'.code.toByte() &&
+                        head[index + 2] == 'g'.code.toByte() && head[index + 3] == 'F'.code.toByte())
+            }
+        }
+    }.getOrDefault(false)
+
     // 文件是否 Ogg 封装：只有页流才能绕开容器，其它封装继续走提取器
     private fun isOggOpus(path: String): Boolean = runCatching {
         FileInputStream(path).use { input ->
@@ -515,6 +545,22 @@ internal object PcmDecode {
         val handed: CompletableDeferred<Unit>,
     )
 
+    /**
+     * 容器取不到音轨时的兜底入口：目前只有 Ogg 封装的 FLAC 需要自己解页。
+     * 认不出这种封装返回 false，调用方按「无有效音频」处理。
+     */
+    suspend fun drainStandalone(path: String, target: PcmTarget): Boolean {
+        if (!isOggFlac(path)) return false
+        OggFlacStream(path).use { stream ->
+            val config = stream.config ?: return false
+            target.onSampleRate(config.sampleRate)
+            // 解码核由 decodeFlacFrames 负责关闭，这里不能再包一层 use
+            decodeFlacFrames(stream, FlacNativeDecoder(config), target, resync = false)
+        }
+        target.flush()
+        return true
+    }
+
     // 拆解复用：裸 FLAC 是自描述帧流，不需要容器逐帧前进
     //
     // 容器 advance() 在真机上 FLAC 要 170 µs/帧（同长度 AAC/MP3 只要 15 µs），
@@ -525,66 +571,76 @@ internal object PcmDecode {
         decoder: FlacNativeDecoder,
         target: PcmTarget,
     ) {
+        FileInputStream(path).use { input ->
+            // 元数据块（内嵌封面常有数 MB）先按块头跳过，让窗口从第一帧开始
+            val firstFrame = FlacStreamHeader.seekFirstFrame(input)
+            if (firstFrame < 0) input.channel.position(0)
+            // 头部解析不出帧位置时才退回逐字节找帧
+            decodeFlacFrames(input, decoder, target, resync = firstFrame < 0)
+        }
+        target.flush()
+    }
+
+    // 逐帧解一段 FLAC 帧流；resync 为真表示流没有可用头部，靠核自己找帧头
+    private suspend fun decodeFlacFrames(
+        input: InputStream,
+        decoder: FlacNativeDecoder,
+        target: PcmTarget,
+        resync: Boolean,
+    ) {
         decoder.use { frameDecoder ->
             val pcm = FramePcm()
             target.onSampleRate(frameDecoder.sampleRate)
-            FileInputStream(path).use { input ->
-                // 元数据块（内嵌封面常有数 MB）先按块头跳过，让窗口从第一帧开始
-                val firstFrame = FlacStreamHeader.seekFirstFrame(input)
-                if (firstFrame < 0) input.channel.position(0)
-                val window = FlacFrameWindow(input)
-                // 头部解析不出帧位置时才退回逐字节找帧
-                var resync = firstFrame < 0
-                while (true) {
-                    coroutineContext.ensureActive()
-                    if (window.available == 0 && !window.refill()) break
-                    if (resync) {
-                        // 一段里找不到可解帧只说明这段不是音频，跳过后继续读；
-                        // 当成致命错误会让长过窗口的元数据块直接判掉整首
-                        val status = frameDecoder.tryDecodeResynced(
-                            window.buffer,
-                            window.start,
-                            window.available,
-                        )
-                        if (status > 0) {
-                            window.consume(frameDecoder.skippedBytes + frameDecoder.consumedBytes)
-                            resync = false
-                        } else {
-                            window.consume(window.available)
-                            if (!window.refill()) break
-                            continue
-                        }
-                    } else {
-                        val status = frameDecoder.tryDecode(
-                            window.buffer,
-                            window.start,
-                            window.available,
-                        )
-                        if (status > 0) {
-                            window.consume(frameDecoder.consumedBytes)
-                        } else if (status == STREAM_TRUNCATED && !window.eof) {
-                            // 帧尾还在窗口外：续读后重来，不能当坏帧跳过
-                            if (window.available == window.buffer.size && !window.grow()) break
-                            if (!window.refill()) break
-                            continue
-                        } else {
-                            // 真坏帧：交给核重同步，找不到有效帧头就收工
-                            resync = true
-                            continue
-                        }
-                    }
-                    val decoded = pcm.encode(frameDecoder)
-                    target.accept(
-                        buffer = decoded,
-                        offset = 0,
-                        size = decoded.limit(),
-                        channels = frameDecoder.channelCount,
-                        encoding = PcmFormat.ENCODING_FLOAT,
+            val window = FlacFrameWindow(input)
+            var resyncing = resync
+            while (true) {
+                coroutineContext.ensureActive()
+                if (window.available == 0 && !window.refill()) break
+                if (resyncing) {
+                    // 一段里找不到可解帧只说明这段不是音频，跳过后继续读；
+                    // 当成致命错误会让长过窗口的元数据块直接判掉整首
+                    val status = frameDecoder.tryDecodeResynced(
+                        window.buffer,
+                        window.start,
+                        window.available,
                     )
+                    if (status > 0) {
+                        window.consume(frameDecoder.skippedBytes + frameDecoder.consumedBytes)
+                        resyncing = false
+                    } else {
+                        window.consume(window.available)
+                        if (!window.refill()) break
+                        continue
+                    }
+                } else {
+                    val status = frameDecoder.tryDecode(
+                        window.buffer,
+                        window.start,
+                        window.available,
+                    )
+                    if (status > 0) {
+                        window.consume(frameDecoder.consumedBytes)
+                    } else if (status == STREAM_TRUNCATED && !window.eof) {
+                        // 帧尾还在窗口外：续读后重来，不能当坏帧跳过
+                        if (window.available == window.buffer.size && !window.grow()) break
+                        if (!window.refill()) break
+                        continue
+                    } else {
+                        // 真坏帧：交给核重同步，找不到有效帧头就收工
+                        resyncing = true
+                        continue
+                    }
                 }
+                val decoded = pcm.encode(frameDecoder)
+                target.accept(
+                    buffer = decoded,
+                    offset = 0,
+                    size = decoded.limit(),
+                    channels = frameDecoder.channelCount,
+                    encoding = PcmFormat.ENCODING_FLOAT,
+                )
             }
         }
-        target.flush()
     }
 
     // 文件是否裸 FLAC 流：开头是 fLaC 标记，或 ID3v2 标签之后紧跟 fLaC

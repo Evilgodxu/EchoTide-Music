@@ -29,15 +29,19 @@ internal object ReplayGainAnalyzer {
             val trackIndex = (0 until extractor.trackCount).firstOrNull { index ->
                 extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)
                     .orEmpty().startsWith("audio/")
-            } ?: return@withContext null
-            val mediaFormat = extractor.getTrackFormat(trackIndex)
+            }
+            val mediaFormat = trackIndex?.let { extractor.getTrackFormat(it) }
+            val sink = DecodingSink(mediaFormat?.getInteger(MediaFormat.KEY_SAMPLE_RATE, 0) ?: 0)
+            if (mediaFormat == null) {
+                // 容器认不出音轨时只有 Ogg FLAC 能自己解，其余按无有效音频处理
+                return@withContext if (PcmDecode.drainStandalone(track.path, sink)) sink.result() else null
+            }
             extractor.selectTrack(trackIndex)
             val mime = mediaFormat.getString(MediaFormat.KEY_MIME) ?: return@withContext null
             val sampleRate = mediaFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE, 0)
             val channels = mediaFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT, 0)
             if (sampleRate <= 0 || channels <= 0) return@withContext null
 
-            val sink = DecodingSink(sampleRate)
             // 没有可用解码器（仅 ALAC 如此）就没法统计
             if (!PcmDecode.drain(extractor, mediaFormat, mime, track.path, sink)) {
                 return@withContext null

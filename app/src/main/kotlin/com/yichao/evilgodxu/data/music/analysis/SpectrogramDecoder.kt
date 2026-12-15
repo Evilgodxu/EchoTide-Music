@@ -65,7 +65,8 @@ internal object SpectrogramDecoder {
                     break
                 }
             }
-            if (trackIndex < 0) return null
+            // 容器认不出音轨：只有 Ogg FLAC 能自己解，采样率与时长由解码侧报上来
+            if (trackIndex < 0) return decodeStandalone(track, onProgress)
             val mediaFormat = extractor.getTrackFormat(trackIndex)
             extractor.selectTrack(trackIndex)
             val mime = mediaFormat.getString(MediaFormat.KEY_MIME) ?: return null
@@ -77,40 +78,10 @@ internal object SpectrogramDecoder {
             val containerDurationUs = mediaFormat.getLong(MediaFormat.KEY_DURATION, 0L)
             val durationUs =
                 if (containerDurationUs > 0L) containerDurationUs else track.duration * 1000L
-
-            coroutineScope {
-                // 窗口池空即形成背压，解码不会无限领先堆积内存
-                val freeWindows = Channel<FloatArray>(WINDOW_POOL_SIZE)
-                repeat(WINDOW_POOL_SIZE) { freeWindows.trySend(FloatArray(FFT_SIZE)) }
-                val windows = Channel<IndexedWindow>(WINDOW_POOL_SIZE)
-                val collector = FrameCollector()
-                val orderer = FrameOrderer(collector::store)
-                val slicer = WindowSlicer(freeWindows)
-                // 切片、进度与规格收在投递口
-                val sink = PcmSink(
-                    slicer = slicer,
-                    windows = windows,
-                    durationUs = durationUs,
-                    initialSampleRate = sampleRate,
-                    onProgress = onProgress,
-                )
-
-                val workers = List(analysisWorkerCount) {
-                    launch { analyseWindows(windows, orderer, freeWindows) }
-                }
-                launch {
-                    try {
-                        // 无可用解码器时不产出窗口，收集器自然交回 null
-                        // 频谱只要单声道，让 Opus 解码核直接降混
-                        PcmDecode.drain(extractor, mediaFormat, mime, track.path, sink, mono = true)
-                    } finally {
-                        // 关闭窗口通道即通知变换线程收工
-                        windows.close()
-                    }
-                }
-                // 等变换线程退出即等解码收尾，异常会取消本作用域
-                workers.joinAll()
-                collector.build(sink.sampleRate, analysisWorkerCount)
+            analyse(sampleRate, durationUs, onProgress) { sink ->
+                // 无可用解码器时不产出窗口，收集器自然交回 null
+                // 频谱只要单声道，让 Opus 解码核直接降混
+                PcmDecode.drain(extractor, mediaFormat, mime, track.path, sink, mono = true)
             }
         } catch (e: CancellationException) {
             // 协程取消属正常流程，不记日志直接抛出
@@ -121,6 +92,60 @@ internal object SpectrogramDecoder {
         } finally {
             ignoreFailure { extractor.release() }
         }
+    }
+
+    // 容器取不到音轨的兜底：采样率由投递口首帧报回，时长退回曲库值
+    private suspend fun decodeStandalone(
+        track: MusicTrack,
+        onProgress: (Float) -> Unit,
+    ): Spectrogram? = try {
+        analyse(0, track.duration * 1000L, onProgress) { sink ->
+            PcmDecode.drainStandalone(track.path, sink)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        CrashLogManager.logException("SpectrogramDecoder", "频谱图解码失败", e)
+        null
+    }
+
+    // 切片、变换、归一化的整条流水线；feed 只负责往投递口里送 PCM
+    private suspend fun analyse(
+        initialSampleRate: Int,
+        durationUs: Long,
+        onProgress: (Float) -> Unit,
+        feed: suspend (PcmTarget) -> Unit,
+    ): Spectrogram? = coroutineScope {
+        // 窗口池空即形成背压，解码不会无限领先堆积内存
+        val freeWindows = Channel<FloatArray>(WINDOW_POOL_SIZE)
+        repeat(WINDOW_POOL_SIZE) { freeWindows.trySend(FloatArray(FFT_SIZE)) }
+        val windows = Channel<IndexedWindow>(WINDOW_POOL_SIZE)
+        val collector = FrameCollector()
+        val orderer = FrameOrderer(collector::store)
+        val slicer = WindowSlicer(freeWindows)
+        // 切片、进度与规格收在投递口
+        val sink = PcmSink(
+            slicer = slicer,
+            windows = windows,
+            durationUs = durationUs,
+            initialSampleRate = initialSampleRate,
+            onProgress = onProgress,
+        )
+
+        val workers = List(analysisWorkerCount) {
+            launch { analyseWindows(windows, orderer, freeWindows) }
+        }
+        launch {
+            try {
+                feed(sink)
+            } finally {
+                // 关闭窗口通道即通知变换线程收工
+                windows.close()
+            }
+        }
+        // 等变换线程退出即等解码收尾，异常会取消本作用域
+        workers.joinAll()
+        collector.build(sink.sampleRate, analysisWorkerCount)
     }
 
     // 投递口：交 PCM、推进度，采样率跟解码器

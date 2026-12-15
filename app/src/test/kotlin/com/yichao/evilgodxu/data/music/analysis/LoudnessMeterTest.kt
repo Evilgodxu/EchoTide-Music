@@ -62,7 +62,8 @@ class LoudnessMeterTest {
     }
 
     @Test
-    fun `双声道同幅度的响度与单声道一致`() {
+    fun `双声道同幅度的响度比单声道高三分贝`() {
+        // BS.1770 按通道求和：两路同幅信号能量翻倍，正好 +3.01 dB
         val mono = LoudnessMeter(sampleRate = 44_100, channels = 1)
         feed(mono, frequency = 1_000.0, amplitude = 0.4, seconds = 2.0, sampleRate = 44_100)
 
@@ -82,7 +83,8 @@ class LoudnessMeterTest {
             written += frames
         }
 
-        assertEquals(mono.result()!!.loudnessLufs, stereo.result()!!.loudnessLufs, 0.01)
+        val offset = stereo.result()!!.loudnessLufs - mono.result()!!.loudnessLufs
+        assertEquals(3.01, offset, 0.02)
     }
 
     @Test

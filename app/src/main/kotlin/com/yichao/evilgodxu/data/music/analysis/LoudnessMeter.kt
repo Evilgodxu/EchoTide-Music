@@ -16,6 +16,10 @@ internal data class ReplayGainMeasurement(
  * 流式响度计：K 加权 + 两级门限。
  * 400ms 一块、每 100ms 一块。
  * 先 -70 剔静音，再 -10 LU 剔偏弱。
+ *
+ * 通道按 BS.1770 求和，不做通道平均：双声道同幅信号比单声道高 3.01 dB，
+ * 平均会让立体声少算 3 dB，增益随之多给 3 dB。5.1 的环绕加权未实现，
+ * 多声道文件按等权求和，只影响环绕声素材的绝对值。
  */
 internal class LoudnessMeter(sampleRate: Int, channels: Int) {
 
@@ -55,7 +59,7 @@ internal class LoudnessMeter(sampleRate: Int, channels: Int) {
             framesSinceStep++
             if (framesSinceStep < stepFrames) continue
             framesSinceStep = 0
-            blockLoudnessSquares.add(squareSum / (blockFrames.toDouble() * channelCount))
+            blockLoudnessSquares.add(squareSum / blockFrames.toDouble())
         }
     }
 
