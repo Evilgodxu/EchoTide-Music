@@ -444,7 +444,7 @@ Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_destroyOpus(
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_createAac(
-        JNIEnv* env, jobject thiz, jbyteArray csd) {
+        JNIEnv* env, jobject thiz, jbyteArray csd, jint outputChannels) {
     (void) thiz;
     if (csd == nullptr) return 0;
     const jsize length = env->GetArrayLength(csd);
@@ -454,6 +454,7 @@ Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_createAac(
     echotide::AacConfig aacConfig;
     aacConfig.csd = config;
     aacConfig.csdSize = length;
+    aacConfig.outputChannels = outputChannels;
     auto* core = AllocDecoder<echotide::AacDecoderCore>(aacConfig);
     if (core == nullptr || !core->isOpen()) {
         FreeDecoder(core);

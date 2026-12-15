@@ -56,54 +56,55 @@ class SpectrumAnalysisBenchmarkTest {
     }
 
     /**
-     * 回退路径：自建核接不下的格式走平台解码器，这条链路要能出图。
-     * 夹具是 AAC，容器 mime 为 audio/mp4a-latm，自建核一律返回 null。
+     * 各编码走自建核的端到端对照：同一段素材分别转成 AAC 与 Opus，
+     * 解码、切片、变换、归一化全跑一遍，用来确认各核的速率在同一量级。
      */
     @Test
-    fun `回退路径端到端的耗时`() {
+    fun `自建核各编码端到端的耗时`() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val file = File(context.getExternalFilesDir(null), FALLBACK_AUDIO)
         val report = StringBuilder()
-        if (!file.isFile) {
-            report.line("缺少夹具 ${file.absolutePath}，跳过")
-            outputFile(FALLBACK_REPORT).writeText(report.toString())
-            return
-        }
-        val track = MusicTrack(
-            id = 2L,
-            path = file.absolutePath,
-            audioUri = "file:${file.absolutePath}",
-            title = "回退基准",
-            artist = "回退基准",
-            duration = 120_000L,
-            albumId = 0L,
-        )
-        report.line("夹具 ${file.name}（${file.length() / 1024} KB），重复 $REPEATS 组取最好")
-        report.line("")
-        var best = Long.MAX_VALUE
-        var columns = 0
-        var rows = 0
-        repeat(REPEATS) {
-            val start = System.nanoTime()
-            val spectrogram = runBlocking {
-                withContext(Dispatchers.Default) { SpectrogramDecoder.decode(track) }
+        for (name in CODEC_FIXTURES) {
+            val file = File(context.getExternalFilesDir(null), name)
+            if (!file.isFile) {
+                report.line("缺少夹具 ${file.absolutePath}，跳过")
+                continue
             }
-            val elapsed = System.nanoTime() - start
-            // 回退路径必须能出图，出不了就是解码器创建或 PCM 解释出了问题
-            check(spectrogram != null) { "回退路径未出图" }
-            if (elapsed < best) {
-                best = elapsed
-                columns = spectrogram.columns
-                rows = spectrogram.rows
+            val track = MusicTrack(
+                id = 2L,
+                path = file.absolutePath,
+                audioUri = "file:${file.absolutePath}",
+                title = name,
+                artist = "对照",
+                duration = 120_000L,
+                albumId = 0L,
+            )
+            report.line("夹具 ${file.name}（${file.length() / 1024} KB），重复 $REPEATS 组取最好")
+            var best = Long.MAX_VALUE
+            var columns = 0
+            var rows = 0
+            repeat(REPEATS) {
+                val start = System.nanoTime()
+                val spectrogram = runBlocking {
+                    withContext(Dispatchers.Default) { SpectrogramDecoder.decode(track) }
+                }
+                val elapsed = System.nanoTime() - start
+                // 必须出图，出不了就是解码器创建或 PCM 解释出了问题
+                check(spectrogram != null) { "${file.name} 未出图" }
+                if (elapsed < best) {
+                    best = elapsed
+                    columns = spectrogram.columns
+                    rows = spectrogram.rows
+                }
             }
+            val totalMs = best / 1_000_000.0
+            report.line(String.format(Locale.ROOT, "  总耗时 %.0f ms", totalMs))
+            report.line(String.format(Locale.ROOT, "  矩阵 %d 列 × %d 行", columns, rows))
+            report.line(String.format(Locale.ROOT, "  %.0f× 实时", AUDIO_SECONDS / (totalMs / 1000.0)))
+            report.line("")
         }
-        val totalMs = best / 1_000_000.0
-        report.line(String.format(Locale.ROOT, "  总耗时 %.0f ms", totalMs))
-        report.line(String.format(Locale.ROOT, "  矩阵 %d 列 × %d 行", columns, rows))
-        report.line(String.format(Locale.ROOT, "  %.0f× 实时", AUDIO_SECONDS / (totalMs / 1000.0)))
         val text = report.toString()
-        outputFile(FALLBACK_REPORT).writeText(text)
-        text.lineSequence().forEach { println("SPECTRUM-FALLBACK $it") }
+        outputFile(CODEC_REPORT).writeText(text)
+        text.lineSequence().forEach { println("SPECTRUM-CODEC $it") }
     }
 
     /**
@@ -382,10 +383,11 @@ class SpectrumAnalysisBenchmarkTest {
         const val REPORT_NAME = "spectrum-bench.txt"
         const val E2E_REPORT = "spectrum-e2e.txt"
         const val SLICE_REPORT = "spectrum-slice.txt"
-        const val FALLBACK_REPORT = "spectrum-fallback.txt"
+        const val CODEC_REPORT = "spectrum-codec.txt"
         const val POOL = 32
         const val CHUNK_BYTES = 64 * 1024
         const val BENCH_AUDIO = "bench/tone-120s.flac"
-        const val FALLBACK_AUDIO = "bench/tone-120s.m4a"
+        /** 同一段素材的两种有损编码，只用于核对自建核之间的速率差 */
+        val CODEC_FIXTURES = listOf("bench/tone-120s.m4a", "bench/tone-120s.opus")
     }
 }

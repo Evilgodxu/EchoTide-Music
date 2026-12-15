@@ -4,6 +4,8 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import com.yichao.evilgodxu.data.music.playback.InProcessAudioDecoders
+import com.yichao.evilgodxu.data.music.playback.aac.AacNativeDecoder
+import com.yichao.evilgodxu.data.music.playback.aac.AacSpecificConfig
 import com.yichao.evilgodxu.data.music.playback.alac.AlacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.alac.AlacSpecificConfig
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
@@ -189,6 +191,19 @@ internal object PcmDecode {
         }
         val buffer = format.getByteBuffer("csd-0") ?: return null
         val csd = ByteArray(buffer.remaining()).also { buffer.duplicate().get(it) }
+        if (MediaFormat.MIMETYPE_AUDIO_AAC.equals(mime, ignoreCase = true)) {
+            // AAC 的 csd 在 mp4 里是 esds 的 ASC，裸 .aac 由 media3 合成同一份
+            if (!AacSpecificConfig.isSupported(csd)) return null
+            val sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE, 0)
+            val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT, 0)
+            if (sampleRate <= 0 || channels <= 0) return null
+            return AacNativeDecoder(
+                csd = csd,
+                sampleRate = sampleRate,
+                channelCount = if (mono) 1 else channels,
+                outputChannels = if (mono) 1 else 0,
+            )
+        }
         if (MediaFormat.MIMETYPE_AUDIO_OPUS.equals(mime, ignoreCase = true)) {
             return OpusSpecificConfig.parse(csd)?.let {
                 // 分析只要单声道：让解码核降混，省一次 IMDCT 与一半 JNI 传输
@@ -285,8 +300,9 @@ internal object PcmDecode {
         decoder.use { frameDecoder ->
             val pcm = FramePcm()
             var frame = ByteArray(INITIAL_FRAME_BYTES)
-            // 采样率取 csd：自建核解出的就是线性 PCM，不经 SBR
-            target.onSampleRate(frameDecoder.sampleRate)
+            // 采样率等首帧解出来再报：AAC 的 SBR 会把 24 kHz 翻成 48 kHz，
+            // 容器声明的核心采样率与实际输出不一定一致
+            var announcedRate = 0
             while (true) {
                 coroutineContext.ensureActive()
                 // -1 表示样本表已读完
@@ -296,6 +312,11 @@ internal object PcmDecode {
                 if (extractor.readSampleData(ByteBuffer.wrap(frame), 0) < 0) break
                 // 坏帧跳过而不是整首分析失败：单帧静音对统计影响可忽略
                 frameDecoder.decodeSkippingCorrupt(frame, sampleSize)
+                val rate = frameDecoder.outputSampleRate
+                if (rate != announcedRate) {
+                    announcedRate = rate
+                    target.onSampleRate(rate)
+                }
                 val decoded = pcm.encode(frameDecoder)
                 target.accept(
                     buffer = decoded,

@@ -15,6 +15,8 @@ struct AacConfig {
     /** AudioSpecificConfig（容器 csd-0）。media3 对 .aac 也会合成一份，帧头不会传到这里 */
     const uint8_t* csd = nullptr;
     int32_t csdSize = 0;
+    /** 期望输出声道数，0 表示按码流原样输出；只做单声道分析时填 1，降混交给核 */
+    int32_t outputChannels = 0;
 };
 
 /**

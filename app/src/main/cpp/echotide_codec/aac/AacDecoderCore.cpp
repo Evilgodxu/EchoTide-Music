@@ -53,6 +53,10 @@ AacDecoderCore::AacDecoderCore(const AacConfig& config) {
     aacDecoder_SetParam(handle_, AAC_PCM_LIMITER_ENABLE, 0);
     // 输出按 WAV 声道顺序，与其它解码核交给 PcmWriter 的排布一致
     aacDecoder_SetParam(handle_, AAC_PCM_OUTPUT_CHANNEL_MAPPING, 1);
+    // 只要单声道时让核自己降混，省一半 PCM 与下游一次逐样本求和
+    if (config.outputChannels > 0) {
+        aacDecoder_SetParam(handle_, AAC_PCM_MAX_OUTPUT_CHANNELS, config.outputChannels);
+    }
 
     pcm_ = static_cast<INT_PCM*>(
             std::malloc(sizeof(INT_PCM) * kMaxChannels * kMaxFrameSamples));

@@ -116,6 +116,8 @@ target_include_directories(echotide_codec PRIVATE
         ${FDK_ROOT}/libDRCdec/include
         ${FDK_ROOT}/libSACdec/include)
 # 上游代码不按本库的口径写，警示一律关掉；构建日期串是上游的差异检测用，进包即元数据，去掉。
+# 不给 FDK 单独升 -O2：真机（SD778G）实测整曲分析 1087 ms(-Os) 对 1117 ms(-O2)，
+# 差异在抖动范围内，热循环已在 -Os 下被充分展开，不值得为此多背约 100 KB。
 set_source_files_properties(${FDK_SOURCES} PROPERTIES
         COMPILE_OPTIONS "-w;-DSUPPRESS_BUILD_DATE_INFO")
 

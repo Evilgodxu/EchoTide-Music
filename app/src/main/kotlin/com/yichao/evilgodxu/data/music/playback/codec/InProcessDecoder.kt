@@ -13,6 +13,12 @@ internal interface InProcessDecoder : Closeable {
 
     val sampleRate: Int
 
+    /**
+     * 实际输出的采样率。多数核与构造时一致；AAC 的 SBR 生效后会翻倍，
+     * 首帧之前还报不出来，此时仍回落到 [sampleRate]。
+     */
+    val outputSampleRate: Int get() = sampleRate
+
     /** 本次解出的每声道样本数 */
     val sampleCount: Int
 

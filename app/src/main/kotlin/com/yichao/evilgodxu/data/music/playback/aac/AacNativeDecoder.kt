@@ -16,10 +16,15 @@ import java.nio.ByteBuffer
 internal class AacNativeDecoder(
     csd: ByteArray,
     override val sampleRate: Int,
-    override val channelCount: Int,
+    channelCount: Int,
+    /** 期望输出声道数，0 表示按码流原样输出；分析只要单声道时填 1，降混在核内做 */
+    outputChannels: Int = 0,
 ) : InProcessDecoder {
 
-    private val handle: Long = NativeCodec.createAac(csd).also {
+    // 核内降混后输出声道数由这里决定，别再按容器声明的值算 PCM 长度
+    override val channelCount: Int = if (outputChannels > 0) outputChannels else channelCount
+
+    private val handle: Long = NativeCodec.createAac(csd, outputChannels).also {
         require(it != 0L) { "AAC 码流参数不受支持" }
     }
 
@@ -36,6 +41,10 @@ internal class AacNativeDecoder(
     fun actualSampleRate(): Int = NativeCodec.aacSampleRate(handle)
 
     fun actualChannelCount(): Int = NativeCodec.aacChannelCount(handle)
+
+    // SBR 生效会翻倍：分析侧按这个值做归一并推进度
+    override val outputSampleRate: Int
+        get() = actualSampleRate().takeIf { it > 0 } ?: sampleRate
 
     /** 跳转或换流后清解码状态，避免上一段的窗与预测拖进来 */
     fun reset() {
