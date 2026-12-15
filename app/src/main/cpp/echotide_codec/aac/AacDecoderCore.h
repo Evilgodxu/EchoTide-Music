@@ -17,6 +17,11 @@ struct AacConfig {
     int32_t csdSize = 0;
     /** 期望输出声道数，0 表示按码流原样输出；只做单声道分析时填 1，降混交给核 */
     int32_t outputChannels = 0;
+    /**
+     * 裸 .aac（ADTS）走容器时 MediaExtractor 交出的样本仍带 7/9 字节帧头，
+     * 且不保证给出 csd；这一档由核自己从帧头同步并取码流参数。
+     */
+    bool adts = false;
 };
 
 /**
@@ -37,6 +42,9 @@ public:
     /** 句柄是否建成功；csd 不被支持时返回 false */
     bool isOpen() const { return handle_ != nullptr; }
 
+    /** 是否按 ADTS 传输打开：容器交出的样本带帧头，码流参数由核自己取 */
+    bool isAdts() const { return adts_; }
+
     /** 解一个访问单元；返回本帧每声道样本数，为负即失败码 */
     int32_t decode(const uint8_t* data, int32_t length);
 
@@ -52,6 +60,7 @@ public:
 
 private:
     HANDLE_AACDECODER handle_ = nullptr;
+    bool adts_ = false;
     int32_t channelCount_ = 0;
     int32_t sampleRate_ = 0;
     int32_t sampleCount_ = 0;

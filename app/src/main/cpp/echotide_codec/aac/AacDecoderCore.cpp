@@ -35,18 +35,24 @@ int32_t MapDecoderError(AAC_DECODER_ERROR error) {
 }  // namespace
 
 AacDecoderCore::AacDecoderCore(const AacConfig& config) {
-    if (config.csd == nullptr || config.csdSize <= 0) return;
+    adts_ = config.adts;
+    if (adts_) {
+        // TT_MP4_ADTS：样本自带 7/9 字节帧头，参数在帧头里，不需要也不应再喂 csd
+        handle_ = aacDecoder_Open(TT_MP4_ADTS, 1);
+        if (handle_ == nullptr) return;
+    } else {
+        if (config.csd == nullptr || config.csdSize <= 0) return;
+        // TT_MP4_RAW：容器给的是裸访问单元，码流参数由 csd 提供，不走 ADTS 同步
+        handle_ = aacDecoder_Open(TT_MP4_RAW, 1);
+        if (handle_ == nullptr) return;
 
-    // TT_MP4_RAW：容器给的是裸访问单元，码流参数由 csd 提供，不走 ADTS 同步
-    handle_ = aacDecoder_Open(TT_MP4_RAW, 1);
-    if (handle_ == nullptr) return;
-
-    UCHAR* conf = const_cast<UCHAR*>(config.csd);
-    UINT size = static_cast<UINT>(config.csdSize);
-    if (aacDecoder_ConfigRaw(handle_, &conf, &size) != AAC_DEC_OK) {
-        aacDecoder_Close(handle_);
-        handle_ = nullptr;
-        return;
+        UCHAR* conf = const_cast<UCHAR*>(config.csd);
+        UINT size = static_cast<UINT>(config.csdSize);
+        if (aacDecoder_ConfigRaw(handle_, &conf, &size) != AAC_DEC_OK) {
+            aacDecoder_Close(handle_);
+            handle_ = nullptr;
+            return;
+        }
     }
 
     // 音乐不做电平限制，也不做双声道下混：限制器会给动态大的段落加泵感

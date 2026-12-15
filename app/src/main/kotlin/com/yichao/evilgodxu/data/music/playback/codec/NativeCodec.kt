@@ -99,9 +99,10 @@ internal object NativeCodec {
      * 建 AAC 解码核。csd 为 AudioSpecificConfig（esds 的 DecoderSpecificInfo）；
      * 裸 .aac 由 media3 合成同一份 ASC 并剥掉帧头，走的也是这条路。
      * outputChannels 为期望输出声道数，0 表示按码流原样输出。
-     * 对象类型不在支持范围时返回 0，调用方按不支持处理。
+     * adtsHeaders 为 true 表示交给核的样本是完整 ADTS 帧（带 7/9 字节帧头），
+     * 这一档由核从帧头同步，csd 可以不传。对象类型不在支持范围时返回 0。
      */
-    external fun createAac(csd: ByteArray, outputChannels: Int): Long
+    external fun createAac(csd: ByteArray?, outputChannels: Int, adtsHeaders: Boolean): Long
 
     /** 解一个访问单元；返回本帧每声道样本数，为负即失败码 */
     external fun decodeAac(handle: Long, data: ByteArray, offset: Int, length: Int): Int

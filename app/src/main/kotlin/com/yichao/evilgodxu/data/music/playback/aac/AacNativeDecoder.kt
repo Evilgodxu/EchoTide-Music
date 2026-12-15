@@ -14,19 +14,22 @@ import java.nio.ByteBuffer
  * 本类不做线程安全保证：实例由单个解码线程独占。
  */
 internal class AacNativeDecoder(
-    csd: ByteArray,
+    csd: ByteArray?,
     override val sampleRate: Int,
     channelCount: Int,
     /** 期望输出声道数，0 表示按码流原样输出；分析只要单声道时填 1，降混在核内做 */
     outputChannels: Int = 0,
+    /** 交进来的是完整 ADTS 帧（带帧头）：裸 .aac 经容器读出来就是这个形状 */
+    adtsHeaders: Boolean = false,
 ) : InProcessDecoder {
 
     // 核内降混后输出声道数由这里决定，别再按容器声明的值算 PCM 长度
     override val channelCount: Int = if (outputChannels > 0) outputChannels else channelCount
 
-    private val handle: Long = NativeCodec.createAac(csd, outputChannels).also {
-        require(it != 0L) { "AAC 码流参数不受支持" }
-    }
+    private val handle: Long =
+        NativeCodec.createAac(csd, outputChannels, adtsHeaders).also {
+            require(it != 0L) { "AAC 码流参数不受支持" }
+        }
 
     override var sampleCount: Int = 0
         private set

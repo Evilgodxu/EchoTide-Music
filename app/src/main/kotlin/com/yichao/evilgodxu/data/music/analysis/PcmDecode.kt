@@ -92,7 +92,7 @@ internal object PcmDecode {
     ): Boolean {
         // 进程内优先，与播放侧的渲染器顺序一致
         // 自建核不接管（无 csd 或参数不支持）才回退平台解码器
-        val selfDecoder = inProcessDecoder(format, mime, mono)
+        val selfDecoder = inProcessDecoder(format, mime, path, mono)
         if (selfDecoder != null) {
             if (selfDecoder is FlacNativeDecoder && isRawFlac(path)) {
                 drainFlacStream(path, selfDecoder, target)
@@ -178,6 +178,7 @@ internal object PcmDecode {
     private fun inProcessDecoder(
         format: MediaFormat,
         mime: String,
+        path: String,
         mono: Boolean,
     ): InProcessDecoder? {
         if (MediaFormat.MIMETYPE_AUDIO_MPEG.equals(mime, ignoreCase = true)) {
@@ -189,21 +190,25 @@ internal object PcmDecode {
                 null
             }
         }
-        val buffer = format.getByteBuffer("csd-0") ?: return null
-        val csd = ByteArray(buffer.remaining()).also { buffer.duplicate().get(it) }
         if (MediaFormat.MIMETYPE_AUDIO_AAC.equals(mime, ignoreCase = true)) {
-            // AAC 的 csd 在 mp4 里是 esds 的 ASC，裸 .aac 由 media3 合成同一份
-            if (!AacSpecificConfig.isSupported(csd)) return null
             val sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE, 0)
             val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT, 0)
             if (sampleRate <= 0 || channels <= 0) return null
+            // mp4 的 csd 是 esds 里的 ASC；裸 .aac 不保证给 csd，帧本身又是带头的 ADTS
+            val csd = format.getByteBuffer("csd-0")
+                ?.let { buffer -> ByteArray(buffer.remaining()).also { buffer.duplicate().get(it) } }
+            val adts = csd == null || isAdtsAac(path)
+            if (!adts && !AacSpecificConfig.isSupported(csd)) return null
             return AacNativeDecoder(
                 csd = csd,
                 sampleRate = sampleRate,
-                channelCount = if (mono) 1 else channels,
+                channelCount = channels,
                 outputChannels = if (mono) 1 else 0,
+                adtsHeaders = adts,
             )
         }
+        val buffer = format.getByteBuffer("csd-0") ?: return null
+        val csd = ByteArray(buffer.remaining()).also { buffer.duplicate().get(it) }
         if (MediaFormat.MIMETYPE_AUDIO_OPUS.equals(mime, ignoreCase = true)) {
             return OpusSpecificConfig.parse(csd)?.let {
                 // 分析只要单声道：让解码核降混，省一次 IMDCT 与一半 JNI 传输
@@ -365,6 +370,16 @@ internal object PcmDecode {
         }
         target.flush()
     }
+
+    // 文件是否裸 ADTS 流：帧同步字 0xFFF + 层固定 00
+    // 这一档容器交出的样本带 7/9 字节帧头，必须让核按 ADTS 同步，不能按裸访问单元喂
+    private fun isAdtsAac(path: String): Boolean = runCatching {
+        FileInputStream(path).use { input ->
+            val head = ByteArray(2)
+            input.read(head) == 2 &&
+                head[0] == 0xFF.toByte() && (head[1].toInt() and 0xF6) == 0xF0
+        }
+    }.getOrDefault(false)
 
     // 文件是否 Ogg 封装：只有页流才能绕开容器，其它封装继续走提取器
     private fun isOggOpus(path: String): Boolean = runCatching {

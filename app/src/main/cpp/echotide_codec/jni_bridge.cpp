@@ -444,17 +444,23 @@ Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_destroyOpus(
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_createAac(
-        JNIEnv* env, jobject thiz, jbyteArray csd, jint outputChannels) {
+        JNIEnv* env, jobject thiz, jbyteArray csd, jint outputChannels, jboolean adts) {
     (void) thiz;
-    if (csd == nullptr) return 0;
-    const jsize length = env->GetArrayLength(csd);
-    if (length <= 0) return 0;
-    uint8_t* config = CopyToScratch(env, csd, 0, length);
-    if (config == nullptr) return 0;
     echotide::AacConfig aacConfig;
-    aacConfig.csd = config;
-    aacConfig.csdSize = length;
     aacConfig.outputChannels = outputChannels;
+    aacConfig.adts = adts == JNI_TRUE;
+    uint8_t* config = nullptr;
+    if (csd != nullptr) {
+        const jsize length = env->GetArrayLength(csd);
+        // ADTS 不带 csd 也能开；RAW 没有 csd 就没法确定码流参数
+        if (length > 0) {
+            config = CopyToScratch(env, csd, 0, length);
+            if (config == nullptr) return 0;
+            aacConfig.csd = config;
+            aacConfig.csdSize = length;
+        }
+    }
+    if (!aacConfig.adts && config == nullptr) return 0;
     auto* core = AllocDecoder<echotide::AacDecoderCore>(aacConfig);
     if (core == nullptr || !core->isOpen()) {
         FreeDecoder(core);
