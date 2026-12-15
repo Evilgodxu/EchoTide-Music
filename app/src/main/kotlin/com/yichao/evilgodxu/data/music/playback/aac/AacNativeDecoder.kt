@@ -8,23 +8,26 @@ import java.nio.ByteBuffer
 /**
  * AAC 访问单元解码，解算在 native（vendored FDK 解码核）。
  *
- * 一个输入缓冲是一个访问单元：mp4 与裸 .aac 都是这个形状——media3 会为 .aac 合成一份
- * AudioSpecificConfig 并把 ADTS 帧头剥掉，所以码流参数一律由 csd 给出。
- * 采样率与声道数以核内报告为准：HE-AAC 的 SBR 生效后采样率会翻倍，容器给的值不一定准。
+ * 一个输入缓冲是一帧：mp4 里是裸访问单元（参数由 csd 给出），裸 .aac 经容器读出来是
+ * 带帧头的完整 ADTS 帧（由核自己同步，adtsHeaders 置位）。
+ * 采样率与声道数以核内报告为准：HE-AAC 的 SBR 生效后采样率翻倍，PS 会把单声道核心
+ * 还原成双声道，容器声明值都不作数。
  * 本类不做线程安全保证：实例由单个解码线程独占。
  */
 internal class AacNativeDecoder(
     csd: ByteArray?,
     override val sampleRate: Int,
-    channelCount: Int,
+    private val declaredChannels: Int,
     /** 期望输出声道数，0 表示按码流原样输出；分析只要单声道时填 1，降混在核内做 */
-    outputChannels: Int = 0,
+    private val outputChannels: Int = 0,
     /** 交进来的是完整 ADTS 帧（带帧头）：裸 .aac 经容器读出来就是这个形状 */
     adtsHeaders: Boolean = false,
 ) : InProcessDecoder {
 
-    // 核内降混后输出声道数由这里决定，别再按容器声明的值算 PCM 长度
-    override val channelCount: Int = if (outputChannels > 0) outputChannels else channelCount
+    // 核内降混后输出声道数由这里决定；首帧之前还问不出来，先按构造值算
+    override val channelCount: Int
+        get() = actualChannelCount().takeIf { it > 0 }
+            ?: if (outputChannels > 0) outputChannels else declaredChannels
 
     private val handle: Long =
         NativeCodec.createAac(csd, outputChannels, adtsHeaders).also {

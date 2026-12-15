@@ -34,6 +34,28 @@ int32_t MapDecoderError(AAC_DECODER_ERROR error) {
 
 }  // namespace
 
+namespace {
+
+/**
+ * 裸访问单元通路里的 ADTS 帧头长度；不是带头的 ADTS 帧返回 0。
+ *
+ * media3 会把帧头剥掉再交给解码器，但容器（MediaExtractor）交给分析链路的样本
+ * 是带头的完整帧，且文件前面可能还挂着 ID3v2 标签，按文件头判定容易漏。
+ * 这里退一步自保：同步字成立且帧头里的帧长与本次缓冲长度吻合，就剥掉再按裸访问单元解。
+ */
+int32_t AdtsHeaderSize(const uint8_t* data, int32_t length) {
+    if (data == nullptr || length < 7) return 0;
+    if (data[0] != 0xFF || (data[1] & 0xF6) != 0xF0) return 0;
+    const bool noCrc = (data[1] & 0x01) != 0;
+    const int32_t headerSize = noCrc ? 7 : 9;
+    if (length <= headerSize) return 0;
+    const int32_t frameLength =
+            ((data[3] & 0x03) << 11) | (data[4] << 3) | ((data[5] & 0xE0) >> 5);
+    return frameLength == length ? headerSize : 0;
+}
+
+}  // namespace
+
 AacDecoderCore::AacDecoderCore(const AacConfig& config) {
     adts_ = config.adts;
     if (adts_) {
@@ -87,6 +109,15 @@ AacDecoderCore::~AacDecoderCore() {
 int32_t AacDecoderCore::decode(const uint8_t* data, int32_t length) {
     if (handle_ == nullptr || pcm_ == nullptr) return kInvalidHandle;
     if (data == nullptr || length <= 0) return kEmptyFrame;
+
+    // ADTS 传输模式由核自己同步帧头；裸访问单元通路里若混进带头帧，就地剥掉
+    if (!adts_) {
+        const int32_t headerSize = AdtsHeaderSize(data, length);
+        if (headerSize > 0) {
+            data += headerSize;
+            length -= headerSize;
+        }
+    }
 
     UINT bufferSize = static_cast<UINT>(length);
     UINT bytesValid = bufferSize;

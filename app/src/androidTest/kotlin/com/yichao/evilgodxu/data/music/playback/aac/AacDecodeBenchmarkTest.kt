@@ -48,7 +48,7 @@ class AacDecodeBenchmarkTest {
         AacNativeDecoder(
             csd = extracted.csd,
             sampleRate = extracted.sampleRate,
-            channelCount = extracted.channels,
+            declaredChannels = extracted.channels,
             // 与频谱分析同一条路：核内降成单声道
             outputChannels = 1,
         ).use { decoder ->

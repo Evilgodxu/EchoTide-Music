@@ -202,7 +202,7 @@ internal object PcmDecode {
             return AacNativeDecoder(
                 csd = csd,
                 sampleRate = sampleRate,
-                channelCount = channels,
+                declaredChannels = channels,
                 outputChannels = if (mono) 1 else 0,
                 adtsHeaders = adts,
             )
@@ -372,12 +372,27 @@ internal object PcmDecode {
     }
 
     // 文件是否裸 ADTS 流：帧同步字 0xFFF + 层固定 00
-    // 这一档容器交出的样本带 7/9 字节帧头，必须让核按 ADTS 同步，不能按裸访问单元喂
+    // 这一档容器交出的样本带 7/9 字节帧头，必须让核按 ADTS 同步，不能按裸访问单元喂。
+    // 不少 .aac 前面还挂着 ID3v2 标签（大小是 syncsafe 整数），得先跳过去再看同步字。
     private fun isAdtsAac(path: String): Boolean = runCatching {
         FileInputStream(path).use { input ->
-            val head = ByteArray(2)
-            input.read(head) == 2 &&
-                head[0] == 0xFF.toByte() && (head[1].toInt() and 0xF6) == 0xF0
+            val head = ByteArray(10)
+            if (input.read(head) != head.size) return@use false
+            var offset = 0
+            if (head[0] == 'I'.code.toByte() && head[1] == 'D'.code.toByte() &&
+                head[2] == '3'.code.toByte()
+            ) {
+                // 标签大小只取低 7 位的四位，footer 是否算在内看 flag，跟随不超过 1 MB
+                val size = ((head[6].toInt() and 0x7F) shl 21) or
+                    ((head[7].toInt() and 0x7F) shl 14) or
+                    ((head[8].toInt() and 0x7F) shl 7) or
+                    (head[9].toInt() and 0x7F)
+                if (size <= 0 || size > 1 shl 20) return@use false
+                if (input.skip(size.toLong()) != size.toLong()) return@use false
+                if (input.read(head, 0, 2) != 2) return@use false
+                offset = 0
+            }
+            head[offset] == 0xFF.toByte() && (head[offset + 1].toInt() and 0xF6) == 0xF0
         }
     }.getOrDefault(false)
 
