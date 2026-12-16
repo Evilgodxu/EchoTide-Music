@@ -253,7 +253,6 @@ dependencies {
 
     // Media3 ExoPlayer
     implementation(libs.androidx.media3.exoplayer)
-    implementation(libs.androidx.media3.session)
 
     // 在线音乐搜索网络请求
     implementation(libs.okhttp)

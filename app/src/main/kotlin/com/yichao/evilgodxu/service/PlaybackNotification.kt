@@ -30,8 +30,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 播放通知：与 media3 默认通知同一套结构（平台 MediaStyle + 媒体会话 + 标准动作），
- * 只替换封面来源与裁切方式；封面按通知展示尺寸取图并居中裁成方形。
+ * 播放通知：平台 MediaStyle + 媒体会话 + 标准动作，封面来源与裁切方式由本类负责；
+ * 封面按通知展示尺寸取图并居中裁成方形。
  */
 internal class PlaybackNotification(
     private val service: Service,

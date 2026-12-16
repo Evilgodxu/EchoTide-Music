@@ -1,14 +1,12 @@
 package com.yichao.evilgodxu.data.music.playback.engine
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
-import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
-import androidx.media3.common.util.UnstableApi
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.playback.AudioStreamSpec
 import com.yichao.evilgodxu.data.music.playback.PCM_CODEC_NAME
@@ -43,11 +41,10 @@ import java.util.concurrent.atomic.AtomicReference
  * 自研播放引擎的应用侧装配：把播放核心、提前过渡计划、解复用/解码入口、
  * 共享与 USB 独占写出端、输出选路和专用线程驱动装在一起，对服务与状态层暴露同一套接口。
  *
- * - 对服务实现 [PlaybackEngine]，`sessionPlayer` 是只读镜像状态给系统媒体会话的兼容视图；
+ * - 对服务实现 [PlaybackEngine]，状态变化经 [onSessionChanged] 通知系统媒体会话刷新；
  * - 对状态层直接驱动时间线：装载、替换、选曲、定位、循环、增益失效与片段斜坡；
  * - 引擎事件统一投递回主线程再回调监听者，应用侧无需关心引擎线程。
  */
-@OptIn(UnstableApi::class)
 internal class NativePlaybackEngine(
     context: Context,
     /** 音量增益开关（设置项），按条目读取标签时决定是否折算 */
@@ -64,6 +61,8 @@ internal class NativePlaybackEngine(
     /** 独占写出途中失败，已退回共享 */
     private val onExclusiveFailed: (Throwable) -> Unit,
     private val onRouteChanged: (exclusive: Boolean) -> Unit,
+    /** 状态、曲目或位置变化后通知系统媒体会话刷新；在主线程调用 */
+    private val onSessionChanged: () -> Unit,
 ) : PlaybackEngine {
 
     private val appContext = context.applicationContext
@@ -127,13 +126,6 @@ internal class NativePlaybackEngine(
     @Volatile
     private var currentMediaIdValue: String? = null
 
-    @Volatile
-    private var playWhenReadyReasonForSession = Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
-
-    private var repeatModeForSession = Player.REPEAT_MODE_ALL
-    private var shuffleForSession = false
-    private var durationMs: Long? = null
-    private var errorForSession: androidx.media3.common.PlaybackException? = null
     private var released = false
 
     private val wakeLock = (appContext.getSystemService(PowerManager::class.java))?.newWakeLock(
@@ -144,22 +136,11 @@ internal class NativePlaybackEngine(
     @Volatile
     private var wakeLockHeld = false
 
-    private val sessionPlayerImpl = CoreSessionPlayer(
-        looper = Looper.getMainLooper(),
-        snapshot = ::buildSessionSnapshot,
-        onSetPlayWhenReady = { playWhenReady ->
-            if (playWhenReady) setPlayWhenReady(true) else pause()
-        },
-        onSeek = { positionMs -> seekFromSession(positionMs) },
-        onStop = { stop() },
-    )
-
     private val positionTicker = object : Runnable {
         override fun run() {
             if (released) return
-            sessionPlayerImpl.refresh()
-            val active = runtime.engine.isPlayWhenReady
-            if (active) mainHandler.postDelayed(this, SESSION_TICK_MS)
+            onSessionChanged()
+            if (runtime.engine.isPlayWhenReady) mainHandler.postDelayed(this, SESSION_TICK_MS)
         }
     }
 
@@ -171,17 +152,11 @@ internal class NativePlaybackEngine(
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: PlayWhenReadyReason) {
                 postToMain {
-                    playWhenReadyReasonForSession = when (reason) {
-                        PlayWhenReadyReason.USER -> Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
-                        PlayWhenReadyReason.END_OF_MEDIA_ITEM ->
-                            Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM
-                        PlayWhenReadyReason.OTHER -> Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE
-                    }
                     updateWakeLock(playWhenReady)
                     listeners.toList().forEach {
                         it.onPlayWhenReadyChanged(playWhenReady, reason.toEngineReason())
                     }
-                    onSessionChanged()
+                    notifySessionChanged()
                 }
             }
 
@@ -194,28 +169,19 @@ internal class NativePlaybackEngine(
                         currentMediaIdValue = entry.mediaId
                     }
                     listeners.toList().forEach { it.onCurrentEntryChanged(entry.mediaId, reason) }
-                    onSessionChanged()
+                    notifySessionChanged()
                 }
             }
 
             override fun onError(error: Throwable) {
                 postToMain {
-                    errorForSession = androidx.media3.common.PlaybackException(
-                        "PLAYBACK_CORE_ERROR",
-                        error,
-                        androidx.media3.common.PlaybackException.ERROR_CODE_UNSPECIFIED,
-                    )
                     listeners.toList().forEach {
                         it.onError(errorCodeNameOf(error), error.message, error)
                     }
-                    onSessionChanged()
                 }
             }
         })
     }
-
-    override val sessionPlayer: Player
-        get() = sessionPlayerImpl
 
     override val playWhenReady: Boolean
         get() = runtime.engine.isPlayWhenReady
@@ -299,13 +265,10 @@ internal class NativePlaybackEngine(
         mirrorEntries = entries
         mirrorIndex = index
         currentMediaIdValue = entries[index].mediaId
-        repeatModeForSession = repeat.toSessionRepeatMode()
-        durationMs = null
-        errorForSession = null
         if (startPositionMs > 0L) {
             runtime.engine.seekTo(startPositionMs * 1_000L)
         }
-        onSessionChanged()
+        notifySessionChanged()
         return true
     }
 
@@ -317,7 +280,7 @@ internal class NativePlaybackEngine(
             mirrorIndex = index
             currentMediaIdValue = mirrorEntries.getOrNull(index)?.mediaId
         }
-        onSessionChanged()
+        notifySessionChanged()
         return true
     }
 
@@ -338,26 +301,20 @@ internal class NativePlaybackEngine(
             else -> mirrorIndex.coerceIn(0, (entries.size - 1).coerceAtLeast(0))
         }
         currentMediaIdValue = mirrorEntries.getOrNull(mirrorIndex)?.mediaId
-        onSessionChanged()
+        notifySessionChanged()
         return true
     }
 
     suspend fun seekToMs(positionMs: Long): Boolean {
         val seeked = runtime.engine.seekTo(positionMs.coerceAtLeast(0L) * 1_000L)
-        if (seeked) onSessionChanged()
+        if (seeked) notifySessionChanged()
         return seeked
     }
 
     /** 循环方式（列表循环/单曲循环/不循环），下一块输出前生效 */
     fun setCycleMode(mode: TimelineRepeatMode) {
         runtime.engine.setRepeatMode(mode)
-        repeatModeForSession = mode.toSessionRepeatMode()
-        onSessionChanged()
-    }
-
-    fun setShuffleEnabled(enabled: Boolean) {
-        shuffleForSession = enabled
-        onSessionChanged()
+        notifySessionChanged()
     }
 
     /** 增益开关变化或标签改写后全量作废输出参数，输出闸门关闭直到重新落定 */
@@ -373,49 +330,21 @@ internal class NativePlaybackEngine(
     /** 重新评估输出选路；发生换路返回 true，[reseek] 为真时回到换路前位置 */
     suspend fun refreshOutputRoute(reseek: Boolean): Boolean {
         val switched = runtime.engine.refreshOutputRoute(reseek)
-        if (switched) onSessionChanged()
+        if (switched) notifySessionChanged()
         return switched
     }
 
-    private fun onSessionChanged() {
-        sessionPlayerImpl.refresh()
+    private fun notifySessionChanged() {
+        onSessionChanged()
         if (runtime.engine.isPlayWhenReady) {
             mainHandler.removeCallbacks(positionTicker)
             mainHandler.postDelayed(positionTicker, SESSION_TICK_MS)
         }
     }
 
-    private fun buildSessionSnapshot(): CoreSessionPlayer.Snapshot {
-        val engine = runtime.engine
-        val duration = engine.durationUs()?.div(1_000L) ?: durationMs
-        val position = engine.positionUs() / 1_000L
-        val itemDuration = mirrorItems.getOrNull(mirrorIndex)?.mediaMetadata?.durationMs
-        return CoreSessionPlayer.Snapshot(
-            playlist = mirrorItems,
-            currentIndex = if (mirrorItems.isEmpty()) C.INDEX_UNSET else mirrorIndex.coerceIn(0, mirrorItems.lastIndex),
-            playWhenReady = engine.isPlayWhenReady,
-            playWhenReadyReason = playWhenReadyReasonForSession,
-            playbackState = engine.currentState.toSessionState(),
-            repeatMode = repeatModeForSession,
-            shuffleEnabled = shuffleForSession,
-            positionMs = position,
-            durationMs = duration ?: itemDuration?.takeIf { it > 0L },
-            bufferedPositionMs = position,
-            error = errorForSession,
-        )
-    }
-
-    private fun seekFromSession(positionMs: Long) {
-        mainScope.launch { runCatching { seekToMs(positionMs) }.onFailure { onEngineActionFailed(it) } }
-    }
-
     private fun onCoreTrackOpened(snapshot: OpenedTrackSnapshot?) {
         postToMain {
-            if (snapshot == null) {
-                durationMs = null
-                return@postToMain
-            }
-            durationMs = runtime.engine.durationUs()?.div(1_000L)
+            if (snapshot == null) return@postToMain
             val mediaId = currentMediaIdValue
             val sampleRate = snapshot.outputSampleRate
             val channels = snapshot.channelCount
@@ -464,12 +393,22 @@ internal class NativePlaybackEngine(
         val lock = wakeLock ?: return
         if (active == wakeLockHeld) return
         wakeLockHeld = active
-        ignoreFailure { if (active) lock.acquire() else lock.release() }
+        if (active) acquireWakeLock(lock) else releaseWakeLock(lock)
+    }
+
+    // 唤醒锁跟随起播意图持续持有，暂停或释放时立即交还，不设超时
+    @SuppressLint("WakelockTimeout")
+    private fun acquireWakeLock(lock: PowerManager.WakeLock) {
+        ignoreFailure { lock.acquire() }
+    }
+
+    private fun releaseWakeLock(lock: PowerManager.WakeLock) {
+        ignoreFailure { lock.release() }
     }
 
     private fun dispatchStateChanged(state: CoreEngineState) {
         listeners.toList().forEach { it.onPlaybackStateChanged(state.toEngineState()) }
-        onSessionChanged()
+        notifySessionChanged()
     }
 
     private fun postToMain(block: () -> Unit) {
@@ -488,23 +427,10 @@ internal class NativePlaybackEngine(
         CoreEngineState.ENDED -> EnginePlaybackState.ENDED
     }
 
-    private fun CoreEngineState.toSessionState(): Int = when (this) {
-        CoreEngineState.IDLE -> Player.STATE_IDLE
-        CoreEngineState.BUFFERING -> Player.STATE_BUFFERING
-        CoreEngineState.READY -> Player.STATE_READY
-        CoreEngineState.ENDED -> Player.STATE_ENDED
-    }
-
     private fun PlayWhenReadyReason.toEngineReason(): PlayWhenReadyChangeReason = when (this) {
         PlayWhenReadyReason.USER -> PlayWhenReadyChangeReason.USER
         PlayWhenReadyReason.END_OF_MEDIA_ITEM -> PlayWhenReadyChangeReason.END_OF_MEDIA_ITEM
         PlayWhenReadyReason.OTHER -> PlayWhenReadyChangeReason.OTHER
-    }
-
-    private fun TimelineRepeatMode.toSessionRepeatMode(): Int = when (this) {
-        TimelineRepeatMode.ONE -> Player.REPEAT_MODE_ONE
-        TimelineRepeatMode.OFF -> Player.REPEAT_MODE_OFF
-        TimelineRepeatMode.ALL -> Player.REPEAT_MODE_ALL
     }
 
     private fun MediaItem.toTimelineEntry(): TimelineEntry {

@@ -38,10 +38,9 @@ private suspend fun ensureEngine(context: Context, state: MusicPlaybackState): N
 
 private const val ENGINE_READY_TIMEOUT_MS = 5_000L
 
-/** 把播放模式落到自研引擎：循环方式与随机状态分开设 */
+/** 把播放模式落到自研引擎：循环方式；随机顺序已在时间线展开 */
 internal fun applyPlaybackMode(engine: NativePlaybackEngine, mode: PlayMode) {
     engine.setCycleMode(repeatModeFor(mode))
-    engine.setShuffleEnabled(mode == PlayMode.Shuffle)
 }
 
 private fun repeatModeFor(mode: PlayMode): TimelineRepeatMode = when (mode) {

@@ -469,7 +469,6 @@ class MusicPlaybackState(
         disableLoopForStop = {
             nativeEngine?.let { engine ->
                 engine.setCycleMode(TimelineRepeatMode.OFF)
-                engine.setShuffleEnabled(false)
             }
         },
         restorePlaybackMode = { nativeEngine?.let { applyPlaybackMode(it, playMode) } },

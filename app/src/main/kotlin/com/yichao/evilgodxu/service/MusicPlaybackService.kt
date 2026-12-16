@@ -1,23 +1,17 @@
 package com.yichao.evilgodxu.service
 
+import android.app.Service
 import android.content.Intent
-import android.view.KeyEvent
+import android.os.IBinder
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
-import androidx.annotation.OptIn
 import androidx.compose.runtime.snapshotFlow
-import androidx.media3.common.ForwardingPlayer
-import androidx.media3.common.Player
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
 import com.yichao.evilgodxu.App
 import com.yichao.evilgodxu.data.music.playback.AudioFault
 import com.yichao.evilgodxu.data.music.playback.AudioStreamSpec
 import com.yichao.evilgodxu.data.music.playback.ExclusiveVolume
-import com.yichao.evilgodxu.data.music.playback.ExclusiveVolumePlayer
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.playback.TrackSwitchKind
 import com.yichao.evilgodxu.data.music.playback.engine.EngineAudioTrackInfo
@@ -48,14 +42,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-@OptIn(UnstableApi::class)
-class MusicPlaybackService : MediaSessionService() {
+class MusicPlaybackService : Service() {
     /** 播放引擎：自研核心装配，应用侧操作与系统会话视图都出自这里 */
     private lateinit var engine: NativePlaybackEngine
     // 服务由系统创建，经 Application 取单例
     private val playbackState: MusicPlaybackState
         get() = (application as App).container.playbackState
-    private var mediaSession: MediaSession? = null
+    private var mediaSession: PlaybackMediaSession? = null
     private lateinit var audioManager: AudioManager
     private var audioFocusRequest: AudioFocusRequest? = null
     /** USB 独占：接口收归本应用 */
@@ -65,9 +58,8 @@ class MusicPlaybackService : MediaSessionService() {
     private var exclusiveReleasePending = false
     /** 独占路径的自持音量：绕开混音器，音量键经会话落到此处 */
     private val exclusiveVolume = ExclusiveVolume()
-
-    /** 把自持音量接到会话，独占期间音量键归应用 */
-    private lateinit var exclusiveVolumePlayer: ExclusiveVolumePlayer
+    /** 独占接管期间会话切到远端音量通道 */
+    private var remoteVolumeActive = false
 
     /** 音量落盘的延时任务：合并长按的连续改档 */
     private var persistVolumeJob: Job? = null
@@ -122,7 +114,7 @@ class MusicPlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         audioManager = getSystemService(AudioManager::class.java)
-        notification = PlaybackNotification(this, serviceScope) { mediaSession?.platformToken }
+        notification = PlaybackNotification(this, serviceScope) { mediaSession?.token }
         notification.createChannel()
         // 自研核心：过渡计划按条目读增益标签，共享/独占写出端由路由二选一，全部线程由运行时托管
         engine = NativePlaybackEngine(
@@ -154,19 +146,15 @@ class MusicPlaybackService : MediaSessionService() {
             onRouteChanged = { exclusive ->
                 serviceScope.launch { playbackState.usbExclusiveRoute = exclusive }
             },
+            onSessionChanged = ::refreshSession,
         )
         playbackState.onEngineReady(engine)
         // 插队队列非空时停在曲末，由队列决定下一首
         playbackState.playNextHoldChanged = { hold -> engine.setHoldAtItemEnd(hold) }
         playbackState.syncPlayNextHold()
-        // 接管期间报远端音量，归还即交还系统
-        exclusiveVolumePlayer = ExclusiveVolumePlayer(engine.sessionPlayer, exclusiveVolume) { units ->
-            persistExclusiveVolume(units)
-            pushExclusiveVolume()
-        }
         // 界面音量入口：与音量键同源，含落盘与播报
         playbackState.exclusiveVolumeStep = { exclusiveVolume.currentStep }
-        playbackState.setExclusiveVolumeStep = { step -> exclusiveVolumePlayer.setStepFromUi(step) }
+        playbackState.setExclusiveVolumeStep = { step -> applyExclusiveStep(step) }
         playbackState.exclusiveVolumeMinStep = { exclusiveVolume.currentMinStep }
         playbackState.exclusiveVolumeMaxStep = { exclusiveVolume.currentMaxStep }
         engine.addListener(object : EngineListener {
@@ -217,20 +205,27 @@ class MusicPlaybackService : MediaSessionService() {
 
             // 起播意图由入口决定，避免 seek 或换列表自动起播
         })
-        mediaSession = MediaSession.Builder(this, SkipProxyPlayer(exclusiveVolumePlayer))
-            .setSessionActivity(notification.contentIntent)
-            .setCallback(sessionCallback)
-            .build()
-        // 应用不再经控制器绑定服务，会话须显式挂进服务，系统媒体键与外部控制才可达
-        mediaSession?.let { addSession(it) }
+        mediaSession = PlaybackMediaSession(
+            service = this,
+            contentIntent = notification.contentIntent,
+            onPlay = { engine.setPlayWhenReady(true) },
+            onPause = { engine.pause() },
+            onStop = { engine.stop() },
+            onSeekTo = { positionMs ->
+                serviceScope.launch { engine.seekToMs(positionMs) }
+            },
+            onSkipToNext = ::handleNextTrack,
+            onSkipToPrevious = ::handlePreviousTrack,
+        )
+        refreshSession()
         // 独占自订阅接入与授权，此处只喂开关；成色不由开关代替
         usbExclusiveOutput = UsbExclusiveOutput(
             context = this,
             onStateChanged = { state ->
                 val claimed = state is UsbExclusiveState.Active
                 playbackState.usbExclusiveClaimed = claimed
-                // 接管即切远端音量；会话状态仅在播放器线程刷新，故投递
-                serviceScope.launch { exclusiveVolumePlayer.setRemote(claimed) }
+                // 接管即切远端音量；归还即交还系统
+                setRemoteVolume(claimed)
                 // 接管一瞬把档位落到设备，避免起播先按设备旧音量出声
                 syncExclusiveVolumeHardware(claimed)
                 // 成色一变就地改道并回到原位置，否则本曲余下落错端
@@ -258,7 +253,7 @@ class MusicPlaybackService : MediaSessionService() {
         // 起播前恢复上次音量
         serviceScope.launch {
             applicationContext.exclusiveVolumeUnitsFlow().first()?.let {
-                exclusiveVolumePlayer.restoreUnits(it)
+                if (exclusiveVolume.restoreVolume(it)) syncRemoteVolume()
                 pushExclusiveVolume()
             }
         }
@@ -274,13 +269,19 @@ class MusicPlaybackService : MediaSessionService() {
                     engine.refreshOutputRoute(reseek = true)
                 }
         }
-        // 曲目与封面版本变化时刷新通知
+        // 曲目与封面版本变化时刷新通知与会话元数据
         serviceScope.launch {
             snapshotFlow { playbackState.currentTrack to playbackState.coverRevision }
                 .distinctUntilChanged()
-                .collect { refreshNotification() }
+                .collect {
+                    refreshNotification()
+                    refreshSession()
+                }
         }
     }
+
+    /** 前台服务自启自停，不提供绑定 */
+    override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (::engine.isInitialized) {
@@ -316,6 +317,55 @@ class MusicPlaybackService : MediaSessionService() {
         )
     }
 
+    /** 会话唯一刷新入口：状态取自引擎与播放状态，元数据取自当前曲目 */
+    private fun refreshSession() {
+        val session = mediaSession ?: return
+        if (!::engine.isInitialized) return
+        val track = playbackState.currentTrack
+        session.publish(
+            PlaybackSessionSnapshot(
+                mediaId = track?.id?.toString(),
+                title = track?.title,
+                artist = track?.artist,
+                album = track?.albumName?.takeIf { it.isNotBlank() },
+                durationMs = engine.currentDurationMs() ?: track?.duration?.takeIf { it > 0L },
+                positionMs = engine.currentPositionMs().coerceAtLeast(0L),
+                playbackState = engine.playbackState,
+                isPlaying = engine.isPlaying,
+            )
+        )
+    }
+
+    /** 独占接管进出：接管期间音量键与系统音量面板走远端通道，归还交回系统 */
+    private fun setRemoteVolume(claimed: Boolean) {
+        remoteVolumeActive = claimed
+        val session = mediaSession ?: return
+        if (claimed) {
+            session.useRemoteVolume(
+                maxStep = exclusiveVolume.currentMaxStep,
+                currentStep = exclusiveVolume.currentStep,
+                onSetVolume = { step -> applyExclusiveStep(step) },
+                onAdjustVolume = { direction -> applyExclusiveStep(exclusiveVolume.currentStep + direction) },
+            )
+        } else {
+            session.useLocalVolume()
+        }
+    }
+
+    /** 档位或硬件音量区间变化后同步给系统 */
+    private fun syncRemoteVolume() {
+        if (!remoteVolumeActive) return
+        mediaSession?.updateRemoteVolume(exclusiveVolume.currentMaxStep, exclusiveVolume.currentStep)
+    }
+
+    /** 独占音量步进：界面手势与音量键同路，改档即落盘并写设备 */
+    private fun applyExclusiveStep(step: Int) {
+        if (!exclusiveVolume.setStep(step)) return
+        persistExclusiveVolume(exclusiveVolume.currentVolumeUnits)
+        pushExclusiveVolume()
+        syncRemoteVolume()
+    }
+
     /** 延时合并长按改档，仅末次落盘；进程被杀只丢最近一次 */
     private fun persistExclusiveVolume(units: Int) {
         persistVolumeJob?.cancel()
@@ -341,7 +391,7 @@ class MusicPlaybackService : MediaSessionService() {
         if (dac == null) {
             // 已无会话可写：软件立刻接回衰减，设备留在原档也只多不少
             val fellBack = exclusiveVolume.setHardwareRange(null)
-            serviceScope.launch { exclusiveVolumePlayer.refreshVolumeRange() }
+            serviceScope.launch { syncRemoteVolume() }
             if (fellBack) persistExclusiveVolume(exclusiveVolume.currentVolumeUnits)
             return
         }
@@ -360,7 +410,7 @@ class MusicPlaybackService : MediaSessionService() {
             if (dac.setHardwareVolume(value)) {
                 // 设备已衰减到位，此刻才把区间交给硬件：中间只会重复衰减，不会突然变响
                 val clamped = exclusiveVolume.setHardwareRange(range)
-                serviceScope.launch { exclusiveVolumePlayer.refreshVolumeRange() }
+                serviceScope.launch { syncRemoteVolume() }
                 if (clamped) persistExclusiveVolume(exclusiveVolume.currentVolumeUnits)
                 return
             }
@@ -368,7 +418,7 @@ class MusicPlaybackService : MediaSessionService() {
             dac.setHardwareVolume(range.max)
         }
         val fellBack = exclusiveVolume.setHardwareRange(null)
-        serviceScope.launch { exclusiveVolumePlayer.refreshVolumeRange() }
+        serviceScope.launch { syncRemoteVolume() }
         if (fellBack) persistExclusiveVolume(exclusiveVolume.currentVolumeUnits)
     }
 
@@ -389,7 +439,7 @@ class MusicPlaybackService : MediaSessionService() {
                 // 写失败就改回全数字衰减：宁可多衰减，也不能让设备停在旧的高音量上
                 if (!dac.setHardwareVolume(value)) {
                     exclusiveVolume.setHardwareRange(null)
-                    serviceScope.launch { exclusiveVolumePlayer.refreshVolumeRange() }
+                    serviceScope.launch { syncRemoteVolume() }
                 }
             }
         }
@@ -398,51 +448,6 @@ class MusicPlaybackService : MediaSessionService() {
     /** 音量落盘合并窗口 */
     private companion object {
         const val VOLUME_PERSIST_DELAY_MS = 500L
-    }
-
-    /** 拦截媒体键的上一首/下一首 */
-    private val sessionCallback = object : MediaSession.Callback {
-        override fun onMediaButtonEvent(
-            session: MediaSession,
-            controllerInfo: MediaSession.ControllerInfo,
-            intent: Intent,
-        ): Boolean {
-            val keyEvent = intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
-            if (keyEvent?.action == KeyEvent.ACTION_DOWN) {
-                when (keyEvent.keyCode) {
-                    KeyEvent.KEYCODE_MEDIA_PREVIOUS,
-                    KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD -> {
-                        handlePreviousTrack()
-                        return true
-                    }
-                    KeyEvent.KEYCODE_MEDIA_NEXT,
-                    KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD -> {
-                        handleNextTrack()
-                        return true
-                    }
-                }
-            }
-            return super.onMediaButtonEvent(session, controllerInfo, intent)
-        }
-    }
-
-    /** 会话播放器包装：切歌走应用逻辑，而非回到曲首 */
-    private inner class SkipProxyPlayer(player: Player) : ForwardingPlayer(player) {
-        override fun seekToPrevious() {
-            handlePreviousTrack()
-        }
-
-        override fun seekToPreviousMediaItem() {
-            handlePreviousTrack()
-        }
-
-        override fun seekToNext() {
-            handleNextTrack()
-        }
-
-        override fun seekToNextMediaItem() {
-            handleNextTrack()
-        }
     }
 
     private fun handlePreviousTrack() {
@@ -520,18 +525,9 @@ class MusicPlaybackService : MediaSessionService() {
         if (::usbExclusiveOutput.isInitialized) usbExclusiveOutput.reclaimAfterFocusLoss()
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
-        return mediaSession
-    }
-
     /** 任务被移除时只保留仍在推进的播放，其余直接收服务 */
     override fun onTaskRemoved(rootIntent: Intent?) {
         if (!isPlaybackInProgress()) stopPlayback()
-    }
-
-    /** 通知由本服务自实现：不调用父类，media3 通知链不会启动 */
-    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
-        refreshNotification()
     }
 
     // playWhenReady 或缓冲中即会话推进
@@ -542,7 +538,6 @@ class MusicPlaybackService : MediaSessionService() {
         abandonAudioFocus()
         engine.stop()
         if (::notification.isInitialized) notification.clear()
-        mediaSession?.let { removeSession(it) }
         mediaSession?.release()
         mediaSession = null
         stopSelf()
@@ -559,7 +554,6 @@ class MusicPlaybackService : MediaSessionService() {
         playbackState.exclusiveVolumeMinStep = null
         playbackState.exclusiveVolumeMaxStep = null
         if (::notification.isInitialized) notification.clear()
-        mediaSession?.let { removeSession(it) }
         mediaSession?.release()
         mediaSession = null
         engine.release()

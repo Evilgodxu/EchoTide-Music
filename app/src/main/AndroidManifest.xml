@@ -103,17 +103,12 @@
                 android:resource="@xml/usb_device_filter" />
         </activity>
 
-        <!-- 前台播放服务，须 exported 供媒体会话绑定 -->
+        <!-- 前台播放服务：自持平台媒体会话，仅由应用内启动 -->
         <service
             android:name=".service.MusicPlaybackService"
             android:enabled="true"
-            android:exported="true"
-            android:foregroundServiceType="mediaPlayback"
-            tools:ignore="ExportedService">
-            <intent-filter>
-                <action android:name="androidx.media3.session.MediaSessionService" />
-            </intent-filter>
-        </service>
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <!-- 安装包文件提供者 -->
         <provider

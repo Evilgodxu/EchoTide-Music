@@ -102,8 +102,6 @@ internal class ExoPlayerEngine(
         })
     }
 
-    override val sessionPlayer: Player get() = player
-
     override val playWhenReady: Boolean get() = player.playWhenReady
 
     override val isPlaying: Boolean get() = player.isPlaying

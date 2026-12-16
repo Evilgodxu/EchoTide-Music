@@ -1,17 +1,13 @@
 package com.yichao.evilgodxu.data.music.playback.engine
 
-import androidx.media3.common.Player
 import com.yichao.evilgodxu.data.music.playback.AudioStreamSpec
 import com.yichao.evilgodxu.data.music.playback.core.EntryChangeReason
 
 /**
  * 播放引擎边界：服务侧只依赖本接口，装配细节不外露。
- * 线程约束同 media3：只在主线程发起与回调
+ * 只在主线程发起与回调
  */
 internal interface PlaybackEngine {
-    /** 供媒体会话使用的播放器视图；会话与音量包装建立在它之上 */
-    val sessionPlayer: Player
-
     /** 起播意图：暂停后仍为真，服务须留着等续播 */
     val playWhenReady: Boolean
 
