@@ -1,0 +1,209 @@
+package com.yichao.evilgodxu.data.music.playback.extractor
+
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.extractor.ExtractorInput
+import com.yichao.evilgodxu.data.music.playback.container.aac.AdtsFrameHeader
+import com.yichao.evilgodxu.data.music.playback.container.aac.AdtsHeaders
+import com.yichao.evilgodxu.data.music.playback.container.aac.AdtsStreamSignature
+import com.yichao.evilgodxu.data.music.playback.container.amr.AmrBand
+import com.yichao.evilgodxu.data.music.playback.container.mp3.MpegAudioFrameHeader
+import com.yichao.evilgodxu.data.music.playback.container.mp3.MpegAudioHeaders
+
+/**
+ * 各容器的头部嗅探：只 peek 不消费输入，判定口径与 Media3 对同格式的 sniff 一致。
+ * 嗅探通过后由 [ContainerExtractor] 调用对应 [com.yichao.evilgodxu.data.music.playback.container.ContainerOpener] 正式打开。
+ */
+@OptIn(UnstableApi::class)
+internal object ContainerSniffers {
+
+    /** 与 Media3 `AdtsExtractor` 一致：跳过 ID3 后找 4 个同规格连续帧且总长超过 TS 包长 */
+    fun adts(input: ExtractorInput): Boolean {
+        val total = input.length
+        if (total < AdtsHeaders.MIN_HEADER_BYTES) return false
+        return try {
+            val start = Id3Peek.skipTags(input, total)
+            val scratch = ByteArray(AdtsHeaders.MIN_HEADER_BYTES)
+            val header = AdtsFrameHeader()
+            var signature: AdtsStreamSignature? = null
+            var headerPosition = start
+            var validFrames = 0
+            var validBytes = 0L
+            while (headerPosition - start < ADTS_SNIFF_BYTES) {
+                if (!peekAt(input, headerPosition, scratch, scratch.size)) break
+                val currentSignature = if (AdtsHeaders.parse(scratch, 0, header)) {
+                    AdtsHeaders.signatureOf(header)
+                } else {
+                    null
+                }
+                val accepted = currentSignature != null &&
+                    header.frameLength > MIN_ADTS_FRAME_BYTES &&
+                    (validFrames == 0 || currentSignature == signature)
+                if (!accepted) {
+                    validFrames = 0
+                    validBytes = 0L
+                    headerPosition++
+                    continue
+                }
+                signature = currentSignature
+                validFrames++
+                if (validFrames >= ADTS_REQUIRED_FRAMES && validBytes > TS_PACKET_SIZE) return true
+                validBytes += header.frameLength
+                headerPosition += header.frameLength
+            }
+            false
+        } finally {
+            input.resetPeekPosition()
+        }
+    }
+
+    /** 与 Media3 `Mp3Extractor` 一致：跳过 ID3 后在限定范围内找 4 个同规格连续帧 */
+    fun mp3(input: ExtractorInput): Boolean {
+        val total = input.length
+        return try {
+            var position = Id3Peek.skipTags(input, total)
+            val scratch = ByteArray(4)
+            val header = MpegAudioFrameHeader()
+            val candidate = MpegAudioFrameHeader()
+            var validFrames = 0
+            var searched = 0
+            while (searched <= MP3_MAX_SEARCH_BYTES) {
+                if (!peekAt(input, position, scratch, scratch.size)) break
+                val headerData = MpegAudioHeaders.readIntBe(scratch, 0)
+                val valid = MpegAudioHeaders.parse(headerData, header) &&
+                    (validFrames == 0 || MpegAudioHeaders.matchesHeader(header, candidate))
+                if (!valid) {
+                    searched++
+                    validFrames = 0
+                    position++
+                    continue
+                }
+                validFrames++
+                if (validFrames == 1) candidate.copyFrom(header)
+                if (validFrames == MP3_REQUIRED_FRAMES) return true
+                position += header.frameSize
+            }
+            // 与 Media3 一致：到流尾时已找到至少一个完整帧头也算命中
+            validFrames > 0
+        } finally {
+            input.resetPeekPosition()
+        }
+    }
+
+    /**
+     * FLAC：跳过 ID3 后要求 fLaC 标记，且第二个元数据块是 SEEKTABLE。
+     * 无 SEEKTABLE 的流定位依赖随机跳读二分查找，顺序输入桥接不了，仍交给 Media3 提取器兜底。
+     */
+    fun flac(input: ExtractorInput): Boolean {
+        val total = input.length
+        return try {
+            val start = Id3Peek.skipTags(input, total)
+            val marker = ByteArray(FLAC_MARKER.length)
+            if (!peekAt(input, start, marker, marker.size)) return false
+            if (!FLAC_MARKER.indices.all { marker[it] == FLAC_MARKER[it].code.toByte() }) return false
+            val blockHeader = ByteArray(FLAC_METADATA_HEADER_BYTES)
+            val secondBlockHeaderOffset = start + FLAC_MARKER.length +
+                FLAC_METADATA_HEADER_BYTES + FLAC_STREAMINFO_BYTES
+            if (!peekAt(input, secondBlockHeaderOffset, blockHeader, blockHeader.size)) return false
+            (blockHeader[0].toInt() and FLAC_BLOCK_TYPE_MASK) == FLAC_SEEKTABLE_BLOCK_TYPE
+        } finally {
+            input.resetPeekPosition()
+        }
+    }
+
+    /** AMR：文件头签名即窄带/宽带的分界 */
+    fun amr(input: ExtractorInput): Boolean {
+        val total = input.length
+        val wideBandSignature = AmrBand.WideBand.signature
+        val narrowBandSignature = AmrBand.NarrowBand.signature
+        if (total < narrowBandSignature.length) return false
+        return try {
+            val probeLength = minOf(total, wideBandSignature.length.toLong()).toInt()
+            val head = ByteArray(probeLength)
+            peekAt(input, 0L, head, probeLength) &&
+                (
+                    matchesAscii(head, wideBandSignature) ||
+                        matchesAscii(head, narrowBandSignature)
+                    )
+        } finally {
+            input.resetPeekPosition()
+        }
+    }
+
+    private fun matchesAscii(bytes: ByteArray, expected: String): Boolean {
+        if (bytes.size < expected.length) return false
+        return expected.indices.all { bytes[it] == expected[it].code.toByte() }
+    }
+
+    /** 把 peek 位置移到绝对偏移 [position] 并读取 [length] 字节，不改动正式读取位置 */
+    private fun peekAt(
+        input: ExtractorInput,
+        position: Long,
+        buffer: ByteArray,
+        length: Int,
+    ): Boolean {
+        if (position < 0L || position > Int.MAX_VALUE.toLong()) return false
+        if (position + length > input.length) return false
+        input.resetPeekPosition()
+        if (position > 0L && !input.advancePeekPosition(position.toInt(), true)) return false
+        return input.peekFully(buffer, 0, length, true)
+    }
+
+    /** 以 peek 方式跳过起始处连续的 ID3v2 标签，返回音频起点偏移；不消费输入 */
+    private object Id3Peek {
+        fun skipTags(input: ExtractorInput, totalLength: Long): Long {
+            var position = 0L
+            val header = ByteArray(ID3_HEADER_BYTES)
+            while (position + ID3_HEADER_BYTES <= totalLength) {
+                input.resetPeekPosition()
+                if (position > 0L) {
+                    if (position > Int.MAX_VALUE.toLong()) break
+                    if (!input.advancePeekPosition(position.toInt(), true)) break
+                }
+                if (!input.peekFully(header, 0, ID3_HEADER_BYTES, true)) break
+                if (!matchesAscii(header, ID3_MAGIC)) break
+                val majorVersion = header[3].toInt() and 0xFF
+                val minorVersion = header[4].toInt() and 0xFF
+                val flags = header[5].toInt() and 0xFF
+                if (majorVersion !in ID3_MIN_VERSION..ID3_MAX_VERSION || minorVersion == 0xFF) break
+                if (((header[6].toInt() or header[7].toInt() or header[8].toInt() or header[9].toInt()) and 0x80) != 0) {
+                    break
+                }
+                val size = ((header[6].toInt() and 0x7F) shl 21) or
+                    ((header[7].toInt() and 0x7F) shl 14) or
+                    ((header[8].toInt() and 0x7F) shl 7) or
+                    (header[9].toInt() and 0x7F)
+                val footerBytes = if (majorVersion >= 4 && (flags and ID3_FOOTER_FLAG) != 0) {
+                    ID3_FOOTER_BYTES
+                } else {
+                    0L
+                }
+                val next = position + ID3_HEADER_BYTES + size + footerBytes
+                if (next > totalLength) break
+                position = next
+            }
+            return position
+        }
+
+        private const val ID3_MAGIC = "ID3"
+        private const val ID3_HEADER_BYTES = 10
+        private const val ID3_FOOTER_BYTES = 10L
+        private const val ID3_FOOTER_FLAG = 0x10
+        private const val ID3_MIN_VERSION = 2
+        private const val ID3_MAX_VERSION = 4
+    }
+
+    private const val ADTS_SNIFF_BYTES = 8 * 1024
+    private const val ADTS_REQUIRED_FRAMES = 4
+    private const val MIN_ADTS_FRAME_BYTES = 6
+    private const val TS_PACKET_SIZE = 188L
+
+    private const val MP3_REQUIRED_FRAMES = 4
+    private const val MP3_MAX_SEARCH_BYTES = 128 * 1024
+
+    private const val FLAC_MARKER = "fLaC"
+    private const val FLAC_METADATA_HEADER_BYTES = 4
+    private const val FLAC_STREAMINFO_BYTES = 34
+    private const val FLAC_BLOCK_TYPE_MASK = 0x7F
+    private const val FLAC_SEEKTABLE_BLOCK_TYPE = 3
+}

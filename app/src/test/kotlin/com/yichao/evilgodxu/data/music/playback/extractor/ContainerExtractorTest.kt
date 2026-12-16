@@ -1,0 +1,366 @@
+package com.yichao.evilgodxu.data.music.playback.extractor
+
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
+import androidx.media3.extractor.Extractor
+import androidx.media3.extractor.PositionHolder
+import androidx.media3.extractor.SeekMap
+import androidx.media3.extractor.amr.AmrExtractor
+import androidx.media3.extractor.flac.FlacExtractor
+import androidx.media3.extractor.mp3.Mp3Extractor
+import androidx.media3.extractor.ts.AdtsExtractor
+import com.yichao.evilgodxu.data.music.playback.container.aac.AdtsFixtures
+import com.yichao.evilgodxu.data.music.playback.container.amr.AmrContainer
+import com.yichao.evilgodxu.data.music.playback.container.amr.AmrFixtures
+import com.yichao.evilgodxu.data.music.playback.container.media3Extract
+import com.yichao.evilgodxu.data.music.playback.flac.FlacSpecificConfig
+import com.yichao.evilgodxu.data.music.playback.pcm.FakeExtractorInput
+import com.yichao.evilgodxu.data.music.playback.pcm.FakeExtractorOutput
+import java.io.File
+import kotlin.math.abs
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 容器层提取器接入 Media3 链路后的对照测试：格式、样本、时间戳、定位与嗅探 */
+class ContainerExtractorTest {
+
+    @Test
+    fun `ADTS 提取器逐样本时长定位与 Media3 一致`() {
+        val layouts = listOf(
+            AdtsFixtures.frames(
+                count = 12,
+                payloadSize = 200,
+                samplingFrequencyIndex = 4,
+                channelConfiguration = 2,
+            ),
+            AdtsFixtures.concat(
+                AdtsFixtures.id3v2(payloadSize = 32),
+                AdtsFixtures.frames(
+                    count = 10,
+                    payloadSize = 150,
+                    samplingFrequencyIndex = 5,
+                    channelConfiguration = 1,
+                    hasCrc = true,
+                ),
+            ),
+        )
+        for (bytes in layouts) {
+            val oracle = media3Extract(
+                { AdtsExtractor(AdtsExtractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING) },
+                bytes,
+            )
+            val media3Format = AdtsExtractor(AdtsExtractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING)
+                .extractAllFormat(bytes)
+            val result = drive(ContainerExtractors.adts(), bytes)
+
+            assertEquals(MimeTypes.AUDIO_AAC, result.format.sampleMimeType)
+            assertEquals(oracle.sampleRate, result.format.sampleRate)
+            assertEquals(oracle.channelCount, result.format.channelCount)
+            assertArrayEquals(
+                media3Format.initializationData[0],
+                result.format.initializationData[0],
+            )
+            assertEquals(oracle.durationUs, result.seekMap.getDurationUs())
+            assertEquals(oracle.durationUs, result.durationUs)
+            assertEquals(oracle.sampleTimes.size, result.sampleTimes.size)
+            assertArrayEquals(oracle.samples, result.samples)
+            for (index in result.sampleTimes.indices) {
+                val exactUs = index * 1024L * 1_000_000L / oracle.sampleRate
+                assertEquals(exactUs, result.sampleTimes[index])
+                assertTrue(abs(oracle.sampleTimes[index] - result.sampleTimes[index]) <= index + 1L)
+            }
+            assertSeekPointsMatch(oracle, result.seekMap, oracle.durationUs)
+            assertSeekContinuesFromTarget(ContainerExtractors.adts(), bytes, result)
+        }
+    }
+
+    @Test
+    fun `FLAC 提取器逐样本时长定位与 Media3 一致`() {
+        for (name in FLAC_FIXTURES) {
+            val bytes = File("src/test/resources/audio/$name").readBytes()
+            val oracle = media3Extract({ FlacExtractor() }, bytes)
+            val media3Format = FlacExtractor().extractAllFormat(bytes)
+            val result = drive(ContainerExtractors.flac(), bytes)
+            val config = checkNotNull(FlacSpecificConfig.parse(result.format.initializationData[0])) {
+                "$name 的 FLAC 初始化数据无法解析"
+            }
+
+            assertEquals(name, MimeTypes.AUDIO_FLAC, result.format.sampleMimeType)
+            assertEquals(name, oracle.sampleRate, result.format.sampleRate)
+            assertEquals(name, oracle.channelCount, result.format.channelCount)
+            assertEquals(name, oracle.sampleRate, config.sampleRate)
+            assertEquals(name, oracle.channelCount, config.channelCount)
+            assertEquals(name, media3Format.pcmEncoding, result.format.pcmEncoding)
+            assertEquals(name, oracle.durationUs, result.seekMap.getDurationUs())
+            assertEquals(name, oracle.durationUs, result.durationUs)
+            assertEquals(name, oracle.sampleTimes, result.sampleTimes)
+            assertArrayEquals(name, oracle.samples, result.samples)
+            assertSeekPointsMatch(oracle, result.seekMap, oracle.durationUs)
+            assertSeekContinuesFromTarget(ContainerExtractors.flac(), bytes, result)
+        }
+    }
+
+    @Test
+    fun `MP3 提取器逐样本时长定位与 Media3 一致`() {
+        for (name in MP3_FIXTURES) {
+            val bytes = File("src/test/resources/audio/$name").readBytes()
+            val oracle = media3Extract({ Mp3Extractor() }, bytes)
+            val media3Format = Mp3Extractor().extractAllFormat(bytes)
+            val result = drive(ContainerExtractors.mp3(), bytes)
+
+            assertEquals(name, MimeTypes.AUDIO_MPEG, result.format.sampleMimeType)
+            assertEquals(name, media3Format.sampleMimeType, result.format.sampleMimeType)
+            assertEquals(name, oracle.sampleRate, result.format.sampleRate)
+            assertEquals(name, oracle.channelCount, result.format.channelCount)
+            assertEquals(name, oracle.encoderDelay, result.format.encoderDelay)
+            assertEquals(name, oracle.encoderPadding, result.format.encoderPadding)
+            assertEquals(name, media3Format.maxInputSize, result.format.maxInputSize)
+            assertEquals(name, oracle.durationUs, result.seekMap.getDurationUs())
+            assertEquals(name, oracle.sampleTimes, result.sampleTimes)
+            assertArrayEquals(name, oracle.samples, result.samples)
+            // MP3 定位落点由容器层估算索引给出（与 Media3 估算口径有细微差异），这里只验证定位后能续读为原序列后缀
+            assertTrue(name, result.seekMap.isSeekable)
+            assertSeekContinuesFromTarget(ContainerExtractors.mp3(), bytes, result)
+        }
+    }
+
+    @Test
+    fun `AMR 默认压制估算索引时与现状 Media3 同样不可定位`() {
+        val layouts = listOf(
+            AmrFixtures.uniformFile(wideBand = false, frameType = 7, count = 30),
+            AmrFixtures.uniformFile(wideBand = true, frameType = 8, count = 25),
+        )
+        for (bytes in layouts) {
+            val oracle = media3Extract({ AmrExtractor() }, bytes)
+            val media3Format = AmrExtractor().extractAllFormat(bytes)
+            val result = drive(ContainerExtractors.amr(), bytes)
+
+            assertEquals(media3Format.sampleMimeType, result.format.sampleMimeType)
+            assertEquals(media3Format.containerMimeType, result.format.containerMimeType)
+            assertEquals(oracle.sampleRate, result.format.sampleRate)
+            assertEquals(oracle.channelCount, result.format.channelCount)
+            assertEquals(media3Format.maxInputSize, result.format.maxInputSize)
+            assertFalse(result.seekMap.isSeekable)
+            assertEquals(C.TIME_UNSET, result.seekMap.getDurationUs())
+            assertEquals(oracle.sampleTimes, result.sampleTimes)
+            assertArrayEquals(oracle.samples, result.samples)
+            assertSeekContinuesFromTarget(ContainerExtractors.amr(), bytes, result)
+        }
+    }
+
+    @Test
+    fun `AMR 打开估算索引后定位点与 Media3 恒定码率模式一致`() {
+        val bytes = AmrFixtures.uniformFile(wideBand = false, frameType = 7, count = 30)
+        val oracle = media3Extract(
+            { AmrExtractor(AmrExtractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING) },
+            bytes,
+        )
+        val extractor = ContainerExtractor(AmrContainer, ContainerSniffers::amr)
+        val result = drive(extractor, bytes)
+
+        assertTrue(result.seekMap.isSeekable)
+        assertTrue(result.seekMap.isEstimated)
+        assertEquals(oracle.durationUs, result.seekMap.getDurationUs())
+        assertSeekPointsMatch(oracle, result.seekMap, oracle.durationUs)
+    }
+
+    @Test
+    fun `嗅探拒绝非对应格式的数据`() {
+        val random = ByteArray(4096) { (it * 37 + 11).toByte() }
+        val adts = AdtsFixtures.frames(
+            count = 12,
+            payloadSize = 200,
+            samplingFrequencyIndex = 4,
+            channelConfiguration = 2,
+        )
+        val flac = File("src/test/resources/audio/conformance-escaped.flac").readBytes()
+        val mp3 = File("src/test/resources/audio/mp3-m1-44100-joint-cbr128.mp3").readBytes()
+        val amrNb = AmrFixtures.uniformFile(wideBand = false, frameType = 7, count = 30)
+        val amrWb = AmrFixtures.uniformFile(wideBand = true, frameType = 8, count = 25)
+
+        assertFalse(sniffOf(ContainerExtractors.adts(), random))
+        assertFalse(sniffOf(ContainerExtractors.adts(), flac))
+        assertFalse(sniffOf(ContainerExtractors.adts(), mp3))
+        assertFalse(sniffOf(ContainerExtractors.adts(), amrNb))
+        assertFalse(sniffOf(ContainerExtractors.flac(), adts))
+        assertFalse(sniffOf(ContainerExtractors.flac(), mp3))
+        assertFalse(sniffOf(ContainerExtractors.mp3(), adts))
+        assertFalse(sniffOf(ContainerExtractors.mp3(), flac))
+        assertFalse(sniffOf(ContainerExtractors.amr(), adts))
+        assertFalse(sniffOf(ContainerExtractors.amr(), flac))
+
+        assertTrue(sniffOf(ContainerExtractors.adts(), adts))
+        assertTrue(sniffOf(ContainerExtractors.flac(), flac))
+        assertTrue(sniffOf(ContainerExtractors.mp3(), mp3))
+        assertTrue(sniffOf(ContainerExtractors.amr(), amrNb))
+        assertTrue(sniffOf(ContainerExtractors.amr(), amrWb))
+        // 嗅探后不得消费正式读取位置
+        val input = FakeExtractorInput(adts)
+        assertTrue(ContainerExtractors.adts().sniff(input))
+        assertEquals(0L, input.position)
+        assertEquals(0L, input.peekPosition)
+    }
+
+    @Test
+    fun `FLAC 只接管带 SEEKTABLE 的流其余交给 Media3 兜底`() {
+        val withSeekTable = File("src/test/resources/audio/conformance-escaped.flac").readBytes()
+        val withoutSeekTable = File("src/test/resources/audio/sample.flac").readBytes()
+        val seekTableNotSecond = File("src/test/resources/audio/conformance-lpc.flac").readBytes()
+        assertTrue(sniffOf(ContainerExtractors.flac(), withSeekTable))
+        assertFalse(sniffOf(ContainerExtractors.flac(), withoutSeekTable))
+        // SEEKTABLE 不是第二块时不接管，保持交给 Media3 的保守路径
+        assertFalse(sniffOf(ContainerExtractors.flac(), seekTableNotSecond))
+    }
+
+    private fun sniffOf(extractor: Extractor, bytes: ByteArray): Boolean =
+        extractor.sniff(FakeExtractorInput(bytes))
+
+    private fun assertSeekPointsMatch(
+        oracle: com.yichao.evilgodxu.data.music.playback.container.Media3OracleStream,
+        seekMap: SeekMap,
+        durationUs: Long,
+        timeToleranceUs: Long = 0L,
+    ) {
+        val probes = listOf(0L, durationUs / 4, durationUs / 2, durationUs - 1L, durationUs, durationUs + 5_000L)
+        for (timeUs in probes) {
+            val expected = oracle.seekPoints(timeUs).first()
+            val actual = seekMap.getSeekPoints(timeUs).first
+            assertTrue(
+                "定位时间 t=$timeUs 期望 ${expected.timeUs} 实际 ${actual.timeUs}",
+                abs(expected.timeUs - actual.timeUs) <= timeToleranceUs,
+            )
+            assertEquals("定位偏移 t=$timeUs", expected.byteOffset, actual.position)
+        }
+    }
+
+    /** 从索引给出的中点调用 seek 后继续读到底，结果应是完整序列的后缀 */
+    private fun assertSeekContinuesFromTarget(
+        extractor: Extractor,
+        bytes: ByteArray,
+        full: DriveResult,
+    ) {
+        val seekAtUs = if (full.seekMap.isSeekable) {
+            full.seekMap.getDurationUs() / 2
+        } else {
+            0L
+        }
+        val resumed = drive(extractor, bytes, seekAtUs = seekAtUs)
+        val postTimes = resumed.sampleTimes.drop(resumed.timesBeforeSeek)
+        val postSamples = resumed.samples.copyOfRange(resumed.samplesBeforeSeek, resumed.samples.size)
+        if (!full.seekMap.isSeekable) {
+            assertEquals(full.sampleTimes, postTimes)
+            assertArrayEquals(full.samples, postSamples)
+            return
+        }
+        val startIndex = full.sampleTimes.indices.firstOrNull { index ->
+            matchesAt(full.samples, full.sampleSizes.take(index).sum(), postSamples)
+        } ?: error("续读样本不是完整序列的后缀")
+        assertEquals(full.sampleTimes.size - startIndex, postTimes.size)
+    }
+
+    private fun matchesAt(haystack: ByteArray, offset: Int, needle: ByteArray): Boolean {
+        if (offset < 0 || offset + needle.size > haystack.size) return false
+        for (index in needle.indices) {
+            if (haystack[offset + index] != needle[index]) return false
+        }
+        return true
+    }
+
+    private data class DriveResult(
+        val format: Format,
+        val durationUs: Long,
+        val samples: ByteArray,
+        val sampleTimes: List<Long>,
+        val sampleSizes: List<Int>,
+        val seekMap: SeekMap,
+        val samplesBeforeSeek: Int,
+        val timesBeforeSeek: Int,
+    )
+
+    /** 按 Media3 加载器的方式驱动提取器：嗅探、init、读到底，遇到 RESULT_SEEK 就重新定位 */
+    private fun drive(
+        extractor: Extractor,
+        bytes: ByteArray,
+        seekAtUs: Long? = null,
+    ): DriveResult {
+        val input = FakeExtractorInput(bytes)
+        assertTrue("嗅探应通过", extractor.sniff(input))
+        input.resetPeekPosition()
+        val output = FakeExtractorOutput()
+        extractor.init(output)
+        val holder = PositionHolder()
+        var samplesBeforeSeek = 0
+        var timesBeforeSeek = 0
+        var seeked = false
+        var calls = 0
+        while (true) {
+            check(calls++ < MAX_READ_CALLS) { "读取次数超限，可能原地空转" }
+            val seekMap = output.seekMap
+            if (seekAtUs != null && !seeked && seekMap != null) {
+                val point = seekMap.getSeekPoints(seekAtUs).first
+                samplesBeforeSeek = output.trackOutput.samples.size
+                timesBeforeSeek = output.trackOutput.sampleTimes.size
+                extractor.seek(point.position, point.timeUs)
+                input.seekTo(point.position)
+                seeked = true
+                continue
+            }
+            when (extractor.read(input, holder)) {
+                Extractor.RESULT_END_OF_INPUT -> break
+                Extractor.RESULT_SEEK -> input.seekTo(holder.position)
+                else -> Unit
+            }
+        }
+        extractor.release()
+        val track = output.trackOutput
+        return DriveResult(
+            format = checkNotNull(track.format),
+            durationUs = track.durationUs,
+            samples = track.samples,
+            sampleTimes = track.sampleTimes,
+            sampleSizes = track.sampleSizes,
+            seekMap = checkNotNull(output.seekMap),
+            samplesBeforeSeek = samplesBeforeSeek,
+            timesBeforeSeek = timesBeforeSeek,
+        )
+    }
+
+    private fun Extractor.extractAllFormat(bytes: ByteArray): Format {
+        val input = FakeExtractorInput(bytes)
+        check(sniff(input))
+        input.resetPeekPosition()
+        val output = FakeExtractorOutput()
+        init(output)
+        val holder = PositionHolder()
+        while (true) {
+            when (read(input, holder)) {
+                Extractor.RESULT_END_OF_INPUT -> break
+                Extractor.RESULT_SEEK -> input.seekTo(holder.position)
+                else -> Unit
+            }
+        }
+        return checkNotNull(output.trackOutput.format)
+    }
+
+    private companion object {
+        const val MAX_READ_CALLS = 200_000
+
+        val FLAC_FIXTURES = listOf(
+            "conformance-escaped.flac",
+            "conformance-partitions.flac",
+            "conformance-wasted.flac",
+        )
+
+        val MP3_FIXTURES = listOf(
+            "mp3-gapless.mp3",
+            "mp3-m1-44100-joint-cbr128.mp3",
+            "mp3-m1-44100-vbr-v6.mp3",
+            "mp3-m2-22050-stereo-cbr64.mp3",
+            "mp3-m25-8000-mono-cbr16.mp3",
+        )
+    }
+}
