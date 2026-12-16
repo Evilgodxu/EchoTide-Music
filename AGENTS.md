@@ -93,6 +93,7 @@ UI → ViewModel → Repository → DataStore                事件自下而上
 ## 提交与交付
 
 - 提交信息用 `type(scope): 中文描述`，type 取 `feat` / `fix` / `refactor` / `build` / `docs` / `perf`；正文说明为什么改。
+- 提交信息只署名仓库配置的作者，不加 `Co-Authored-By` 等副署行——不署豆包、DeepSeek 或任何 AI / 工具名。
 - 版本号提升单独一笔 `build: 升级版本号至 x.y.z`。
 - 多行消息用 Bash heredoc（`git commit -F - <<'MSG'`）；本机是 Git Bash，不要用 PowerShell here-string。未推送时用 `git commit --amend -F -` 改正，已推送不改写历史。
 - 改动落地并验证后构建 `./gradlew :app:assembleRelease`，把 `app/build/outputs/apk/release/EchoTideMusic-<versionName>-arm64-v8a.apk` 交付前确认产物修改时间晚于最后一次代码改动。
