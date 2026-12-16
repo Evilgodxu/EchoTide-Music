@@ -32,6 +32,20 @@ internal fun replayGainLinear(gainDb: Double, peak: Double?): ReplayGainGain {
     return if (linear > ceiling) ReplayGainGain(ceiling.toFloat(), true) else ReplayGainGain(linear.toFloat(), false)
 }
 
+/**
+ * 曲目字段折算成输出侧增益系数：缺失增益为 1；
+ * 有峰值标签按 1/peak 封顶，抬增益也不会削波；
+ * 没有峰值则无从保证余量，只按衰减处理。
+ */
+internal fun replayGainTrackLinear(fields: TrackTagFields?): Float {
+    val gainDb = parseReplayGainDb(fields?.get(TagField.REPLAY_GAIN_TRACK_GAIN)) ?: return 1f
+    if (!gainDb.isFinite()) return 1f
+    val peak = parseReplayGainPeak(fields?.get(TagField.REPLAY_GAIN_TRACK_PEAK))
+    val linear = replayGainLinear(gainDb, peak).linear
+    if (!linear.isFinite() || linear < 0f) return 1f
+    return if (peak == null) linear.coerceAtMost(1f) else linear
+}
+
 // 取标签开头的数值，丢弃单位
 private fun String.numericPrefix(): String? {
     val trimmed = trim()

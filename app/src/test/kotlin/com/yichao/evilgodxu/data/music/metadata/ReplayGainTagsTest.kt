@@ -53,4 +53,29 @@ class ReplayGainTagsTest {
         assertFalse(result.limited)
         assertEquals(1.995262, result.linear.toDouble(), 0.0001)
     }
+
+    @Test
+    fun `曲目字段无增益标签时为原样`() {
+        assertEquals(1f, replayGainTrackLinear(null), 0f)
+        assertEquals(1f, replayGainTrackLinear(TrackTagFields.EMPTY), 0f)
+        val peakOnly = TrackTagFields.build { put(TagField.REPLAY_GAIN_TRACK_PEAK, "0.8") }
+        assertEquals(1f, replayGainTrackLinear(peakOnly), 0f)
+    }
+
+    @Test
+    fun `曲目字段带峰值按峰值封顶，无峰值只衰减`() {
+        val boostedWithPeak = TrackTagFields.build {
+            put(TagField.REPLAY_GAIN_TRACK_GAIN, "+6.00 dB")
+            put(TagField.REPLAY_GAIN_TRACK_PEAK, "0.8")
+        }
+        assertEquals(1f / 0.8f, replayGainTrackLinear(boostedWithPeak), 0.0001f)
+        val boostedNoPeak = TrackTagFields.build {
+            put(TagField.REPLAY_GAIN_TRACK_GAIN, "+6.00 dB")
+        }
+        assertEquals(1f, replayGainTrackLinear(boostedNoPeak), 0f)
+        val attenuated = TrackTagFields.build {
+            put(TagField.REPLAY_GAIN_TRACK_GAIN, "-6.00 dB")
+        }
+        assertEquals(0.501187f, replayGainTrackLinear(attenuated), 0.0001f)
+    }
 }

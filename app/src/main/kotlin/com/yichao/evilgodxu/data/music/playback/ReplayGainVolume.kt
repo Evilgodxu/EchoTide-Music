@@ -1,11 +1,8 @@
 package com.yichao.evilgodxu.data.music.playback
 
 import android.content.Context
-import com.yichao.evilgodxu.data.music.metadata.TagField
 import com.yichao.evilgodxu.data.music.metadata.TrackMetadataEditor
-import com.yichao.evilgodxu.data.music.metadata.parseReplayGainDb
-import com.yichao.evilgodxu.data.music.metadata.parseReplayGainPeak
-import com.yichao.evilgodxu.data.music.metadata.replayGainLinear
+import com.yichao.evilgodxu.data.music.metadata.replayGainTrackLinear
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -33,8 +30,8 @@ internal class ReplayGainVolume(
 
     private var loadedKey: String? = null
     private var loadJob: Job? = null
-    // 标签值按曲目缓存，避免重复解析
-    private val cache = HashMap<String, Pair<Double?, Double?>?>()
+    // 标签折算结果按曲目缓存，避免重复解析
+    private val cache = HashMap<String, Float>()
     private var tagLinear = 1f
 
     fun applyEnabled(value: Boolean) {
@@ -67,14 +64,14 @@ internal class ReplayGainVolume(
             setTagLinear(1f)
             return
         }
-        if (cache.containsKey(key)) {
-            setTagLinear(linearOf(cache[key]))
+        cache[key]?.let {
+            setTagLinear(it)
             return
         }
         val appContext = context() ?: return
-        val values = readTags(appContext, track)
-        cache[key] = values
-        setTagLinear(linearOf(values))
+        val linear = readTrackLinear(appContext, track)
+        cache[key] = linear
+        setTagLinear(linear)
     }
 
     /** 文件标签被改写：丢掉按曲目缓存的值，当前曲目按新标签重算 */
@@ -93,34 +90,21 @@ internal class ReplayGainVolume(
     private fun load(track: MusicTrack?, key: String?, unknownValue: Float) {
         loadedKey = key
         val known = key != null && cache.containsKey(key)
-        tagLinear = if (known) linearOf(cache[key]) else unknownValue
+        tagLinear = if (known) cache.getValue(key) else unknownValue
         applyLinear()
         if (known || track == null || key == null || !track.isLocalAudioSource) return
         val appContext = context() ?: return
         loadJob = scope().launch {
-            val values = readTags(appContext, track)
-            cache[key] = values
-            tagLinear = linearOf(values)
+            val linear = readTrackLinear(appContext, track)
+            cache[key] = linear
+            tagLinear = linear
             applyLinear()
         }
     }
 
-    private suspend fun readTags(context: Context, track: MusicTrack): Pair<Double?, Double?>? {
-        val tags = TrackMetadataEditor.read(context, track) ?: return null
-        val gain = parseReplayGainDb(tags.fields[TagField.REPLAY_GAIN_TRACK_GAIN]) ?: return null
-        return gain to parseReplayGainPeak(tags.fields[TagField.REPLAY_GAIN_TRACK_PEAK])
-    }
-
-    /**
-     * 标签增益折算成线性系数。
-     * 有峰值标签就按 1/peak 封顶，抬增益也不会削波；
-     * 没有峰值则无从保证余量，只按衰减处理。
-     */
-    private fun linearOf(values: Pair<Double?, Double?>?): Float {
-        val gainDb = values?.first ?: return 1f
-        val peak = values.second
-        val linear = replayGainLinear(gainDb, peak).linear
-        return if (peak == null) linear.coerceAtMost(1f) else linear
+    private suspend fun readTrackLinear(context: Context, track: MusicTrack): Float {
+        val tags = TrackMetadataEditor.read(context, track) ?: return 1f
+        return replayGainTrackLinear(tags.fields)
     }
 
     private fun applyLinear() {
