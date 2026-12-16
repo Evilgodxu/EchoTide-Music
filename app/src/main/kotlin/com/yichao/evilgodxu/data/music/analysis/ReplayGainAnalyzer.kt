@@ -31,7 +31,10 @@ internal object ReplayGainAnalyzer {
                     .orEmpty().startsWith("audio/")
             }
             val mediaFormat = trackIndex?.let { extractor.getTrackFormat(it) }
-            val sink = DecodingSink(mediaFormat?.getInteger(MediaFormat.KEY_SAMPLE_RATE, 0) ?: 0)
+            val sink = DecodingSink(
+                initialSampleRate = mediaFormat?.getInteger(MediaFormat.KEY_SAMPLE_RATE, 0) ?: 0,
+                channelMask = mediaFormat?.getInteger(MediaFormat.KEY_CHANNEL_MASK, 0) ?: 0,
+            )
             if (mediaFormat == null) {
                 // 容器认不出音轨时只有 Ogg FLAC 能自己解，其余按无有效音频处理
                 return@withContext if (PcmDecode.drainStandalone(track.path, sink)) sink.result() else null
@@ -61,7 +64,10 @@ internal object ReplayGainAnalyzer {
      * 解码输出到响度计的投递口。
      * 首块输出时才按采样率建表，之后不再改。
      */
-    private class DecodingSink(initialSampleRate: Int) : PcmTarget {
+    private class DecodingSink(
+        initialSampleRate: Int,
+        private val channelMask: Int,
+    ) : PcmTarget {
 
         private var sampleRate = initialSampleRate
         private var meter: LoudnessMeter? = null
@@ -95,7 +101,11 @@ internal object ReplayGainAnalyzer {
                     cursor += bytesPerSample
                 }
             }
-            val active = meter ?: LoudnessMeter(sampleRate.coerceAtLeast(1), channels).also { meter = it }
+            val active = meter ?: LoudnessMeter(
+                sampleRate = sampleRate.coerceAtLeast(1),
+                channels = channels,
+                channelWeights = LoudnessChannels.weights(channels, channelMask),
+            ).also { meter = it }
             active.accept(samples, frames)
         }
 

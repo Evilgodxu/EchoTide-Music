@@ -1,11 +1,10 @@
 package com.yichao.evilgodxu.data.music.analysis
 
-import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.tan
 
-/** 响度、增益与线性峰值 */
+/** 响度、增益与线性真峰值 */
 internal data class ReplayGainMeasurement(
     val loudnessLufs: Double,
     val gainDb: Double,
@@ -13,15 +12,17 @@ internal data class ReplayGainMeasurement(
 )
 
 /**
- * 流式响度计：K 加权 + 两级门限。
- * 400ms 一块、每 100ms 一块。
+ * 流式响度计：BS.1770-5 Annex 1 的 K 加权与两级门限，400ms 一块、每 100ms 一块。
  * 先 -70 剔静音，再 -10 LU 剔偏弱。
  *
- * 通道按 BS.1770 求和，不做通道平均：双声道同幅信号比单声道高 3.01 dB，
- * 平均会让立体声少算 3 dB，增益随之多给 3 dB。5.1 的环绕加权未实现，
- * 多声道文件按等权求和，只影响环绕声素材的绝对值。
+ * 声道按 [channelWeights] 加权求和，LFE 权重为 0；默认按声道数与掩码推导布局。
+ * 峰值按 Annex 2 以 4 倍过采样计真峰值，供 ReplayGain 标签限幅使用。
  */
-internal class LoudnessMeter(sampleRate: Int, channels: Int) {
+internal class LoudnessMeter(
+    sampleRate: Int,
+    channels: Int,
+    private val channelWeights: DoubleArray = LoudnessChannels.weights(channels, 0),
+) {
 
     private val channelCount = channels.coerceAtLeast(1)
     private val blockFrames = (sampleRate * BLOCK_MS / 1_000).coerceAtLeast(1)
@@ -29,11 +30,11 @@ internal class LoudnessMeter(sampleRate: Int, channels: Int) {
     private val filters = Array(channelCount) { KWeighting(sampleRate) }
     // 逐声道滑动平方和，写新样本时减去被覆盖的旧样本
     private val sliding = Array(channelCount) { FloatArray(blockFrames) }
+    private val truePeak = Array(channelCount) { TruePeakDetector() }
     private var writeIndex = 0
     private var framesSinceStep = 0
     private var framesSeen = 0L
     private var squareSum = 0.0
-    private var peak = 0.0
     private val blockLoudnessSquares = ArrayList<Double>()
 
     /** 消费交错浮点样本，frames 不含声道 */
@@ -44,22 +45,25 @@ internal class LoudnessMeter(sampleRate: Int, channels: Int) {
             val base = frame * channels
             for (channel in 0 until channels) {
                 val raw = interleaved[base + channel]
-                val magnitude = abs(raw).toDouble()
-                if (magnitude > peak) peak = magnitude
+                truePeak[channel].accept(raw)
+                val weight = if (channel < channelWeights.size) channelWeights[channel] else 1.0
+                if (weight <= 0.0) continue
                 val filtered = filters[channel].process(raw)
                 val slot = sliding[channel]
                 val previous = slot[writeIndex]
-                squareSum += filtered.toDouble() * filtered - previous.toDouble() * previous
+                squareSum += weight * (filtered.toDouble() * filtered - previous.toDouble() * previous)
                 slot[writeIndex] = filtered
             }
             writeIndex = (writeIndex + 1) % blockFrames
             framesSeen++
             // 窗口未满不计，免得半块与整块并列
             if (framesSeen < blockFrames) continue
-            framesSinceStep++
-            if (framesSinceStep < stepFrames) continue
-            framesSinceStep = 0
-            blockLoudnessSquares.add(squareSum / blockFrames.toDouble())
+            // 首块覆盖前 400ms，此后每满 100ms 落一块新的滑动窗
+            if (framesSinceStep == 0) {
+                blockLoudnessSquares.add(squareSum / blockFrames.toDouble())
+                framesSinceStep = stepFrames
+            }
+            framesSinceStep--
         }
     }
 
@@ -69,7 +73,7 @@ internal class LoudnessMeter(sampleRate: Int, channels: Int) {
         return ReplayGainMeasurement(
             loudnessLufs = loudness,
             gainDb = REPLAY_GAIN_REFERENCE_LUFS - loudness,
-            peak = peak,
+            peak = truePeak.maxOfOrNull { it.finishedPeak() } ?: 0.0,
         )
     }
 
