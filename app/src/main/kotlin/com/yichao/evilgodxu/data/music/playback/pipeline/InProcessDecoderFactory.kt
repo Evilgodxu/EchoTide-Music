@@ -36,7 +36,7 @@ internal fun interface ContainerDecoderFactory {
  * 进程内解码核的装配：有自研核的格式优先走自研核，不依赖系统编解码器。
  *
  * 写出编码按源精度选取：有损格式（AAC/MP3/Opus）统一浮点交出，整数无损与 PCM 保留源位深；
- * 进一步的目标编码转换与增益由写出端负责。Vorbis 与 AMR 暂无进程内解码核，返回 null 留给系统解码回退。
+ * 进一步的目标编码转换与增益由写出端负责。Vorbis、AMR 与 MPEG Layer I/II 落到系统解码器回退，输出 16 位整型。
  */
 internal object InProcessDecoderFactory : ContainerDecoderFactory {
 
@@ -70,9 +70,9 @@ internal object InProcessDecoderFactory : ContainerDecoderFactory {
         )
 
         is Mp3StreamFormat -> {
-            // 自研核只解 MPEG Layer III；Layer I/II 需由系统解码器接管
+            // 自研核只解 MPEG Layer III；Layer I/II 交给系统解码器回退
             if (format.layer != MpegLayer.Layer3) {
-                null
+                createSystemDecoder(format)
             } else {
                 DecoderAssembly(
                     Mp3NativeDecoder(format.sampleRate, format.channelCount),
@@ -112,7 +112,17 @@ internal object InProcessDecoderFactory : ContainerDecoderFactory {
             alacOutputEncoding(format.bitDepth),
         )
 
-        is VorbisStreamFormat, is AmrStreamFormat -> null
+        is VorbisStreamFormat, is AmrStreamFormat -> createSystemDecoder(format)
+    }
+
+    /** 没有自研核的格式落到系统解码器；设备不支持该 MIME 时返回 null，由打开方报无可用解码器 */
+    private fun createSystemDecoder(format: AudioStreamFormat): DecoderAssembly? {
+        val spec = systemDecoderSpecFor(format) ?: return null
+        return try {
+            DecoderAssembly(MediaCodecInProcessDecoder(spec), PcmEncoding.INT16)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun pcmOutputEncoding(sampleFormat: PcmSampleFormat): PcmEncoding = when (sampleFormat) {
