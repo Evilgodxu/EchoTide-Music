@@ -18,6 +18,7 @@ import com.yichao.evilgodxu.data.music.playback.container.DemuxException
 import com.yichao.evilgodxu.data.music.playback.container.DemuxRead
 import com.yichao.evilgodxu.data.music.playback.container.PacketBuffer
 import com.yichao.evilgodxu.data.music.playback.container.SeekIndex
+import com.yichao.evilgodxu.data.music.playback.container.packetCapacityOf
 import java.nio.ByteBuffer
 
 /**
