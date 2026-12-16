@@ -7,6 +7,7 @@ import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.amr.AmrExtractor
+import androidx.media3.extractor.mkv.MatroskaExtractor
 import androidx.media3.extractor.flac.FlacExtractor
 import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.extractor.mp4.Mp4Extractor
@@ -17,6 +18,8 @@ import com.yichao.evilgodxu.data.music.playback.container.aac.AdtsFixtures
 import com.yichao.evilgodxu.data.music.playback.container.amr.AmrContainer
 import com.yichao.evilgodxu.data.music.playback.container.amr.AmrFixtures
 import com.yichao.evilgodxu.data.music.playback.container.media3Extract
+import com.yichao.evilgodxu.data.music.playback.container.mkv.MkvCuePoint
+import com.yichao.evilgodxu.data.music.playback.container.mkv.MkvFixtures
 import com.yichao.evilgodxu.data.music.playback.flac.FlacSpecificConfig
 import com.yichao.evilgodxu.data.music.playback.pcm.FakeExtractorInput
 import com.yichao.evilgodxu.data.music.playback.pcm.FakeExtractorOutput
@@ -220,6 +223,57 @@ class ContainerExtractorTest {
     }
 
     @Test
+    fun `MKV 提取器逐样本时长定位与 Media3 一致`() {
+        val payloads = listOf(
+            MkvFixtures.payload(32, 0),
+            MkvFixtures.payload(40, 1),
+            MkvFixtures.payload(36, 2),
+            MkvFixtures.payload(48, 3),
+            MkvFixtures.payload(44, 4),
+        )
+        val cluster0 = MkvFixtures.cluster(
+            0,
+            MkvFixtures.simpleBlockElement(timecode = 0, samples = listOf(payloads[0])),
+            MkvFixtures.simpleBlockElement(timecode = 20, samples = listOf(payloads[1])),
+            MkvFixtures.simpleBlockElement(timecode = 40, samples = listOf(payloads[2])),
+        )
+        val cluster1 = MkvFixtures.cluster(
+            60,
+            MkvFixtures.simpleBlockElement(timecode = 0, samples = listOf(payloads[3])),
+            MkvFixtures.simpleBlockElement(timecode = 20, samples = listOf(payloads[4])),
+        )
+        val bytes = MkvFixtures.standardFile(
+            clusters = listOf(cluster0, cluster1),
+            durationTicks = 100.0,
+            trackEntries = listOf(
+                MkvFixtures.audioTrack(
+                    codecId = "A_OPUS",
+                    codecPrivate = MkvFixtures.opusCodecPrivate(preSkip = 312),
+                    codecDelayNs = 6_500_000,
+                    seekPreRollNs = 80_000_000,
+                    defaultDurationNs = 20_000_000,
+                ),
+            ),
+            cuePoints = listOf(MkvCuePoint(0, 0), MkvCuePoint(60, 1)),
+        )
+        val oracle = media3Extract(
+            { MatroskaExtractor(SubtitleParser.Factory.UNSUPPORTED) },
+            bytes,
+        )
+        val result = drive(ContainerExtractors.mkv(), bytes)
+
+        assertEquals(MimeTypes.AUDIO_OPUS, result.format.sampleMimeType)
+        assertEquals(oracle.sampleRate, result.format.sampleRate)
+        assertEquals(oracle.channelCount, result.format.channelCount)
+        assertEquals(oracle.durationUs, result.seekMap.getDurationUs())
+        assertEquals(oracle.durationUs, result.durationUs)
+        assertEquals(oracle.sampleTimes, result.sampleTimes)
+        assertArrayEquals(oracle.samples, result.samples)
+        assertSeekPointsMatch(oracle, result.seekMap, oracle.durationUs, compareTimes = false)
+        assertSeekContinuesFromTarget(ContainerExtractors.mkv(), bytes, result)
+    }
+
+    @Test
     fun `嗅探拒绝非对应格式的数据`() {
         val random = ByteArray(4096) { (it * 37 + 11).toByte() }
         val adts = AdtsFixtures.frames(
@@ -272,6 +326,25 @@ class ContainerExtractorTest {
         assertFalse(sniffOf(ContainerExtractors.adts(), mp4))
         assertFalse(sniffOf(ContainerExtractors.mp3(), mp4))
         assertFalse(sniffOf(ContainerExtractors.flac(), mp4))
+
+        val mkv = MkvFixtures.standardFile(
+            clusters = listOf(
+                MkvFixtures.cluster(
+                    0,
+                    MkvFixtures.simpleBlockElement(timecode = 0, samples = listOf(MkvFixtures.payload(32, 0))),
+                ),
+            ),
+            durationTicks = 20.0,
+        )
+        assertTrue(sniffOf(ContainerExtractors.mkv(), mkv))
+        assertFalse(sniffOf(ContainerExtractors.mkv(), random))
+        assertFalse(sniffOf(ContainerExtractors.mkv(), adts))
+        assertFalse(sniffOf(ContainerExtractors.mkv(), flac))
+        assertFalse(sniffOf(ContainerExtractors.mkv(), mp4))
+        assertFalse(sniffOf(ContainerExtractors.mp4(), mkv))
+        assertFalse(sniffOf(ContainerExtractors.ogg(), mkv))
+        assertFalse(sniffOf(ContainerExtractors.mp3(), mkv))
+        assertFalse(sniffOf(ContainerExtractors.flac(), mkv))
         // 嗅探后不得消费正式读取位置
         val input = FakeExtractorInput(adts)
         assertTrue(ContainerExtractors.adts().sniff(input))

@@ -231,6 +231,69 @@ internal object ContainerSniffers {
         return value
     }
 
+    /**
+     * MKV/WebM：与 Media3 `Sniffer` 一致，在前 1024 字节内找 EBML 头，头部长度合法且其内容恰好铺满头部。
+     * DocType 是否为 matroska/webm 由容器层打开时再判定。
+     */
+    fun mkv(input: ExtractorInput): Boolean {
+        val total = input.length
+        if (total < MKV_EBML_ID_BYTES) return false
+        val probeLength = minOf(total, MKV_PROBE_LIMIT.toLong()).toInt()
+        val bytes = ByteArray(probeLength)
+        return try {
+            if (!peekAt(input, 0L, bytes, probeLength)) return false
+            var index = 0
+            val searchEnd = minOf(probeLength, MKV_SEARCH_BYTES)
+            while (true) {
+                if (index + MKV_EBML_ID_BYTES > searchEnd) return false
+                val tag = readU32(bytes, index).toInt()
+                if (tag == MKV_EBML_ID) break
+                index++
+            }
+            index += MKV_EBML_ID_BYTES
+            val headerSize = readVint(bytes, index, probeLength, keepMarker = false)
+            if (headerSize.value == Long.MIN_VALUE) return false
+            index += headerSize.length
+            val headerStart = index.toLong()
+            if (headerStart + headerSize.value >= total) return false
+            val headerEnd = headerStart + headerSize.value
+            var position = index.toLong()
+            while (position < headerEnd) {
+                val id = readVint(bytes, position.toInt(), probeLength, keepMarker = true)
+                if (id.value == Long.MIN_VALUE) return false
+                position += id.length
+                val size = readVint(bytes, position.toInt(), probeLength, keepMarker = false)
+                if (size.value < 0L || size.value > Int.MAX_VALUE) return false
+                position += size.length + size.value
+            }
+            position == headerEnd
+        } catch (truncated: IndexOutOfBoundsException) {
+            false
+        } finally {
+            input.resetPeekPosition()
+        }
+    }
+
+    private class Vint(val value: Long, val length: Int)
+
+    private fun readVint(bytes: ByteArray, offset: Int, limit: Int, keepMarker: Boolean): Vint {
+        if (offset >= limit) return Vint(Long.MIN_VALUE, 0)
+        val first = bytes[offset].toInt() and 0xFF
+        if (first == 0) return Vint(Long.MIN_VALUE, 0)
+        var mask = 0x80
+        var extra = 0
+        while ((first and mask) == 0) {
+            mask = mask shr 1
+            extra++
+        }
+        if (offset + 1 + extra > limit) return Vint(Long.MIN_VALUE, 0)
+        var value = if (keepMarker) first.toLong() else (first and mask.inv()).toLong()
+        for (index in 0 until extra) {
+            value = (value shl 8) or (bytes[offset + 1 + index].toLong() and 0xFF)
+        }
+        return Vint(value, extra + 1)
+    }
+
     /** AMR：文件头签名即窄带/宽带的分界 */
     fun amr(input: ExtractorInput): Boolean {
         val total = input.length
@@ -335,6 +398,11 @@ internal object ContainerSniffers {
     private const val MP4_MIN_FTYP_PAYLOAD = 8L
     private const val MP4_MAX_FTYP_PAYLOAD = 4096L
     private const val MP4_SNIFF_BYTES = 4096
+
+    private const val MKV_EBML_ID = 0x1A45DFA3
+    private const val MKV_EBML_ID_BYTES = 4
+    private const val MKV_SEARCH_BYTES = 1024
+    private const val MKV_PROBE_LIMIT = 4096
 
     private const val FLAC_BLOCK_TYPE_MASK = 0x7F
     private const val FLAC_SEEKTABLE_BLOCK_TYPE = 3

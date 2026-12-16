@@ -5,7 +5,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.flac.FlacExtractor
-import androidx.media3.extractor.mkv.MatroskaExtractor
 import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.extractor.wav.WavExtractor as Media3WavExtractor
 import com.yichao.evilgodxu.data.music.playback.extractor.ContainerExtractors
@@ -31,10 +30,7 @@ internal class AudioExtractorsFactory : ExtractorsFactory {
         ContainerExtractors.flac(),
         FlacExtractor(),
         // .mka / .webm
-        MatroskaExtractor(
-            SubtitleParser.Factory.UNSUPPORTED,
-            MatroskaExtractor.FLAG_EMIT_RAW_SUBTITLE_DATA,
-        ),
+        ContainerExtractors.mkv(),
         // .mp3 / .mpeg
         ContainerExtractors.mp3(),
         // 分片 MP4（fMP4）与 m4a/m4b/mp4/3gp/alac：同一容器入口按 moov/mvex/moof 判定
