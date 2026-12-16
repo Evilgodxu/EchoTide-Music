@@ -83,8 +83,10 @@ internal class TransitionCoordinator(
             generation++
             generation
         }
+        // 没有可武装目标时当场撤掉旧武装，不让上一次的武装在任务派发前继续挂着
+        if (armTarget == null) planner.disarm()
         val job = scope.launch {
-            if (armTarget != null) arm(token, armTarget) else planner.disarm()
+            if (armTarget != null) arm(token, armTarget)
             if (upcoming.isNotEmpty()) planner.prefetch(this, upcoming)
         }
         synchronized(lock) {

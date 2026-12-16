@@ -176,4 +176,53 @@ class TransitionPlannerTest {
         assertEquals(OutputGate.NotPrepared, planner.outputFor(entry("good")))
         assertEquals(0.5f, planner.ensureOutput(entry("good")).linearGain, 0f)
     }
+
+    @Test
+    fun `失效已提交条目会关闭输出闸门并重新加载`() = runTest {
+        val loads = mutableMapOf<String, Int>()
+        val planner = TransitionPlanner(OutputParametersLoader { entry ->
+            loads[entry.mediaId] = (loads[entry.mediaId] ?: 0) + 1
+            OutputParameters(0.5f)
+        })
+        val a = entry("a")
+        planner.ensureOutput(a)
+
+        planner.invalidate(a.entryKey)
+        assertEquals(OutputGate.NotPrepared, planner.outputFor(a))
+        assertEquals(0.5f, planner.ensureOutput(a).linearGain, 0f)
+        assertEquals(2, loads["a"])
+    }
+
+    @Test
+    fun `失效已武装条目后不能提交且不影响当前输出`() = runTest {
+        val planner = plannerWith("a" to 0.5f, "b" to 2f)
+        val a = entry("a")
+        val b = entry("b")
+        planner.ensureOutput(a)
+        planner.arm(b)
+
+        planner.invalidate(b.entryKey)
+        assertFalse(planner.commitArmed(b))
+        assertEquals(OutputGate.Ready(OutputParameters(0.5f)), planner.outputFor(a))
+        assertEquals(2f, planner.ensureOutput(b).linearGain, 0f)
+    }
+
+    @Test
+    fun `全量失效清空缓存并撤掉当前输出与武装`() = runTest {
+        val loads = mutableMapOf<String, Int>()
+        val planner = TransitionPlanner(OutputParametersLoader { entry ->
+            loads[entry.mediaId] = (loads[entry.mediaId] ?: 0) + 1
+            OutputParameters(0.5f)
+        })
+        val a = entry("a")
+        val b = entry("b")
+        planner.ensureOutput(a)
+        planner.arm(b)
+
+        planner.invalidateAll()
+        assertEquals(OutputGate.NotPrepared, planner.outputFor(a))
+        assertFalse(planner.commitArmed(b))
+        planner.ensureOutput(a)
+        assertEquals(2, loads["a"])
+    }
 }

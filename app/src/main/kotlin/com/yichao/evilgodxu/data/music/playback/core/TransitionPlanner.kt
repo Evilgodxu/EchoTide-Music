@@ -125,6 +125,27 @@ internal class TransitionPlanner(
     }
 
     /**
+     * 丢弃某一项已缓存的参数：该条目若正被提交或已武装，一并回到未落定，
+     * 输出闸门随之关闭，直到调用方重新准备。用于标签改写、增益开关变化等参数源变化。
+     */
+    fun invalidate(entryKey: String) {
+        synchronized(lock) {
+            cache.remove(entryKey)
+            if (committed?.entryKey == entryKey) committed = null
+            if (armed?.entryKey == entryKey) armed = null
+        }
+    }
+
+    /** 全量失效：清空缓存并撤掉已提交项与武装项 */
+    fun invalidateAll() {
+        synchronized(lock) {
+            cache.clear()
+            committed = null
+            armed = null
+        }
+    }
+
+    /**
      * 原子提交已武装的下一项参数；武装项不是 [expected] 时拒绝提交并返回 false，
      * 防止队列变化后把别的条目参数落到这一项上。
      */
