@@ -15,7 +15,7 @@ import com.yichao.evilgodxu.data.music.download.cacheToDownloads
 import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
 import com.yichao.evilgodxu.data.music.metadata.MusicCoverLoader
 import com.yichao.evilgodxu.data.music.metadata.MusicMetadataCache
-import com.yichao.evilgodxu.data.music.metadata.SystemThumbnailCache
+import com.yichao.evilgodxu.data.music.metadata.remapCoverCaches
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
@@ -155,9 +155,9 @@ private suspend fun playOnlineTrack(
                 isOnlinePlay = true,
                 neteaseCoverUrl = result.coverUrl.orEmpty(),
             )
-            // 换档换链接但封面未变：把已发布封面迁到新地址，避免背景掉色
+            // 换档换链接但封面未变：把已发布封面与取色迁到新地址，避免背景掉色、封面闪占位
             if (previous.audioUri != url && previous.neteaseCoverUrl == result.coverUrl.orEmpty()) {
-                SystemThumbnailCache.remap(previous.audioUri, url)
+                withContext(Dispatchers.IO) { remapCoverCaches(playbackState.appContext, previous.audioUri, url) }
                 playbackState.backgroundColors.remapUri(previous.audioUri, url)
             }
             val list = playbackState.playlist.toMutableList()

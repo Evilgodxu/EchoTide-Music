@@ -74,6 +74,8 @@ internal object MusicCoverLoader {
             SystemThumbnailCache.put(track.audioUri, size, fitted)
             ThumbnailDiskCache.save(context, track, size, fitted)
         }
+        // 取色只算一次：背景端与切歌落盘都直接命中这份结果，不再各自重算
+        extractCoverBackgroundColors(source)?.let { CoverColorCache.put(track.audioUri, it) }
         return CurrentCoverCache.ensure(context, track.audioUri) { source } ?: source
     }
 

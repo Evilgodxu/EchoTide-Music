@@ -20,7 +20,7 @@ import com.yichao.evilgodxu.data.music.metadata.MusicMetadataWriter
 import com.yichao.evilgodxu.data.music.metadata.TagField
 import com.yichao.evilgodxu.data.music.metadata.TrackTagFields
 import com.yichao.evilgodxu.data.music.metadata.cachedTagFields
-import com.yichao.evilgodxu.data.music.metadata.SystemThumbnailCache
+import com.yichao.evilgodxu.data.music.metadata.remapCoverCaches
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.data.music.analysis.isLosslessFormatName
@@ -158,15 +158,16 @@ private suspend fun registerCachedFileAsLocal(
         val migratedIndex = playbackState.playlist.indexOfFirst { it.path == path }
         if (migratedIndex >= 0 && playbackState.playlist[migratedIndex].id != trackId) {
             val migrated = playbackState.playlist[migratedIndex]
+            // 封面地址换到本地条目：先迁内存缩略图、取色、当前曲封面与大封面，再换 currentTrack，
+            // 避免换键瞬间封面占位、背景帧与取色全部重来造成闪烁
+            if (current.audioUri != migrated.audioUri) {
+                withContext(Dispatchers.IO) { remapCoverCaches(context, current.audioUri, migrated.audioUri) }
+                playbackState.backgroundColors.remapUri(current.audioUri, migrated.audioUri)
+            }
             // 内容同源，直接替换不做横移，避免接缝
             playbackState.beginTrackSwitch(TrackSwitchKind.SameContent)
             playbackState.currentIndex = migratedIndex
             playbackState.currentTrack = migrated
-            // 封面地址换到本地条目：内存缩略图与已落盘取色一并迁走，避免换键瞬间掉图掉色
-            if (current.audioUri != migrated.audioUri) {
-                SystemThumbnailCache.remap(current.audioUri, migrated.audioUri)
-                playbackState.backgroundColors.remapUri(current.audioUri, migrated.audioUri)
-            }
         }
         // 用本地文件补齐信息条，避免空白
         playbackState.refreshTrackFormatInfoFromLocal(context)
@@ -327,6 +328,13 @@ internal suspend fun updateTrackAudioUri(
 ) {
     val idx = playbackState.playlist.indexOfFirst { it.id == trackId }
     if (idx < 0) return
+    val previousUri = playbackState.playlist[idx].audioUri
+    // 在线直链转缓存地址（封面尚未内嵌）：先把已发布的封面与取色迁到新地址，再换 currentTrack，
+    // 否则显示端按新键同步取不到图，封面占位与背景帧会闪一下
+    if (previousUri != audioUri) {
+        withContext(Dispatchers.IO) { remapCoverCaches(playbackState.appContext, previousUri, audioUri) }
+        playbackState.backgroundColors.remapUri(previousUri, audioUri)
+    }
     val updated = playbackState.playlist[idx].copy(audioUri = audioUri)
     val list = playbackState.playlist.toMutableList()
     list[idx] = updated
@@ -395,7 +403,7 @@ internal suspend fun upgradeTrackToLossless(
     }
     val downloadedUri = newUri ?: return false
     // 承接旧缩略图与背景色到新 URI，避免闪占位符
-    SystemThumbnailCache.remap(track.audioUri, downloadedUri)
+    remapCoverCaches(context, track.audioUri, downloadedUri)
     playbackState.backgroundColors.remapUri(track.audioUri, downloadedUri)
     val newPath = queryMediaPath(context, downloadedUri.toUri()).orEmpty()
     // 记录进度，新文件起播时还原

@@ -91,6 +91,26 @@ internal object LargeCoverStore {
         prune(context, tracks.map { it.audioUri }.toSet())
     }
 
+    /** 曲目换音频地址时把驻留与落盘大封面迁到新键，避免换键瞬间掉回底图 */
+    suspend fun remap(context: Context, fromUri: String, toUri: String) {
+        if (fromUri == toUri) return
+        resident.get(fromUri)?.let { bitmap ->
+            resident.remove(fromUri)
+            resident.put(toUri, bitmap)
+        }
+        withContext(Dispatchers.IO) {
+            val from = fileFor(context, fromUri)
+            if (!from.isFile) return@withContext
+            runCatching {
+                val target = fileFor(context, toUri)
+                if (!from.renameTo(target)) {
+                    from.copyTo(target, overwrite = true)
+                    from.delete()
+                }
+            }
+        }
+    }
+
     /** 作废驻留与落盘产出 */
     suspend fun clear(context: Context) {
         generation++

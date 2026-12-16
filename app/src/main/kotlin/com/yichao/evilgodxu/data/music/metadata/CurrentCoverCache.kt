@@ -53,6 +53,23 @@ internal object CurrentCoverCache {
         return bitmap
     }
 
+    /** 曲目换音频地址时把驻留镜像与落盘封面迁到新键，避免新键首帧读不到封面 */
+    suspend fun remap(context: Context, fromUri: String, toUri: String) {
+        if (fromUri == toUri) return
+        peek(fromUri)?.let { resident = toUri to it }
+        withContext(Dispatchers.IO) {
+            val from = fileFor(context, fromUri)
+            if (!from.isFile) return@withContext
+            runCatching {
+                val target = fileFor(context, toUri)
+                if (!from.renameTo(target)) {
+                    from.copyTo(target, overwrite = true)
+                    from.delete()
+                }
+            }
+        }
+    }
+
     /** 作废落盘与内存镜像 */
     suspend fun clear(context: Context) {
         generation++

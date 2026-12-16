@@ -18,6 +18,14 @@ internal object CoverColorCache {
         resident.put(audioUri, colors)
     }
 
+    /** 曲目换音频地址（在线转缓存、缓存入库）时把取色迁到新键，避免背景回落默认色 */
+    fun remap(fromUri: String, toUri: String) {
+        if (fromUri == toUri) return
+        val colors = resident.get(fromUri) ?: return
+        resident.remove(fromUri)
+        resident.put(toUri, colors)
+    }
+
     /** 清空全部结果 */
     fun clear() {
         resident.evictAll()
