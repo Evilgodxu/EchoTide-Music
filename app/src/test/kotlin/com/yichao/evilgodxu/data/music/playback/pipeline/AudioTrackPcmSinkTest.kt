@@ -199,6 +199,35 @@ class AudioTrackPcmSinkTest {
         assertEquals(3, sink.underrunCount)
     }
 
+    @Test
+    fun `可写回调随建轨下发并在重建与释放时撤销`() {
+        var writableCount = 0
+        val sink = AudioTrackPcmSink(
+            opener = { spec -> FakeTrack(spec).also { tracks += it } },
+            onWritable = { writableCount++ },
+        )
+        sink.configure(44_100, 2, PcmEncoding.INT16)
+        val track = tracks.single()
+        val callback = track.registeredWritable
+        assertTrue("配置后应下发可写回调", callback != null)
+        callback!!.invoke()
+        assertEquals(1, writableCount)
+
+        sink.configure(48_000, 2, PcmEncoding.INT16)
+        assertEquals("重建轨道先撤销旧轨回调", null, track.registeredWritable)
+        val rebuilt = tracks.last()
+        assertTrue(rebuilt.registeredWritable != null)
+
+        sink.close()
+        assertEquals("释放时撤销回调", null, rebuilt.registeredWritable)
+    }
+
+    @Test
+    fun `未提供可写回调时不向轨道注册`() {
+        configureInt16()
+        assertEquals(null, tracks.single().registeredWritable)
+    }
+
     private class FakeTrack(val spec: PcmTrackSpec) : PcmTrackHandle {
         override val sampleRate: Int = spec.sampleRate
         override val channelCount: Int = spec.channelCount
@@ -214,6 +243,7 @@ class AudioTrackPcmSinkTest {
         var flushCount = 0
         var releaseCount = 0
         var eosWrittenFrames: Long? = null
+        var registeredWritable: (() -> Unit)? = null
         val writes = mutableListOf<ByteArray>()
 
         override val isUsable: Boolean get() = usable && releaseCount == 0
@@ -253,6 +283,10 @@ class AudioTrackPcmSinkTest {
 
         override fun release() {
             releaseCount++
+        }
+
+        override fun setWritableCallback(callback: (() -> Unit)?) {
+            registeredWritable = callback
         }
 
         fun joinedWrites(): ByteArray {

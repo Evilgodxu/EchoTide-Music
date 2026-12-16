@@ -11,6 +11,7 @@ import com.yichao.evilgodxu.data.music.playback.PcmConversion
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
 import com.yichao.evilgodxu.data.music.playback.core.PcmOutputSink
 import com.yichao.evilgodxu.log.CrashLogManager
+import com.yichao.evilgodxu.utils.ignoreFailure
 import java.nio.ByteBuffer
 
 // 输出诊断日志的类名前缀
@@ -46,6 +47,9 @@ internal interface PcmTrackHandle {
     fun flush()
     fun markEndOfStream(writtenFrames: Long)
     fun release()
+
+    /** 轨道消费推进、缓冲可能腾空时的回调；不支持的实现留空 */
+    fun setWritableCallback(callback: (() -> Unit)?) = Unit
 }
 
 internal fun interface PcmTrackOpener {
@@ -67,6 +71,8 @@ internal class PcmTrackWriteException(val errorCode: Int) :
 internal class AudioTrackPcmSink(
     private val opener: PcmTrackOpener,
     private val onOutputStreamChanged: (AudioStreamSpec) -> Unit = {},
+    /** 轨道缓冲腾空时的唤醒回调；在平台回调线程触发，只应做轻量信号 */
+    private val onWritable: (() -> Unit)? = null,
 ) : PcmOutputSink {
 
     constructor(
@@ -111,6 +117,9 @@ internal class AudioTrackPcmSink(
         frameBytes = encoding.bytesPerSample * channelCount
         val track = opener.open(PcmTrackSpec(sampleRate, channelCount, encoding))
         output = track
+        onWritable?.let { callback ->
+            ignoreFailure { track.setWritableCallback(callback) }
+        }
         val spec = AudioStreamSpec(
             codec = PCM_CODEC_NAME,
             sampleRate = track.sampleRate.takeIf { it > 0 },
@@ -240,6 +249,7 @@ internal class AudioTrackPcmSink(
     private fun releaseOutput() {
         output?.let { track ->
             output = null
+            ignoreFailure { track.setWritableCallback(null) }
             track.release()
         }
     }
@@ -370,4 +380,5 @@ private class AudioTrackHandle(
     override fun flush() = output.flush()
     override fun markEndOfStream(writtenFrames: Long) = output.markEndOfStream(writtenFrames)
     override fun release() = output.release()
+    override fun setWritableCallback(callback: (() -> Unit)?) = output.setWritableCallback(callback)
 }

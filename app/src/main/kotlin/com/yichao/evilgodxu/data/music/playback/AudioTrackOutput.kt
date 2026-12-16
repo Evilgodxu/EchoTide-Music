@@ -2,6 +2,8 @@ package com.yichao.evilgodxu.data.music.playback
 
 import android.media.AudioTrack
 import android.media.VolumeShaper
+import android.os.Handler
+import android.os.Looper
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.utils.ignoreFailure
 import java.nio.ByteBuffer
@@ -40,6 +42,17 @@ internal class AudioTrackOutput(
     private var endOfStreamUs = Long.MAX_VALUE
 
     private var released = false
+
+    /** 缓冲可能腾出的周期回调，为空表示不注册 */
+    private var writableCallback: (() -> Unit)? = null
+
+    private val writableListener = object : AudioTrack.OnPlaybackPositionUpdateListener {
+        override fun onMarkerReached(track: AudioTrack?) = Unit
+
+        override fun onPeriodicNotification(track: AudioTrack?) {
+            writableCallback?.invoke()
+        }
+    }
 
     /** 音量失败只报一次：这条路径按播放进度成百上千次调用 */
     private var volumeErrorReported = false
@@ -121,6 +134,25 @@ internal class AudioTrackOutput(
         resetPositionTracking()
     }
 
+    /**
+     * 注册缓冲周期回调：播放头每走过约四分之一缓冲帧数通知一次，供写出循环在写不进时被唤醒。
+     * 传 null 撤销。回调在平台回调线程执行，只应做轻量信号，不得阻塞。
+     * 须在起播前注册（平台要求周期设置在 play 之前）。
+     */
+    fun setWritableCallback(callback: (() -> Unit)?) {
+        if (released) return
+        writableCallback = callback
+        if (callback == null) {
+            ignoreFailure { audioTrack.setPlaybackPositionUpdateListener(null) }
+            return
+        }
+        val periodFrames = max(1, bufferSizeInFrames / WRITABLE_PERIOD_DIVISOR)
+        ignoreFailure {
+            audioTrack.setPositionNotificationPeriod(periodFrames)
+            audioTrack.setPlaybackPositionUpdateListener(writableListener, writableHandler)
+        }
+    }
+
     fun setVolume(volume: Float) {
         if (released) return
         // setVolume 以错误码回报失败、不抛异常，runCatching 抓不到；失败即轨道状态已不可用
@@ -144,6 +176,8 @@ internal class AudioTrackOutput(
     fun release() {
         if (released) return
         released = true
+        writableCallback = null
+        ignoreFailure { audioTrack.setPlaybackPositionUpdateListener(null) }
         val track = audioTrack
         val shaper = runCatching { track.createVolumeShaper(FADE_OUT_CONFIGURATION) }.getOrNull()
         val fading = shaper != null && runCatching { shaper.apply(VolumeShaper.Operation.PLAY) }.isSuccess
@@ -181,6 +215,11 @@ internal class AudioTrackOutput(
         PcmConversion.sampleCountToDurationUs(frames, actualSampleRate)
 
     private companion object {
+        /** 周期回调间隔取缓冲的四分之一，兼顾唤醒延迟与回调频率 */
+        const val WRITABLE_PERIOD_DIVISOR = 4
+
+        val writableHandler = Handler(Looper.getMainLooper())
+
         /** 淡出斜坡时长：一段可闻的过渡，又不至于拖慢切轨 */
         const val FADE_OUT_MS = 20L
 
