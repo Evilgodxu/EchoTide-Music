@@ -36,6 +36,7 @@ internal class FakeExtractorInput(private val data: ByteArray) : ExtractorInput 
         val count = minOf(length, data.size - readPosition)
         System.arraycopy(data, readPosition, target, offset, count)
         readPosition += count
+        peekPosition = readPosition
         return count
     }
 
@@ -46,6 +47,7 @@ internal class FakeExtractorInput(private val data: ByteArray) : ExtractorInput 
         }
         System.arraycopy(data, readPosition, target, offset, length)
         readPosition += length
+        peekPosition = readPosition
         return true
     }
 
@@ -215,6 +217,8 @@ internal class ExtractedAudio(
 internal fun Extractor.extractAll(bytes: ByteArray): ExtractedAudio {
     val input = FakeExtractorInput(bytes)
     check(sniff(input)) { "嗅探未通过" }
+    // 加载器嗅探后会复位 peek 位置，再交给提取器正式读取
+    input.resetPeekPosition()
     val output = FakeExtractorOutput()
     init(output)
     val positionHolder = PositionHolder()

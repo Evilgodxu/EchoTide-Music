@@ -103,6 +103,64 @@ internal data class AacStreamFormat(
     )
 }
 
+/** Ogg Opus 流规格：解码输出固定 48 kHz，preSkip 为起始待丢弃样本数 */
+internal data class OpusStreamFormat(
+    override val sampleRate: Int,
+    override val channelCount: Int,
+    val preSkipSamples: Int,
+    val inputSampleRate: Long,
+    val outputGainQ8: Int,
+    val mappingFamily: Int,
+    val streamCount: Int,
+    val coupledCount: Int,
+    val channelMapping: List<Int> = emptyList(),
+) : AudioStreamFormat {
+
+    /** 按 RFC 7845 重建 OpusHead，供尚未接入的解码适配层使用 */
+    fun toOpusHead(): ByteArray {
+        val mappingBytes = if (mappingFamily == 0) 0 else 2 + channelMapping.size
+        val head = ByteArray(OPUS_HEAD_FIXED_BYTES + mappingBytes)
+        "OpusHead".toByteArray(Charsets.US_ASCII).copyInto(head)
+        head[8] = OPUS_HEAD_VERSION
+        head[9] = channelCount.toByte()
+        head[10] = (preSkipSamples and 0xFF).toByte()
+        head[11] = ((preSkipSamples ushr 8) and 0xFF).toByte()
+        head[12] = (inputSampleRate and 0xFF).toByte()
+        head[13] = ((inputSampleRate ushr 8) and 0xFF).toByte()
+        head[14] = ((inputSampleRate ushr 16) and 0xFF).toByte()
+        head[15] = ((inputSampleRate ushr 24) and 0xFF).toByte()
+        head[16] = (outputGainQ8 and 0xFF).toByte()
+        head[17] = ((outputGainQ8 ushr 8) and 0xFF).toByte()
+        head[18] = mappingFamily.toByte()
+        if (mappingFamily != 0) {
+            head[19] = streamCount.toByte()
+            head[20] = coupledCount.toByte()
+            channelMapping.forEachIndexed { index, value ->
+                head[21 + index] = value.toByte()
+            }
+        }
+        return head
+    }
+
+    private companion object {
+        const val OPUS_HEAD_FIXED_BYTES = 19
+        const val OPUS_HEAD_VERSION: Byte = 1
+    }
+}
+
+/** Ogg Vorbis 流规格；两块长来自 identification 头，解码初始化数据为原始 ident/setup 头 */
+internal data class VorbisStreamFormat(
+    override val sampleRate: Int,
+    override val channelCount: Int,
+    val blockSize0: Int,
+    val blockSize1: Int,
+    val bitrateMaximum: Int,
+    val bitrateNominal: Int,
+    val bitrateMinimum: Int,
+    val identificationHeader: ByteArray,
+    val setupHeader: ByteArray,
+) : AudioStreamFormat
+
 /**
  * 解复用得到的一条音频流。
  *
