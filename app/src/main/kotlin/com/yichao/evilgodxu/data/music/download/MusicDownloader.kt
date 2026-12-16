@@ -71,11 +71,12 @@ internal suspend fun cacheToDownloads(
                 updateTrackAudioUri(playbackState, trackId, existingUri)
             }
             // 等封面就绪再内嵌，扫描时生成系统缩略图
-            embedCachedMetadata(context, playbackState, trackId, result, coverDeferred?.await(), lyricDeferred.awaitLyrics())
+            val coverEmbedded = embedCachedMetadata(context, playbackState, trackId, result, coverDeferred?.await(), lyricDeferred.awaitLyrics())
             // 补全歌词并回收无引用缓存
             metadataEnricher.enrichAndCleanup(context, playbackState)
             // 旧缓存也要入库刷新，避免从未入库
-            registerCachedFileAsLocal(context, playbackState, trackId, existingUri, playlistRefresher)
+            val path = registerCachedFileAsLocal(context, playbackState, trackId, existingUri, playlistRefresher)
+            if (coverEmbedded) notifyCachedCoverReady(playbackState, trackId, path)
             return
         }
 
@@ -131,23 +132,24 @@ internal suspend fun cacheToDownloads(
             updateTrackAudioUri(playbackState, trackId, audioUri)
         }
         // 等封面再内嵌；此时源仍在线，可整文件重写
-        embedCachedMetadata(context, playbackState, trackId, result, coverDeferred?.await(), lyricDeferred.awaitLyrics())
+        val coverEmbedded = embedCachedMetadata(context, playbackState, trackId, result, coverDeferred?.await(), lyricDeferred.awaitLyrics())
         metadataEnricher.enrichAndCleanup(context, playbackState)
-        registerCachedFileAsLocal(context, playbackState, trackId, audioUri, playlistRefresher)
+        val path = registerCachedFileAsLocal(context, playbackState, trackId, audioUri, playlistRefresher)
+        if (coverEmbedded) notifyCachedCoverReady(playbackState, trackId, path)
     } catch (e: Exception) {
         CrashLogManager.logException("MusicDownloader", "缓存下载文件失败", e)
     }
 }
 
-// 入库并刷新列表；按真实路径重新定位迁移条目
+// 入库并刷新列表；按真实路径重新定位迁移条目，返回磁盘路径
 private suspend fun registerCachedFileAsLocal(
     context: Context,
     playbackState: MusicPlaybackState,
     trackId: Long,
     audioUri: String,
     playlistRefresher: PlaylistRefresher,
-) {
-    val path = queryMediaPath(context, audioUri.toUri()) ?: return
+): String? {
+    val path = queryMediaPath(context, audioUri.toUri()) ?: return null
     scanAndAwait(context, path)
     playlistRefresher.refresh(context, playbackState, restoreCurrent = true)
     withContext(Dispatchers.Main) {
@@ -155,10 +157,16 @@ private suspend fun registerCachedFileAsLocal(
         if (current.id != trackId) return@withContext
         val migratedIndex = playbackState.playlist.indexOfFirst { it.path == path }
         if (migratedIndex >= 0 && playbackState.playlist[migratedIndex].id != trackId) {
+            val migrated = playbackState.playlist[migratedIndex]
             // 内容同源，直接替换不做横移，避免接缝
             playbackState.beginTrackSwitch(TrackSwitchKind.SameContent)
             playbackState.currentIndex = migratedIndex
-            playbackState.currentTrack = playbackState.playlist[migratedIndex]
+            playbackState.currentTrack = migrated
+            // 封面地址换到本地条目：内存缩略图与已落盘取色一并迁走，避免换键瞬间掉图掉色
+            if (current.audioUri != migrated.audioUri) {
+                SystemThumbnailCache.remap(current.audioUri, migrated.audioUri)
+                playbackState.backgroundColors.remapUri(current.audioUri, migrated.audioUri)
+            }
         }
         // 用本地文件补齐信息条，避免空白
         playbackState.refreshTrackFormatInfoFromLocal(context)
@@ -166,6 +174,25 @@ private suspend fun registerCachedFileAsLocal(
     // 曲库新增该曲，通知补扫副歌片段
     withContext(Dispatchers.Main) {
         playbackState.onLibraryChanged()
+    }
+    return path
+}
+
+/**
+ * 缓存文件内嵌封面后通知封面链路：在线曲切歌时封面尚未就绪，
+ * 取色与预渲染的窗口早已过去，这里推进版本号让背景与封面组件按当前条目重取重算。
+ */
+private suspend fun notifyCachedCoverReady(playbackState: MusicPlaybackState, trackId: Long, path: String?) {
+    withContext(Dispatchers.Main) {
+        val playlist = playbackState.playlist
+        val cached = playlist.firstOrNull { it.id == trackId }
+            ?: path?.let { p -> playlist.firstOrNull { it.path == p } }
+        val current = playbackState.currentTrack
+        val uris = listOfNotNull(cached?.audioUri, current?.audioUri).distinct()
+        uris.forEach { playbackState.coverCache.notifyCoverReady(it) }
+        if (current != null && (current.id == trackId || (path != null && current.path == path))) {
+            playbackState.artworkCache.cacheCurrentCoverAndColor(current)
+        }
     }
 }
 
@@ -334,8 +361,8 @@ private suspend fun embedCachedMetadata(
     result: NeteaseSongSearchResult,
     coverOriginal: ByteArray?,
     lyrics: String?,
-) {
-    val track = playbackState.playlist.firstOrNull { it.id == trackId } ?: return
+): Boolean {
+    val track = playbackState.playlist.firstOrNull { it.id == trackId } ?: return false
     // 详情接口补全缺少字段，失败则按搜索字段写
     val detailed = withTimeoutOrNull(DETAIL_WAIT_MS) { enrichTrackDetail(result) } ?: result
     val fields = cachedTagFields(track, detailed, lyrics)
@@ -347,6 +374,8 @@ private suspend fun embedCachedMetadata(
             "内嵌缓存元数据失败: 歌曲=${track.title} - ${track.artist}, uri=${track.audioUri}, 封面=${coverOriginal?.size ?: 0}B",
         )
     }
+    // 只有确实写入了新封面才需要通知封面链路重取
+    return ok && coverOriginal != null
 }
 
 // 升级无损：下载→改索引→写标签→续播→删旧文件

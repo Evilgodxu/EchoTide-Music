@@ -63,4 +63,15 @@ class CoverSkipRegistryTest {
         CoverSkipRegistry.clear()
         assertFalse(CoverSkipRegistry.isSkipped(track()))
     }
+
+    @Test
+    fun `按地址清标记只放行该曲目`() {
+        CoverSkipRegistry.markSkipped(track())
+        val other = track().copy(id = 2L, audioUri = "content://media/external/audio/media/2")
+        CoverSkipRegistry.markSkipped(other)
+        // 在线曲缓存内嵌封面后只解除本曲的跳过标记
+        CoverSkipRegistry.clear(AUDIO_URI)
+        assertFalse(CoverSkipRegistry.isSkipped(track()))
+        assertTrue(CoverSkipRegistry.isSkipped(other))
+    }
 }

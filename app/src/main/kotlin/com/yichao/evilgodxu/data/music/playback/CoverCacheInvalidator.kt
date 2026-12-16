@@ -22,6 +22,15 @@ internal class CoverCacheInvalidator(
     // 封面写入成功后自增，通知封面组件强制重载最新封面
     var coverRevision by mutableIntStateOf(0)
 
+    /**
+     * 某曲封面内容就绪（如在线曲缓存刚落盘内嵌封面）后刷新版本，只作废该地址的跳过标记，
+     * 不清其它曲目的封面缓存；封面组件与背景取色随版本号重取。
+     */
+    fun notifyCoverReady(audioUri: String) {
+        CoverSkipRegistry.clear(audioUri)
+        coverRevision++
+    }
+
     /** 全部作废后才推进版本号；整段不可取消 */
     suspend fun bumpCoverRevision() {
         SystemThumbnailCache.clear()

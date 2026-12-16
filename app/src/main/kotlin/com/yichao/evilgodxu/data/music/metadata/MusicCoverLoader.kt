@@ -11,12 +11,11 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 
 /** 封面取图入口：内存命中复用，否则查系统缩略图或内嵌。
  *  缩略走 load，大图走 loadLarge。 */
@@ -40,28 +39,42 @@ internal object MusicCoverLoader {
         // 内存命中直接返回，避免每次直连 load 都重新走解码
         cachedThumbnail(track, sizePx)?.let { return it }
         val key = Key(track.audioUri, sizePx)
-        val (pending, owner) = lock.withLock {
-            inflight[key]?.let { return@withLock it to false }
+        val pending = lock.withLock {
+            inflight[key]?.let { return@withLock it }
             scope.async { decode(context, track, sizePx) }
-                .also { inflight[key] = it } to true
+                .also { job ->
+                    inflight[key] = job
+                    // 取图作业独立于调用方生命周期：任一等待方取消都不能取消共享中的解码，
+                    // 作业结束后再由自己的作用域移除，避免其余等待方拿到取消异常当成无封面
+                    job.invokeOnCompletion {
+                        scope.launch { lock.withLock { if (inflight[key] === job) inflight.remove(key) } }
+                    }
+                }
         }
-        return try {
-            val loaded = pending.await()
-            if (loaded == null) {
-                // 全部来源失败则记入跳过标记
-                CoverSkipRegistry.markSkipped(track)
-            }
-            loaded
-        } catch (e: CancellationException) {
-            // 发起方取消时撤掉在飞取图
-            if (owner) pending.cancel()
-            throw e
-        } finally {
-            // 清理不经已取消的作业
-            if (owner) withContext(NonCancellable) {
-                lock.withLock { if (inflight[key] === pending) inflight.remove(key) }
-            }
+        val loaded = pending.await()
+        // 在线曲封面可能稍后才落盘内嵌，不能因本次取不到就记成永久无封面
+        if (loaded == null && track.isLocalAudioSource) {
+            CoverSkipRegistry.markSkipped(track)
         }
+        return loaded
+    }
+
+    /**
+     * 发布已取到的封面位图（如在线曲刚落盘的封面字节）：按常用档位回填内存与落盘缓存，
+     * 并落一份当前曲目封面，随后由调用方推进封面版本触发界面重取。
+     */
+    suspend fun publish(context: Context, track: MusicTrack, bitmap: Bitmap): Bitmap {
+        val source = toSoftware(bitmap)
+        val sizes = listOf(
+            listCoverThumbnailSizePx(context.resources.displayMetrics.density),
+            SYSTEM_THUMBNAIL_MAX_SIZE_PX,
+        ).distinct()
+        for (size in sizes) {
+            val fitted = fitToSize(source.copy(Bitmap.Config.ARGB_8888, false) ?: source, size)
+            SystemThumbnailCache.put(track.audioUri, size, fitted)
+            ThumbnailDiskCache.save(context, track, size, fitted)
+        }
+        return CurrentCoverCache.ensure(context, track.audioUri) { source } ?: source
     }
 
     /** 内存命中查询；不上锁不触发取图，可同步调用 */

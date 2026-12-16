@@ -26,6 +26,12 @@ internal object CoverSkipRegistry {
         skipped[keyOf(track)] = true
     }
 
+    /** 作废指定音频地址的跳过标记：封面稍后就绪（如在线曲缓存内嵌）时恢复重试 */
+    @Synchronized
+    fun clear(audioUri: String) {
+        skipped.keys.removeAll { it.audioUri == audioUri }
+    }
+
     /** 作废全部标记 */
     @Synchronized
     fun clear() {

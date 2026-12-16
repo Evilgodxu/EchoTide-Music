@@ -44,7 +44,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yichao.evilgodxu.LocalPlaybackState
 import com.yichao.evilgodxu.data.music.metadata.CoverBackgroundColors
 import com.yichao.evilgodxu.data.music.metadata.CoverColorCache
-import com.yichao.evilgodxu.data.music.metadata.CoverSkipRegistry
 import com.yichao.evilgodxu.data.music.metadata.extractCoverBackgroundColors
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.playback.TrackSwitchKind
@@ -269,8 +268,10 @@ internal fun SongImmersiveBackground(
     var base by remember { mutableStateOf(targetBase ?: BackgroundBase(colors = null, solid = restoredColor)) }
     // 底色是否已换成当前曲目
     val baseApplied = base == targetBase
-    // 代现算备好的同曲目帧，与现算同源同相位
-    val preparedFrame = remember(audioUri, coverRevision) { CoverFlowFrameStore.peek(audioUri, coverRevision) }
+    // 代现算备好的同曲目帧，与现算同源同相位；帧晚于组合备好时随版本号重取
+    val preparedFrame = remember(audioUri, coverRevision, CoverFlowFrameStore.version) {
+        CoverFlowFrameStore.peek(audioUri, coverRevision)
+    }
     // 各层共用的明度压暗系数
     val dimScale = remember(base) { dimScaleOf(base.tone) }
     // 当前底色是否沿用自上一曲，用于判定取色落地
@@ -337,6 +338,7 @@ internal fun SongImmersiveBackground(
         audioUri,
         track,
         thumbnail,
+        thumbnailState.pending,
         viewportSize,
         base.tone,
         baseApplied,
@@ -344,8 +346,8 @@ internal fun SongImmersiveBackground(
         flowEnabled,
         screenActive,
     ) {
-        // 无曲目或确认无封面时撤帧，只留底色
-        if (track == null || CoverSkipRegistry.isSkipped(track)) {
+        // 无曲目时撤帧，只留底色
+        if (track == null) {
             drawnFrame.value = null
             frameOwner = null
             return@LaunchedEffect
@@ -354,8 +356,17 @@ internal fun SongImmersiveBackground(
         if (!baseApplied) return@LaunchedEffect
         // 封面取图中保留旧帧，避免换帧窗口露底色
         val cover = thumbnail?.asAndroidBitmap()
+        // 封面取图未定论时保留旧帧，避免换帧窗口露底色；确认无封面才撤帧
+        // 封面晚到（如在线曲封面落盘）后本效果随 thumbnail 重跑并恢复出帧
+        if (cover == null) {
+            if (!thumbnailState.pending) {
+                drawnFrame.value = null
+                frameOwner = null
+            }
+            return@LaunchedEffect
+        }
         // 尺寸未定或页被压住都不出帧：停摆期间不占工作线程
-        if (cover == null || viewportSize.width <= 0 || viewportSize.height <= 0 || !screenActive) {
+        if (viewportSize.width <= 0 || viewportSize.height <= 0 || !screenActive) {
             return@LaunchedEffect
         }
         // 换曲先用代现算帧垫底，现算首帧落地即替换

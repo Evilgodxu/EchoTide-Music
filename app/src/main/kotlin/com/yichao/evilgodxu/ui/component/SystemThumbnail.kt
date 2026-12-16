@@ -19,6 +19,7 @@ import com.yichao.evilgodxu.data.music.metadata.LargeCoverStore
 import com.yichao.evilgodxu.data.music.metadata.MusicCoverLoader
 import com.yichao.evilgodxu.data.music.metadata.extractCoverBackgroundColors
 import com.yichao.evilgodxu.data.music.model.MusicTrack
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -65,12 +66,17 @@ internal fun rememberThumbnailState(track: MusicTrack?, sizePx: Int): ThumbnailS
             null
         } else {
             withContext(Dispatchers.IO) {
-                runCatching {
+                try {
                     MusicCoverLoader.cachedThumbnail(target, sizePx)
                         // 当前曲落盘封面优先于重新解码
                         ?: CurrentCoverCache.load(context, target.audioUri)
                         ?: MusicCoverLoader.load(context, target, sizePx)
-                }.getOrNull()
+                } catch (cancelled: CancellationException) {
+                    // 取消由下一轮效果接管，不能把未取到写成最终结论
+                    throw cancelled
+                } catch (_: Throwable) {
+                    null
+                }
             }
         }
         pending.value = false
@@ -131,12 +137,24 @@ internal fun rememberLargeCoverState(track: MusicTrack?): LargeCoverState {
         // 一级：补取低清底图，排在高清之前
         if (base.value == null) {
             withContext(Dispatchers.IO) {
-                runCatching { MusicCoverLoader.load(context, target, baseSizePx) }.getOrNull()
+                try {
+                    MusicCoverLoader.load(context, target, baseSizePx)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Throwable) {
+                    null
+                }
             }?.let { base.value = it }
         }
         // 二级：高清，取不到则保留底图
         withContext(Dispatchers.IO) {
-            runCatching { LargeCoverStore.get(context, target) }.getOrNull()
+            try {
+                LargeCoverStore.get(context, target)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                null
+            }
         }?.let { cover.value = it }
         settled.value = true
     }

@@ -1,6 +1,7 @@
 package com.yichao.evilgodxu.data.music.panel
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import com.yichao.evilgodxu.data.music.api.KugouMusicApi
 import com.yichao.evilgodxu.data.music.api.KuwoMusicApi
 import com.yichao.evilgodxu.data.music.api.MusicQuality
@@ -12,7 +13,9 @@ import com.yichao.evilgodxu.data.music.api.fetchPlatformLyrics
 import com.yichao.evilgodxu.data.music.api.firstPlayableUrl
 import com.yichao.evilgodxu.data.music.download.cacheToDownloads
 import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
+import com.yichao.evilgodxu.data.music.metadata.MusicCoverLoader
 import com.yichao.evilgodxu.data.music.metadata.MusicMetadataCache
+import com.yichao.evilgodxu.data.music.metadata.SystemThumbnailCache
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
@@ -23,6 +26,7 @@ import com.yichao.evilgodxu.data.music.playback.TrackSwitchKind
 import com.yichao.evilgodxu.data.music.playback.playTrackAt
 import com.yichao.evilgodxu.data.music.proxy.ProxySourceEngine
 import com.yichao.evilgodxu.log.CrashLogManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -61,15 +65,17 @@ internal suspend fun downloadAndPlay(
         }
     }
 
-    // 同步下载封面字节，由缓存流程内嵌进音频文件
+    // 同步下载封面字节，由缓存流程内嵌进音频文件；到手即提前发布给封面链路
     val coverJob = playbackState.playbackScope.async(Dispatchers.IO) {
         try {
             // 代理优先按 coverId 换封面，失败回退直链
-            ProxySourceEngine.coverBytes(playbackState.proxySourceStore, result)
+            val bytes = ProxySourceEngine.coverBytes(playbackState.proxySourceStore, result)
                 ?: run {
                     val coverUrl = result.coverUrl?.takeIf { it.isNotBlank() } ?: return@run null
                     NeteaseMusicApi.loadCoverBytes(coverUrl)
                 }
+            if (bytes != null) publishOnlineCover(context, playbackState, trackId, bytes)
+            bytes
         } catch (e: Exception) {
             CrashLogManager.logException("OnlineSearchPlayback", "下载在线封面失败: 歌曲=${result.title}", e)
             null
@@ -77,6 +83,43 @@ internal suspend fun downloadAndPlay(
     }
 
     startOnlineCaching(context, playbackState, result, url, coverJob, lyricsJob)
+}
+
+/**
+ * 在线曲封面提前发布：封面字节通常先于音频缓存落盘，先把封面回填到统一封面缓存，
+ * 背景取色与流动背景不必等音频文件下载、内嵌、入库这一整段窗口过去才拿到封面。
+ */
+private suspend fun publishOnlineCover(
+    context: Context,
+    playbackState: MusicPlaybackState,
+    trackId: Long,
+    bytes: ByteArray,
+) {
+    val bitmap = withContext(Dispatchers.Default) {
+        try {
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } catch (_: Throwable) {
+            null
+        }
+    } ?: return
+    val track = withContext(Dispatchers.Main) {
+        playbackState.currentTrack?.takeIf { it.id == trackId && it.isOnlinePlay }
+    } ?: return
+    try {
+        MusicCoverLoader.publish(context, track, bitmap)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (e: Exception) {
+        CrashLogManager.logException("OnlineSearchPlayback", "发布在线封面失败: 歌曲=${track.title}", e)
+        return
+    }
+    withContext(Dispatchers.Main) {
+        // 曲目或来源已换（切歌、换档续试）则丢弃，避免把旧封面挂到新条目上
+        val current = playbackState.currentTrack
+        if (current?.id != trackId || current.audioUri != track.audioUri) return@withContext
+        playbackState.coverCache.notifyCoverReady(track.audioUri)
+        playbackState.artworkCache.cacheCurrentCoverAndColor(current)
+    }
 }
 
 // 写入队列并交给播放器；首次起播与换档续试共用
@@ -112,6 +155,11 @@ private suspend fun playOnlineTrack(
                 isOnlinePlay = true,
                 neteaseCoverUrl = result.coverUrl.orEmpty(),
             )
+            // 换档换链接但封面未变：把已发布封面迁到新地址，避免背景掉色
+            if (previous.audioUri != url && previous.neteaseCoverUrl == result.coverUrl.orEmpty()) {
+                SystemThumbnailCache.remap(previous.audioUri, url)
+                playbackState.backgroundColors.remapUri(previous.audioUri, url)
+            }
             val list = playbackState.playlist.toMutableList()
             list[existingIndex] = refreshed
             playbackState.playlist = list
