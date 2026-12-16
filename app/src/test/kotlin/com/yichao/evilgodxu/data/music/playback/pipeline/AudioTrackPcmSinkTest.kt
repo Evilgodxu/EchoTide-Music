@@ -1,0 +1,269 @@
+package com.yichao.evilgodxu.data.music.playback.pipeline
+
+import com.yichao.evilgodxu.data.music.playback.AudioStreamSpec
+import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import java.nio.ByteBuffer
+
+/** 共享输出写出端：首帧起播、部分接纳、冲刷、排空与重建 */
+class AudioTrackPcmSinkTest {
+
+    private val tracks = mutableListOf<FakeTrack>()
+    private val specs = mutableListOf<AudioStreamSpec>()
+    private val sink = AudioTrackPcmSink(
+        opener = { spec ->
+            FakeTrack(spec).also { tracks += it }
+        },
+        onOutputStreamChanged = { specs += it },
+    )
+
+    private fun pcm(vararg bytes: Int): ByteBuffer =
+        ByteBuffer.wrap(ByteArray(bytes.size) { bytes[it].toByte() })
+
+    private fun configureInt16(sampleRate: Int = 44_100, channels: Int = 2) {
+        sink.configure(sampleRate, channels, PcmEncoding.INT16)
+    }
+
+    @Test
+    fun `播放请求后首帧被接纳才启动轨道`() {
+        configureInt16()
+        val track = tracks.single()
+        sink.play()
+        assertEquals("空轨不得先启动", 0, track.startCount)
+
+        val accepted = sink.write(pcm(0x00, 0x40, 0x00, 0xC0), 0.5f)
+        assertEquals(4, accepted)
+        assertEquals(1, track.startCount)
+        assertArrayEquals(byteArrayOf(0x00, 0x20, 0x00, 0xE0.toByte()), track.joinedWrites())
+    }
+
+    @Test
+    fun `未请求播放时写入只入轨不启动`() {
+        configureInt16(channels = 1)
+        val track = tracks.single()
+        sink.write(pcm(0x00, 0x40), 1f)
+        assertEquals(0, track.startCount)
+
+        sink.play()
+        assertEquals(1, track.startCount)
+    }
+
+    @Test
+    fun `部分接纳保留余量下次从断点续写`() {
+        configureInt16(channels = 1)
+        val track = tracks.single()
+        track.maxPerWrite = 2
+        val source = pcm(0x00, 0x40, 0x00, 0xC0)
+
+        val first = sink.write(source, 0.5f)
+        assertEquals(2, first)
+        assertEquals(2, source.remaining())
+        assertEquals(1, track.writes.size)
+
+        val second = sink.write(source, 0.5f)
+        assertEquals(2, second)
+        assertEquals(0, source.remaining())
+        assertArrayEquals(byteArrayOf(0x00, 0x20, 0x00, 0xE0.toByte()), track.joinedWrites())
+    }
+
+    @Test
+    fun `写不进时源缓冲原样保留待重试`() {
+        configureInt16(channels = 1)
+        val track = tracks.single()
+        track.maxPerWrite = 0
+        sink.play()
+        val source = pcm(0x00, 0x40, 0x00, 0xC0)
+
+        val blocked = sink.write(source, 0.5f)
+        assertEquals(0, blocked)
+        assertEquals(4, source.remaining())
+        assertEquals(0, track.startCount)
+        assertTrue(sink.hasPendingData())
+
+        track.maxPerWrite = Int.MAX_VALUE
+        val accepted = sink.write(source, 0.5f)
+        assertEquals(4, accepted)
+        assertEquals(0, source.remaining())
+        assertArrayEquals(byteArrayOf(0x00, 0x20, 0x00, 0xE0.toByte()), track.joinedWrites())
+        assertEquals(1, track.startCount)
+    }
+
+    @Test
+    fun `冲刷清掉余量并回到首帧起播`() {
+        configureInt16(channels = 1)
+        val track = tracks.single()
+        track.maxPerWrite = 2
+        sink.play()
+        sink.write(pcm(0x00, 0x40, 0x00, 0xC0), 1f)
+        assertTrue(sink.hasPendingData())
+
+        sink.flush()
+        assertFalse(sink.hasPendingData())
+        assertEquals(1, track.pauseCount)
+        assertEquals(1, track.flushCount)
+        assertEquals(0L, sink.positionUs())
+
+        track.maxPerWrite = Int.MAX_VALUE
+        val accepted = sink.write(pcm(0x00, 0x40), 1f)
+        assertEquals(2, accepted)
+        assertEquals("冲刷后重新写入须重新起播", 2, track.startCount)
+        assertArrayEquals(byteArrayOf(0x00, 0x40), track.joinedWrites().copyOfRange(2, 4))
+    }
+
+    @Test
+    fun `暂停后恢复重启轨道且不重复启动`() {
+        configureInt16()
+        val track = tracks.single()
+        sink.play()
+        sink.write(pcm(0x00, 0x40, 0x00, 0xC0), 1f)
+        assertEquals(1, track.startCount)
+
+        sink.pause()
+        assertEquals(1, track.pauseCount)
+        sink.play()
+        assertEquals(2, track.startCount)
+
+        sink.write(pcm(0x00, 0xC0, 0x00, 0x40), 1f)
+        assertEquals("已在播的轨道写入不再启动", 2, track.startCount)
+    }
+
+    @Test
+    fun `收尾按已写帧数停轨并由待播判定排空`() {
+        configureInt16(channels = 2)
+        val track = tracks.single()
+        sink.write(pcm(0x00, 0x40, 0x00, 0xC0), 1f)
+        sink.write(pcm(0x00, 0x40, 0x00, 0xC0), 1f)
+        track.consumedFrames = 1
+        track.positionUsValue = 1_000_000L
+        assertTrue(sink.hasPendingData())
+        assertEquals(1_000_000L, sink.positionUs())
+
+        sink.markEndOfStream()
+        assertEquals(2L, track.eosWrittenFrames)
+        track.consumedFrames = 2
+        assertFalse(sink.hasPendingData())
+    }
+
+    @Test
+    fun `重新配置释放旧轨并上报实际写出规格`() {
+        configureInt16(sampleRate = 44_100, channels = 2)
+        val old = tracks.single()
+        sink.write(pcm(0x00, 0x40, 0x00, 0xC0), 1f)
+
+        sink.configure(48_000, 1, PcmEncoding.FLOAT)
+        assertEquals(1, old.releaseCount)
+        val fresh = tracks.last()
+        assertEquals(48_000, fresh.spec.sampleRate)
+        assertEquals(PcmEncoding.FLOAT, fresh.spec.encoding)
+        assertEquals(
+            AudioStreamSpec(codec = "PCM", sampleRate = 48_000, bitWidth = 32, isFloat = true, channels = 1),
+            specs.last(),
+        )
+        assertFalse("换轨不得沿用上一条余量", sink.hasPendingData())
+    }
+
+    @Test
+    fun `关闭释放轨道`() {
+        configureInt16()
+        val track = tracks.single()
+        sink.close()
+        assertEquals(1, track.releaseCount)
+        assertEquals(0, sink.write(pcm(0x00, 0x40), 1f))
+    }
+
+    @Test
+    fun `写入失败释放轨道并抛出错误码`() {
+        configureInt16(channels = 1)
+        val track = tracks.single()
+        track.writeError = -3
+        try {
+            sink.write(pcm(0x00, 0x40), 1f)
+            fail("写入失败应抛出")
+        } catch (expected: PcmTrackWriteException) {
+            assertEquals(-3, expected.errorCode)
+        }
+        assertEquals(1, track.releaseCount)
+    }
+
+    @Test
+    fun `欠载计数取当前轨道`() {
+        configureInt16()
+        val track = tracks.single()
+        assertEquals(0, sink.underrunCount)
+        track.underrunValue = 3
+        assertEquals(3, sink.underrunCount)
+    }
+
+    private class FakeTrack(val spec: PcmTrackSpec) : PcmTrackHandle {
+        override val sampleRate: Int = spec.sampleRate
+        override val channelCount: Int = spec.channelCount
+        override val bufferSizeInFrames: Int = 1024
+        override var consumedFrames = 0L
+        var positionUsValue = 0L
+        var underrunValue = 0
+        var maxPerWrite = Int.MAX_VALUE
+        var writeError: Int? = null
+        var usable = true
+        var startCount = 0
+        var pauseCount = 0
+        var flushCount = 0
+        var releaseCount = 0
+        var eosWrittenFrames: Long? = null
+        val writes = mutableListOf<ByteArray>()
+
+        override val isUsable: Boolean get() = usable && releaseCount == 0
+        override val positionUs: Long get() = positionUsValue
+        override val underrunCount: Int get() = underrunValue
+
+        override fun write(buffer: ByteBuffer): Int {
+            writeError?.let { throw PcmTrackWriteException(it) }
+            if (!isUsable) return -3
+            val count = minOf(buffer.remaining(), maxPerWrite)
+            if (count <= 0) return 0
+            val bytes = ByteArray(count)
+            buffer.get(bytes)
+            writes += bytes
+            return count
+        }
+
+        override fun start(): Boolean {
+            if (!isUsable) return false
+            startCount++
+            return true
+        }
+
+        override fun pause() {
+            pauseCount++
+        }
+
+        override fun flush() {
+            flushCount++
+            consumedFrames = 0
+            positionUsValue = 0
+        }
+
+        override fun markEndOfStream(writtenFrames: Long) {
+            eosWrittenFrames = writtenFrames
+        }
+
+        override fun release() {
+            releaseCount++
+        }
+
+        fun joinedWrites(): ByteArray {
+            val total = writes.sumOf { it.size }
+            val out = ByteArray(total)
+            var offset = 0
+            for (chunk in writes) {
+                chunk.copyInto(out, offset)
+                offset += chunk.size
+            }
+            return out
+        }
+    }
+}

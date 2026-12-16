@@ -38,6 +38,15 @@ internal interface PcmOutputSink {
 
     fun flush()
 
+    /** 已播放到的设备侧位置（微秒） */
+    fun positionUs(): Long = 0L
+
+    /** 本条数据已全部写入，输出端排空剩余缓冲后停轨 */
+    fun markEndOfStream() = Unit
+
+    /** 是否仍有已写出而未播出的数据 */
+    fun hasPendingData(): Boolean = false
+
     fun close()
 }
 
