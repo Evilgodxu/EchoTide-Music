@@ -1,9 +1,9 @@
 package com.yichao.evilgodxu.data.music.playback.engine
 
-import android.net.Uri
-import androidx.media3.common.MediaItem
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.yichao.evilgodxu.data.music.playback.PlaybackMetadata
+import com.yichao.evilgodxu.data.music.playback.PlaybackQueueItem
 import com.yichao.evilgodxu.data.music.playback.core.TimelineRepeatMode
 import com.yichao.evilgodxu.data.music.playback.pipeline.DecoderPriority
 import com.yichao.evilgodxu.data.music.playback.pipeline.InProcessDecoderFactory
@@ -74,7 +74,11 @@ class NativePlaybackSmokeTest {
         var position0 = 0L
         var position1 = 0L
         try {
-            val item = MediaItem.fromUri(Uri.fromFile(file))
+            val item = PlaybackQueueItem(
+                mediaId = file.absolutePath,
+                uri = android.net.Uri.fromFile(file).toString(),
+                metadata = PlaybackMetadata(title = file.name, artist = ""),
+            )
             val loaded = runBlocking { engine.load(listOf(item), 0, 0L, TimelineRepeatMode.ONE) }
             if (!loaded) return "FAIL ${file.name}: load=false states=$states"
             engine.setPlayWhenReady(true)

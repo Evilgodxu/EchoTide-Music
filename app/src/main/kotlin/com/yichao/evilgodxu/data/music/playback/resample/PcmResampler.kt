@@ -1,6 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.resample
 
-import androidx.media3.common.C
+import com.yichao.evilgodxu.data.music.playback.PcmSampleEncoding
 import com.yichao.evilgodxu.data.music.playback.PcmConversion
 import java.io.Closeable
 import java.nio.ByteBuffer
@@ -126,11 +126,11 @@ internal class PcmResampler(
 
         /** native 侧支持的输入编码：解码器实际交出的那几种 */
         val SUPPORTED_ENCODINGS = setOf(
-            C.ENCODING_PCM_8BIT,
-            C.ENCODING_PCM_16BIT,
-            C.ENCODING_PCM_24BIT,
-            C.ENCODING_PCM_32BIT,
-            C.ENCODING_PCM_FLOAT,
+            PcmSampleEncoding.PCM_8BIT,
+            PcmSampleEncoding.PCM_16BIT,
+            PcmSampleEncoding.PCM_24BIT,
+            PcmSampleEncoding.PCM_32BIT,
+            PcmSampleEncoding.PCM_FLOAT,
         )
 
         fun gcd(a: Int, b: Int): Int {

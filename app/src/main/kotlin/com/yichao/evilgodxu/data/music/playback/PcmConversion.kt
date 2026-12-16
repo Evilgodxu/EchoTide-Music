@@ -1,14 +1,10 @@
 package com.yichao.evilgodxu.data.music.playback
 
 import android.media.AudioFormat
-import androidx.annotation.OptIn
-import androidx.media3.common.C
-import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
 import kotlin.math.roundToLong
 
 /** 线性 PCM 读写：样本统一按左对齐 32 位整型中转 */
-@OptIn(UnstableApi::class)
 internal object PcmConversion {
 
     /** 播放头与帧计数都是按无符号 32 位回绕的值 */
@@ -18,38 +14,21 @@ internal object PcmConversion {
 
     /** 每样本字节数；未知编码按调用方约定抛错，不做静默兜底 */
     fun byteDepth(pcmEncoding: Int): Int = when (pcmEncoding) {
-        C.ENCODING_PCM_8BIT -> 1
-        C.ENCODING_PCM_16BIT, C.ENCODING_PCM_16BIT_BIG_ENDIAN -> 2
-        C.ENCODING_PCM_24BIT, C.ENCODING_PCM_24BIT_BIG_ENDIAN -> 3
-        C.ENCODING_PCM_32BIT,
-        C.ENCODING_PCM_32BIT_BIG_ENDIAN,
-        C.ENCODING_PCM_FLOAT,
-        C.ENCODING_PCM_FLOAT_BIG_ENDIAN -> 4
+        PcmSampleEncoding.PCM_8BIT -> 1
+        PcmSampleEncoding.PCM_16BIT, PcmSampleEncoding.PCM_16BIT_BIG_ENDIAN -> 2
+        PcmSampleEncoding.PCM_24BIT, PcmSampleEncoding.PCM_24BIT_BIG_ENDIAN -> 3
+        PcmSampleEncoding.PCM_32BIT,
+        PcmSampleEncoding.PCM_32BIT_BIG_ENDIAN,
+        PcmSampleEncoding.PCM_FLOAT,
+        PcmSampleEncoding.PCM_FLOAT_BIG_ENDIAN -> 4
 
-        C.ENCODING_PCM_DOUBLE, C.ENCODING_PCM_DOUBLE_BIG_ENDIAN -> 8
+        PcmSampleEncoding.PCM_DOUBLE, PcmSampleEncoding.PCM_DOUBLE_BIG_ENDIAN -> 8
         else -> throw IllegalArgumentException("未知的 PCM 编码：$pcmEncoding")
     }
 
     /** 一帧（含全部声道）的字节数 */
     fun frameSize(pcmEncoding: Int, channelCount: Int): Int =
         byteDepth(pcmEncoding) * channelCount
-
-    /** 是否为线性 PCM；压缩编码与直通编码都不在此列 */
-    fun isLinearPcm(pcmEncoding: Int): Boolean = when (pcmEncoding) {
-        C.ENCODING_PCM_8BIT,
-        C.ENCODING_PCM_16BIT,
-        C.ENCODING_PCM_16BIT_BIG_ENDIAN,
-        C.ENCODING_PCM_24BIT,
-        C.ENCODING_PCM_24BIT_BIG_ENDIAN,
-        C.ENCODING_PCM_32BIT,
-        C.ENCODING_PCM_32BIT_BIG_ENDIAN,
-        C.ENCODING_PCM_FLOAT,
-        C.ENCODING_PCM_FLOAT_BIG_ENDIAN,
-        C.ENCODING_PCM_DOUBLE,
-        C.ENCODING_PCM_DOUBLE_BIG_ENDIAN -> true
-
-        else -> false
-    }
 
     /** 声道掩码；不可映射时为 CHANNEL_INVALID */
     fun audioTrackChannelConfig(channelCount: Int): Int = when (channelCount) {
@@ -98,42 +77,42 @@ internal object PcmConversion {
 
     /** 读一个样本为左对齐 32 位；浮点先钳到 [-1,1] */
     fun readAs32BitIntPcm(buffer: ByteBuffer, pcmEncoding: Int): Int = when (pcmEncoding) {
-        C.ENCODING_PCM_8BIT ->
+        PcmSampleEncoding.PCM_8BIT ->
             ((buffer.get().toInt() and 0xFF) - 128) shl 24
 
-        C.ENCODING_PCM_16BIT ->
+        PcmSampleEncoding.PCM_16BIT ->
             ((buffer.get().toInt() and 0xFF) shl 16) or
                 ((buffer.get().toInt() and 0xFF) shl 24)
 
-        C.ENCODING_PCM_16BIT_BIG_ENDIAN ->
+        PcmSampleEncoding.PCM_16BIT_BIG_ENDIAN ->
             ((buffer.get().toInt() and 0xFF) shl 24) or
                 ((buffer.get().toInt() and 0xFF) shl 16)
 
-        C.ENCODING_PCM_24BIT ->
+        PcmSampleEncoding.PCM_24BIT ->
             ((buffer.get().toInt() and 0xFF) shl 8) or
                 ((buffer.get().toInt() and 0xFF) shl 16) or
                 ((buffer.get().toInt() and 0xFF) shl 24)
 
-        C.ENCODING_PCM_24BIT_BIG_ENDIAN ->
+        PcmSampleEncoding.PCM_24BIT_BIG_ENDIAN ->
             ((buffer.get().toInt() and 0xFF) shl 24) or
                 ((buffer.get().toInt() and 0xFF) shl 16) or
                 ((buffer.get().toInt() and 0xFF) shl 8)
 
-        C.ENCODING_PCM_32BIT ->
+        PcmSampleEncoding.PCM_32BIT ->
             (buffer.get().toInt() and 0xFF) or
                 ((buffer.get().toInt() and 0xFF) shl 8) or
                 ((buffer.get().toInt() and 0xFF) shl 16) or
                 ((buffer.get().toInt() and 0xFF) shl 24)
 
-        C.ENCODING_PCM_32BIT_BIG_ENDIAN ->
+        PcmSampleEncoding.PCM_32BIT_BIG_ENDIAN ->
             ((buffer.get().toInt() and 0xFF) shl 24) or
                 ((buffer.get().toInt() and 0xFF) shl 16) or
                 ((buffer.get().toInt() and 0xFF) shl 8) or
                 (buffer.get().toInt() and 0xFF)
 
-        C.ENCODING_PCM_FLOAT -> floatToPcm32(constrain(readLittleEndianFloat(buffer), -1f, 1f))
+        PcmSampleEncoding.PCM_FLOAT -> floatToPcm32(constrain(readLittleEndianFloat(buffer), -1f, 1f))
 
-        C.ENCODING_PCM_FLOAT_BIG_ENDIAN ->
+        PcmSampleEncoding.PCM_FLOAT_BIG_ENDIAN ->
             floatToPcm32(
                 constrain(
                     java.lang.Float.intBitsToFloat(reverseBytes(readLittleEndianInt(buffer))),
@@ -142,9 +121,9 @@ internal object PcmConversion {
                 )
             )
 
-        C.ENCODING_PCM_DOUBLE -> doubleToPcm32(constrain(readLittleEndianDouble(buffer), -1.0, 1.0))
+        PcmSampleEncoding.PCM_DOUBLE -> doubleToPcm32(constrain(readLittleEndianDouble(buffer), -1.0, 1.0))
 
-        C.ENCODING_PCM_DOUBLE_BIG_ENDIAN ->
+        PcmSampleEncoding.PCM_DOUBLE_BIG_ENDIAN ->
             doubleToPcm32(
                 constrain(
                     java.lang.Double.longBitsToDouble(
@@ -163,7 +142,7 @@ internal object PcmConversion {
      *
      * 浮点与双精度分支不走 `ByteBuffer.getFloat`：那个方法按缓冲声明的 order 解释字节，而解码器交来的
      * 直接缓冲经 JNI 创建后一律是 BIG_ENDIAN，数据本身却是小端——按 order 读会让整段样本字节颠倒。
-     * 字节序由编码本身给定（`ENCODING_PCM_FLOAT` 即小端），故与整型分支一样按字节显式拼装。
+     * 字节序由编码本身给定（`PCM_FLOAT` 即小端），故与整型分支一样按字节显式拼装。
      */
     fun readLittleEndianFloat(buffer: ByteBuffer): Float =
         java.lang.Float.intBitsToFloat(readLittleEndianInt(buffer))
@@ -194,54 +173,54 @@ internal object PcmConversion {
     /** 把左对齐的 32 位整型写成目标编码，取高位字节 */
     fun write32BitIntPcm(buffer: ByteBuffer, pcm32Bit: Int, pcmEncoding: Int) {
         when (pcmEncoding) {
-            C.ENCODING_PCM_32BIT -> {
+            PcmSampleEncoding.PCM_32BIT -> {
                 buffer.put(pcm32Bit.toByte())
                 buffer.put((pcm32Bit shr 8).toByte())
                 buffer.put((pcm32Bit shr 16).toByte())
                 buffer.put((pcm32Bit shr 24).toByte())
             }
 
-            C.ENCODING_PCM_24BIT -> {
+            PcmSampleEncoding.PCM_24BIT -> {
                 buffer.put((pcm32Bit shr 8).toByte())
                 buffer.put((pcm32Bit shr 16).toByte())
                 buffer.put((pcm32Bit shr 24).toByte())
             }
 
-            C.ENCODING_PCM_16BIT -> {
+            PcmSampleEncoding.PCM_16BIT -> {
                 buffer.put((pcm32Bit shr 16).toByte())
                 buffer.put((pcm32Bit shr 24).toByte())
             }
 
-            C.ENCODING_PCM_8BIT -> buffer.put(((pcm32Bit shr 24) + 128).toByte())
+            PcmSampleEncoding.PCM_8BIT -> buffer.put(((pcm32Bit shr 24) + 128).toByte())
 
-            C.ENCODING_PCM_32BIT_BIG_ENDIAN -> {
+            PcmSampleEncoding.PCM_32BIT_BIG_ENDIAN -> {
                 buffer.put((pcm32Bit shr 24).toByte())
                 buffer.put((pcm32Bit shr 16).toByte())
                 buffer.put((pcm32Bit shr 8).toByte())
                 buffer.put(pcm32Bit.toByte())
             }
 
-            C.ENCODING_PCM_24BIT_BIG_ENDIAN -> {
+            PcmSampleEncoding.PCM_24BIT_BIG_ENDIAN -> {
                 buffer.put((pcm32Bit shr 24).toByte())
                 buffer.put((pcm32Bit shr 16).toByte())
                 buffer.put((pcm32Bit shr 8).toByte())
             }
 
-            C.ENCODING_PCM_16BIT_BIG_ENDIAN -> {
+            PcmSampleEncoding.PCM_16BIT_BIG_ENDIAN -> {
                 buffer.put((pcm32Bit shr 24).toByte())
                 buffer.put((pcm32Bit shr 16).toByte())
             }
 
-            C.ENCODING_PCM_FLOAT -> buffer.putFloat(pcm32ToFloat(pcm32Bit))
+            PcmSampleEncoding.PCM_FLOAT -> buffer.putFloat(pcm32ToFloat(pcm32Bit))
 
-            C.ENCODING_PCM_FLOAT_BIG_ENDIAN ->
+            PcmSampleEncoding.PCM_FLOAT_BIG_ENDIAN ->
                 buffer.putInt(
                     Integer.reverseBytes(java.lang.Float.floatToIntBits(pcm32ToFloat(pcm32Bit)))
                 )
 
-            C.ENCODING_PCM_DOUBLE -> buffer.putDouble(pcm32ToDouble(pcm32Bit))
+            PcmSampleEncoding.PCM_DOUBLE -> buffer.putDouble(pcm32ToDouble(pcm32Bit))
 
-            C.ENCODING_PCM_DOUBLE_BIG_ENDIAN ->
+            PcmSampleEncoding.PCM_DOUBLE_BIG_ENDIAN ->
                 buffer.putLong(
                     java.lang.Long.reverseBytes(
                         java.lang.Double.doubleToLongBits(pcm32ToDouble(pcm32Bit))

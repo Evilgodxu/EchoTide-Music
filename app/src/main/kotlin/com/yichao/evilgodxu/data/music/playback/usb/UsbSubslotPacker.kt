@@ -1,6 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.usb
 
-import androidx.media3.common.C
+import com.yichao.evilgodxu.data.music.playback.PcmSampleEncoding
 import com.yichao.evilgodxu.data.music.playback.PcmConversion
 import java.nio.ByteBuffer
 import kotlin.math.roundToInt
@@ -29,6 +29,21 @@ private const val DITHER_SEED = 0x9E3779B9.toInt()
  * 增益由标签峰值封顶，理论不会越界；这里只兜住坏标签，避免一路算到削波。
  */
 internal const val MAX_PCM_GAIN = 4f
+
+/**
+ * 解码输出位深，仅在源位深未知时兜底。
+ * 浮点按 24 位计：取 32 会挡掉大量 24 位解码器。
+ */
+internal fun sourceBitDepthOf(pcmEncoding: Int): Int = when (pcmEncoding) {
+    PcmSampleEncoding.PCM_8BIT -> 8
+    PcmSampleEncoding.PCM_16BIT -> 16
+    PcmSampleEncoding.PCM_24BIT -> 24
+    PcmSampleEncoding.PCM_32BIT -> 32
+    PcmSampleEncoding.PCM_FLOAT -> 24
+    // 重采样交出的双精度没有量化台阶，按 32 位口径参与打包判定
+    PcmSampleEncoding.PCM_DOUBLE -> 32
+    else -> 0
+}
 
 /**
  * 打包成设备子槽：样本左对齐 32 位，宽度由设备档位决定，优先 24 位。
@@ -71,7 +86,7 @@ internal fun packToSubslot(
     }
     val shift = ALIGNED_BITS - bitResolution
     val ditherFor = if (shift > 0 && bitResolution <= sourceBitDepthOf(pcmEncoding)) dither else null
-    return if (pcmEncoding == C.ENCODING_PCM_FLOAT) {
+    return if (pcmEncoding == PcmSampleEncoding.PCM_FLOAT) {
         packFloat(source, output, subslotBytes, bytesPerSample, frameBytes, shift, gainFrom, gainTo, ditherFor, alwaysDither)
     } else {
         packInteger(source, output, pcmEncoding, subslotBytes, bytesPerSample, frameBytes, shift, gainFrom, gainTo, ditherFor, alwaysDither)

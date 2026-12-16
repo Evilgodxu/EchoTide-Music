@@ -1,11 +1,9 @@
 package com.yichao.evilgodxu.data.music.playback.pipeline
 
+import com.yichao.evilgodxu.data.music.playback.PcmSampleEncoding
 import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaFormat
-import androidx.annotation.OptIn
-import androidx.media3.common.C
-import androidx.media3.common.util.UnstableApi
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
 import com.yichao.evilgodxu.data.music.playback.codec.pcmEncoding
@@ -22,7 +20,6 @@ import java.nio.ByteBuffer
  *
  * 单线程调用；[close] 之后不可再用。
  */
-@OptIn(UnstableApi::class)
 internal class MediaCodecInProcessDecoder(
     spec: SystemDecoderSpec,
 ) : InProcessDecoder {
@@ -162,7 +159,7 @@ internal class MediaCodecInProcessDecoder(
         packIntPcm(
             ByteBuffer.wrap(outputBytes.array, 0, outputBytes.size),
             out,
-            C.ENCODING_PCM_16BIT,
+            PcmSampleEncoding.PCM_16BIT,
             encoding.pcmEncoding(),
         )
         return out.position() - before

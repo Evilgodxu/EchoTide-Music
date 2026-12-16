@@ -1,8 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.pipeline
 
-import androidx.annotation.OptIn
-import androidx.media3.common.C
-import androidx.media3.common.util.UnstableApi
+import com.yichao.evilgodxu.data.music.playback.PcmSampleEncoding
 import com.yichao.evilgodxu.data.music.playback.AudioStreamSpec
 import com.yichao.evilgodxu.data.music.playback.PCM_CODEC_NAME
 import com.yichao.evilgodxu.data.music.playback.PcmConversion
@@ -36,7 +34,6 @@ private const val SNAPSHOT_INTERVAL_MS = 5L
  * - 建流即送静音，首批真实数据到达前不露空档；首尾裁剪已由泵完成，本类不再持有裁剪器；
  * - 部分接纳时保留打包余量，下次先续写余量再推进调用方源缓冲；写不进返回 0。
  */
-@OptIn(UnstableApi::class)
 internal class UsbExclusivePcmSink(
     /** 独占会话，null 表示无可用设备 */
     private val session: () -> UsbExclusiveSession?,
@@ -108,7 +105,7 @@ internal class UsbExclusivePcmSink(
     private var scratch: ByteBuffer? = null
 
     /** 重采样交出的双精度缓冲按它打包 */
-    private val resampledEncoding: Int = C.ENCODING_PCM_DOUBLE
+    private val resampledEncoding: Int = PcmSampleEncoding.PCM_DOUBLE
 
     /** 最近一次配置并建起的输出规格，供信息面板读取 */
     var outputSpec: AudioStreamSpec? = null

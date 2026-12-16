@@ -5,11 +5,10 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
-import androidx.media3.common.C
-import androidx.media3.common.MediaItem
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.playback.AudioStreamSpec
 import com.yichao.evilgodxu.data.music.playback.PCM_CODEC_NAME
+import com.yichao.evilgodxu.data.music.playback.PlaybackQueueItem
 import com.yichao.evilgodxu.data.music.playback.replayGainParameterLoader
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
 import com.yichao.evilgodxu.data.music.playback.core.CoreEngineListener
@@ -122,9 +121,9 @@ internal class NativePlaybackEngine(
     ).also { wakeTarget.set(it.wake) }
 
     /** 主线程维护的队列镜像：与引擎时间线一一对应，供应用侧一致性比较与就地替换 */
-    private var mirrorItems: List<MediaItem> = emptyList()
+    private var mirrorItems: List<PlaybackQueueItem> = emptyList()
     private var mirrorEntries: List<TimelineEntry> = emptyList()
-    private var mirrorIndex: Int = C.INDEX_UNSET
+    private var mirrorIndex: Int = INDEX_UNSET
 
     @Volatile
     private var currentMediaIdValue: String? = null
@@ -199,13 +198,13 @@ internal class NativePlaybackEngine(
     val currentMediaId: String?
         get() = currentMediaIdValue
 
-    /** 已装载队列项（与 MediaItem 一一对应） */
-    val loadedItems: List<MediaItem>
+    /** 已装载队列项（与 [PlaybackQueueItem] 一一对应） */
+    val loadedItems: List<PlaybackQueueItem>
         get() = mirrorItems
 
     /** 已装载队列在当前时间线中的位置，未被装载为 INDEX_UNSET */
     val loadedIndex: Int
-        get() = if (mirrorIndex in mirrorItems.indices) mirrorIndex else C.INDEX_UNSET
+        get() = if (mirrorIndex in mirrorItems.indices) mirrorIndex else INDEX_UNSET
 
     /** 当前条目的已播放毫秒，任意线程可读 */
     fun currentPositionMs(): Long = runtime.engine.positionUs() / 1_000L
@@ -264,7 +263,7 @@ internal class NativePlaybackEngine(
 
     /** 装载队列并定位到 [startIndex]；非空时进入缓冲态，起播意图由调用方随后设定 */
     suspend fun load(
-        items: List<MediaItem>,
+        items: List<PlaybackQueueItem>,
         startIndex: Int,
         startPositionMs: Long,
         repeat: TimelineRepeatMode,
@@ -299,7 +298,7 @@ internal class NativePlaybackEngine(
     }
 
     /** 替换整个队列：当前项按身份跟随，身份不变则不重开条目 */
-    suspend fun replaceEntries(items: List<MediaItem>): Boolean {
+    suspend fun replaceEntries(items: List<PlaybackQueueItem>): Boolean {
         if (released) return false
         val entries = items.map { it.toTimelineEntry() }
         val previousId = currentMediaIdValue
@@ -453,22 +452,18 @@ internal class NativePlaybackEngine(
         PlayWhenReadyReason.OTHER -> PlayWhenReadyChangeReason.OTHER
     }
 
-    private fun MediaItem.toTimelineEntry(): TimelineEntry {
-        val clip = clippingConfiguration
-        val startMs = clip.startPositionMs.takeIf { it > 0L && it != C.TIME_END_OF_SOURCE }
-        val endMs = clip.endPositionMs.takeIf { it >= 0L && it != C.TIME_END_OF_SOURCE }
-        return TimelineEntry(
-            mediaId = mediaId,
-            sourceKey = localConfiguration?.uri?.toString().orEmpty(),
-            clipStartMs = startMs,
-            clipEndMs = endMs,
-        )
-    }
+    private fun PlaybackQueueItem.toTimelineEntry(): TimelineEntry = TimelineEntry(
+        mediaId = mediaId,
+        sourceKey = uri,
+        clipStartMs = clipStartMs.takeIf { it > 0L },
+        clipEndMs = clipEndMs,
+    )
 
     private fun errorCodeNameOf(error: Throwable): String =
         error::class.simpleName?.uppercase() ?: "PLAYBACK_CORE_ERROR"
 
     private companion object {
         const val SESSION_TICK_MS = 500L
+        const val INDEX_UNSET = -1
     }
 }

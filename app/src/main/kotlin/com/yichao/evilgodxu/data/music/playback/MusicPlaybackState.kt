@@ -128,12 +128,12 @@ class MusicPlaybackState(
         set(value) {
             _playlist.value = value
             playlistRevision++
-            cachedMediaItems = null
+            cachedQueueItems = null
             // 无过滤时默认队列与播放队列同源
             if (queueFilter == null) defaultPlaylist = value
         }
-    /** 缓存的 MediaItem 列表，避免重复构建 */
-    var cachedMediaItems by mutableStateOf<List<androidx.media3.common.MediaItem>?>(null)
+    /** 缓存的播放队列项列表，避免重复构建 */
+    internal var cachedQueueItems by mutableStateOf<List<PlaybackQueueItem>?>(null)
     var currentIndex by mutableIntStateOf(-1)
     var currentTrack by mutableStateOf<MusicTrack?>(null)
 
@@ -358,7 +358,7 @@ class MusicPlaybackState(
     private fun currentClipStartMs(): Long {
         val engine = nativeEngine ?: return 0L
         val item = engine.loadedItems.getOrNull(engine.loadedIndex) ?: return 0L
-        return item.clippingConfiguration.startPositionMs.takeIf { it > 0L } ?: 0L
+        return item.clipStartMs.takeIf { it > 0L } ?: 0L
     }
 
     internal val progress = PlaybackProgressTracker(
@@ -888,7 +888,7 @@ class MusicPlaybackState(
         // 退出片段即刻撤下音量斜坡
         if (mode != PlayMode.Highlight) highlightFade.syncFadeVolume()
         // 队列项随模式变化，缓存作废
-        cachedMediaItems = null
+        cachedQueueItems = null
         // 片段取自持久化表，只查表重建；当前曲目同步生效
         applyHighlightModeChange(appContext, this)
         // 表可能未扫完，后台补齐

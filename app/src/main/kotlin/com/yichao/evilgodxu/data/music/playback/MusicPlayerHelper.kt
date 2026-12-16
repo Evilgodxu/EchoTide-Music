@@ -2,10 +2,6 @@ package com.yichao.evilgodxu.data.music.playback
 
 import android.content.Context
 import android.content.Intent
-import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
-import androidx.core.net.toUri
 import com.yichao.evilgodxu.data.music.highlight.Highlight
 import com.yichao.evilgodxu.data.music.highlight.HighlightStore
 import com.yichao.evilgodxu.data.music.model.MusicTrack
@@ -100,11 +96,11 @@ internal suspend fun playTrackAt(
         val isIdentityOrder = playOrder.indices.all { playOrder[it] == it }
         val items = withContext(Dispatchers.IO) {
             if (isIdentityOrder) {
-                state.cachedMediaItems ?: tracks.map { toMediaItem(it, clipFor(state, it)) }.also {
-                    state.cachedMediaItems = it
+                state.cachedQueueItems ?: tracks.map { toQueueItem(it, clipFor(state, it)) }.also {
+                    state.cachedQueueItems = it
                 }
             } else {
-                playOrder.map { tracks[it] }.map { toMediaItem(it, clipFor(state, it)) }
+                playOrder.map { tracks[it] }.map { toQueueItem(it, clipFor(state, it)) }
             }
         }
         val startTimelineIndex = playOrder.indexOf(index).coerceAtLeast(0)
@@ -151,34 +147,24 @@ internal suspend fun playTrackAt(
     }
 }
 
-private fun toMediaItem(track: MusicTrack, clip: Highlight? = null): MediaItem =
-    MediaItem.Builder()
-        .setMediaId(track.id.toString())
-        .setUri(track.audioUri.toUri())
-        .setMediaMetadata(mediaMetadataFor(track))
+private fun toQueueItem(track: MusicTrack, clip: Highlight? = null): PlaybackQueueItem =
+    PlaybackQueueItem(
+        mediaId = track.id.toString(),
+        uri = track.audioUri,
+        metadata = playbackMetadataFor(track),
         // 心动模式只在片段内播放，进度与时长随之裁剪
-        .apply {
-            if (clip != null) {
-                setClippingConfiguration(
-                    MediaItem.ClippingConfiguration.Builder()
-                        .setStartPositionMs(clip.startMs)
-                        .setEndPositionMs(clip.endMs)
-                        .build()
-                )
-            }
-        }
-        .build()
+        clipStartMs = clip?.startMs ?: 0L,
+        clipEndMs = clip?.endMs,
+    )
 
-// 播放器项展示元数据，供系统媒体会话读取
-private fun mediaMetadataFor(track: MusicTrack): MediaMetadata {
-    val metadata = MediaMetadata.Builder()
-        .setTitle(track.title)
-        .setArtist(track.artist)
-    // ALBUM 与 PLAYING_TIME，未知不填
-    track.albumName.takeIf { it.isNotBlank() }?.let { metadata.setAlbumTitle(it) }
-    track.duration.takeIf { it > 0 }?.let { metadata.setDurationMs(it) }
-    return metadata.build()
-}
+// 队列项展示元数据，供系统媒体会话读取
+private fun playbackMetadataFor(track: MusicTrack): PlaybackMetadata =
+    PlaybackMetadata(
+        title = track.title,
+        artist = track.artist,
+        albumTitle = track.albumName.takeIf { it.isNotBlank() },
+        durationMs = track.duration.takeIf { it > 0 },
+    )
 
 /** 心动模式下该曲的片段，只查表不解析 */
 private fun clipFor(state: MusicPlaybackState, track: MusicTrack): Highlight? =
@@ -201,7 +187,7 @@ private fun mapSavedResumePosition(mode: PlayMode, track: MusicTrack, savedAbsol
 internal fun applyHighlightModeChange(context: Context, state: MusicPlaybackState) {
     val tracks = state.playlist
     // 队列项随模式变化，缓存作废
-    state.cachedMediaItems = null
+    state.cachedQueueItems = null
     if (tracks.isEmpty()) {
         state.nativeEngine?.let { applyPlaybackMode(it, state.playMode) }
         return
@@ -211,11 +197,11 @@ internal fun applyHighlightModeChange(context: Context, state: MusicPlaybackStat
         // 确保片段表已载入，否则会误判整库无片段
         HighlightStore.ensureLoaded(context)
         val items = withContext(Dispatchers.IO) {
-            tracks.map { toMediaItem(it, if (enteringHighlight) HighlightStore.segmentOf(it.id) else null) }
+            tracks.map { toQueueItem(it, if (enteringHighlight) HighlightStore.segmentOf(it.id) else null) }
         }
         // 构建期间模式又变了，结果作废
         if ((state.playMode == PlayMode.Highlight) != enteringHighlight) return@launch
-        state.cachedMediaItems = items
+        state.cachedQueueItems = items
         withContext(Dispatchers.Main) {
             val engine = state.nativeEngine ?: return@withContext
             // 装载前读取位置，装载后已是新坐标
@@ -249,19 +235,20 @@ internal fun applyHighlightModeChange(context: Context, state: MusicPlaybackStat
 private fun currentClipStartMs(state: MusicPlaybackState): Long {
     val engine = state.nativeEngine ?: return 0L
     val item = engine.loadedItems.getOrNull(engine.loadedIndex) ?: return 0L
-    return item.clippingConfiguration.startPositionMs.takeIf { it > 0L } ?: 0L
+    return item.clipStartMs.takeIf { it > 0L } ?: 0L
 }
 
 /** 队列逐项一致：须比 mediaId、URI 与裁剪区间 */
-private fun queueItemsMatch(engine: NativePlaybackEngine, items: List<MediaItem>): Boolean {
+private fun queueItemsMatch(engine: NativePlaybackEngine, items: List<PlaybackQueueItem>): Boolean {
     val loadedItems = engine.loadedItems
     if (loadedItems.size != items.size) return false
     return items.indices.all { index ->
         val loaded = loadedItems[index]
         val target = items[index]
         loaded.mediaId == target.mediaId &&
-            loaded.localConfiguration?.uri?.toString() == target.localConfiguration?.uri?.toString() &&
-            loaded.clippingConfiguration == target.clippingConfiguration
+            loaded.uri == target.uri &&
+            loaded.clipStartMs == target.clipStartMs &&
+            loaded.clipEndMs == target.clipEndMs
     }
 }
 
@@ -280,8 +267,8 @@ internal fun applyNewClipsToLoadedQueue(state: MusicPlaybackState) {
             val updated = activeEngine.loadedItems.map { loaded ->
                 val track = tracks.firstOrNull { it.id.toString() == loaded.mediaId } ?: return@map loaded
                 if (loaded.mediaId == currentMediaId) return@map loaded
-                val desired = toMediaItem(track, HighlightStore.segmentOf(track.id))
-                if (loaded.clippingConfiguration == desired.clippingConfiguration) {
+                val desired = toQueueItem(track, HighlightStore.segmentOf(track.id))
+                if (loaded.clipStartMs == desired.clipStartMs && loaded.clipEndMs == desired.clipEndMs) {
                     loaded
                 } else {
                     replaced = true
@@ -290,7 +277,7 @@ internal fun applyNewClipsToLoadedQueue(state: MusicPlaybackState) {
             }
             if (replaced) {
                 activeEngine.replaceEntries(updated)
-                state.cachedMediaItems = null
+                state.cachedQueueItems = null
             }
         }
     }
@@ -356,11 +343,11 @@ internal suspend fun replaceLoadedTrackSource(state: MusicPlaybackState, track: 
                 return@map loaded
             }
             changed = true
-            toMediaItem(track, clipFor(state, track))
+            toQueueItem(track, clipFor(state, track))
         }
         if (changed) {
             engine.replaceEntries(updated)
-            state.cachedMediaItems = null
+            state.cachedQueueItems = null
         }
         !currentStillOld
     }
@@ -369,17 +356,17 @@ internal suspend fun replaceLoadedTrackSource(state: MusicPlaybackState, track: 
 internal suspend fun refreshLoadedTrackMetadata(state: MusicPlaybackState, track: MusicTrack) =
     withContext(Dispatchers.Main) {
         val engine = state.nativeEngine ?: return@withContext
-        val metadata = mediaMetadataFor(track)
+        val metadata = playbackMetadataFor(track)
         var changed = false
         val updated = engine.loadedItems.map { loaded ->
             if (loaded.mediaId != track.id.toString()) return@map loaded
-            if (loaded.mediaMetadata == metadata) return@map loaded
+            if (loaded.metadata == metadata) return@map loaded
             changed = true
-            loaded.buildUpon().setMediaMetadata(metadata).build()
+            loaded.copy(metadata = metadata)
         }
         if (changed) {
             engine.replaceEntries(updated)
-            state.cachedMediaItems = null
+            state.cachedQueueItems = null
         }
     }
 
@@ -389,12 +376,12 @@ suspend fun swapCurrentSourceToUri(state: MusicPlaybackState, index: Int, positi
         val engine = state.nativeEngine ?: return@withContext false
         val track = state.playlist.getOrNull(index) ?: return@withContext false
         val playerIndex = engine.loadedIndex
-        if (playerIndex == C.INDEX_UNSET) return@withContext false
+        if (playerIndex < 0) return@withContext false
         val current = engine.loadedItems.getOrNull(playerIndex) ?: return@withContext false
         // 播放器已离开目标曲，替换会落错项
         if (engine.currentMediaId != track.id.toString()) return@withContext false
-        val newItem = toMediaItem(track, clipFor(state, track))
-        if (current.localConfiguration?.uri?.toString() == newItem.localConfiguration?.uri?.toString()) {
+        val newItem = toQueueItem(track, clipFor(state, track))
+        if (current.uri == newItem.uri) {
             return@withContext false
         }
         // 保持播放意图

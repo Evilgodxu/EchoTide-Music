@@ -3,8 +3,6 @@ package com.yichao.evilgodxu.data.music.playback.mp3
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
-import android.os.SystemClock
-import androidx.media3.decoder.SimpleDecoderOutputBuffer
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
@@ -109,64 +107,6 @@ class Mp3NativeDecoderTest {
             }
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
-    }
-
-    /**
-     * media3 适配层：按真实帧边界逐帧喂入，输出须与内核直出一致。
-     *
-     * [Mp3Decoder] 自建解码线程，`dequeueOutputBuffer()` 取不到只说明还没轮到。
-     */
-    @Test
-    fun `media3 适配层逐帧喂入与内核输出一致`() {
-        val name = "mp3-m1-44100-transients.mp3"
-        val file = readAsset(name)
-        val header = requireNotNull(firstFrame(file)) { "$name 读不出帧头" }
-        val expected = decodeWithNativeBytes(file, header, PcmEncoding.INT16)
-
-        val decoder = Mp3Decoder(
-            channelCount = header.channelCount,
-            sampleRate = header.sampleRate,
-            outputEncoding = PcmEncoding.INT16,
-            numInputBuffers = 4,
-            numOutputBuffers = 4,
-            maxInputBufferSize = MAX_FRAME_BYTES,
-        )
-        val pcm = ByteArrayOutputStream()
-        var offset = firstFrameOffset(file)
-        var index = 0
-        try {
-            while (offset < file.size) {
-                val consumed = frameLength(file, offset, header)
-                val input = requireNotNull(decoder.dequeueInputBuffer()) { "第 $index 帧没有可用输入缓冲" }
-                input.ensureSpaceForWrite(consumed)
-                val data = requireNotNull(input.data) { "第 $index 帧输入缓冲没有可写区域" }
-                data.put(file, offset, consumed)
-                data.flip()
-                input.timeUs = 0
-                decoder.queueInputBuffer(input)
-
-                val output = awaitOutput(decoder, index)
-                try {
-                    val view = requireNotNull(output.data) { "第 $index 帧没有输出缓冲" }
-                    val bytes = ByteArray(view.remaining())
-                    view.get(bytes)
-                    pcm.write(bytes)
-                } finally {
-                    output.release()
-                }
-                offset += consumed
-                index++
-            }
-        } finally {
-            decoder.release()
-        }
-
-        val actual = pcm.toByteArray()
-        assertTrue(
-            "适配层输出 ${actual.size} 字节，内核直出 ${expected.size} 字节，" +
-                firstDifference(expected, actual),
-            expected.contentEquals(actual),
-        )
     }
 
     /** 逐帧解完整份文件，按 [encoding] 写出交错 PCM 字节 */
@@ -289,17 +229,6 @@ class Mp3NativeDecoderTest {
         return best
     }
 
-    private fun awaitOutput(decoder: Mp3Decoder, frameIndex: Int): SimpleDecoderOutputBuffer {
-        val deadline = SystemClock.elapsedRealtime() + OUTPUT_TIMEOUT_MS
-        while (true) {
-            decoder.dequeueOutputBuffer()?.let { return it }
-            if (SystemClock.elapsedRealtime() >= deadline) {
-                throw AssertionError("第 $frameIndex 帧在 $OUTPUT_TIMEOUT_MS ms 内没有解出输出")
-            }
-            Thread.sleep(OUTPUT_POLL_INTERVAL_MS)
-        }
-    }
-
     private fun firstDifference(expected: ByteArray, actual: ByteArray): String {
         val limit = minOf(expected.size, actual.size)
         for (index in 0 until limit) {
@@ -409,10 +338,7 @@ class Mp3NativeDecoderTest {
         )
 
         const val MAX_FRAME_SAMPLES = 1152
-        const val MAX_FRAME_BYTES = 1441
         const val TIMEOUT_US = 10_000L
-        const val OUTPUT_TIMEOUT_MS = 5_000L
-        const val OUTPUT_POLL_INTERVAL_MS = 1L
         const val PROBE_SAMPLES = 4096
         const val MAX_OFFSET = 4096
 

@@ -1,8 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.pipeline
 
-import androidx.annotation.OptIn
-import androidx.media3.common.C
-import androidx.media3.common.util.UnstableApi
+import com.yichao.evilgodxu.data.music.playback.PcmSampleEncoding
 import com.yichao.evilgodxu.data.music.playback.PcmConversion
 import com.yichao.evilgodxu.data.music.playback.packIntPcm
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
@@ -19,7 +17,6 @@ import java.nio.ByteBuffer
  * 包的字节数以解复用器交付为准，末尾不足一帧的零头直接丢弃；
  * 不跨包保存状态，跳转后重建即可。
  */
-@OptIn(UnstableApi::class)
 internal class PcmPacketDecoder(
     private val format: PcmStreamFormat,
 ) : InProcessDecoder {
@@ -62,12 +59,12 @@ internal class PcmPacketDecoder(
     private companion object {
         /** 源字节口径按容器给出的样本格式解释，与目标写出编码无关 */
         fun mediaEncodingOf(sampleFormat: PcmSampleFormat): Int = when (sampleFormat) {
-            PcmSampleFormat.Unsigned8 -> C.ENCODING_PCM_8BIT
-            PcmSampleFormat.Signed16 -> C.ENCODING_PCM_16BIT
-            PcmSampleFormat.Signed24 -> C.ENCODING_PCM_24BIT
-            PcmSampleFormat.Signed32 -> C.ENCODING_PCM_32BIT
-            PcmSampleFormat.Float32 -> C.ENCODING_PCM_FLOAT
-            PcmSampleFormat.Float64 -> C.ENCODING_PCM_DOUBLE
+            PcmSampleFormat.Unsigned8 -> PcmSampleEncoding.PCM_8BIT
+            PcmSampleFormat.Signed16 -> PcmSampleEncoding.PCM_16BIT
+            PcmSampleFormat.Signed24 -> PcmSampleEncoding.PCM_24BIT
+            PcmSampleFormat.Signed32 -> PcmSampleEncoding.PCM_32BIT
+            PcmSampleFormat.Float32 -> PcmSampleEncoding.PCM_FLOAT
+            PcmSampleFormat.Float64 -> PcmSampleEncoding.PCM_DOUBLE
         }
     }
 }

@@ -1,8 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.usb
 
-import androidx.annotation.OptIn
-import androidx.media3.common.C
-import androidx.media3.common.util.UnstableApi
+import com.yichao.evilgodxu.data.music.playback.PcmSampleEncoding
 import com.yichao.evilgodxu.data.music.playback.PcmConversion
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -12,7 +10,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /** 逐字节核对各档子槽的打包结果 */
-@OptIn(UnstableApi::class)
 class UsbSubslotPackerTest {
 
     // 左对齐取高字节：子槽 3 丢 0x78
@@ -46,18 +43,18 @@ class UsbSubslotPackerTest {
     fun `深衰减的细节在更宽的子槽中保留`() {
         assertArrayEquals(
             bytes(0x40, 0x00, 0x00),
-            pack(byteBuffer(0x01, 0x00), C.ENCODING_PCM_16BIT, subslotBytes = 3, gain = 0.25f),
+            pack(byteBuffer(0x01, 0x00), PcmSampleEncoding.PCM_16BIT, subslotBytes = 3, gain = 0.25f),
         )
         assertArrayEquals(
             bytes(0x00, 0x00),
-            pack(byteBuffer(0x01, 0x00), C.ENCODING_PCM_16BIT, subslotBytes = 2, gain = 0.25f),
+            pack(byteBuffer(0x01, 0x00), PcmSampleEncoding.PCM_16BIT, subslotBytes = 2, gain = 0.25f),
         )
     }
 
     // 16 位进 16 位槽，逐位不动
     @Test
     fun `16 位源在 16 位子槽中原样通过`() {
-        val output = pack(byteBuffer(0x00, 0x40), C.ENCODING_PCM_16BIT, subslotBytes = 2)
+        val output = pack(byteBuffer(0x00, 0x40), PcmSampleEncoding.PCM_16BIT, subslotBytes = 2)
 
         assertArrayEquals(bytes(0x00, 0x40), output)
     }
@@ -67,11 +64,11 @@ class UsbSubslotPackerTest {
     fun `抬增益按峰值缩放且越界饱和`() {
         assertArrayEquals(
             bytes(0x00, 0x00, 0x18),
-            pack(byteBuffer(0x00, 0x10), C.ENCODING_PCM_16BIT, subslotBytes = 3, gain = 1.5f),
+            pack(byteBuffer(0x00, 0x10), PcmSampleEncoding.PCM_16BIT, subslotBytes = 3, gain = 1.5f),
         )
         assertArrayEquals(
             bytes(0xFF, 0xFF, 0xFF, 0x7F),
-            pack(byteBuffer(0x00, 0x00, 0x00, 0x40), C.ENCODING_PCM_32BIT, subslotBytes = 4, gain = 4f),
+            pack(byteBuffer(0x00, 0x00, 0x00, 0x40), PcmSampleEncoding.PCM_32BIT, subslotBytes = 4, gain = 4f),
         )
     }
 
@@ -80,18 +77,18 @@ class UsbSubslotPackerTest {
     fun `16 位源在更宽子槽中零填充`() {
         assertArrayEquals(
             bytes(0x00, 0x00, 0x40),
-            pack(byteBuffer(0x00, 0x40), C.ENCODING_PCM_16BIT, subslotBytes = 3),
+            pack(byteBuffer(0x00, 0x40), PcmSampleEncoding.PCM_16BIT, subslotBytes = 3),
         )
         assertArrayEquals(
             bytes(0x00, 0x00, 0x00, 0x40),
-            pack(byteBuffer(0x00, 0x40), C.ENCODING_PCM_16BIT, subslotBytes = 4),
+            pack(byteBuffer(0x00, 0x40), PcmSampleEncoding.PCM_16BIT, subslotBytes = 4),
         )
     }
 
     // 24 位进 24 位槽须原样保留
     @Test
     fun `24 位源在三字节子槽中原样通过`() {
-        val output = pack(byteBuffer(0x44, 0xAC, 0x00), C.ENCODING_PCM_24BIT, subslotBytes = 3)
+        val output = pack(byteBuffer(0x44, 0xAC, 0x00), PcmSampleEncoding.PCM_24BIT, subslotBytes = 3)
 
         assertArrayEquals(bytes(0x44, 0xAC, 0x00), output)
     }
@@ -101,11 +98,11 @@ class UsbSubslotPackerTest {
     fun `浮点源按满幅折算后写入子槽`() {
         assertArrayEquals(
             bytes(0x00, 0x00, 0x40),
-            pack(floatBuffer(0.5f), C.ENCODING_PCM_FLOAT, subslotBytes = 3),
+            pack(floatBuffer(0.5f), PcmSampleEncoding.PCM_FLOAT, subslotBytes = 3),
         )
         assertArrayEquals(
             bytes(0x00, 0x00, 0xC0),
-            pack(floatBuffer(-0.5f), C.ENCODING_PCM_FLOAT, subslotBytes = 3),
+            pack(floatBuffer(-0.5f), PcmSampleEncoding.PCM_FLOAT, subslotBytes = 3),
         )
     }
 
@@ -119,7 +116,7 @@ class UsbSubslotPackerTest {
 
         assertArrayEquals(
             bytes(0x00, 0x00, 0x40),
-            pack(declaredBigEndian, C.ENCODING_PCM_FLOAT, subslotBytes = 3),
+            pack(declaredBigEndian, PcmSampleEncoding.PCM_FLOAT, subslotBytes = 3),
         )
     }
 
@@ -127,8 +124,8 @@ class UsbSubslotPackerTest {
     @Test
     fun `浮点源与整型源在同一增益下逐位一致`() {
         assertArrayEquals(
-            pack(byteBuffer(0x00, 0x40), C.ENCODING_PCM_16BIT, subslotBytes = 3, gain = 0.5f),
-            pack(floatBuffer(0.5f), C.ENCODING_PCM_FLOAT, subslotBytes = 3, gain = 0.5f),
+            pack(byteBuffer(0x00, 0x40), PcmSampleEncoding.PCM_16BIT, subslotBytes = 3, gain = 0.5f),
+            pack(floatBuffer(0.5f), PcmSampleEncoding.PCM_FLOAT, subslotBytes = 3, gain = 0.5f),
         )
     }
 
@@ -141,7 +138,7 @@ class UsbSubslotPackerTest {
         val leftover = packToSubslot(
             source,
             output,
-            C.ENCODING_PCM_16BIT,
+            PcmSampleEncoding.PCM_16BIT,
             subslotBytes = 2,
             frameBytes = 2,
         )
@@ -154,7 +151,7 @@ class UsbSubslotPackerTest {
     // 逐样本交错处理，各入其槽
     @Test
     fun `交错顺序逐样本保持`() {
-        val output = pack(byteBuffer(0x10, 0x20, 0x30, 0x40), C.ENCODING_PCM_16BIT, subslotBytes = 2)
+        val output = pack(byteBuffer(0x10, 0x20, 0x30, 0x40), PcmSampleEncoding.PCM_16BIT, subslotBytes = 2)
 
         assertArrayEquals(bytes(0x10, 0x20, 0x30, 0x40), output)
     }
@@ -163,7 +160,7 @@ class UsbSubslotPackerTest {
     @Test
     fun `打包与 media3 的左对齐约定一致`() {
         val source = byteBuffer(0xFF, 0x7F)
-        val asInt = PcmConversion.readAs32BitIntPcm(source, C.ENCODING_PCM_16BIT)
+        val asInt = PcmConversion.readAs32BitIntPcm(source, PcmSampleEncoding.PCM_16BIT)
 
         assertArrayEquals(bytes(0xFF, 0x7F), subslot(asInt, 2))
     }
@@ -173,7 +170,7 @@ class UsbSubslotPackerTest {
     fun `增益为 1 时位精确`() {
         assertArrayEquals(
             bytes(0x00, 0x40),
-            pack(byteBuffer(0x00, 0x40), C.ENCODING_PCM_16BIT, subslotBytes = 2, gain = 1f),
+            pack(byteBuffer(0x00, 0x40), PcmSampleEncoding.PCM_16BIT, subslotBytes = 2, gain = 1f),
         )
     }
 
@@ -182,7 +179,7 @@ class UsbSubslotPackerTest {
     fun `增益把样本减半`() {
         assertArrayEquals(
             bytes(0x00, 0x20),
-            pack(byteBuffer(0x00, 0x40), C.ENCODING_PCM_16BIT, subslotBytes = 2, gain = 0.5f),
+            pack(byteBuffer(0x00, 0x40), PcmSampleEncoding.PCM_16BIT, subslotBytes = 2, gain = 0.5f),
         )
     }
 
@@ -193,7 +190,7 @@ class UsbSubslotPackerTest {
         // 若经单精度中转会先被舍成 0x12345678，结果少一个 LSB
         assertArrayEquals(
             bytes(0x3D, 0x2B, 0x1A, 0x09),
-            pack(byteBuffer(0x79, 0x56, 0x34, 0x12), C.ENCODING_PCM_32BIT, subslotBytes = 4, gain = 0.5f),
+            pack(byteBuffer(0x79, 0x56, 0x34, 0x12), PcmSampleEncoding.PCM_32BIT, subslotBytes = 4, gain = 0.5f),
         )
     }
 
@@ -202,7 +199,7 @@ class UsbSubslotPackerTest {
     fun `32 位源在满幅下逐位无损`() {
         assertArrayEquals(
             bytes(0x79, 0x56, 0x34, 0x12),
-            pack(byteBuffer(0x79, 0x56, 0x34, 0x12), C.ENCODING_PCM_32BIT, subslotBytes = 4),
+            pack(byteBuffer(0x79, 0x56, 0x34, 0x12), PcmSampleEncoding.PCM_32BIT, subslotBytes = 4),
         )
     }
 
@@ -211,7 +208,7 @@ class UsbSubslotPackerTest {
     fun `增益为零时样本静音`() {
         assertArrayEquals(
             bytes(0x00, 0x00),
-            pack(byteBuffer(0x00, 0x40), C.ENCODING_PCM_16BIT, subslotBytes = 2, gain = 0f),
+            pack(byteBuffer(0x00, 0x40), PcmSampleEncoding.PCM_16BIT, subslotBytes = 2, gain = 0f),
         )
     }
 
@@ -220,7 +217,7 @@ class UsbSubslotPackerTest {
     fun `超过 1 的增益按满幅处理`() {
         assertArrayEquals(
             bytes(0x00, 0x40),
-            pack(byteBuffer(0x00, 0x40), C.ENCODING_PCM_16BIT, subslotBytes = 2, gain = 1f),
+            pack(byteBuffer(0x00, 0x40), PcmSampleEncoding.PCM_16BIT, subslotBytes = 2, gain = 1f),
         )
     }
 
@@ -229,7 +226,7 @@ class UsbSubslotPackerTest {
     fun `负样本在增益下仍为负`() {
         assertArrayEquals(
             bytes(0x00, 0xE0),
-            pack(byteBuffer(0x00, 0xC0), C.ENCODING_PCM_16BIT, subslotBytes = 2, gain = 0.5f),
+            pack(byteBuffer(0x00, 0xC0), PcmSampleEncoding.PCM_16BIT, subslotBytes = 2, gain = 0.5f),
         )
     }
 
@@ -255,7 +252,7 @@ class UsbSubslotPackerTest {
         repeat(frames) { source.putShort(0x7FFF) }
         source.flip()
 
-        val output = pack(source, C.ENCODING_PCM_16BIT, 2, gain = 0f, gainTo = 1f)
+        val output = pack(source, PcmSampleEncoding.PCM_16BIT, 2, gain = 0f, gainTo = 1f)
         val values = (0 until frames).map { s16(output, it) }
 
         assertEquals(0, values.first())
@@ -274,7 +271,7 @@ class UsbSubslotPackerTest {
         }
         source.flip()
 
-        val output = pack(source, C.ENCODING_PCM_16BIT, 2, gain = 0f, gainTo = 1f, channels = 2)
+        val output = pack(source, PcmSampleEncoding.PCM_16BIT, 2, gain = 0f, gainTo = 1f, channels = 2)
 
         (0 until frames).forEach { frame ->
             assertEquals(
@@ -289,8 +286,8 @@ class UsbSubslotPackerTest {
     @Test
     fun `起止增益相同时与常量增益逐位一致`() {
         assertArrayEquals(
-            pack(byteBuffer(0x00, 0x40, 0x00, 0xC0), C.ENCODING_PCM_16BIT, 2, gain = 0.5f),
-            pack(byteBuffer(0x00, 0x40, 0x00, 0xC0), C.ENCODING_PCM_16BIT, 2, gain = 0.5f, gainTo = 0.5f),
+            pack(byteBuffer(0x00, 0x40, 0x00, 0xC0), PcmSampleEncoding.PCM_16BIT, 2, gain = 0.5f),
+            pack(byteBuffer(0x00, 0x40, 0x00, 0xC0), PcmSampleEncoding.PCM_16BIT, 2, gain = 0.5f, gainTo = 0.5f),
         )
     }
 
@@ -299,11 +296,11 @@ class UsbSubslotPackerTest {
     fun `24 位源在 4 字节槽中按有效位深清零低位`() {
         val source = byteBuffer(0x44, 0xAC, 0x00)
 
-        val deep = pack(source, C.ENCODING_PCM_24BIT, subslotBytes = 4, gain = 0.373f, bitResolution = 24)
+        val deep = pack(source, PcmSampleEncoding.PCM_24BIT, subslotBytes = 4, gain = 0.373f, bitResolution = 24)
         assertEquals("低 8 位应补零", 0, deep[0].toInt())
 
         // 不按有效位深量化时余数留在低字节，可据此确认上述清零确实生效
-        val wide = pack(byteBuffer(0x44, 0xAC, 0x00), C.ENCODING_PCM_24BIT, subslotBytes = 4, gain = 0.373f)
+        val wide = pack(byteBuffer(0x44, 0xAC, 0x00), PcmSampleEncoding.PCM_24BIT, subslotBytes = 4, gain = 0.373f)
         assertTrue("期望低字节非零，实际 ${wide[0].toInt()}", wide[0].toInt() != 0)
     }
 
@@ -314,8 +311,8 @@ class UsbSubslotPackerTest {
         repeat(64) { source.putShort(0x4000) }
         source.flip()
 
-        val plain = pack(source.duplicate(), C.ENCODING_PCM_16BIT, 2, gain = 0.5f, bitResolution = 16)
-        val dithered = pack(source, C.ENCODING_PCM_16BIT, 2, gain = 0.5f, bitResolution = 16, dither = TpdfDither(7))
+        val plain = pack(source.duplicate(), PcmSampleEncoding.PCM_16BIT, 2, gain = 0.5f, bitResolution = 16)
+        val dithered = pack(source, PcmSampleEncoding.PCM_16BIT, 2, gain = 0.5f, bitResolution = 16, dither = TpdfDither(7))
 
         assertEquals(0x2000, s16(plain, 0))
         assertTrue("抖动应改变样本", !dithered.contentEquals(plain))
@@ -330,7 +327,7 @@ class UsbSubslotPackerTest {
     fun `满幅时不加抖动`() {
         assertArrayEquals(
             bytes(0x00, 0x40),
-            pack(byteBuffer(0x00, 0x40), C.ENCODING_PCM_16BIT, 2, gain = 1f, bitResolution = 16, dither = TpdfDither(7)),
+            pack(byteBuffer(0x00, 0x40), PcmSampleEncoding.PCM_16BIT, 2, gain = 1f, bitResolution = 16, dither = TpdfDither(7)),
         )
     }
 
@@ -339,7 +336,7 @@ class UsbSubslotPackerTest {
     fun `零增益时不加抖动`() {
         assertArrayEquals(
             bytes(0x00, 0x00),
-            pack(byteBuffer(0x00, 0x40), C.ENCODING_PCM_16BIT, 2, gain = 0f, bitResolution = 16, dither = TpdfDither(7)),
+            pack(byteBuffer(0x00, 0x40), PcmSampleEncoding.PCM_16BIT, 2, gain = 0f, bitResolution = 16, dither = TpdfDither(7)),
         )
     }
 
@@ -347,10 +344,10 @@ class UsbSubslotPackerTest {
     @Test
     fun `有子槽余量时不加抖动`() {
         assertArrayEquals(
-            pack(byteBuffer(0x44, 0xAC, 0x00), C.ENCODING_PCM_24BIT, 4, gain = 0.5f, bitResolution = 32),
+            pack(byteBuffer(0x44, 0xAC, 0x00), PcmSampleEncoding.PCM_24BIT, 4, gain = 0.5f, bitResolution = 32),
             pack(
                 byteBuffer(0x44, 0xAC, 0x00),
-                C.ENCODING_PCM_24BIT,
+                PcmSampleEncoding.PCM_24BIT,
                 4,
                 gain = 0.5f,
                 bitResolution = 32,
@@ -363,10 +360,10 @@ class UsbSubslotPackerTest {
     @Test
     fun `32 位输出不加抖动`() {
         assertArrayEquals(
-            pack(byteBuffer(0x79, 0x56, 0x34, 0x12), C.ENCODING_PCM_32BIT, 4, gain = 0.5f),
+            pack(byteBuffer(0x79, 0x56, 0x34, 0x12), PcmSampleEncoding.PCM_32BIT, 4, gain = 0.5f),
             pack(
                 byteBuffer(0x79, 0x56, 0x34, 0x12),
-                C.ENCODING_PCM_32BIT,
+                PcmSampleEncoding.PCM_32BIT,
                 4,
                 gain = 0.5f,
                 dither = TpdfDither(7),

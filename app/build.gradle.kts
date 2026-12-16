@@ -248,18 +248,14 @@ dependencies {
     // Kotlin Serialization
     implementation(libs.kotlinx.serialization.json)
 
-    // 协程 Guava 桥接，供 buildAsync
-    implementation(libs.kotlinx.coroutines.guava)
-
-    // Media3 ExoPlayer
-    implementation(libs.androidx.media3.exoplayer)
-
     // 在线音乐搜索网络请求
     implementation(libs.okhttp)
 
     // 收集基准与启动配置
     baselineProfile(project(":baselineprofile"))
 
+    // 仅单测容器对拍 oracle，不进入安装包
+    testImplementation(libs.androidx.media3.exoplayer)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(platform(libs.androidx.compose.bom))

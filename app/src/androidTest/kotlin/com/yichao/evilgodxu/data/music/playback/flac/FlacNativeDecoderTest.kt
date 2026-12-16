@@ -3,8 +3,6 @@ package com.yichao.evilgodxu.data.music.playback.flac
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
-import android.os.SystemClock
-import androidx.media3.decoder.SimpleDecoderOutputBuffer
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
@@ -112,123 +110,8 @@ class FlacNativeDecoderTest {
     }
 
     /**
-     * media3 适配层：按真实帧边界逐帧喂入，输出须与参考 PCM 逐字节一致。
-     *
-     * [SimpleDecoder] 自建解码线程，`dequeueOutputBuffer()` 只交出已完成的结果，
-     * 取不到要等而不等于失败；拿队列里的空结果当"没解出来"是这里唯一的坑。
-     */
-    @Test
-    fun `media3 适配层逐帧喂入与参考 PCM 一致`() {
-        val file = readAsset("flac-lpc1-mono16.flac")
-        val expected = readAsset("flac-lpc1-mono16.pcm")
-        val config = requireNotNull(FlacSpecificConfig.parse(file)) { "STREAMINFO 应能解析" }
-        val frames = frameRanges(file, config)
-        val decoder = FlacDecoder(
-            config = config,
-            outputEncoding = PcmEncoding.INT16,
-            numInputBuffers = 4,
-            numOutputBuffers = 4,
-            maxInputBufferSize = frames.maxOf { (_, size) -> size },
-        )
-        val pcm = ByteArrayOutputStream()
-        try {
-            frames.forEachIndexed { index, (offset, size) ->
-                val input = requireNotNull(decoder.dequeueInputBuffer()) { "第 $index 帧没有可用的输入缓冲" }
-                input.ensureSpaceForWrite(size)
-                val data = requireNotNull(input.data) { "第 $index 帧的输入缓冲没有可写区域" }
-                data.put(file, offset, size)
-                data.flip()
-                input.timeUs = 0
-                decoder.queueInputBuffer(input)
-
-                val output = awaitOutput(decoder, index)
-                try {
-                    val view = requireNotNull(output.data) { "第 $index 帧没有输出缓冲" }
-                    val bytes = ByteArray(view.remaining())
-                    view.get(bytes)
-                    pcm.write(bytes)
-                } finally {
-                    output.release()
-                }
-            }
-        } finally {
-            decoder.release()
-        }
-
-        val actual = pcm.toByteArray()
-        assertTrue(
-            "PCM 与参考不一致：期望 ${expected.size} 字节，实际 ${actual.size} 字节，" +
-                firstDifference(expected, actual),
-            expected.contentEquals(actual),
-        )
-    }
-
-    /** 适配层是播放实际走的那条路：坏帧不得变成 DecoderException，而要交出一段静音 */
-    @Test
-    fun `media3 适配层遇到损坏帧补静音而不报错`() {
-        val file = readAsset("conformance-wasted.flac")
-        val config = requireNotNull(FlacSpecificConfig.parse(file)) { "STREAMINFO 应能解析" }
-        val ranges = frameRanges(file, config)
-        val decoder = FlacDecoder(
-            config = config,
-            outputEncoding = PcmEncoding.INT16,
-            numInputBuffers = 4,
-            numOutputBuffers = 4,
-            maxInputBufferSize = ranges.maxOf { (_, size) -> size },
-        )
-        try {
-            feed(decoder, file, ranges[0], timeUs = 0)
-            val first = awaitOutput(decoder, 0)
-            val firstBytes = first.readBytes()
-            assertTrue("首帧应有 PCM 输出", firstBytes.isNotEmpty())
-
-            val garbage = ByteArray(ranges[1].second) { 0x11 }
-            feed(decoder, garbage, 0, garbage.size, timeUs = 20_000)
-            val second = awaitOutput(decoder, 1)
-            val secondBytes = second.readBytes()
-            assertEquals("坏帧应补上一帧块长的静音", firstBytes.size, secondBytes.size)
-            assertTrue("补出来的应是静音", secondBytes.all { it == 0.toByte() })
-        } finally {
-            decoder.release()
-        }
-    }
-
-    private fun feed(
-        decoder: FlacDecoder,
-        data: ByteArray,
-        range: Pair<Int, Int>,
-        timeUs: Long,
-    ) {
-        feed(decoder, data, range.first, range.second, timeUs)
-    }
-
-    private fun feed(
-        decoder: FlacDecoder,
-        data: ByteArray,
-        offset: Int,
-        size: Int,
-        timeUs: Long,
-    ) {
-        val input = requireNotNull(decoder.dequeueInputBuffer()) { "没有可用的输入缓冲" }
-        input.ensureSpaceForWrite(size)
-        requireNotNull(input.data).apply {
-            put(data, offset, size)
-            flip()
-        }
-        input.timeUs = timeUs
-        decoder.queueInputBuffer(input)
-    }
-
-    private fun SimpleDecoderOutputBuffer.readBytes(): ByteArray = try {
-        val view = requireNotNull(data) { "没有输出缓冲" }
-        ByteArray(view.remaining()).also { view.get(it) }
-    } finally {
-        release()
-    }
-
-    /**
      * 坏帧容错：解码失败时先找下一个帧头，找不到就用上一帧块长补静音。
-     * 播放侧靠这条继续出样本，而不是让 ExoPlayer 把整首停下来。
+     * 播放侧靠这条继续出样本，而不是整首停播。
      */
     @Test
     fun `整段没有可解帧时补上一帧块长的静音`() {
@@ -308,18 +191,6 @@ class FlacNativeDecoderTest {
             }
         }
         return ranges
-    }
-
-    /** 解码跑在解码器自己的线程上，取不到输出就等，超时才算失败 */
-    private fun awaitOutput(decoder: FlacDecoder, frameIndex: Int): SimpleDecoderOutputBuffer {
-        val deadline = SystemClock.elapsedRealtime() + OUTPUT_TIMEOUT_MS
-        while (true) {
-            decoder.dequeueOutputBuffer()?.let { return it }
-            if (SystemClock.elapsedRealtime() >= deadline) {
-                throw AssertionError("第 $frameIndex 帧在 $OUTPUT_TIMEOUT_MS ms 内没有解出输出")
-            }
-            Thread.sleep(OUTPUT_POLL_INTERVAL_MS)
-        }
     }
 
     private fun decodeWithNative(file: ByteArray,
@@ -468,9 +339,5 @@ class FlacNativeDecoderTest {
             "flac-fixed1-impulse-mono16.flac",
         )
         const val TIMEOUT_US = 10_000L
-
-        /** 一帧的解码耗时为毫秒级，超时留足余量只为区分"还没轮到"与"永远不来" */
-        const val OUTPUT_TIMEOUT_MS = 5_000L
-        const val OUTPUT_POLL_INTERVAL_MS = 1L
     }
 }

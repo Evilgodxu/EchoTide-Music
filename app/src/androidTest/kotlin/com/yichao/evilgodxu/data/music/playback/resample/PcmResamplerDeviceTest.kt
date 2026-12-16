@@ -1,6 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.resample
 
-import androidx.media3.common.C
+import com.yichao.evilgodxu.data.music.playback.PcmSampleEncoding
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -22,7 +22,7 @@ class PcmResamplerDeviceTest {
 
     @Test
     fun `输出帧数约等于采样率比例`() {
-        val resampler = PcmResampler(96_000, 48_000, 1, C.ENCODING_PCM_FLOAT)
+        val resampler = PcmResampler(96_000, 48_000, 1, PcmSampleEncoding.PCM_FLOAT)
         resampler.use {
             val produced = mutableListOf<Double>()
             produced.addAll(readSamples(it.process(pcm(FloatArray(9_600)))).toList())
@@ -36,11 +36,11 @@ class PcmResamplerDeviceTest {
     @Test
     fun `分块输入与整块输入结果一致`() {
         val samples = FloatArray(4_800) { sine(1_000.0, it) }
-        val whole = PcmResampler(96_000, 48_000, 1, C.ENCODING_PCM_FLOAT).use { resampler ->
+        val whole = PcmResampler(96_000, 48_000, 1, PcmSampleEncoding.PCM_FLOAT).use { resampler ->
             readSamples(resampler.process(pcm(samples))) + readSamples(resampler.drain())
         }
         val pieces = mutableListOf<Double>()
-        PcmResampler(96_000, 48_000, 1, C.ENCODING_PCM_FLOAT).use { chunked ->
+        PcmResampler(96_000, 48_000, 1, PcmSampleEncoding.PCM_FLOAT).use { chunked ->
             var offset = 0
             while (offset < samples.size) {
                 val size = minOf(137, samples.size - offset)
@@ -63,10 +63,10 @@ class PcmResamplerDeviceTest {
     @Test
     fun `冲刷后重新开始与新建一致`() {
         val samples = FloatArray(1_024) { sine(440.0, it) }
-        val fresh = PcmResampler(96_000, 48_000, 1, C.ENCODING_PCM_FLOAT).use { resampler ->
+        val fresh = PcmResampler(96_000, 48_000, 1, PcmSampleEncoding.PCM_FLOAT).use { resampler ->
             readSamples(resampler.process(pcm(samples)))
         }
-        val reused = PcmResampler(96_000, 48_000, 1, C.ENCODING_PCM_FLOAT).use { resampler ->
+        val reused = PcmResampler(96_000, 48_000, 1, PcmSampleEncoding.PCM_FLOAT).use { resampler ->
             resampler.process(pcm(FloatArray(512) { 0.5f }))
             resampler.reset()
             readSamples(resampler.process(pcm(samples)))
@@ -78,7 +78,7 @@ class PcmResamplerDeviceTest {
 
     @Test
     fun `直流分量原样穿过`() {
-        PcmResampler(44_100, 48_000, 1, C.ENCODING_PCM_FLOAT).use { resampler ->
+        PcmResampler(44_100, 48_000, 1, PcmSampleEncoding.PCM_FLOAT).use { resampler ->
             val output = readSamples(resampler.process(pcm(FloatArray(4_800) { 0.25f }))) +
                 readSamples(resampler.drain())
 
@@ -90,7 +90,7 @@ class PcmResamplerDeviceTest {
     // 通带内的单音应被理想带限插值原样还原，逐样本误差即重采样核的数值精度
     @Test
     fun `通带内单音还原误差低于二十四位半 LSB`() {
-        PcmResampler(96_000, 48_000, 1, C.ENCODING_PCM_FLOAT).use { resampler ->
+        PcmResampler(96_000, 48_000, 1, PcmSampleEncoding.PCM_FLOAT).use { resampler ->
             val output = readSamples(resampler.process(pcm(FloatArray(9_600) { sine(1_000.0, it) })))
 
             var worst = 0.0
@@ -105,7 +105,7 @@ class PcmResamplerDeviceTest {
     // 30 kHz 在 48k 的目标奈奎斯特之上，必须被阻带滤掉而不是折叠进来
     @Test
     fun `降采样把目标奈奎斯特以上的分量压到阻带`() {
-        PcmResampler(96_000, 48_000, 1, C.ENCODING_PCM_FLOAT).use { resampler ->
+        PcmResampler(96_000, 48_000, 1, PcmSampleEncoding.PCM_FLOAT).use { resampler ->
             val output = readSamples(resampler.process(pcm(FloatArray(9_600) { sine(30_000.0, it) })))
 
             val steady = output.drop(500)
@@ -117,7 +117,7 @@ class PcmResamplerDeviceTest {
     // 24 位整型源按 2 的幂归一化，缩放本身不引入舍入
     @Test
     fun `整型源按二的幂归一化`() {
-        PcmResampler(96_000, 48_000, 1, C.ENCODING_PCM_24BIT).use { resampler ->
+        PcmResampler(96_000, 48_000, 1, PcmSampleEncoding.PCM_24BIT).use { resampler ->
             val quarter = 1 shl 21
             val buffer = ByteBuffer.allocateDirect(4_800 * 3).order(ByteOrder.LITTLE_ENDIAN)
             repeat(4_800) {
@@ -136,7 +136,7 @@ class PcmResamplerDeviceTest {
     // 96k 降到 44.1k 是抽样比里最难的一档，仍应保持通带完整
     @Test
     fun `非整数比降采样保持通带幅度`() {
-        PcmResampler(96_000, 44_100, 1, C.ENCODING_PCM_FLOAT).use { resampler ->
+        PcmResampler(96_000, 44_100, 1, PcmSampleEncoding.PCM_FLOAT).use { resampler ->
             val output = readSamples(resampler.process(pcm(FloatArray(9_600) { sine(1_000.0, it) })))
 
             val peak = output.drop(500).maxOf { abs(it) }
