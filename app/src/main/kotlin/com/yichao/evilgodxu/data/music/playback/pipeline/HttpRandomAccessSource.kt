@@ -7,19 +7,25 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.ByteBuffer
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /**
  * 在线音频的随机读源：基于 HTTP Range 请求按绝对偏移读取。
  *
- * 维持一条当前位置的流做顺序读取；请求偏移与当前位置不一致时关闭旧连接并按新偏移重新请求。
- * 总长度取自首个响应（206 的 Content-Range 或 200 的 Content-Length），拿不到长度的流不接管。
- * 服务器忽略 Range 返回 200 时自行丢弃前导字节；支持单线程访问。
+ * 读线程只从内存里的滑窗缓冲取数，网络下载由后台预取线程按窗口顺序灌入缓冲：
+ * 解复用器逐帧的「先探帧头再回读整帧」不会打断连接，读线程也不必等网络往返，
+ * 连续播放时一条连接顺序下到底，缓冲始终领先播放位置一段距离。
+ * 请求偏移落在窗口之外（定位、回跳到已丢弃区域）时窗口重置到该偏移并让预取线程重新建连；
+ * 总长度取自首个响应（206 的 Content-Range 或 200 的 Content-Length），拿不到长度的流不接管，
+ * 服务器忽略 Range 返回 200 时自行丢弃前导字节。支持单线程读取，[close] 可跨线程调用。
  */
 internal class HttpRandomAccessSource private constructor(
     private val url: String,
     private val connectTimeoutMs: Int,
     private val readTimeoutMs: Int,
     first: Opened,
+    bufferCapacity: Int,
 ) : RandomAccessSource {
 
     private class Opened(
@@ -28,106 +34,270 @@ internal class HttpRandomAccessSource private constructor(
         val totalSize: Long,
     )
 
-    private class Stream(
-        val connection: HttpURLConnection,
-        val input: InputStream,
-        /** 本流下一条可读字节的绝对偏移 */
-        var position: Long,
-    )
-
-    private var stream: Stream? = Stream(first.connection, first.input, 0L)
-    private var closed = false
-    private val scratch = ByteArray(SCRATCH_BYTES)
-
     override val size: Long = first.totalSize
+
+    private val lock = ReentrantLock()
+    private val dataAvailable = lock.newCondition()
+    private val buffer = ByteArray(bufferCapacity)
+    /** 窗口满时保留在读进度之后的历史字节，供逐帧回读帧头免于重新建连 */
+    private val backHoldBytes: Int = minOf(BACK_HOLD_BYTES, bufferCapacity / 2)
+
+    /** 缓冲窗口首字节的绝对偏移 */
+    private var windowStart = 0L
+    /** 窗口内已下载的字节数，覆盖 [windowStart, windowStart + windowFill) */
+    private var windowFill = 0
+    /** 读线程已消费到的绝对结束偏移；窗口满时只丢弃它之前（再留出 backHold）的数据 */
+    private var consumedUntil = 0L
+    /** 读线程要求预取线程改换起点时递增，预取线程据此放弃旧连接 */
+    private var generation = 0L
+    /** 预取线程已确认当前位置之后没有更多数据 */
+    private var exhausted = false
+    private var closed = false
+    private var failure: IOException? = null
+    private var activeConnection: Opened? = first
+
+    private val worker: Thread = Thread({ fetchLoop(first) }, THREAD_NAME).apply {
+        isDaemon = true
+        start()
+    }
 
     override fun read(offset: Long, target: ByteBuffer, length: Int): Int {
         require(offset >= 0) { "读取偏移不能为负：$offset" }
         require(length >= 0) { "读取长度不能为负：$length" }
-        if (closed) throw IOException("在线源已关闭")
         if (length == 0 || target.remaining() <= 0) return 0
         if (offset >= size) return 0
         val limit = minOf(length.toLong(), size - offset, target.remaining().toLong()).toInt()
-        val current = ensurePositioned(offset) ?: return 0
-        val read = if (target.hasArray()) {
-            readIntoArray(current, target, limit)
-        } else {
-            readIntoDirect(current, target, limit)
-        }
-        if (read > 0) current.position += read
-        return read
+        return lock.withLock { awaitBufferedLocked(offset, target, limit) }
     }
 
     override fun close() {
-        if (closed) return
-        closed = true
-        closeStream()
-    }
-
-    private fun ensurePositioned(offset: Long): Stream? {
-        val current = stream
-        if (current != null && current.position == offset) return current
-        closeStream()
-        val opened = openStream(url, offset, connectTimeoutMs, readTimeoutMs) ?: return null
-        return Stream(opened.connection, opened.input, offset).also { stream = it }
-    }
-
-    private fun readIntoArray(current: Stream, target: ByteBuffer, limit: Int): Int {
-        val read = try {
-            current.input.read(target.array(), target.arrayOffset() + target.position(), limit)
-        } catch (e: IOException) {
-            closeStream()
-            throw e
+        val connection: Opened?
+        lock.withLock {
+            if (closed) return
+            closed = true
+            connection = activeConnection
+            activeConnection = null
+            dataAvailable.signalAll()
         }
-        if (read <= 0) return 0
-        target.position(target.position() + read)
-        return read
+        closeOpened(connection)
     }
 
-    private fun readIntoDirect(current: Stream, target: ByteBuffer, limit: Int): Int {
-        var total = 0
-        while (total < limit) {
-            val want = minOf(limit - total, scratch.size)
-            val read = try {
-                current.input.read(scratch, 0, want)
-            } catch (e: IOException) {
-                closeStream()
-                throw e
+    /** 等到 [offset, offset + limit) 有数据可读并拷进目标；允许短读 */
+    private fun awaitBufferedLocked(offset: Long, target: ByteBuffer, limit: Int): Int {
+        while (true) {
+            if (closed) throw IOException("在线源已关闭")
+            failure?.let { throw it }
+            val filledEnd = windowStart + windowFill
+            if (offset in windowStart until filledEnd) {
+                val from = (offset - windowStart).toInt()
+                val available = minOf(windowFill - from, limit)
+                target.put(buffer, from, available)
+                consumedUntil = maxOf(consumedUntil, offset + available)
+                // 读进度推进后预取线程可以丢前缀腾出空间
+                dataAvailable.signalAll()
+                return available
             }
-            if (read <= 0) break
-            target.put(scratch, 0, read)
-            total += read
-            if (read < want) break
+            if (offset >= filledEnd) {
+                if (exhausted) return 0
+                // 跳读越过窗口，或窗口已满却仍在等下载末端：窗口重置到目标偏移重新预取
+                if (offset > filledEnd || windowFill >= buffer.size) {
+                    repositionLocked(offset)
+                }
+                dataAvailable.await()
+                continue
+            }
+            // 回跳超出窗口（已丢弃的历史区域）：窗口重置到目标偏移
+            repositionLocked(offset)
         }
-        return total
     }
 
-    private fun closeStream() {
-        val current = stream
-        stream = null
-        if (current == null) return
-        ignoreFailure { current.input.close() }
-        ignoreFailure { current.connection.disconnect() }
+    /** 窗口重置到 [offset]，并通知预取线程放弃旧连接、改从该处取数 */
+    private fun repositionLocked(offset: Long) {
+        windowStart = offset
+        windowFill = 0
+        consumedUntil = offset
+        exhausted = false
+        generation++
+        dataAvailable.signalAll()
+    }
+
+    private fun compactLocked(drop: Int) {
+        val keep = windowFill - drop
+        System.arraycopy(buffer, drop, buffer, 0, keep)
+        windowStart += drop
+        windowFill = keep
+        dataAvailable.signalAll()
+    }
+
+    private fun fetchLoop(first: Opened) {
+        var connection: Opened? = first
+        var openedGeneration = 0L
+        val chunk = ByteArray(IO_CHUNK_BYTES)
+        try {
+            while (true) {
+                var openAt = -1L
+                var appendIndex = 0
+                var want = 0
+                lock.withLock {
+                    while (true) {
+                        if (closed || failure != null) return
+                        if (openedGeneration != generation) {
+                            closeOpened(connection)
+                            connection = null
+                            activeConnection = null
+                            openedGeneration = generation
+                        }
+                        if (exhausted) {
+                            dataAvailable.await()
+                            continue
+                        }
+                        if (windowFill >= buffer.size) {
+                            val drop = (consumedUntil - windowStart) - backHoldBytes
+                            if (drop <= 0L) {
+                                dataAvailable.await()
+                                continue
+                            }
+                            compactLocked(minOf(drop, windowFill.toLong()).toInt())
+                            continue
+                        }
+                        val filledEnd = windowStart + windowFill
+                        if (filledEnd >= size) {
+                            exhausted = true
+                            dataAvailable.signalAll()
+                            continue
+                        }
+                        val room = minOf((buffer.size - windowFill).toLong(), size - filledEnd).toInt()
+                        appendIndex = windowFill
+                        want = minOf(room, chunk.size)
+                        if (connection == null) openAt = filledEnd
+                        break
+                    }
+                }
+                if (openAt >= 0L) {
+                    val opened = try {
+                        openStream(url, openAt, connectTimeoutMs, readTimeoutMs)
+                    } catch (failure: IOException) {
+                        recordFailure(failure)
+                        return
+                    }
+                    if (opened == null) {
+                        lock.withLock {
+                            if (!closed && generation == openedGeneration) {
+                                exhausted = true
+                                dataAvailable.signalAll()
+                            }
+                        }
+                        continue
+                    }
+                    val kept = lock.withLock {
+                        if (closed || generation != openedGeneration) {
+                            false
+                        } else {
+                            connection = opened
+                            activeConnection = opened
+                            true
+                        }
+                    }
+                    if (!kept) {
+                        closeOpened(opened)
+                        continue
+                    }
+                }
+                val current = connection ?: continue
+                val read = try {
+                    current.input.read(chunk, 0, want)
+                } catch (io: IOException) {
+                    lock.withLock {
+                        if (closed) return
+                        if (generation != openedGeneration) {
+                            closeOpened(current)
+                            connection = null
+                            activeConnection = null
+                        } else {
+                            failure = io
+                            dataAvailable.signalAll()
+                        }
+                    }
+                    continue
+                }
+                lock.withLock {
+                    if (closed) return
+                    if (read < 0) {
+                        // 响应在总长度之前结束：与旧行为一致按数据到此为止处理
+                        if (generation == openedGeneration) {
+                            exhausted = true
+                            dataAvailable.signalAll()
+                        } else {
+                            closeOpened(current)
+                            connection = null
+                            activeConnection = null
+                        }
+                        return@withLock
+                    }
+                    if (generation != openedGeneration) {
+                        closeOpened(current)
+                        connection = null
+                        activeConnection = null
+                        return@withLock
+                    }
+                    if (read > 0) {
+                        System.arraycopy(chunk, 0, buffer, appendIndex, read)
+                        windowFill += read
+                        dataAvailable.signalAll()
+                    }
+                }
+            }
+        } catch (failure: Throwable) {
+            val error = failure as? IOException ?: IOException("在线读源预取异常", failure)
+            recordFailure(error)
+        } finally {
+            val remaining = lock.withLock {
+                connection.also {
+                    connection = null
+                    if (activeConnection === it) activeConnection = null
+                }
+            }
+            closeOpened(remaining)
+        }
+    }
+
+    private fun recordFailure(failure: IOException) {
+        lock.withLock {
+            if (closed) return
+            if (this.failure == null) this.failure = failure
+            dataAvailable.signalAll()
+        }
+    }
+
+    private fun closeOpened(opened: Opened?) {
+        if (opened == null) return
+        ignoreFailure { opened.connection.disconnect() }
+        ignoreFailure { opened.input.close() }
     }
 
     internal companion object {
         const val DEFAULT_CONNECT_TIMEOUT_MS = 8_000
         const val DEFAULT_READ_TIMEOUT_MS = 8_000
-        private const val SCRATCH_BYTES = 64 * 1024
+        const val DEFAULT_BUFFER_BYTES = 2 * 1024 * 1024
+        private const val BACK_HOLD_BYTES = 256 * 1024
+        private const val IO_CHUNK_BYTES = 32 * 1024
+        private const val THREAD_NAME = "EchoTide:HttpSource"
         private const val HTTP_RANGE_NOT_SATISFIABLE = 416
 
         /**
-         * 打开在线读源：先按偏移 0 建连拿到总长度，后续读取按需重连。
+         * 打开在线读源：先按偏移 0 建连拿到总长度，后台线程随即顺序预取后续数据。
          * 打不开、响应异常或长度未知时抛 [IOException]。
          */
         fun open(
             url: String,
             connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS,
             readTimeoutMs: Int = DEFAULT_READ_TIMEOUT_MS,
+            bufferBytes: Int = DEFAULT_BUFFER_BYTES,
         ): HttpRandomAccessSource {
+            require(bufferBytes >= 2) { "在线读源缓冲容量过小：$bufferBytes" }
             val first = openStream(url, 0L, connectTimeoutMs, readTimeoutMs)
                 ?: throw IOException("在线源未给出长度：$url")
-            return HttpRandomAccessSource(url, connectTimeoutMs, readTimeoutMs, first)
+            return HttpRandomAccessSource(url, connectTimeoutMs, readTimeoutMs, first, bufferBytes)
         }
 
         /** 按绝对偏移建一条流；偏移已到末尾（416）或忽略 Range 的响应提前结束时返回 null */

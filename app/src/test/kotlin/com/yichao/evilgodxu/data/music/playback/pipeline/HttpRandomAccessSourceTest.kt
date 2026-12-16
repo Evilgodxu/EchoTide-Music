@@ -12,11 +12,13 @@ import org.junit.Test
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicInteger
 
 /** 在线读源：HTTP Range 随机读、忽略 Range 的回退、长度解析与异常响应 */
 class HttpRandomAccessSourceTest {
 
     private var server: HttpServer? = null
+    private val requestCount = AtomicInteger(0)
 
     @After
     fun tearDown() {
@@ -32,7 +34,10 @@ class HttpRandomAccessSourceTest {
         withLength: Boolean = true,
     ): String {
         val http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        http.createContext("/audio") { exchange -> handle(exchange, bytes, supportRange, status, withLength) }
+        http.createContext("/audio") { exchange ->
+            requestCount.incrementAndGet()
+            handle(exchange, bytes, supportRange, status, withLength)
+        }
         http.start()
         server = http
         return "http://127.0.0.1:${http.address.port}/audio"
@@ -187,6 +192,63 @@ class HttpRandomAccessSourceTest {
             fail("关闭后读取应失败")
         } catch (expected: IOException) {
             assertTrue(expected.message.orEmpty().contains("关闭"))
+        }
+    }
+
+    @Test
+    fun `逐帧先探帧头再回读整帧只建一条连接`() {
+        val bytes = payload(300_000)
+        val url = startServer(bytes)
+        val source = HttpRandomAccessSource.open(url, 2_000, 2_000)
+        try {
+            var offset = 0
+            while (offset + 1_000 <= bytes.size) {
+                // 模拟解复用：先读 4 字节帧头，再回到帧首读整帧
+                assertArrayEquals(bytes.copyOfRange(offset, offset + 4), readFully(source, offset.toLong(), 4))
+                assertArrayEquals(
+                    bytes.copyOfRange(offset, offset + 1_000),
+                    readFully(source, offset.toLong(), 1_000),
+                )
+                offset += 1_000
+            }
+            assertEquals(1, requestCount.get())
+        } finally {
+            source.close()
+        }
+    }
+
+    @Test
+    fun `缓冲窗口滑动后顺序回读仍不重连`() {
+        val bytes = payload(200_000)
+        val url = startServer(bytes)
+        val source = HttpRandomAccessSource.open(url, 2_000, 2_000, bufferBytes = 64 * 1024)
+        try {
+            var offset = 0
+            while (offset + 1_000 <= bytes.size) {
+                assertArrayEquals(
+                    bytes.copyOfRange(offset, offset + 1_000),
+                    readFully(source, offset.toLong(), 1_000),
+                )
+                offset += 1_000
+            }
+            assertEquals(1, requestCount.get())
+        } finally {
+            source.close()
+        }
+    }
+
+    @Test
+    fun `跳读到窗口之外时重新建连并读到正确数据`() {
+        val bytes = payload(300_000)
+        val url = startServer(bytes)
+        val source = HttpRandomAccessSource.open(url, 2_000, 2_000, bufferBytes = 64 * 1024)
+        try {
+            assertArrayEquals(bytes.copyOfRange(0, 100), readFully(source, 0, 100))
+            assertArrayEquals(bytes.copyOfRange(250_000, 250_020), readFully(source, 250_000, 20))
+            assertArrayEquals(bytes.copyOfRange(10_000, 10_030), readFully(source, 10_000, 30))
+            assertEquals(3, requestCount.get())
+        } finally {
+            source.close()
         }
     }
 }
