@@ -31,6 +31,18 @@ internal class PlaybackCore(
     /** 输出侧硬闸门：出块前按当前条目取参数；未落定即关闭，调用方不得出块 */
     fun outputGate(): OutputGate = current?.let(planner::outputFor) ?: OutputGate.NotPrepared
 
+    /**
+     * 输出侧等待当前条目参数落定：已提交立即返回，否则等重新准备并提交后返回。
+     * 用于参数失效（增益开关/标签改写）后恢复出块，也是硬闸门关闭时唯一合法的等待出口。
+     */
+    suspend fun awaitOutput(scope: CoroutineScope): OutputParameters? {
+        val entry = current ?: return null
+        return when (val gate = planner.outputFor(entry)) {
+            is OutputGate.Ready -> gate.parameters
+            OutputGate.NotPrepared -> coordinator.enter(scope, timeline)
+        }
+    }
+
     /** 装载/替换整个队列并定位到 [startIndex]（越界钳制），同时确定循环方式 */
     suspend fun load(
         scope: CoroutineScope,
