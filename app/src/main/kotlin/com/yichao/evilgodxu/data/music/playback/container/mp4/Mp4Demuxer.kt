@@ -13,7 +13,7 @@ internal class Mp4Demuxer(
     private val source: RandomAccessSource,
     override val info: AudioStreamInfo,
     private val table: Mp4SampleTable,
-    override val seekIndex: Mp4SeekIndex,
+    override val seekIndex: Mp4SampleSeekIndex,
 ) : AudioDemuxer {
 
     private var sampleIndex: Int = 0

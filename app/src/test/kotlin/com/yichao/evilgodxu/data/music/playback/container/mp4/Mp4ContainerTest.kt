@@ -300,15 +300,15 @@ class Mp4ContainerTest {
     }
 
     @Test
-    fun `缺少 moov 与分片 MP4 明确拒绝`() {
+    fun `缺少 moov 或分片 moov 缺少 mvex 明确拒绝`() {
         val ftypOnly = Mp4Fixtures.ftyp()
         assertThrows(DemuxException.MalformedContainer::class.java) {
             Mp4Container.open(MemorySource(ftypOnly))
         }
         val valid = buildSimpleValidFile()
-        val fragmented = Mp4Fixtures.concat(valid, Mp4Fixtures.box("moof", ByteArray(8)))
-        assertThrows(DemuxException.UnsupportedContainer::class.java) {
-            Mp4Container.open(MemorySource(fragmented))
+        val moofWithoutMvex = Mp4Fixtures.concat(valid, Mp4Fixtures.box("moof", ByteArray(8)))
+        assertThrows(DemuxException.MalformedContainer::class.java) {
+            Mp4Container.open(MemorySource(moofWithoutMvex))
         }
     }
 

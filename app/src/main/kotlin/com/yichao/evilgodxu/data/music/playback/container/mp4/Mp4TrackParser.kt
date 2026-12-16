@@ -17,6 +17,16 @@ internal class EditList(
     val mediaTimes: LongArray,
 )
 
+internal data class Mp4TkhdInfo(
+    val trackId: Int,
+    val durationUnits: Long?,
+)
+
+internal data class Mp4MdhdInfo(
+    val timescale: Long,
+    val durationUnits: Long?,
+)
+
 /** moov 中轨道与样本表解析：只取首条音频轨 */
 internal object Mp4TrackParser {
 
@@ -44,7 +54,7 @@ internal object Mp4TrackParser {
         return null
     }
 
-    private fun parseMovieTimescale(data: ByteArray, mvhd: Mp4Box): Long {
+    internal fun parseMovieTimescale(data: ByteArray, mvhd: Mp4Box): Long {
         val cursor = Mp4Cursor(data, mvhd.payloadStart, mvhd.end)
         val fullBox = cursor.u32()
         val version = ((fullBox ushr 24) and 0xFF).toInt()
@@ -55,7 +65,7 @@ internal object Mp4TrackParser {
         return timescale
     }
 
-    private fun parseHandlerType(data: ByteArray, hdlr: Mp4Box): Int {
+    internal fun parseHandlerType(data: ByteArray, hdlr: Mp4Box): Int {
         val cursor = Mp4Cursor(data, hdlr.payloadStart, hdlr.end)
         cursor.skip(4) // version/flags
         cursor.skip(4) // pre_defined
@@ -70,10 +80,10 @@ internal object Mp4TrackParser {
     ): Mp4ParsedTrack? {
         val tkhd = findChildOfType(data, trak, Mp4Type.tkhd)
             ?: malformedBox("MP4 trak 缺少 tkhd")
-        val tkhdDuration = parseTkhdDuration(data, tkhd)
+        val tkhdDuration = parseTkhd(data, tkhd).durationUnits
         val mdhd = findChildOfType(data, mdia, Mp4Type.mdhd)
             ?: malformedBox("MP4 mdia 缺少 mdhd")
-        val trackTimescale = parseMdhdTimescale(data, mdhd)
+        val trackTimescale = parseMdhd(data, mdhd).timescale
         val minf = findChildOfType(data, mdia, Mp4Type.minf)
             ?: malformedBox("MP4 mdia 缺少 minf")
         val stbl = findChildOfType(data, minf, Mp4Type.stbl)
@@ -106,18 +116,19 @@ internal object Mp4TrackParser {
         )
     }
 
-    private fun parseTkhdDuration(data: ByteArray, tkhd: Mp4Box): Long? {
+    internal fun parseTkhd(data: ByteArray, tkhd: Mp4Box): Mp4TkhdInfo {
         val cursor = Mp4Cursor(data, tkhd.payloadStart, tkhd.end)
         val fullBox = cursor.u32()
         val version = ((fullBox ushr 24) and 0xFF).toInt()
         if (version != 0 && version != 1) malformedBox("tkhd 版本不支持：$version")
         cursor.skip(if (version == 0) 8 else 16)
-        cursor.skip(4) // track_id
+        val trackId = cursor.u32().toInt()
         cursor.skip(4) // reserved
-        return readUnknownableDuration(cursor, if (version == 0) 4 else 8)
+        val durationUnits = readUnknownableDuration(cursor, if (version == 0) 4 else 8)
+        return Mp4TkhdInfo(trackId, durationUnits)
     }
 
-    private fun parseMdhdTimescale(data: ByteArray, mdhd: Mp4Box): Long {
+    internal fun parseMdhd(data: ByteArray, mdhd: Mp4Box): Mp4MdhdInfo {
         val cursor = Mp4Cursor(data, mdhd.payloadStart, mdhd.end)
         val fullBox = cursor.u32()
         val version = ((fullBox ushr 24) and 0xFF).toInt()
@@ -125,10 +136,11 @@ internal object Mp4TrackParser {
         cursor.skip(if (version == 0) 8 else 16)
         val timescale = cursor.u32()
         if (timescale <= 0L) malformedBox("mdhd 时间刻度非法：$timescale")
-        return timescale
+        val durationUnits = readUnknownableDuration(cursor, if (version == 0) 4 else 8)
+        return Mp4MdhdInfo(timescale, durationUnits)
     }
 
-    private fun readUnknownableDuration(cursor: Mp4Cursor, byteCount: Int): Long? {
+    internal fun readUnknownableDuration(cursor: Mp4Cursor, byteCount: Int): Long? {
         if (cursor.isNextAllOnes(byteCount)) {
             cursor.skip(byteCount)
             return null
@@ -137,7 +149,7 @@ internal object Mp4TrackParser {
         return if (value == 0L) null else value
     }
 
-    private fun parseEditList(data: ByteArray, trak: Mp4Box): EditList? {
+    internal fun parseEditList(data: ByteArray, trak: Mp4Box): EditList? {
         val edts = findChildOfType(data, trak, Mp4Type.edts) ?: return null
         val elst = findChildOfType(data, edts, Mp4Type.elst) ?: return null
         val cursor = Mp4Cursor(data, elst.payloadStart, elst.end)

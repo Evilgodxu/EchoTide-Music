@@ -3,6 +3,17 @@ package com.yichao.evilgodxu.data.music.playback.container.mp4
 import com.yichao.evilgodxu.data.music.playback.container.SeekIndex
 import com.yichao.evilgodxu.data.music.playback.container.SeekTarget
 
+/** 样本级定位解析结果：目标样本下标与对外定位点 */
+internal data class Mp4SampleResolution(
+    val sampleIndex: Int,
+    val target: SeekTarget,
+)
+
+/** 可映射回样本表的定位索引，MP4 样本表解复用器据此续读 */
+internal interface Mp4SampleSeekIndex : SeekIndex {
+    fun resolveSample(timeUs: Long): Mp4SampleResolution
+}
+
 /**
  * 基于 MP4 样本表的定位索引：优先取不晚于目标时间的同步样本，
  * 目标早于首个同步样本时落到其后首个同步样本；返回该样本的起始时间与字节偏移。
@@ -10,18 +21,13 @@ import com.yichao.evilgodxu.data.music.playback.container.SeekTarget
 internal class Mp4SeekIndex(
     private val table: Mp4SampleTable,
     private val durationUs: Long,
-) : SeekIndex {
+) : Mp4SampleSeekIndex {
 
     override val isSeekable: Boolean = table.sampleCount > 0
 
     override fun resolve(timeUs: Long): SeekTarget = resolveSample(timeUs).target
 
-    internal data class Resolution(
-        val sampleIndex: Int,
-        val target: SeekTarget,
-    )
-
-    internal fun resolveSample(timeUs: Long): Resolution {
+    override fun resolveSample(timeUs: Long): Mp4SampleResolution {
         val clampedUs = timeUs.coerceIn(0L, durationUs)
         val sampleIndex = findSynchronizationSample(clampedUs)
         val landedUs = table.timestampsUs[sampleIndex]
@@ -30,7 +36,7 @@ internal class Mp4SeekIndex(
             byteOffset = table.offsets[sampleIndex],
             exact = landedUs == clampedUs,
         )
-        return Resolution(sampleIndex, target)
+        return Mp4SampleResolution(sampleIndex, target)
     }
 
     private fun findSynchronizationSample(timeUs: Long): Int {

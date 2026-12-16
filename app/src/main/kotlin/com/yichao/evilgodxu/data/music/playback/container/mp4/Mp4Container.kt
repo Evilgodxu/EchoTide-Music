@@ -13,14 +13,21 @@ import com.yichao.evilgodxu.data.music.playback.container.readBytes
  * 顺序扫描 top-level box 定位 ftyp/moov/mdat，读取 moov 后只解析首条音频轨；
  * 分片 MP4（moof/mvex）不在本入口范围，抛出未支持容器异常交由后续实现。
  */
+/** 顶层扫描结果：moov 位置、分片 moof/sidx 位置与首个媒体 atom 偏移 */
+internal class Mp4TopScan(
+    val seenMp4: Boolean,
+    val moov: Mp4SourceBox?,
+    val fragmented: Boolean,
+    val moofs: List<Mp4SourceBox>,
+    val sidxs: List<Mp4SourceBox>,
+    val firstMediaPosition: Long?,
+)
+
 internal object Mp4Container : ContainerOpener {
 
     override fun open(source: RandomAccessSource): AudioDemuxer? {
         if (source.size < 8L) return null
         val scan = scanTopLevel(source) ?: return null
-        if (scan.fragmented) {
-            throw DemuxException.UnsupportedContainer("分片 MP4 暂未支持")
-        }
         if (!scan.seenMp4) return null
         val moov = scan.moov
             ?: throw DemuxException.MalformedContainer("MP4 缺少 moov")
@@ -29,6 +36,10 @@ internal object Mp4Container : ContainerOpener {
         }
         val moovData = source.readBytes(moov.start, moov.size.toInt())
         val moovBox = Mp4Box(Mp4Type.moov, 0, moov.headerSize, moov.size.toInt())
+        val hasMvex = findChildOfType(moovData, moovBox, Mp4Type.mvex) != null
+        if (scan.fragmented || hasMvex) {
+            return Mp4FragmentContainer.open(source, moovData, moovBox, scan)
+        }
         val track = Mp4TrackParser.parseFirstAudioTrack(moovData, moovBox) ?: return null
         val table = track.sampleTable
         val dataStartOffset = table.dataStartOffset
@@ -49,19 +60,16 @@ internal object Mp4Container : ContainerOpener {
         )
     }
 
-    private class TopScan(
-        val seenMp4: Boolean,
-        val moov: Mp4SourceBox?,
-        val fragmented: Boolean,
-    )
-
-    private fun scanTopLevel(source: RandomAccessSource): TopScan? {
+    private fun scanTopLevel(source: RandomAccessSource): Mp4TopScan? {
         var cursor = 0L
         var seenMp4 = false
         var ftypSeen = false
         var ftypCompatible = false
         var moov: Mp4SourceBox? = null
         var fragmented = false
+        val moofs = mutableListOf<Mp4SourceBox>()
+        val sidxs = mutableListOf<Mp4SourceBox>()
+        var firstMediaPosition: Long? = null
         while (cursor < source.size) {
             if (source.size - cursor < 8L) {
                 if (seenMp4) break
@@ -99,6 +107,9 @@ internal object Mp4Container : ContainerOpener {
                 if (type == Mp4Type.mdat) {
                     boxEnd = source.size
                     size = boxEnd - cursor
+                } else if (type == Mp4Type.moof && (seenMp4 || ftypSeen)) {
+                    // 尾部分片截断：保留此前完整分片
+                    break
                 } else if (seenMp4 || ftypSeen) {
                     throw DemuxException.MalformedContainer(
                         "MP4 box 越过文件末尾：type=0x${type.toString(16)}",
@@ -126,21 +137,34 @@ internal object Mp4Container : ContainerOpener {
                     seenMp4 = true
                 }
 
-                Mp4Type.mdat -> seenMp4 = true
+                Mp4Type.mdat -> {
+                    seenMp4 = true
+                    if (firstMediaPosition == null) firstMediaPosition = cursor
+                }
 
                 Mp4Type.moof -> {
                     fragmented = true
-                    if (seenMp4 || ftypSeen) break
+                    moofs += Mp4SourceBox(type, cursor, headerSize, size)
+                    if (firstMediaPosition == null) firstMediaPosition = cursor
                 }
 
                 Mp4Type.mvex -> fragmented = true
+
+                Mp4Type.sidx -> sidxs += Mp4SourceBox(type, cursor, headerSize, size)
 
                 else -> Unit
             }
             cursor = boxEnd
         }
         if (ftypSeen && !ftypCompatible) return null
-        return TopScan(seenMp4, moov, fragmented)
+        return Mp4TopScan(
+            seenMp4 = seenMp4,
+            moov = moov,
+            fragmented = fragmented,
+            moofs = moofs,
+            sidxs = sidxs,
+            firstMediaPosition = firstMediaPosition,
+        )
     }
 
     private fun isFtypCompatible(payload: ByteArray): Boolean {
