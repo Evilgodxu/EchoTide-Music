@@ -109,6 +109,13 @@ internal data class AacStreamFormat(
     )
 }
 
+/** AMR 流规格：窄带 8 kHz / 宽带 16 kHz，单声道，每帧固定 20 ms */
+internal data class AmrStreamFormat(
+    override val sampleRate: Int,
+    override val channelCount: Int,
+    val wideBand: Boolean,
+) : AudioStreamFormat
+
 /** Ogg Opus 流规格：解码输出固定 48 kHz，preSkip 为起始待丢弃样本数 */
 internal data class OpusStreamFormat(
     override val sampleRate: Int,
