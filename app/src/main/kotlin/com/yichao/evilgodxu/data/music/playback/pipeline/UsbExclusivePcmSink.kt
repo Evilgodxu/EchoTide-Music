@@ -141,9 +141,15 @@ internal class UsbExclusivePcmSink(
         prepareResampler(selected, sampleRate, channelCount, inputEncoding)
 
         if (canReuseStream(active, selected, sampleRate)) {
-            // 档位没变就沿用现有流，避免切歌顿挫；只更新记账
+            // 档位没变就沿用现有流，避免切歌顿挫；只更新记账。
+            // 换曲必须丢弃上一曲未送出的环内余量并清零帧计数：原生送出帧数与 writtenFrames 同步归零，
+            // 否则新曲进度会继承上一曲的累计值，一开播就超过自身时长、卡在曲末
             dac = active
             plan = selected
+            output?.flushRing()
+            writtenFrames = 0L
+            snapshot = null
+            appliedGain = null
             output?.setPaused(paused)
             publishOutputStreamSpec()
             return

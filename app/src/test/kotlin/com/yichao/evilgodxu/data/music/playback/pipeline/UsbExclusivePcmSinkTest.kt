@@ -1,6 +1,7 @@
 package com.yichao.evilgodxu.data.music.playback.pipeline
 
 import com.yichao.evilgodxu.data.music.playback.AudioStreamSpec
+import com.yichao.evilgodxu.data.music.playback.PcmConversion
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
 import com.yichao.evilgodxu.data.music.playback.usb.UsbAudioOutputFormat
 import com.yichao.evilgodxu.data.music.playback.usb.UsbAudioSyncType
@@ -84,6 +85,8 @@ class UsbExclusivePcmSinkTest {
 
         override fun flushRing() {
             flushCount++
+            // 与原生实现一致：作废环内余量并清零已送出帧计数
+            framesPlayed = 0L
         }
 
         override fun setPaused(paused: Boolean) {
@@ -293,6 +296,30 @@ class UsbExclusivePcmSinkTest {
         assertEquals(1, streams.size)
         assertEquals(1, prepared.size)
         assertEquals(0, stream.closeCount)
+    }
+
+    @Test
+    fun `同档位换曲复用流时丢弃上一曲余量且进度从零重计`() {
+        configureInt16()
+        val stream = streams.single()
+        // 上一曲写出并已送出若干帧
+        sink.write(int16Pcm(16384 to 16384, 16384 to 16384), 0.5f)
+        stream.framesPlayed = 2L
+        assertEquals(PcmConversion.sampleCountToDurationUs(2L, 48_000), sink.positionUs())
+
+        // 下一曲同档位：复用同一条流，但帧计数与进度必须归零
+        configureInt16()
+        assertEquals(1, streams.size)
+        assertEquals(1, stream.flushCount)
+        assertEquals(0L, sink.positionUs())
+        assertFalse(sink.hasPendingData())
+
+        // 新曲进度只按自己写出的帧计，不再叠上一曲的累计
+        stream.framesPlayed = 0L
+        sink.write(int16Pcm(16384 to 16384), 0.5f)
+        stream.framesPlayed = 1L
+        // 进度快照有 5ms 复用间隔，这里不要求立刻反映 1 帧，只要不超过本曲已写出的 1 帧
+        assertTrue(sink.positionUs() <= PcmConversion.sampleCountToDurationUs(1L, 48_000))
     }
 
     @Test
