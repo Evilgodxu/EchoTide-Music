@@ -7,6 +7,7 @@ import com.yichao.evilgodxu.data.music.playback.container.aac.AdtsFrameHeader
 import com.yichao.evilgodxu.data.music.playback.container.aac.AdtsHeaders
 import com.yichao.evilgodxu.data.music.playback.container.aac.AdtsStreamSignature
 import com.yichao.evilgodxu.data.music.playback.container.amr.AmrBand
+import com.yichao.evilgodxu.data.music.playback.container.ContainerBytes
 import com.yichao.evilgodxu.data.music.playback.container.mp3.MpegAudioFrameHeader
 import com.yichao.evilgodxu.data.music.playback.container.mp3.MpegAudioHeaders
 import com.yichao.evilgodxu.data.music.playback.container.mp4.Mp4Container
@@ -95,8 +96,8 @@ internal object ContainerSniffers {
     }
 
     /**
-     * FLAC：跳过 ID3 后要求 fLaC 标记，且第二个元数据块是 SEEKTABLE。
-     * 无 SEEKTABLE 的流定位依赖随机跳读二分查找，顺序输入桥接不了，仍交给 Media3 提取器兜底。
+     * FLAC：跳过 ID3 后要求 fLaC 标记。
+     * 带 SEEKTABLE 的按表定位，无表的由容器层二分随机跳读定位，均由容器提取器接管。
      */
     fun flac(input: ExtractorInput): Boolean {
         val total = input.length
@@ -104,12 +105,7 @@ internal object ContainerSniffers {
             val start = Id3Peek.skipTags(input, total)
             val marker = ByteArray(FLAC_MARKER.length)
             if (!peekAt(input, start, marker, marker.size)) return false
-            if (!FLAC_MARKER.indices.all { marker[it] == FLAC_MARKER[it].code.toByte() }) return false
-            val blockHeader = ByteArray(FLAC_METADATA_HEADER_BYTES)
-            val secondBlockHeaderOffset = start + FLAC_MARKER.length +
-                FLAC_METADATA_HEADER_BYTES + FLAC_STREAMINFO_BYTES
-            if (!peekAt(input, secondBlockHeaderOffset, blockHeader, blockHeader.size)) return false
-            (blockHeader[0].toInt() and FLAC_BLOCK_TYPE_MASK) == FLAC_SEEKTABLE_BLOCK_TYPE
+            FLAC_MARKER.indices.all { marker[it] == FLAC_MARKER[it].code.toByte() }
         } finally {
             input.resetPeekPosition()
         }
@@ -294,6 +290,52 @@ internal object ContainerSniffers {
         return Vint(value, extra + 1)
     }
 
+    /** WAV：RIFF/WAVE 且 fmt 为未压缩 PCM（8/16/24/32 位）或 IEEE 浮点（32/64 位）；压缩变体留给 Media3 兜底 */
+    fun wav(input: ExtractorInput): Boolean {
+        val total = input.length
+        if (total < WAV_RIFF_HEADER_BYTES) return false
+        val probeLength = minOf(total, WAV_PROBE_BYTES.toLong()).toInt()
+        val bytes = ByteArray(probeLength)
+        return try {
+            if (!peekAt(input, 0L, bytes, probeLength)) return false
+            if (!matchesAscii(bytes, "RIFF")) return false
+            if (!ContainerBytes.matches(bytes, 8, "WAVE")) return false
+            var position = WAV_RIFF_HEADER_BYTES
+            while (position + WAV_CHUNK_HEADER_BYTES <= probeLength) {
+                val id = ContainerBytes.ascii(bytes, position, 4)
+                val size = ContainerBytes.u32le(bytes, position + 4)
+                val bodyStart = position + WAV_CHUNK_HEADER_BYTES
+                if (id == "fmt ") {
+                    if (size < WAV_MIN_FMT_BYTES || bodyStart + WAV_MIN_FMT_BYTES > probeLength) {
+                        return false
+                    }
+                    return isPcmOrFloatFormat(bytes, bodyStart, size)
+                }
+                val padded = size + (size and 1L)
+                if (padded > Int.MAX_VALUE) return false
+                position = (bodyStart + padded).toInt()
+            }
+            false
+        } finally {
+            input.resetPeekPosition()
+        }
+    }
+
+    private fun isPcmOrFloatFormat(bytes: ByteArray, offset: Int, fmtSize: Long): Boolean {
+        val tag = ContainerBytes.u16le(bytes, offset)
+        val subFormat = if (tag == WAV_FORMAT_EXTENSIBLE && fmtSize >= WAV_EXTENSIBLE_END) {
+            ContainerBytes.u16le(bytes, offset + WAV_EXTENSIBLE_SUBFORMAT_OFFSET)
+        } else {
+            tag
+        }
+        val bits = ContainerBytes.u16le(bytes, offset + WAV_BITS_PER_SAMPLE_OFFSET)
+        return when (subFormat) {
+            WAV_FORMAT_PCM -> bits == 8 || bits == 16 || bits == 24 || bits == 32
+            WAV_FORMAT_IEEE_FLOAT -> bits == 32 || bits == 64
+            else -> false
+        }
+    }
+
     /** AMR：文件头签名即窄带/宽带的分界 */
     fun amr(input: ExtractorInput): Boolean {
         val total = input.length
@@ -385,8 +427,6 @@ internal object ContainerSniffers {
     private const val MP3_MAX_SEARCH_BYTES = 128 * 1024
 
     private const val FLAC_MARKER = "fLaC"
-    private const val FLAC_METADATA_HEADER_BYTES = 4
-    private const val FLAC_STREAMINFO_BYTES = 34
     private const val OGG_PAGE_HEADER_BYTES = 27
     private const val OGG_FLAG_BOS = 0x02
     private const val OGG_MAX_LACING_VALUE = 255
@@ -404,6 +444,15 @@ internal object ContainerSniffers {
     private const val MKV_SEARCH_BYTES = 1024
     private const val MKV_PROBE_LIMIT = 4096
 
-    private const val FLAC_BLOCK_TYPE_MASK = 0x7F
-    private const val FLAC_SEEKTABLE_BLOCK_TYPE = 3
+    private const val WAV_RIFF_HEADER_BYTES = 12
+    private const val WAV_CHUNK_HEADER_BYTES = 8
+    private const val WAV_MIN_FMT_BYTES = 16L
+    private const val WAV_PROBE_BYTES = 4096
+    private const val WAV_BITS_PER_SAMPLE_OFFSET = 14
+    private const val WAV_EXTENSIBLE_SUBFORMAT_OFFSET = 24
+    private const val WAV_EXTENSIBLE_END = 26L
+    private const val WAV_FORMAT_PCM = 0x0001
+    private const val WAV_FORMAT_IEEE_FLOAT = 0x0003
+    private const val WAV_FORMAT_EXTENSIBLE = 0xFFFE
+
 }

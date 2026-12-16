@@ -4,18 +4,14 @@ import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorsFactory
-import androidx.media3.extractor.flac.FlacExtractor
-import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.extractor.wav.WavExtractor as Media3WavExtractor
 import com.yichao.evilgodxu.data.music.playback.extractor.ContainerExtractors
-import com.yichao.evilgodxu.data.music.playback.wav.WavExtractor
 
 /**
- * 曲库白名单提取器，顺序即嗅探优先级
- * 三个容器显式关闭字幕解析，相关实现可被裁掉。
+ * 曲库白名单提取器，顺序即嗅探优先级。
  *
- * ADTS / AMR / MP3 已改由容器层实现（ContainerExtractors）；
- * FLAC 仅接管带 SEEKTABLE 的流，无索引流依赖帧索引的二分跳读，仍保留 Media3 提取器兜底。
+ * ADTS / AMR / FLAC / MKV / MP3 / MP4 / OGG / WAV(PCM) 均由容器层实现（ContainerExtractors），
+ * 仅 WAV 的压缩变体保留 Media3 WavExtractor 兜底，待最终验收确认是否保留。
  */
 @OptIn(UnstableApi::class)
 internal class AudioExtractorsFactory : ExtractorsFactory {
@@ -26,9 +22,8 @@ internal class AudioExtractorsFactory : ExtractorsFactory {
         ContainerExtractors.adts(),
         // .amr
         ContainerExtractors.amr(),
-        // .flac：带 SEEKTABLE 的走容器层，其余交给下面 Media3 兜底
+        // .flac：带 SEEKTABLE 与无表二分定位均由容器层接管
         ContainerExtractors.flac(),
-        FlacExtractor(),
         // .mka / .webm
         ContainerExtractors.mkv(),
         // .mp3 / .mpeg
@@ -37,8 +32,8 @@ internal class AudioExtractorsFactory : ExtractorsFactory {
         ContainerExtractors.mp4(),
         // .ogg / .oga / .opus：容器层接管 Opus/Vorbis/FLAC-in-Ogg
         ContainerExtractors.ogg(),
-        // .wav / .wave：自建实现只接 PCM 与 IEEE 浮点，其余变体（G.711 等）交给下面保底
-        WavExtractor(),
+        // .wav / .wave：容器层只接 PCM 与 IEEE 浮点，其余变体（G.711 等）交给下面 Media3 保底
+        ContainerExtractors.wav(),
         Media3WavExtractor(),
     )
 }

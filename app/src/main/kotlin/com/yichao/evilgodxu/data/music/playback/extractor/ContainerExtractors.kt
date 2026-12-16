@@ -9,6 +9,7 @@ import com.yichao.evilgodxu.data.music.playback.container.mkv.MkvContainer
 import com.yichao.evilgodxu.data.music.playback.container.mp3.Mp3Container
 import com.yichao.evilgodxu.data.music.playback.container.mp4.Mp4Container
 import com.yichao.evilgodxu.data.music.playback.container.ogg.OggContainer
+import com.yichao.evilgodxu.data.music.playback.container.wav.WavContainer
 
 /**
  * 容器层提取器工厂：用来替换 AudioExtractorsFactory 中对应的 Media3 提取器。
@@ -29,6 +30,8 @@ internal object ContainerExtractors {
     fun mp4(): ContainerExtractor = ContainerExtractor(Mp4Container, ContainerSniffers::mp4)
 
     fun mkv(): ContainerExtractor = ContainerExtractor(MkvContainer, ContainerSniffers::mkv)
+
+    fun wav(): ContainerExtractor = ContainerExtractor(WavContainer, ContainerSniffers::wav)
 
     /**
      * AMR：容器层按恒定码率估算时长与定位，而现状 Media3 `AmrExtractor()` 未开估算 flag（不可定位、时长未知）。

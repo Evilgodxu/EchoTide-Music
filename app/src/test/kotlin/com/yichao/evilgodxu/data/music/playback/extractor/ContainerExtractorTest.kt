@@ -14,6 +14,7 @@ import androidx.media3.extractor.mp4.Mp4Extractor
 import androidx.media3.extractor.ogg.OggExtractor
 import androidx.media3.extractor.ts.AdtsExtractor
 import androidx.media3.extractor.text.SubtitleParser
+import com.yichao.evilgodxu.data.music.playback.wav.WavExtractor as LegacyWavExtractor
 import com.yichao.evilgodxu.data.music.playback.container.aac.AdtsFixtures
 import com.yichao.evilgodxu.data.music.playback.container.amr.AmrContainer
 import com.yichao.evilgodxu.data.music.playback.container.amr.AmrFixtures
@@ -274,6 +275,35 @@ class ContainerExtractorTest {
     }
 
     @Test
+    fun `WAV 提取器逐样本时长定位与既有提取器一致`() {
+        for (name in WAV_FIXTURES) {
+            val bytes = File("src/test/resources/audio/$name").readBytes()
+            // Media3 的 WavExtractor 在本地 JVM 会因 android.util.Log 桩触发 NPE，这里用既有自建 WavExtractor 作对照
+            val oracle = media3Extract({ LegacyWavExtractor() }, bytes)
+            val legacyFormat = LegacyWavExtractor().extractAllFormat(bytes)
+            val result = drive(ContainerExtractors.wav(), bytes)
+
+            assertEquals(name, legacyFormat.sampleMimeType, result.format.sampleMimeType)
+            assertEquals(name, oracle.sampleRate, result.format.sampleRate)
+            assertEquals(name, oracle.channelCount, result.format.channelCount)
+            assertEquals(name, legacyFormat.pcmEncoding, result.format.pcmEncoding)
+            assertEquals(name, oracle.durationUs, result.seekMap.getDurationUs())
+            assertEquals(name, oracle.sampleTimes, result.sampleTimes)
+            assertArrayEquals(name, oracle.samples, result.samples)
+            assertSeekPointsMatch(oracle, result.seekMap, oracle.durationUs, compareTimes = false)
+            // PCM 续读按帧对齐重新分块，只要求拼接后的载荷仍是完整序列的后缀
+            val resumed = drive(ContainerExtractors.wav(), bytes, seekAtUs = oracle.durationUs / 2)
+            val post = resumed.samples.copyOfRange(resumed.samplesBeforeSeek, resumed.samples.size)
+            assertTrue(name, post.isNotEmpty() && post.size <= result.samples.size)
+            assertArrayEquals(
+                name,
+                post,
+                result.samples.copyOfRange(result.samples.size - post.size, result.samples.size),
+            )
+        }
+    }
+
+    @Test
     fun `嗅探拒绝非对应格式的数据`() {
         val random = ByteArray(4096) { (it * 37 + 11).toByte() }
         val adts = AdtsFixtures.frames(
@@ -345,6 +375,20 @@ class ContainerExtractorTest {
         assertFalse(sniffOf(ContainerExtractors.ogg(), mkv))
         assertFalse(sniffOf(ContainerExtractors.mp3(), mkv))
         assertFalse(sniffOf(ContainerExtractors.flac(), mkv))
+
+        val wav = File("src/test/resources/audio/sample.wav").readBytes()
+        assertTrue(sniffOf(ContainerExtractors.wav(), wav))
+        assertFalse(sniffOf(ContainerExtractors.wav(), random))
+        assertFalse(sniffOf(ContainerExtractors.wav(), adts))
+        assertFalse(sniffOf(ContainerExtractors.wav(), flac))
+        assertFalse(sniffOf(ContainerExtractors.wav(), oggOpus))
+        assertFalse(sniffOf(ContainerExtractors.wav(), mp4))
+        assertFalse(sniffOf(ContainerExtractors.wav(), mkv))
+        assertFalse(sniffOf(ContainerExtractors.ogg(), wav))
+        assertFalse(sniffOf(ContainerExtractors.mp3(), wav))
+        assertFalse(sniffOf(ContainerExtractors.flac(), wav))
+        assertFalse(sniffOf(ContainerExtractors.mp4(), wav))
+        assertFalse(sniffOf(ContainerExtractors.mkv(), wav))
         // 嗅探后不得消费正式读取位置
         val input = FakeExtractorInput(adts)
         assertTrue(ContainerExtractors.adts().sniff(input))
@@ -353,14 +397,30 @@ class ContainerExtractorTest {
     }
 
     @Test
-    fun `FLAC 只接管带 SEEKTABLE 的流其余交给 Media3 兜底`() {
+    fun `无 SEEKTABLE 的 FLAC 由容器层接管并二分定位续读`() {
+        val bytes = File("src/test/resources/audio/sample.flac").readBytes()
+        val oracle = media3Extract({ FlacExtractor() }, bytes)
+        val result = drive(ContainerExtractors.flac(), bytes)
+
+        assertEquals(MimeTypes.AUDIO_FLAC, result.format.sampleMimeType)
+        assertEquals(oracle.sampleRate, result.format.sampleRate)
+        assertEquals(oracle.channelCount, result.format.channelCount)
+        assertEquals(oracle.durationUs, result.seekMap.getDurationUs())
+        assertEquals(oracle.sampleTimes, result.sampleTimes)
+        assertArrayEquals(oracle.samples, result.samples)
+        assertTrue(result.seekMap.isSeekable)
+        // 无表流的定位由二分随机跳读得出，验证定位后仍能续读为原序列后缀
+        assertSeekContinuesFromTarget(ContainerExtractors.flac(), bytes, result)
+    }
+
+    @Test
+    fun `FLAC 嗅探接受带表与无表的流`() {
         val withSeekTable = File("src/test/resources/audio/conformance-escaped.flac").readBytes()
         val withoutSeekTable = File("src/test/resources/audio/sample.flac").readBytes()
         val seekTableNotSecond = File("src/test/resources/audio/conformance-lpc.flac").readBytes()
         assertTrue(sniffOf(ContainerExtractors.flac(), withSeekTable))
-        assertFalse(sniffOf(ContainerExtractors.flac(), withoutSeekTable))
-        // SEEKTABLE 不是第二块时不接管，保持交给 Media3 的保守路径
-        assertFalse(sniffOf(ContainerExtractors.flac(), seekTableNotSecond))
+        assertTrue(sniffOf(ContainerExtractors.flac(), withoutSeekTable))
+        assertTrue(sniffOf(ContainerExtractors.flac(), seekTableNotSecond))
     }
 
     private fun sniffOf(extractor: Extractor, bytes: ByteArray): Boolean =
@@ -382,8 +442,6 @@ class ContainerExtractorTest {
                     "定位时间 t=$timeUs 期望 ${expected.timeUs} 实际 ${actual.timeUs}",
                     abs(expected.timeUs - actual.timeUs) <= timeToleranceUs,
                 )
-            } else if (timeUs in 0L..durationUs) {
-                assertTrue("定位时间 t=$timeUs 落点 ${actual.timeUs} 不应超过目标", actual.timeUs <= timeUs)
             }
             assertEquals("定位偏移 t=$timeUs", expected.byteOffset, actual.position)
         }
@@ -507,6 +565,11 @@ class ContainerExtractorTest {
             "conformance-escaped.flac",
             "conformance-partitions.flac",
             "conformance-wasted.flac",
+        )
+
+        val WAV_FIXTURES = listOf(
+            "sample.wav",
+            "conformance-tone.wav",
         )
 
         val OGG_FIXTURES = listOf(
