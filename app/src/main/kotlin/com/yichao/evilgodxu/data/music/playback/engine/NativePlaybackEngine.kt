@@ -55,6 +55,7 @@ internal class NativePlaybackEngine(
     private val exclusiveSession: () -> UsbExclusiveSession?,
     /** 应用自持线性音量 0..1，独占路径绕开混音器后施加 */
     private val appVolume: () -> Float,
+    private val frameFade: (NativePlaybackEngine) -> Float = { 1f },
     private val onOutputStreamChanged: (AudioStreamSpec) -> Unit,
     /** 独占试配失败（档位接不下、会话不在），已退回共享 */
     private val onExclusiveUnsupported: (Throwable) -> Unit,
@@ -76,8 +77,7 @@ internal class NativePlaybackEngine(
     private val wakeTarget = AtomicReference<(() -> Unit)?>(null)
 
     /** 片段斜坡倍率，引擎线程每块读取 */
-    @Volatile
-    private var fadeScale = 1f
+    private val lastFrameScale = java.util.concurrent.atomic.AtomicInteger(java.lang.Float.floatToIntBits(1f))
 
     private val planner = TransitionPlanner(
         replayGainParameterLoader(appContext, trackOf, gainEnabled)
@@ -116,7 +116,11 @@ internal class NativePlaybackEngine(
         core = core,
         opener = ContainerTrackOpener(androidTrackSourceOpener(appContext), decoderFactory),
         sink = router,
-        gainScale = { fadeScale },
+        gainScale = {
+            val scale = if (released) 1f else frameFade(this)
+            lastFrameScale.set(scale.toBits())
+            scale
+        },
         onTrackOpened = ::onCoreTrackOpened,
     ).also { wakeTarget.set(it.wake) }
 
@@ -197,6 +201,10 @@ internal class NativePlaybackEngine(
     /** 当前条目 mediaId，应用侧据此校正当前曲目 */
     val currentMediaId: String?
         get() = currentMediaIdValue
+
+    fun currentEntry(): com.yichao.evilgodxu.data.music.playback.core.TimelineEntry? = runtime.engine.currentEntry
+    fun currentEntryPositionUs(): Long? = runtime.engine.currentTrackSnapshot()?.let { runtime.engine.positionUs() }
+    fun currentEntryDurationUs(): Long? = runtime.engine.durationUs()
 
     /** 已装载队列项（与 [PlaybackQueueItem] 一一对应） */
     val loadedItems: List<PlaybackQueueItem>
@@ -339,11 +347,7 @@ internal class NativePlaybackEngine(
         runtime.engine.invalidateAllOutputs()
     }
 
-    /** 片段淡入淡出倍率，引擎线程下一块生效 */
-    fun setFadeScale(scale: Float) {
-        if (released) return
-        fadeScale = scale.coerceIn(0f, 1f)
-    }
+    fun currentFrameScale(): Float = Float.fromBits(lastFrameScale.get())
 
     /** 重新评估输出选路；发生换路返回 true，[reseek] 为真时回到换路前位置 */
     suspend fun refreshOutputRoute(reseek: Boolean): Boolean {

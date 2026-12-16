@@ -126,4 +126,19 @@ class PcmGainPackerTest {
         assertArrayEquals(byteArrayOf(0x00, 0x20), firstBytes)
         assertArrayEquals(byteArrayOf(0x00, 0xE0.toByte()), second.readAll())
     }
+
+    @Test
+    fun `淡入先向目标数收束再按目标增益缩放浮点样本`() {
+        val packer = PcmGainPacker()
+        val source = ByteBuffer.allocateDirect(4100 * 4).order(ByteOrder.LITTLE_ENDIAN)
+        repeat(4100) { source.putFloat(0.25f) }
+        source.flip()
+        val result = packer.pack(source, PcmEncoding.FLOAT, PcmEncoding.FLOAT, 1, 0.5f, 4096)
+        result.order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(0f, result.float, 0f)
+        result.position(4095 * 4)
+        assertEquals(0.125f, result.float, 1e-4f)
+        result.position(4096 * 4)
+        assertEquals(0.125f, result.float, 1e-4f)
+    }
 }

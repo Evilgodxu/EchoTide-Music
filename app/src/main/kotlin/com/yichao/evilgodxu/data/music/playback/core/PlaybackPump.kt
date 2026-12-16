@@ -2,6 +2,7 @@ package com.yichao.evilgodxu.data.music.playback.core
 
 import com.yichao.evilgodxu.data.music.playback.PcmTrimmer
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
+import com.yichao.evilgodxu.data.music.playback.pipeline.OutputSinkRouter
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
 import com.yichao.evilgodxu.data.music.playback.container.AudioDemuxer
 import com.yichao.evilgodxu.data.music.playback.container.AudioStreamFormat
@@ -149,7 +150,6 @@ internal class PlaybackPump(
     private var packetBytes = ByteArray(0)
     private var pcmScratch: ByteBuffer = ByteBuffer.allocateDirect(0)
     private var pendingPcm: ByteBuffer? = null
-
     /** 曲末暂停开关：打开时当前条目播完只关闭条目并返回 [PumpResult.HELD_AT_ITEM_END]，不推进时间线 */
     var holdAtItemEnd: Boolean = false
 
@@ -166,11 +166,16 @@ internal class PlaybackPump(
         while (true) {
             val entry = core.current ?: return PumpResult.ENDED
             val parameters = awaitParameters() ?: return PumpResult.ENDED
-            if (renderedEntryKey != entry.entryKey) openEntry(entry)
+            if (renderedEntryKey != entry.entryKey) {
+                finishTrack()
+                (sink as? OutputSinkRouter)?.dropPendingOutput()
+                openEntry(entry)
+            }
             val track = opened!!
             val pending = pendingPcm
             if (pending != null && pending.hasRemaining()) {
-                val accepted = sink.write(pending, parameters.linearGain * gainScale())
+                val gain = parameters.linearGain * gainScale().coerceIn(0f, 1f)
+                val accepted = sink.write(pending, gain)
                 if (accepted <= 0) return PumpResult.WOULD_BLOCK
                 if (!pending.hasRemaining()) pendingPcm = null
                 return PumpResult.PROGRESS
@@ -217,7 +222,8 @@ internal class PlaybackPump(
         val absolute = window.startUs + positionUs.coerceAtLeast(0L)
         val target = window.endUs?.let { minOf(absolute, it) } ?: absolute
 
-        sink.flush()
+        val router = sink as? OutputSinkRouter
+        if (router != null) router.dropPendingOutput() else sink.flush()
         pendingPcm = null
         track.demuxer.seek(target)
         val before = sinkSpecOf(track)
@@ -227,6 +233,7 @@ internal class PlaybackPump(
         if (after != before) {
             sink.configure(after.sampleRate, after.channelCount, after.encoding)
         }
+        router?.setTrackFade(gainScale().coerceIn(0f, 1f))
         sinkSpec = after
         skipUntilUs = target
         return true
@@ -261,6 +268,7 @@ internal class PlaybackPump(
             val decoder = track.decoder
             val encoding = track.outputEncoding
             sink.configure(decoder.outputSampleRate, decoder.channelCount, encoding)
+        (sink as? OutputSinkRouter)?.setTrackFade(gainScale().coerceIn(0f, 1f))
             sinkSpec = sinkSpecOf(track)
             trimmer = trimmerFor(track)
             packetBuffer = PacketBuffer(ByteBuffer.allocate(track.packetCapacity))

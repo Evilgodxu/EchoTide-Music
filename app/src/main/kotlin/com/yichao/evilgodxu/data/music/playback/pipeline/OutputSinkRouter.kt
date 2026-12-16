@@ -105,6 +105,24 @@ internal class OutputSinkRouter(
 
     override fun flush() = active.flush()
 
+    fun finishTrack() {
+        (shared as? AudioTrackPcmSink)?.finishTrack()
+        (exclusive as? AudioTrackPcmSink)?.finishTrack()
+    }
+
+    fun dropPendingOutput() {
+        if (active is UsbExclusivePcmSink) {
+            (active as UsbExclusivePcmSink).flush()
+        } else {
+            active.flush()
+            (active as? AudioTrackPcmSink)?.finishTrack()
+        }
+    }
+
+    fun setTrackFade(scale: Float) {
+        (active as? AudioTrackPcmSink)?.setTrackFade(scale)
+    }
+
     override fun positionUs(): Long = active.positionUs()
 
     override fun markEndOfStream() = active.markEndOfStream()

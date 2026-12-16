@@ -14,6 +14,7 @@ import com.yichao.evilgodxu.data.music.playback.engine.EngineListener
 import com.yichao.evilgodxu.data.music.playback.engine.EnginePlaybackState
 import com.yichao.evilgodxu.data.music.playback.engine.NativePlaybackEngine
 import com.yichao.evilgodxu.data.music.playback.engine.PlayWhenReadyChangeReason
+import com.yichao.evilgodxu.data.music.highlight.HighlightStore
 import com.yichao.evilgodxu.data.music.metadata.CurrentCoverCache
 import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
 import com.yichao.evilgodxu.data.music.metadata.MusicMetadataCache
@@ -339,8 +340,18 @@ class MusicPlaybackState(
     internal val highlightFade = HighlightFadeController(
         playMode = { playMode },
         currentTrack = { currentTrack },
-        engine = { nativeEngine },
     )
+
+    /** 按实际裁剪项、起播片段位置和已输出样本求倍率；预读或其它模式的旧状态不参与。 */
+    internal fun applyClipFade(engine: NativePlaybackEngine): Float {
+        val entry = engine.currentEntry() ?: return 1f
+        val position = engine.currentEntryPositionUs() ?: return 1f
+        if (playMode != PlayMode.Highlight || entry.clipStartMs == null) return 1f
+        val track = playlist.firstOrNull { it.id == entry.mediaId.toLongOrNull() && it.isLocalAudioSource } ?: return 1f
+        val segment = HighlightStore.segmentOf(track.id) ?: return 1f
+        if (entry.clipStartMs != segment.startMs || entry.clipEndMs != segment.endMs || track.audioUri != entry.sourceKey) return 1f
+        return HighlightFadeController.fadeAtSamples(position, engine.currentEntryDurationUs())
+    }
 
     /** 把音量增益开关落到引擎：全量作废已落定参数，当前条目立即按新开关重读标签 */
     internal fun setVolumeGainEnabled(enabled: Boolean) {

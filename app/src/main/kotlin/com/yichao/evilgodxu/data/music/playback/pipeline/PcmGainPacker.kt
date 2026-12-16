@@ -40,28 +40,37 @@ internal class PcmGainPacker {
         targetEncoding: PcmEncoding,
         channelCount: Int,
         gain: Float,
+        rampFrames: Int = 0,
     ): ByteBuffer {
+        val targetGain = gain.coerceIn(0f, 4f)
         val frameSize = sourceEncoding.bytesPerSample * channelCount
         val usable = if (frameSize > 0) source.remaining() / frameSize * frameSize else 0
         if (usable <= 0) {
             source.position(source.limit())
             return EMPTY
         }
+        val end = source.position() + usable
+        val limit = source.limit()
         val frameCount = usable / frameSize
         val targetBytes = frameCount * channelCount * targetEncoding.bytesPerSample
         val target = scratchFor(targetBytes)
-        val sourceLimit = source.limit()
-        source.limit(source.position() + usable)
-        packIntPcm(
-            source,
-            target,
-            audioFormatEncoding(sourceEncoding),
-            audioFormatEncoding(targetEncoding),
-            gain,
-        )
-        source.limit(sourceLimit)
-        // 零头不再参与本次或下次打包
-        source.position(sourceLimit)
+        val start = source.position()
+        source.limit(end)
+        target.order(ByteOrder.nativeOrder())
+        val ramp = rampFrames.coerceIn(0, frameCount)
+        if (ramp > 0) {
+            val rampBytes = ramp * frameSize
+            source.limit(start + rampBytes)
+            for (frame in 0 until ramp) {
+                val rampGain = targetGain * frame / ramp
+                packIntPcm(source.duplicate().apply { limit(position() + frameSize) }, target, audioFormatEncoding(sourceEncoding), audioFormatEncoding(targetEncoding), rampGain)
+                source.position(source.position() + frameSize)
+            }
+            source.limit(end)
+        }
+        packIntPcm(source, target, audioFormatEncoding(sourceEncoding), audioFormatEncoding(targetEncoding), targetGain)
+        source.position(end)
+        source.limit(limit)
         target.flip()
         return target
     }

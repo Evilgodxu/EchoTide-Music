@@ -89,10 +89,7 @@ internal class PlaybackProgressTracker(
         if (positionTickerJob?.isActive == true) return
         positionTickerJob = scope().launch {
             while (isActive) {
-                if (isPlaying()) {
-                    updatePosition()
-                    highlight.syncFadeVolume()
-                }
+                if (isPlaying()) updatePosition()
                 // 片段期间步进要细，斜坡逐格推进
                 delay(if (highlight.isClipActive()) HIGHLIGHT_TICK_MS else POSITION_TICK_MS)
             }
