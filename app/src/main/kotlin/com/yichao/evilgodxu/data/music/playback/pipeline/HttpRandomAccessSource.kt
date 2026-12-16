@@ -106,9 +106,15 @@ internal class HttpRandomAccessSource private constructor(
             }
             if (offset >= filledEnd) {
                 if (exhausted) return 0
-                // 跳读越过窗口，或窗口已满却仍在等下载末端：窗口重置到目标偏移重新预取
-                if (offset > filledEnd || windowFill >= buffer.size) {
+                if (offset > filledEnd) {
+                    // 跳读越过下载末端：窗口重置到目标偏移重新预取
                     repositionLocked(offset)
+                } else if (windowFill >= buffer.size) {
+                    // 窗口满且读进度正好追上下载末端：就地按回读保留量丢前缀腾空间，
+                    // 窗口末端不变、连接继续追加，避免与预取线程抢跑时无谓重连
+                    val keep = minOf(windowFill, backHoldBytes)
+                    compactLocked(windowFill - keep)
+                    continue
                 }
                 dataAvailable.await()
                 continue
@@ -145,7 +151,8 @@ internal class HttpRandomAccessSource private constructor(
         try {
             while (true) {
                 var openAt = -1L
-                var appendIndex = -1
+                // > 0 表示本次读到的数据要进入窗口（值为读起点的绝对偏移），-1 表示追赶丢弃
+                var appendFrom = -1L
                 var want = 0
                 lock.withLock {
                     while (true) {
@@ -182,7 +189,7 @@ internal class HttpRandomAccessSource private constructor(
                         }
                         if (connection != null && connectionOffset < appendOffset) {
                             // 追赶：丢弃连接已过、窗口起点之前的字节，不进入缓冲
-                            appendIndex = -1
+                            appendFrom = -1L
                             want = minOf(appendOffset - connectionOffset, chunk.size.toLong()).toInt()
                             break
                         }
@@ -194,7 +201,7 @@ internal class HttpRandomAccessSource private constructor(
                         }
                         if (connection == null) openAt = appendOffset
                         val room = minOf((buffer.size - windowFill).toLong(), size - appendOffset).toInt()
-                        appendIndex = windowFill
+                        appendFrom = appendOffset
                         want = minOf(room, chunk.size)
                         break
                     }
@@ -292,10 +299,15 @@ internal class HttpRandomAccessSource private constructor(
                         // 读取期间窗口被重置：本次数据作废，连接去留交给下轮按新窗口决定
                         return@withLock
                     }
-                    if (read > 0 && appendIndex >= 0) {
-                        System.arraycopy(chunk, 0, buffer, appendIndex, read)
-                        windowFill += read
-                        dataAvailable.signalAll()
+                    if (read > 0 && appendFrom >= 0L) {
+                        // 读取期间读线程可能就地压缩过窗口：压缩保持窗口末端绝对偏移不变，
+                        // 按当前窗口尾重新定位写入点，序号与衔接仍然正确
+                        val tail = windowStart + windowFill
+                        if (tail == appendFrom && windowFill + read <= buffer.size) {
+                            System.arraycopy(chunk, 0, buffer, windowFill, read)
+                            windowFill += read
+                            dataAvailable.signalAll()
+                        }
                     }
                 }
             }
