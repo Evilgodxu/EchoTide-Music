@@ -97,9 +97,29 @@ class CorePlaybackEngineTest {
         assertTrue("尚在排空，未到结束态", CoreEngineState.ENDED !in events.states)
 
         advanceTimeBy(20)
+        assertEquals("排空轮询期间每轮都续送收尾", 3, sink.endOfStreamMarks)
         assertEquals(CoreEngineState.ENDED, events.states.last())
         assertEquals(false to PlayWhenReadyReason.END_OF_MEDIA_ITEM, events.playWhenReady.last())
         assertEquals("a", core.current?.mediaId)
+    }
+
+    @Test
+    fun `收尾时写出端异常按失败处理且循环仍可继续使用`() = runTest {
+        val sink = FakeSink().apply { markFailure = IllegalStateException("设备已断开") }
+        val harness = harness(sink, "a" to TrackModel(packetCount = 1))
+        val engine = harness.engine
+
+        assertTrue(engine.load(entries("a")))
+        engine.play()
+        advanceTimeBy(20)
+        assertEquals(CoreEngineState.IDLE, harness.events.states.last())
+        assertTrue(harness.events.errors.any { it is IllegalStateException })
+
+        sink.markFailure = null
+        assertTrue(engine.load(entries("a")))
+        engine.play()
+        advanceTimeBy(20)
+        assertEquals(CoreEngineState.ENDED, harness.events.states.last())
     }
 
     @Test
@@ -553,6 +573,7 @@ private open class FakeSink : PcmOutputSink {
         var playCount = 0
         var pauseCount = 0
         var endOfStreamMarks = 0
+        var markFailure: Throwable? = null
         var closed = false
         var positionUsValue = 0L
 
@@ -585,6 +606,7 @@ private open class FakeSink : PcmOutputSink {
         }
 
         override fun markEndOfStream() {
+            markFailure?.let { throw it }
             endOfStreamMarks++
         }
 

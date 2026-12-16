@@ -17,8 +17,11 @@ import kotlin.concurrent.withLock
  * 解复用器逐帧的「先探帧头再回读整帧」不会打断连接，读线程也不必等网络往返，
  * 连续播放时一条连接顺序下到底，缓冲始终领先播放位置一段距离。
  * 请求偏移落在窗口之外（定位、回跳到已丢弃区域）时窗口重置到该偏移并让预取线程重新建连；
+ * 服务器忽略 Range（首个响应为 200）时只能顺序读整条流，向前定位沿用现有连接丢弃中间字节，
+ * 回跳才重新建连并丢弃前导。
  * 总长度取自首个响应（206 的 Content-Range 或 200 的 Content-Length），拿不到长度的流不接管，
- * 服务器忽略 Range 返回 200 时自行丢弃前导字节。支持单线程读取，[close] 可跨线程调用。
+ * 重建连接拿到的总长与首个响应不一致时按错误终止，避免内容变更后拼出错位数据。
+ * 支持单线程读取，[close] 可跨线程调用。
  */
 internal class HttpRandomAccessSource private constructor(
     private val url: String,
@@ -32,6 +35,8 @@ internal class HttpRandomAccessSource private constructor(
         val connection: HttpURLConnection,
         val input: InputStream,
         val totalSize: Long,
+        /** 首个响应是否为 206；为 false 时服务器忽略 Range，后续只能顺序读 200 流 */
+        val supportsRange: Boolean,
     )
 
     override val size: Long = first.totalSize
@@ -55,6 +60,8 @@ internal class HttpRandomAccessSource private constructor(
     private var closed = false
     private var failure: IOException? = null
     private var activeConnection: Opened? = first
+    /** 首个响应是否为 206；为 false 时服务器忽略 Range，后续只能顺序读 200 流 */
+    private val rangeSupported: Boolean = first.supportsRange
 
     private val worker: Thread = Thread({ fetchLoop(first) }, THREAD_NAME).apply {
         isDaemon = true
@@ -132,20 +139,27 @@ internal class HttpRandomAccessSource private constructor(
     private fun fetchLoop(first: Opened) {
         var connection: Opened? = first
         var openedGeneration = 0L
+        // 当前连接下一条将读出的字节绝对偏移；连接建立于 openAt 时等于 openAt
+        var connectionOffset = 0L
         val chunk = ByteArray(IO_CHUNK_BYTES)
         try {
             while (true) {
                 var openAt = -1L
-                var appendIndex = 0
+                var appendIndex = -1
                 var want = 0
                 lock.withLock {
                     while (true) {
                         if (closed || failure != null) return
                         if (openedGeneration != generation) {
-                            closeOpened(connection)
-                            connection = null
-                            activeConnection = null
                             openedGeneration = generation
+                            val appendOffset = windowStart + windowFill
+                            // 不支持 Range 的 200 流只能向前读：窗口起点还在连接位置之后时保留连接，
+                            // 交给下方追赶分支跳过中间字节；回跳或支持 Range 时重建连接
+                            if (rangeSupported || connection == null || appendOffset < connectionOffset) {
+                                closeOpened(connection)
+                                connection = null
+                                activeConnection = null
+                            }
                         }
                         if (exhausted) {
                             dataAvailable.await()
@@ -160,16 +174,28 @@ internal class HttpRandomAccessSource private constructor(
                             compactLocked(minOf(drop, windowFill.toLong()).toInt())
                             continue
                         }
-                        val filledEnd = windowStart + windowFill
-                        if (filledEnd >= size) {
+                        val appendOffset = windowStart + windowFill
+                        if (appendOffset >= size) {
                             exhausted = true
                             dataAvailable.signalAll()
                             continue
                         }
-                        val room = minOf((buffer.size - windowFill).toLong(), size - filledEnd).toInt()
+                        if (connection != null && connectionOffset < appendOffset) {
+                            // 追赶：丢弃连接已过、窗口起点之前的字节，不进入缓冲
+                            appendIndex = -1
+                            want = minOf(appendOffset - connectionOffset, chunk.size.toLong()).toInt()
+                            break
+                        }
+                        if (connection != null && connectionOffset > appendOffset) {
+                            // 连接位置越过了窗口起点且无法回退，只能重连
+                            closeOpened(connection)
+                            connection = null
+                            activeConnection = null
+                        }
+                        if (connection == null) openAt = appendOffset
+                        val room = minOf((buffer.size - windowFill).toLong(), size - appendOffset).toInt()
                         appendIndex = windowFill
                         want = minOf(room, chunk.size)
-                        if (connection == null) openAt = filledEnd
                         break
                     }
                 }
@@ -199,6 +225,22 @@ internal class HttpRandomAccessSource private constructor(
                         }
                         continue
                     }
+                    if (opened.totalSize != size) {
+                        // 重建连接拿到的总长与首个响应不一致：内容已变更，继续读会拼出错位数据
+                        val current = lock.withLock {
+                            if (closed) return
+                            if (generation != openedGeneration) {
+                                false
+                            } else {
+                                failure = IOException("在线源长度发生变化：$size -> ${opened.totalSize}")
+                                dataAvailable.signalAll()
+                                true
+                            }
+                        }
+                        closeOpened(opened)
+                        if (current) return
+                        continue
+                    }
                     val kept = lock.withLock {
                         if (closed || generation != openedGeneration) {
                             false
@@ -212,6 +254,7 @@ internal class HttpRandomAccessSource private constructor(
                         closeOpened(opened)
                         continue
                     }
+                    connectionOffset = openAt
                 }
                 val current = connection ?: continue
                 val read = try {
@@ -230,6 +273,7 @@ internal class HttpRandomAccessSource private constructor(
                     }
                     continue
                 }
+                if (read > 0) connectionOffset += read
                 lock.withLock {
                     if (closed) return
                     if (read < 0) {
@@ -245,12 +289,10 @@ internal class HttpRandomAccessSource private constructor(
                         return@withLock
                     }
                     if (generation != openedGeneration) {
-                        closeOpened(current)
-                        connection = null
-                        activeConnection = null
+                        // 读取期间窗口被重置：本次数据作废，连接去留交给下轮按新窗口决定
                         return@withLock
                     }
-                    if (read > 0) {
+                    if (read > 0 && appendIndex >= 0) {
                         System.arraycopy(chunk, 0, buffer, appendIndex, read)
                         windowFill += read
                         dataAvailable.signalAll()
@@ -338,7 +380,7 @@ internal class HttpRandomAccessSource private constructor(
                         ignoreFailure { connection.disconnect() }
                         throw IOException("Content-Range 非法：${connection.getHeaderField("Content-Range")}")
                     }
-                    return Opened(connection, connection.inputStream, total)
+                    return Opened(connection, connection.inputStream, total, supportsRange = true)
                 }
 
                 HttpURLConnection.HTTP_OK -> {
@@ -349,12 +391,19 @@ internal class HttpRandomAccessSource private constructor(
                     }
                     val input = connection.inputStream
                     // 服务器忽略 Range：把前导字节读掉，等价于从 offset 开始
-                    if (offset >= total || !skipFully(input, offset)) {
+                    val skipped = try {
+                        offset < total && skipFully(input, offset)
+                    } catch (io: IOException) {
+                        ignoreFailure { input.close() }
+                        ignoreFailure { connection.disconnect() }
+                        throw io
+                    }
+                    if (!skipped) {
                         ignoreFailure { input.close() }
                         ignoreFailure { connection.disconnect() }
                         return null
                     }
-                    return Opened(connection, input, total)
+                    return Opened(connection, input, total, supportsRange = false)
                 }
 
                 HTTP_RANGE_NOT_SATISFIABLE -> {
@@ -377,16 +426,13 @@ internal class HttpRandomAccessSource private constructor(
             return header.substring(slash + 1).trim().toLongOrNull()?.takeIf { it > 0L }
         }
 
+        /** 丢弃 [count] 字节；流提前结束返回 false，网络错误按 [IOException] 上抛 */
         private fun skipFully(input: InputStream, count: Long): Boolean {
             var remaining = count
             val buffer = ByteArray(8 * 1024)
             while (remaining > 0) {
                 val want = minOf(remaining, buffer.size.toLong()).toInt()
-                val read = try {
-                    input.read(buffer, 0, want)
-                } catch (_: IOException) {
-                    return false
-                }
+                val read = input.read(buffer, 0, want)
                 if (read <= 0) return false
                 remaining -= read
             }

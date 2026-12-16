@@ -255,6 +255,64 @@ class HttpRandomAccessSourceTest {
     }
 
     @Test
+    fun `忽略 Range 的服务器向前跳读沿用原连接`() {
+        val bytes = payload(300_000)
+        val url = startServer(bytes, supportRange = false)
+        val source = HttpRandomAccessSource.open(url, 2_000, 2_000, bufferBytes = 64 * 1024)
+        try {
+            assertArrayEquals(bytes.copyOfRange(0, 100), readFully(source, 0, 100))
+            assertArrayEquals(bytes.copyOfRange(250_000, 250_020), readFully(source, 250_000, 20))
+            assertEquals(1, requestCount.get())
+            assertArrayEquals(bytes.copyOfRange(10_000, 10_030), readFully(source, 10_000, 30))
+            assertEquals(2, requestCount.get())
+        } finally {
+            source.close()
+        }
+    }
+
+    @Test
+    fun `重建连接时总长变化按错误处理`() {
+        val bytes = payload(300_000)
+        val hits = AtomicInteger(0)
+        val http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        http.createContext("/grow") { exchange ->
+            val total = if (hits.incrementAndGet() == 1) bytes.size else bytes.size + 5
+            try {
+                val range = exchange.requestHeaders.getFirst("Range")
+                val start = Regex("bytes=(\\d+)-").find(range.orEmpty())?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                val slice = if (start < bytes.size) bytes.copyOfRange(start, bytes.size) else ByteArray(0)
+                exchange.responseHeaders.add("Content-Range", "bytes $start-${bytes.size - 1}/$total")
+                exchange.sendResponseHeaders(206, slice.size.toLong())
+                exchange.responseBody.use { it.write(slice) }
+            } catch (_: IOException) {
+                exchange.close()
+            }
+        }
+        http.start()
+        try {
+            val source = HttpRandomAccessSource.open(
+                "http://127.0.0.1:${http.address.port}/grow",
+                2_000,
+                2_000,
+                bufferBytes = 64 * 1024,
+            )
+            try {
+                assertArrayEquals(bytes.copyOfRange(0, 100), readFully(source, 0, 100))
+                try {
+                    readFully(source, 250_000, 20)
+                    fail("总长变化应报错")
+                } catch (expected: IOException) {
+                    assertTrue(expected.message.orEmpty().contains("长度"))
+                }
+            } finally {
+                source.close()
+            }
+        } finally {
+            http.stop(0)
+        }
+    }
+
+    @Test
     fun `等待下载时关闭不会卡死且抛出关闭异常`() {
         val release = CountDownLatch(1)
         val http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)

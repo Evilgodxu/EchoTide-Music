@@ -392,39 +392,45 @@ internal class CorePlaybackEngine(
 
     private suspend fun runLoop() {
         while (currentCoroutineContext().isActive) {
-            processCommands()
-            if (closed) return
-            if (!playWhenReady) {
-                wake.receive()
-                continue
-            }
-            if (draining) {
-                if (sink.hasPendingData()) {
-                    delay(DRAIN_POLL_MS)
-                    continue
-                }
-                completeDrain()
-                continue
-            }
-            val entryBefore = core.current?.entryKey
-            val result = try {
-                pump.pump()
+            try {
+                runIteration()
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (failure: Throwable) {
                 fail(failure)
-                continue
             }
-            val entryAfter = core.current
-            if (entryAfter != null && entryAfter.entryKey != entryBefore) {
-                emitEntryChanged(EntryChangeReason.NATURAL)
+            if (closed) return
+        }
+    }
+
+    private suspend fun runIteration() {
+        processCommands()
+        if (closed) return
+        if (!playWhenReady) {
+            wake.receive()
+            return
+        }
+        if (draining) {
+            // 写出端收尾一次可能送不完（如独占环满时留下的尾巴余量），每轮续送直到排空
+            sink.markEndOfStream()
+            if (sink.hasPendingData()) {
+                delay(DRAIN_POLL_MS)
+                return
             }
-            when (result) {
-                PumpResult.PROGRESS -> setState(CoreEngineState.READY)
-                PumpResult.WOULD_BLOCK -> awaitWritable()
-                PumpResult.ENDED -> beginDrain(DrainCause.QUEUE_ENDED)
-                PumpResult.HELD_AT_ITEM_END -> beginDrain(DrainCause.HELD)
-            }
+            completeDrain()
+            return
+        }
+        val entryBefore = core.current?.entryKey
+        val result = pump.pump()
+        val entryAfter = core.current
+        if (entryAfter != null && entryAfter.entryKey != entryBefore) {
+            emitEntryChanged(EntryChangeReason.NATURAL)
+        }
+        when (result) {
+            PumpResult.PROGRESS -> setState(CoreEngineState.READY)
+            PumpResult.WOULD_BLOCK -> awaitWritable()
+            PumpResult.ENDED -> beginDrain(DrainCause.QUEUE_ENDED)
+            PumpResult.HELD_AT_ITEM_END -> beginDrain(DrainCause.HELD)
         }
     }
 
@@ -443,7 +449,6 @@ internal class CorePlaybackEngine(
     }
 
     private fun beginDrain(cause: DrainCause) {
-        sink.markEndOfStream()
         draining = true
         drainCause = cause
     }
