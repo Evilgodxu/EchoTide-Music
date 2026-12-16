@@ -1,11 +1,10 @@
 package com.yichao.evilgodxu.data.music.playback.container.mkv
 
-import androidx.media3.extractor.mkv.MatroskaExtractor
 import com.yichao.evilgodxu.data.music.playback.container.AudioDemuxer
 import com.yichao.evilgodxu.data.music.playback.container.DemuxRead
 import com.yichao.evilgodxu.data.music.playback.container.MemorySource
 import com.yichao.evilgodxu.data.music.playback.container.PacketBuffer
-import com.yichao.evilgodxu.data.music.playback.container.media3Extract
+import com.yichao.evilgodxu.data.music.playback.container.oracleExtract
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import org.junit.Assert.assertArrayEquals
@@ -17,7 +16,7 @@ import org.junit.Test
 class MkvConformanceTest {
 
     @Test
-    fun `合成 Opus 流逐包载荷时间戳定位点与 Media3 一致`() {
+    fun `合成 Opus 流逐包载荷时间戳定位点与 基准 一致`() {
         val payloads = listOf(
             MkvFixtures.payload(32, 0),
             MkvFixtures.payload(40, 1),
@@ -50,7 +49,7 @@ class MkvConformanceTest {
             ),
             cuePoints = listOf(MkvCuePoint(0, 0), MkvCuePoint(60, 1)),
         )
-        val oracle = media3Extract({ MatroskaExtractor(androidx.media3.extractor.text.SubtitleParser.Factory.UNSUPPORTED) }, bytes)
+        val oracle = oracleExtract("mkv", bytes)
         val demuxer = checkNotNull(MkvContainer.open(MemorySource(bytes)))
 
         assertEquals(48_000, oracle.sampleRate)
@@ -82,7 +81,7 @@ class MkvConformanceTest {
     }
 
     @Test
-    fun `合成 Vorbis BlockGroup 流载荷时间戳与 Media3 一致`() {
+    fun `合成 Vorbis BlockGroup 流载荷时间戳与 基准 一致`() {
         val payloads = listOf(
             MkvFixtures.payload(24, 5),
             MkvFixtures.payload(26, 6),
@@ -117,7 +116,7 @@ class MkvConformanceTest {
             ),
             cuePoints = listOf(MkvCuePoint(0, 0)),
         )
-        val oracle = media3Extract({ MatroskaExtractor(androidx.media3.extractor.text.SubtitleParser.Factory.UNSUPPORTED) }, bytes)
+        val oracle = oracleExtract("mkv", bytes)
         val demuxer = checkNotNull(MkvContainer.open(MemorySource(bytes)))
 
         assertEquals(oracle.sampleRate, demuxer.info.format.sampleRate)
@@ -129,7 +128,7 @@ class MkvConformanceTest {
         assertEquals(oracle.sampleTimes, snapshots.map { it.timeUs })
         assertEquals(listOf(0L, 21_000L, 42_000L, 63_000L), snapshots.map { it.timeUs })
         assertEquals(listOf(21_000L, 21_000L, 21_000L, 21_000L), snapshots.map { it.durationUs })
-        // Media3 为 Android MediaCodec 在每包末尾附加 4 字节 num_page_samples(-1)，
+        // 基准 为 Android MediaCodec 在每包末尾附加 4 字节 num_page_samples(-1)，
         // 本实现保留 Vorbis 裸包，解码层不依赖该适配后缀。
         assertEquals(payloads.sumOf { it.size } + 4 * payloads.size, oracle.samples.size)
         val vorbisSuffix = byteArrayOf(0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte())
@@ -145,7 +144,7 @@ class MkvConformanceTest {
     }
 
     @Test
-    fun `合成 PCM 流按样本数计算时长与 Media3 一致`() {
+    fun `合成 PCM 流按样本数计算时长与 基准 一致`() {
         val frame0 = MkvFixtures.payload(480 * 4, 11)
         val frame1 = MkvFixtures.payload(480 * 4, 12)
         val frame2 = MkvFixtures.payload(240 * 4, 13)
@@ -168,7 +167,7 @@ class MkvConformanceTest {
             ),
             cuePoints = listOf(MkvCuePoint(0, 0)),
         )
-        val oracle = media3Extract({ MatroskaExtractor(androidx.media3.extractor.text.SubtitleParser.Factory.UNSUPPORTED) }, bytes)
+        val oracle = oracleExtract("mkv", bytes)
         val demuxer = checkNotNull(MkvContainer.open(MemorySource(bytes)))
 
         assertEquals(oracle.sampleRate, demuxer.info.format.sampleRate)
@@ -182,7 +181,7 @@ class MkvConformanceTest {
     }
 
     @Test
-    fun `合成 AAC ALAC FLAC MP3 流格式与 Media3 一致`() {
+    fun `合成 AAC ALAC FLAC MP3 流格式与 基准 一致`() {
         assertCodecConforms(
             name = "AAC",
             codecId = "A_AAC",
@@ -211,7 +210,7 @@ class MkvConformanceTest {
     }
 
     @Test
-    fun `嵌套 BlockGroup 与交错视频轨仍与 Media3 逐样本一致`() {
+    fun `嵌套 BlockGroup 与交错视频轨仍与 基准 逐样本一致`() {
         val payloads = listOf(
             MkvFixtures.payload(30, 31),
             MkvFixtures.payload(34, 32),
@@ -247,7 +246,7 @@ class MkvConformanceTest {
             ),
             cuePoints = listOf(MkvCuePoint(0, 0)),
         )
-        val oracle = media3Extract({ MatroskaExtractor(androidx.media3.extractor.text.SubtitleParser.Factory.UNSUPPORTED) }, bytes)
+        val oracle = oracleExtract("mkv", bytes)
         val demuxer = checkNotNull(MkvContainer.open(MemorySource(bytes)))
         assertEquals(oracle.sampleTimes, readAll(demuxer, capacity = 256).map { it.timeUs })
         val snapshots = readAll(MkvContainer.open(MemorySource(bytes))!!, capacity = 256)
@@ -258,7 +257,7 @@ class MkvConformanceTest {
     }
 
     @Test
-    fun `Opus BlockGroup 时 Media3 附加尺寸前缀与 DiscardPadding 而本实现交付裸包`() {
+    fun `Opus BlockGroup 时 基准 附加尺寸前缀与 DiscardPadding 而本实现交付裸包`() {
         val payload0 = MkvFixtures.payload(28, 61)
         val payload1 = MkvFixtures.payload(32, 62)
         val discardPaddingNs = 5_000_000L
@@ -284,7 +283,7 @@ class MkvConformanceTest {
             ),
             cuePoints = listOf(MkvCuePoint(0, 0)),
         )
-        val oracle = media3Extract({ MatroskaExtractor(androidx.media3.extractor.text.SubtitleParser.Factory.UNSUPPORTED) }, bytes)
+        val oracle = oracleExtract("mkv", bytes)
         val demuxer = checkNotNull(MkvContainer.open(MemorySource(bytes)))
         val snapshots = readAll(demuxer, capacity = 256)
 
@@ -336,7 +335,7 @@ class MkvConformanceTest {
             trackEntries = listOf(trackOverrides(track)),
             cuePoints = listOf(MkvCuePoint(0, 0), MkvCuePoint(20, 1)),
         )
-        val oracle = media3Extract({ MatroskaExtractor(androidx.media3.extractor.text.SubtitleParser.Factory.UNSUPPORTED) }, bytes)
+        val oracle = oracleExtract("mkv", bytes)
         val demuxer = checkNotNull(MkvContainer.open(MemorySource(bytes)))
         assertEquals(name, oracle.sampleRate, demuxer.info.format.sampleRate)
         assertEquals(name, oracle.channelCount, demuxer.info.format.channelCount)
@@ -352,7 +351,7 @@ class MkvConformanceTest {
 
     private fun assertSeekPointsMatch(
         demuxer: AudioDemuxer,
-        oracle: com.yichao.evilgodxu.data.music.playback.container.Media3OracleStream,
+        oracle: com.yichao.evilgodxu.data.music.playback.container.OracleStream,
         probes: List<Long>,
     ) {
         for (probe in probes) {

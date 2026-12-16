@@ -1,11 +1,10 @@
 package com.yichao.evilgodxu.data.music.playback.container.aac
 
-import androidx.media3.extractor.ts.AdtsExtractor
 import com.yichao.evilgodxu.data.music.playback.container.AacStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.DemuxRead
 import com.yichao.evilgodxu.data.music.playback.container.MemorySource
 import com.yichao.evilgodxu.data.music.playback.container.PacketBuffer
-import com.yichao.evilgodxu.data.music.playback.container.media3Extract
+import com.yichao.evilgodxu.data.music.playback.container.oracleExtract
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import kotlin.math.abs
@@ -17,7 +16,7 @@ import org.junit.Test
 class AdtsConformanceTest {
 
     @Test
-    fun `合成 ADTS 流载荷时长与定位点和 Media3 一致`() {
+    fun `合成 ADTS 流载荷时长与定位点和 基准 一致`() {
         for (layout in LAYOUTS) {
             assertConforms(layout)
         }
@@ -35,10 +34,7 @@ class AdtsConformanceTest {
                 hasCrc = layout.hasCrc,
             ),
         )
-        val oracle = media3Extract(
-            { AdtsExtractor(AdtsExtractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING) },
-            bytes,
-        )
+        val oracle = oracleExtract("adts-cbr", bytes)
         val demuxer = checkNotNull(AdtsContainer.open(MemorySource(bytes)))
         val format = demuxer.info.format as AacStreamFormat
 
@@ -136,3 +132,4 @@ class AdtsConformanceTest {
         )
     }
 }
+

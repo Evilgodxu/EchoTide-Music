@@ -1,13 +1,11 @@
 package com.yichao.evilgodxu.data.music.playback.container.mp4
 
-import androidx.media3.extractor.mp4.FragmentedMp4Extractor
-import androidx.media3.extractor.text.SubtitleParser
 import com.yichao.evilgodxu.data.music.playback.container.AacStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.AudioDemuxer
 import com.yichao.evilgodxu.data.music.playback.container.DemuxRead
 import com.yichao.evilgodxu.data.music.playback.container.MemorySource
 import com.yichao.evilgodxu.data.music.playback.container.PacketBuffer
-import com.yichao.evilgodxu.data.music.playback.container.media3Extract
+import com.yichao.evilgodxu.data.music.playback.container.oracleExtract
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import org.junit.Assert.assertArrayEquals
@@ -19,7 +17,7 @@ import org.junit.Test
 class Mp4FragmentConformanceTest {
 
     @Test
-    fun `无 sidx 的分片流样本与 Media3 一致且不可定位回起点`() {
+    fun `无 sidx 的分片流样本与 基准 一致且不可定位回起点`() {
         val fragments = listOf(
             fragment(
                 tfdt = 48_000L,
@@ -51,7 +49,7 @@ class Mp4FragmentConformanceTest {
             mdhdDuration = 4_096,
         )
         val bytes = Mp4FragmentFixtures.build(fragments, options)
-        val oracle = media3Extract({ FragmentedMp4Extractor(SubtitleParser.Factory.UNSUPPORTED) }, bytes)
+        val oracle = oracleExtract("fmp4", bytes)
         val demuxer = checkNotNull(Mp4Container.open(MemorySource(bytes)))
         val format = demuxer.info.format as AacStreamFormat
 
@@ -79,7 +77,7 @@ class Mp4FragmentConformanceTest {
     }
 
     @Test
-    fun `带 sidx 的分片按 Media3 分片索引定位并续读对应样本`() {
+    fun `带 sidx 的分片按 基准 分片索引定位并续读对应样本`() {
         val fragments = listOf(
             fragment(
                 tfdt = 0L,
@@ -106,7 +104,7 @@ class Mp4FragmentConformanceTest {
             sidx = Mp4FragmentFixtures.SidxSpec(),
         )
         val bytes = Mp4FragmentFixtures.build(fragments, options)
-        val oracle = media3Extract({ FragmentedMp4Extractor(SubtitleParser.Factory.UNSUPPORTED) }, bytes)
+        val oracle = oracleExtract("fmp4", bytes)
         val demuxer = checkNotNull(Mp4Container.open(MemorySource(bytes)))
 
         assertEquals(oracle.durationUs, demuxer.info.durationUs)
@@ -131,7 +129,7 @@ class Mp4FragmentConformanceTest {
     }
 
     @Test
-    fun `多 trun 多 traf 与 tfhd 默认值及合成偏移与 Media3 一致`() {
+    fun `多 trun 多 traf 与 tfhd 默认值及合成偏移与 基准 一致`() {
         val foreignTraf = Mp4FragmentFixtures.TrafSpec(
             tfhd = Mp4FragmentFixtures.TfhdSpec(trackId = 2, defaultSampleDuration = 1_024),
             tfdt = 0L,
@@ -165,7 +163,7 @@ class Mp4FragmentConformanceTest {
                 tkhdDuration = 64L,
             ),
         )
-        val oracle = media3Extract({ FragmentedMp4Extractor(SubtitleParser.Factory.UNSUPPORTED) }, bytes)
+        val oracle = oracleExtract("fmp4", bytes)
         val demuxer = checkNotNull(Mp4Container.open(MemorySource(bytes)))
 
         assertEquals(oracle.durationUs, demuxer.info.durationUs)
@@ -182,7 +180,7 @@ class Mp4FragmentConformanceTest {
     }
 
     @Test
-    fun `tfhd 显式 base_data_offset 与 mehd 时长优先级对齐 Media3`() {
+    fun `tfhd 显式 base_data_offset 与 mehd 时长优先级对齐 基准`() {
         val traf = Mp4FragmentFixtures.TrafSpec(
             tfhd = Mp4FragmentFixtures.TfhdSpec(
                 defaultBaseIsMoof = false,
@@ -208,7 +206,7 @@ class Mp4FragmentConformanceTest {
                 tkhdDuration = 85L,
             ),
         )
-        val oracle = media3Extract({ FragmentedMp4Extractor(SubtitleParser.Factory.UNSUPPORTED) }, bytes)
+        val oracle = oracleExtract("fmp4", bytes)
         val demuxer = checkNotNull(Mp4Container.open(MemorySource(bytes)))
 
         assertEquals(90_000L, oracle.durationUs)
@@ -220,7 +218,7 @@ class Mp4FragmentConformanceTest {
     }
 
     @Test
-    fun `单条零时长编辑平移分片时间轴对齐 Media3`() {
+    fun `单条零时长编辑平移分片时间轴对齐 基准`() {
         val bytes = Mp4FragmentFixtures.build(
             listOf(
                 fragment(
@@ -241,7 +239,7 @@ class Mp4FragmentConformanceTest {
                 editList = listOf(0L to 1_024L),
             ),
         )
-        val oracle = media3Extract({ FragmentedMp4Extractor(SubtitleParser.Factory.UNSUPPORTED) }, bytes)
+        val oracle = oracleExtract("fmp4", bytes)
         val demuxer = checkNotNull(Mp4Container.open(MemorySource(bytes)))
 
         assertEquals(oracle.durationUs, demuxer.info.durationUs)

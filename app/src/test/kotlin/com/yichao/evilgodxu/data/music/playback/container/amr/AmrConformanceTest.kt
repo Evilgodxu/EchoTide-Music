@@ -1,12 +1,11 @@
 package com.yichao.evilgodxu.data.music.playback.container.amr
 
-import androidx.media3.extractor.amr.AmrExtractor
 import com.yichao.evilgodxu.data.music.playback.container.AmrStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.AudioDemuxer
 import com.yichao.evilgodxu.data.music.playback.container.DemuxRead
 import com.yichao.evilgodxu.data.music.playback.container.MemorySource
 import com.yichao.evilgodxu.data.music.playback.container.PacketBuffer
-import com.yichao.evilgodxu.data.music.playback.container.media3Extract
+import com.yichao.evilgodxu.data.music.playback.container.oracleExtract
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import org.junit.Assert.assertArrayEquals
@@ -19,14 +18,14 @@ import org.junit.Test
 class AmrConformanceTest {
 
     @Test
-    fun `恒定帧长 AMR-NB 与 AMR-WB 流载荷时长定位和 Media3 一致`() {
+    fun `恒定帧长 AMR-NB 与 AMR-WB 流载荷时长定位和 基准 一致`() {
         for (layout in CONSTANT_LAYOUTS) {
             assertConstantBitrateConforms(layout)
         }
     }
 
     @Test
-    fun `变帧长与临界 20 帧判定和 Media3 一致`() {
+    fun `变帧长与临界 20 帧判定和 基准 一致`() {
         assertVariableConforms(
             name = "NB 混合模式",
             bytes = AmrFixtures.file(wideBand = false, frameTypes = listOf(0, 7, 8, 15, 5, 2, 9)),
@@ -48,10 +47,7 @@ class AmrConformanceTest {
     }
 
     private fun assertConstantBitrateConforms(layout: ConstantLayout) {
-        val oracle = media3Extract(
-            { AmrExtractor(AmrExtractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING) },
-            layout.bytes,
-        )
+        val oracle = oracleExtract("amr-cbr", layout.bytes)
         val demuxer = checkNotNull(AmrContainer.open(MemorySource(layout.bytes)))
         val format = demuxer.info.format as AmrStreamFormat
 
@@ -87,7 +83,7 @@ class AmrConformanceTest {
     }
 
     private fun assertVariableConforms(name: String, bytes: ByteArray) {
-        val oracle = media3Extract({ AmrExtractor() }, bytes)
+        val oracle = oracleExtract("amr", bytes)
         val demuxer = checkNotNull(AmrContainer.open(MemorySource(bytes)))
         val format = demuxer.info.format as AmrStreamFormat
 

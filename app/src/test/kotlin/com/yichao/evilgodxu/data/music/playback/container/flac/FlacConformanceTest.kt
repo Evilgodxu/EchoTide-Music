@@ -1,12 +1,11 @@
 package com.yichao.evilgodxu.data.music.playback.container.flac
 
-import androidx.media3.common.C
-import androidx.media3.extractor.flac.FlacExtractor
+import com.yichao.evilgodxu.data.music.playback.PcmSampleEncoding
 import com.yichao.evilgodxu.data.music.playback.container.DemuxRead
 import com.yichao.evilgodxu.data.music.playback.container.FlacStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.MemorySource
 import com.yichao.evilgodxu.data.music.playback.container.PacketBuffer
-import com.yichao.evilgodxu.data.music.playback.container.media3Extract
+import com.yichao.evilgodxu.data.music.playback.container.oracleExtract
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
@@ -17,7 +16,7 @@ import org.junit.Test
 class FlacConformanceTest {
 
     @Test
-    fun `真实 FLAC 样本逐帧载荷与时间戳和 Media3 一致`() {
+    fun `真实 FLAC 样本逐帧载荷与时间戳和 基准 一致`() {
         for (name in FIXTURES) {
             assertConforms(name, bufferCapacity = 64 * 1024)
         }
@@ -25,7 +24,7 @@ class FlacConformanceTest {
 
     private fun assertConforms(name: String, bufferCapacity: Int) {
         val bytes = File("src/test/resources/audio/$name").readBytes()
-        val oracle = media3Extract({ FlacExtractor() }, bytes)
+        val oracle = oracleExtract("flac", bytes)
         val demuxer = checkNotNull(FlacContainer.open(MemorySource(bytes)))
         val format = demuxer.info.format as FlacStreamFormat
 
@@ -49,10 +48,10 @@ class FlacConformanceTest {
     }
 
     private fun pcmEncodingOf(bitsPerSample: Int): Int? = when (bitsPerSample) {
-        8 -> C.ENCODING_PCM_8BIT
-        16 -> C.ENCODING_PCM_16BIT
-        24 -> C.ENCODING_PCM_24BIT
-        32 -> C.ENCODING_PCM_32BIT
+        8 -> PcmSampleEncoding.PCM_8BIT
+        16 -> PcmSampleEncoding.PCM_16BIT
+        24 -> PcmSampleEncoding.PCM_24BIT
+        32 -> PcmSampleEncoding.PCM_32BIT
         else -> null
     }
 
@@ -66,3 +65,4 @@ class FlacConformanceTest {
         )
     }
 }
+

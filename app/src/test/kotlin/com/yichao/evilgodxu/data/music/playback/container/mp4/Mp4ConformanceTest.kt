@@ -1,14 +1,12 @@
 package com.yichao.evilgodxu.data.music.playback.container.mp4
 
-import androidx.media3.extractor.mp4.Mp4Extractor
-import androidx.media3.extractor.text.SubtitleParser
 import com.yichao.evilgodxu.data.music.playback.container.AacStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.AlacStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.AudioDemuxer
 import com.yichao.evilgodxu.data.music.playback.container.DemuxRead
 import com.yichao.evilgodxu.data.music.playback.container.MemorySource
 import com.yichao.evilgodxu.data.music.playback.container.PacketBuffer
-import com.yichao.evilgodxu.data.music.playback.container.media3Extract
+import com.yichao.evilgodxu.data.music.playback.container.oracleExtract
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
@@ -21,7 +19,7 @@ import org.junit.Test
 class Mp4ConformanceTest {
 
     @Test
-    fun `合成 AAC 多种样本表布局与 Media3 逐样本一致`() {
+    fun `合成 AAC 多种样本表布局与 基准 逐样本一致`() {
         assertAacLayout(
             name = "stco 多块",
             bytes = buildAacLayout(
@@ -70,7 +68,7 @@ class Mp4ConformanceTest {
     }
 
     @Test
-    fun `合成 ALAC 流与 Media3 逐样本一致`() {
+    fun `合成 ALAC 流与 基准 逐样本一致`() {
         val samples = sampleBytes(listOf(20, 24, 18))
         val entry = Mp4Fixtures.alacEntry(
             frameLength = 4_096,
@@ -86,7 +84,7 @@ class Mp4ConformanceTest {
             tkhdDuration = 256L,
         )
         val bytes = Mp4Fixtures.build(samples, entry, options)
-        val oracle = media3Extract({ Mp4Extractor(SubtitleParser.Factory.UNSUPPORTED) }, bytes)
+        val oracle = oracleExtract("mp4", bytes)
         val demuxer = checkNotNull(Mp4Container.open(MemorySource(bytes)))
 
         assertFormatAlac(demuxer, oracle.sampleRate, oracle.channelCount)
@@ -104,9 +102,9 @@ class Mp4ConformanceTest {
     }
 
     @Test
-    fun `真实 sample_m4a 与 Media3 逐样本一致并应用 gapless 编辑`() {
+    fun `真实 sample_m4a 与 基准 逐样本一致并应用 gapless 编辑`() {
         val bytes = File("src/test/resources/audio/sample.m4a").readBytes()
-        val oracle = media3Extract({ Mp4Extractor(SubtitleParser.Factory.UNSUPPORTED) }, bytes)
+        val oracle = oracleExtract("mp4", bytes)
         val demuxer = checkNotNull(Mp4Container.open(MemorySource(bytes)))
         val format = demuxer.info.format as AacStreamFormat
 
@@ -144,7 +142,7 @@ class Mp4ConformanceTest {
         bytes: ByteArray,
         expectedTimes: List<Long>,
     ) {
-        val oracle = media3Extract({ Mp4Extractor(SubtitleParser.Factory.UNSUPPORTED) }, bytes)
+        val oracle = oracleExtract("mp4", bytes)
         val demuxer = checkNotNull(Mp4Container.open(MemorySource(bytes)))
         val format = demuxer.info.format as AacStreamFormat
 
@@ -173,7 +171,7 @@ class Mp4ConformanceTest {
 
     private fun assertSeekOffsets(
         demuxer: AudioDemuxer,
-        oracle: com.yichao.evilgodxu.data.music.playback.container.Media3OracleStream,
+        oracle: com.yichao.evilgodxu.data.music.playback.container.OracleStream,
         probes: List<Long>,
     ) {
         for (probe in probes) {
@@ -256,3 +254,4 @@ class Mp4ConformanceTest {
         return out.toByteArray()
     }
 }
+

@@ -1,12 +1,11 @@
 package com.yichao.evilgodxu.data.music.playback.container.ogg
 
-import androidx.media3.extractor.ogg.OggExtractor
 import com.yichao.evilgodxu.data.music.playback.container.AudioDemuxer
 import com.yichao.evilgodxu.data.music.playback.container.DemuxRead
 import com.yichao.evilgodxu.data.music.playback.container.FlacStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.MemorySource
 import com.yichao.evilgodxu.data.music.playback.container.PacketBuffer
-import com.yichao.evilgodxu.data.music.playback.container.media3Extract
+import com.yichao.evilgodxu.data.music.playback.container.oracleExtract
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import org.junit.Assert.assertArrayEquals
@@ -17,7 +16,7 @@ import org.junit.Test
 class OggFlacConformanceTest {
 
     @Test
-    fun `合成 Ogg FLAC 逐帧载荷时间戳时长与 Media3 一致`() {
+    fun `合成 Ogg FLAC 逐帧载荷时间戳时长与 基准 一致`() {
         for (totalSamples in listOf(TOTAL_SAMPLES, 0L)) {
             assertConforms(totalSamples)
         }
@@ -72,7 +71,7 @@ class OggFlacConformanceTest {
             frames.subList(8, 12),
         )
         val file = OggFixtures.concat(*pages.toTypedArray())
-        val oracle = media3Extract({ OggExtractor() }, file)
+        val oracle = oracleExtract("ogg", file)
         val demuxer = checkNotNull(OggContainer.open(MemorySource(file)))
         val format = demuxer.info.format as FlacStreamFormat
 
@@ -153,3 +152,4 @@ class OggFlacConformanceTest {
         )
     }
 }
+

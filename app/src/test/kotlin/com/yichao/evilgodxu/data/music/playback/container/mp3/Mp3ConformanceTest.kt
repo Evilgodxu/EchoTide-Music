@@ -1,11 +1,10 @@
 package com.yichao.evilgodxu.data.music.playback.container.mp3
 
-import androidx.media3.extractor.mp3.Mp3Extractor
 import com.yichao.evilgodxu.data.music.playback.container.DemuxRead
 import com.yichao.evilgodxu.data.music.playback.container.MemorySource
 import com.yichao.evilgodxu.data.music.playback.container.Mp3StreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.PacketBuffer
-import com.yichao.evilgodxu.data.music.playback.container.media3Extract
+import com.yichao.evilgodxu.data.music.playback.container.oracleExtract
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
@@ -17,17 +16,17 @@ import org.junit.Test
 class Mp3ConformanceTest {
 
     @Test
-    fun `真实 MP3 夹具逐帧载荷时间戳时长与裁剪参数和 Media3 一致`() {
+    fun `真实 MP3 夹具逐帧载荷时间戳时长与裁剪参数和 基准 一致`() {
         for (name in FIXTURES) {
             assertConforms(name)
         }
     }
 
     @Test
-    fun `截断尾帧不完整字节不交付且完整帧仍与 Media3 时间戳一致`() {
+    fun `截断尾帧不完整字节不交付且完整帧仍与 基准 时间戳一致`() {
         val name = "mp3-truncated.mp3"
         val bytes = File("src/test/resources/audio/$name").readBytes()
-        val oracle = media3Extract({ Mp3Extractor() }, bytes)
+        val oracle = oracleExtract("mp3", bytes)
         val demuxer = checkNotNull(Mp3Container.open(MemorySource(bytes)))
         val packet = PacketBuffer(ByteBuffer.allocateDirect(4_096))
         val collected = ByteArrayOutputStream()
@@ -48,7 +47,7 @@ class Mp3ConformanceTest {
 
     private fun assertConforms(name: String) {
         val bytes = File("src/test/resources/audio/$name").readBytes()
-        val oracle = media3Extract({ Mp3Extractor() }, bytes)
+        val oracle = oracleExtract("mp3", bytes)
         val demuxer = checkNotNull(Mp3Container.open(MemorySource(bytes)))
         val format = demuxer.info.format as Mp3StreamFormat
 
@@ -88,3 +87,4 @@ class Mp3ConformanceTest {
         )
     }
 }
+

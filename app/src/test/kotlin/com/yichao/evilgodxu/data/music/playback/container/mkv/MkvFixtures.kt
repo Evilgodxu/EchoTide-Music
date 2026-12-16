@@ -346,7 +346,7 @@ internal object MkvFixtures {
 
     /**
      * 带 SeekHead 位置联动的标准文件：SeekHead 指向 Info/Tracks/Cues，Cues 指向各 Cluster 相对位置。
-     * 需要 Media3 识别可定位时使用（Media3 只在 SeekHead 指明 Cues 时才建立索引）。
+     * 需要 基准 识别可定位时使用（基准 只在 SeekHead 指明 Cues 时才建立索引）。
      */
     fun standardFile(
         clusters: List<ByteArray>,

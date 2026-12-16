@@ -254,8 +254,6 @@ dependencies {
     // 收集基准与启动配置
     baselineProfile(project(":baselineprofile"))
 
-    // 仅单测容器对拍 oracle，不进入安装包
-    testImplementation(libs.androidx.media3.exoplayer)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(platform(libs.androidx.compose.bom))

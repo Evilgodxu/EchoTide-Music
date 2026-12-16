@@ -1,12 +1,11 @@
 package com.yichao.evilgodxu.data.music.playback.container.ogg
 
-import androidx.media3.extractor.ogg.OggExtractor
 import com.yichao.evilgodxu.data.music.playback.container.AudioDemuxer
 import com.yichao.evilgodxu.data.music.playback.container.DemuxRead
 import com.yichao.evilgodxu.data.music.playback.container.MemorySource
 import com.yichao.evilgodxu.data.music.playback.container.PacketBuffer
 import com.yichao.evilgodxu.data.music.playback.container.VorbisStreamFormat
-import com.yichao.evilgodxu.data.music.playback.container.media3Extract
+import com.yichao.evilgodxu.data.music.playback.container.oracleExtract
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
@@ -18,10 +17,10 @@ import org.junit.Test
 class OggVorbisConformanceTest {
 
     @Test
-    fun `真实 Vorbis 夹具逐包载荷时间戳时长与格式和 Media3 一致`() {
+    fun `真实 Vorbis 夹具逐包载荷时间戳时长与格式和 基准 一致`() {
         val name = "sample.ogg"
         val bytes = File("src/test/resources/audio/$name").readBytes()
-        val oracle = media3Extract({ OggExtractor() }, bytes)
+        val oracle = oracleExtract("ogg", bytes)
         val demuxer = checkNotNull(OggContainer.open(MemorySource(bytes)))
         val format = demuxer.info.format as VorbisStreamFormat
 
@@ -82,3 +81,4 @@ class OggVorbisConformanceTest {
         return Snapshot(data, packet.timeUs, packet.durationUs, packet.isKeyframe)
     }
 }
+
