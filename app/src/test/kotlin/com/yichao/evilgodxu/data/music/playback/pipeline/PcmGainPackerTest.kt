@@ -48,6 +48,19 @@ class PcmGainPackerTest {
     }
 
     @Test
+    fun `同编码统一增益整块原样拷贝且不交出源缓冲`() {
+        val packer = PcmGainPacker()
+        val original = byteArrayOf(0x00, 0x00, 0x40.toByte(), 0x00, 0x00, 0xC0.toByte(), 0x7F, 0x01)
+        val source = ByteBuffer.wrap(original.copyOf())
+
+        val packed = packer.pack(source, PcmEncoding.INT24, 2, 1f)
+
+        assertTrue(packed !== source)
+        assertArrayEquals(original.copyOf(6), packed.readAll())
+        assertEquals(0, source.remaining())
+    }
+
+    @Test
     fun `浮点样本按增益缩放`() {
         val packer = PcmGainPacker()
         val source = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)

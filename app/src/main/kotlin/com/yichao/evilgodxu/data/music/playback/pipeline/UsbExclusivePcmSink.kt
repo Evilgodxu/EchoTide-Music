@@ -37,8 +37,8 @@ private const val SNAPSHOT_INTERVAL_MS = 5L
 internal class UsbExclusivePcmSink(
     /** 独占会话，null 表示无可用设备 */
     private val session: () -> UsbExclusiveSession?,
-    /** 应用自持线性音量 0..1，绕开混音器后须自己施加 */
-    private val appVolume: () -> Float = { 1f },
+    /** 应用自持线性音量 0..1；null 表示硬件已承担音量，软件不再乘 */
+    private val appVolume: () -> Float? = { 1f },
     /** 按会话、设备档位与写出采样率建流；单测注入内存假流 */
     private val openStream: (UsbExclusiveSession, UsbAudioOutputFormat, Int) -> UsbIsoStream? =
         { active, format, rate -> UsbIsoOutput.create(active.fileDescriptor, format, rate) },
@@ -222,7 +222,9 @@ internal class UsbExclusivePcmSink(
 
     override fun write(pcm: ByteBuffer, gain: Float): Int {
         val stream = ensureOutput()
-        val target = (gain * appVolume()).coerceIn(0f, MAX_PCM_GAIN)
+        val softwareVolume = appVolume()
+        // 跳过的是应用音量这一项 ×1；曲目增益与淡入淡出仍在 gain 内，格式转换更不参与旁路。
+        val target = (if (softwareVolume == null) gain else gain * softwareVolume).coerceIn(0f, MAX_PCM_GAIN)
         var acceptedSourceBytes = 0
         val pending = pendingOutput
         if (pending != null && pending.hasRemaining()) {

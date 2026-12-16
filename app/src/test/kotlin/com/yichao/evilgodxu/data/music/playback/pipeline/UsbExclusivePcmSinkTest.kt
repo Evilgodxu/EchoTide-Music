@@ -402,4 +402,42 @@ class UsbExclusivePcmSinkTest {
         assertEquals(1, stream.closeCount)
         assertEquals(1, idleCount)
     }
+
+    @Test
+    fun `硬件接管音量后不乘应用倍率，但仍按设备子槽打包`() {
+        var appVolumeReads = 0
+        val native = UsbExclusivePcmSink(
+            session = { FakeSession() },
+            appVolume = { appVolumeReads++; null },
+            openStream = { _, _, _ -> FakeStream().also { streams += it } },
+        )
+        native.configure(48_000, 2, PcmEncoding.INT16)
+        val source = int16Pcm(16384 to -16384)
+
+        assertEquals(4, native.write(source, 1f))
+
+        assertEquals(1, appVolumeReads)
+        assertEquals(0, source.remaining())
+        assertArrayEquals(
+            byteArrayOf(0x00, 0x00, 0x40, 0x00, 0x00, 0xC0.toByte()),
+            streams.single().output(),
+        )
+    }
+
+    @Test
+    fun `硬件接管音量时曲目增益与淡入仍由软件施加`() {
+        val native = UsbExclusivePcmSink(
+            session = { FakeSession() },
+            appVolume = { null },
+            openStream = { _, _, _ -> FakeStream().also { streams += it } },
+        )
+        native.configure(48_000, 2, PcmEncoding.INT16)
+
+        assertEquals(4, native.write(int16Pcm(16384 to -16384), 0.5f))
+
+        assertArrayEquals(
+            byteArrayOf(0x00, 0x00, 0x20, 0x00, 0x00, 0xE0.toByte()),
+            streams.single().output(),
+        )
+    }
 }

@@ -113,9 +113,15 @@ internal class ExclusiveVolume(initialUnits: Int = EXCLUSIVE_VOLUME_DEFAULT_UNIT
      * 当前应施加的线性增益，取值 0..1；写出侧每块缓冲读一次。
      * 档位恒落在设备栅格上，硬件接管期间响度全由设备承担。
      */
-    fun gain(): Float {
+    fun gain(): Float = softwareGain() ?: 1f
+
+    /**
+     * 独占写出端仍需施加的应用音量；null 表示音量已确实由硬件承担，软件不要再乘。
+     * 静音优先于硬件接管，必须返回 0 让软件链路保持数字静音。
+     */
+    fun softwareGain(): Float? {
         if (muted) return 0f
-        if (hardware != null) return 1f
+        if (hardware != null) return null
         return 10f.pow(volumeUnits / 256f / 20f)
     }
 

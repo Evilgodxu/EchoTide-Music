@@ -2,6 +2,7 @@ package com.yichao.evilgodxu.data.music.playback
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.pow
@@ -97,6 +98,20 @@ class ExclusiveVolumeTest {
 
         assertEquals(-2560, volume.currentVolumeUnits)
         assertEquals(10f.pow(-10f / 20f), volume.gain(), tolerance)
+    }
+
+    @Test
+    fun `硬件接管且未静音时无需软件倍率，静音仍须软件归零`() {
+        val volume = ExclusiveVolume()
+        volume.setHardwareRange(HardwareVolumeRange(min = -10752, max = 0, res = 128))
+
+        assertNull(volume.softwareGain())
+        volume.setMuted(true)
+        assertEquals(0f, volume.softwareGain()!!, tolerance)
+        volume.setMuted(false)
+        assertNull(volume.softwareGain())
+        volume.setHardwareRange(null)
+        assertEquals(10f.pow(-30f / 20f), volume.softwareGain()!!, tolerance)
     }
 
     // 区间放宽不改动音量

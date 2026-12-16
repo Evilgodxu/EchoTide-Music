@@ -48,6 +48,21 @@ class AudioTrackPcmSinkTest {
     }
 
     @Test
+    fun `关闭增益后的浮点源按统一倍率原样写出`() {
+        sink.configure(48_000, 2, PcmEncoding.FLOAT)
+        val track = tracks.single()
+        val source = ByteBuffer.allocate(24).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            .putFloat(0.125f).putFloat(-0.75f).putFloat(0.5f)
+            .putFloat(0.25f).putFloat(-0.125f).putFloat(0.875f)
+            .also { it.flip() }
+
+        assertEquals(24, sink.write(source, 1f))
+
+        assertEquals(listOf(0.125f, -0.75f, 0.5f, 0.25f, -0.125f, 0.875f), floatsOf(track.joinedWrites()))
+        assertEquals(0, source.remaining())
+    }
+
+    @Test
     fun `未请求播放时写入只入轨不启动`() {
         configureInt16(channels = 1)
         val track = tracks.single()

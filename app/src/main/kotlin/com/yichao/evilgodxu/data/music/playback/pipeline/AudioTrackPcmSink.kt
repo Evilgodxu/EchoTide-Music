@@ -122,6 +122,8 @@ internal class AudioTrackPcmSink(
         writtenBytes = 0L
         dataSinceFlush = false
         started = false
+        trackScale = 1f
+        fadePending = false
         this.encoding = encoding
         this.channelCount = channelCount
         frameBytes = outputEncoding.bytesPerSample * channelCount
@@ -208,11 +210,11 @@ internal class AudioTrackPcmSink(
     }
 
     private var trackScale = 1f
-    private var fadePending = true
+    private var fadePending = false
 
     fun setTrackFade(scale: Float) {
         trackScale = scale.coerceIn(0f, 1f)
-        fadePending = trackScale > 0f
+        fadePending = trackScale > 0f && trackScale < 1f
     }
 
     fun finishTrack() {
@@ -229,7 +231,7 @@ internal class AudioTrackPcmSink(
         writtenBytes = 0L
         dataSinceFlush = false
         started = false
-        fadePending = true
+        fadePending = false
     }
 
     override fun positionUs(): Long = output?.positionUs ?: 0L

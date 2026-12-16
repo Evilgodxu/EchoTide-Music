@@ -1,7 +1,7 @@
 package com.yichao.evilgodxu.data.music.playback.pipeline
 
-import android.media.AudioFormat
 import com.yichao.evilgodxu.data.music.playback.PcmConversion
+import com.yichao.evilgodxu.data.music.playback.PcmSampleEncoding
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
 import com.yichao.evilgodxu.data.music.playback.packIntPcm
 import java.nio.ByteBuffer
@@ -56,6 +56,15 @@ internal class PcmGainPacker {
         val target = scratchFor(targetBytes)
         val start = source.position()
         source.limit(end)
+        if (rampFrames <= 0 && sourceEncoding == targetEncoding && targetGain == 1f) {
+            // 统一增益且编码相同不代表可以交出源缓冲：写出端要保留未接纳的余量，
+            // 源缓冲仍须整块消费。只省掉逐样本缩放与往返，结果仍写入自有复用缓冲。
+            target.put(source)
+            source.limit(limit)
+            source.position(limit)
+            target.flip()
+            return target
+        }
         target.order(ByteOrder.nativeOrder())
         val ramp = rampFrames.coerceIn(0, frameCount)
         if (ramp > 0) {
@@ -69,8 +78,9 @@ internal class PcmGainPacker {
             source.limit(end)
         }
         packIntPcm(source, target, audioFormatEncoding(sourceEncoding), audioFormatEncoding(targetEncoding), targetGain)
-        source.position(end)
+        // 零头不再参与本次或下次打包
         source.limit(limit)
+        source.position(limit)
         target.flip()
         return target
     }
@@ -93,11 +103,11 @@ internal class PcmGainPacker {
 
 /**
  * 解码核编码到平台音频编码的映射，取值与 AudioFormat 的 ENCODING_PCM_* 一致。
- * 写出端不依赖 Media3，故不经其 C 常量转手。
+ * 直接用本项目的数值，避免纯 Kotlin 单测里的平台桩把编码都读成 0。
  */
 internal fun audioFormatEncoding(encoding: PcmEncoding): Int = when (encoding) {
-    PcmEncoding.FLOAT -> AudioFormat.ENCODING_PCM_FLOAT
-    PcmEncoding.INT16 -> AudioFormat.ENCODING_PCM_16BIT
-    PcmEncoding.INT24 -> AudioFormat.ENCODING_PCM_24BIT_PACKED
-    PcmEncoding.INT32 -> AudioFormat.ENCODING_PCM_32BIT
+    PcmEncoding.FLOAT -> PcmSampleEncoding.PCM_FLOAT
+    PcmEncoding.INT16 -> PcmSampleEncoding.PCM_16BIT
+    PcmEncoding.INT24 -> PcmSampleEncoding.PCM_24BIT
+    PcmEncoding.INT32 -> PcmSampleEncoding.PCM_32BIT
 }

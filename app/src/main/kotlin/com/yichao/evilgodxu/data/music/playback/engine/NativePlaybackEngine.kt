@@ -53,8 +53,8 @@ internal class NativePlaybackEngine(
     private val trackOf: (String) -> MusicTrack?,
     /** 独占会话（未接管为 null），路由与独占写出端共用 */
     private val exclusiveSession: () -> UsbExclusiveSession?,
-    /** 应用自持线性音量 0..1，独占路径绕开混音器后施加 */
-    private val appVolume: () -> Float,
+    /** 应用自持线性音量 0..1；null 表示硬件已承担音量，软件不再乘 */
+    private val appVolume: () -> Float?,
     private val frameFade: (NativePlaybackEngine) -> Float = { 1f },
     private val onOutputStreamChanged: (AudioStreamSpec) -> Unit,
     /** 独占试配失败（档位接不下、会话不在），已退回共享 */
