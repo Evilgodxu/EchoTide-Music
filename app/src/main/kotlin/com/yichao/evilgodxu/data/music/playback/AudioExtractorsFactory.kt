@@ -6,8 +6,6 @@ import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.flac.FlacExtractor
 import androidx.media3.extractor.mkv.MatroskaExtractor
-import androidx.media3.extractor.mp4.FragmentedMp4Extractor
-import androidx.media3.extractor.mp4.Mp4Extractor
 import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.extractor.wav.WavExtractor as Media3WavExtractor
 import com.yichao.evilgodxu.data.music.playback.extractor.ContainerExtractors
@@ -39,16 +37,8 @@ internal class AudioExtractorsFactory : ExtractorsFactory {
         ),
         // .mp3 / .mpeg
         ContainerExtractors.mp3(),
-        // 分片 MP4：在线音源偶有给 fMP4 的
-        FragmentedMp4Extractor(
-            SubtitleParser.Factory.UNSUPPORTED,
-            FragmentedMp4Extractor.FLAG_EMIT_RAW_SUBTITLE_DATA,
-        ),
-        // m4a/m4b/mp4/3gp/alac
-        Mp4Extractor(
-            SubtitleParser.Factory.UNSUPPORTED,
-            Mp4Extractor.FLAG_EMIT_RAW_SUBTITLE_DATA,
-        ),
+        // 分片 MP4（fMP4）与 m4a/m4b/mp4/3gp/alac：同一容器入口按 moov/mvex/moof 判定
+        ContainerExtractors.mp4(),
         // .ogg / .oga / .opus：容器层接管 Opus/Vorbis/FLAC-in-Ogg
         ContainerExtractors.ogg(),
         // .wav / .wave：自建实现只接 PCM 与 IEEE 浮点，其余变体（G.711 等）交给下面保底

@@ -167,7 +167,7 @@ internal object Mp4Container : ContainerOpener {
         )
     }
 
-    private fun isFtypCompatible(payload: ByteArray): Boolean {
+    fun isFtypCompatible(payload: ByteArray): Boolean {
         if (payload.size < 8) return false
         val cursor = Mp4Cursor(payload, 0, payload.size)
         val majorBrand = cursor.u32().toInt()

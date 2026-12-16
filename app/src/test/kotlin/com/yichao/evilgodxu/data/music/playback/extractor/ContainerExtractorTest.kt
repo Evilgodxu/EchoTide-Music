@@ -9,8 +9,10 @@ import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.amr.AmrExtractor
 import androidx.media3.extractor.flac.FlacExtractor
 import androidx.media3.extractor.mp3.Mp3Extractor
+import androidx.media3.extractor.mp4.Mp4Extractor
 import androidx.media3.extractor.ogg.OggExtractor
 import androidx.media3.extractor.ts.AdtsExtractor
+import androidx.media3.extractor.text.SubtitleParser
 import com.yichao.evilgodxu.data.music.playback.container.aac.AdtsFixtures
 import com.yichao.evilgodxu.data.music.playback.container.amr.AmrContainer
 import com.yichao.evilgodxu.data.music.playback.container.amr.AmrFixtures
@@ -189,6 +191,35 @@ class ContainerExtractorTest {
     }
 
     @Test
+    fun `MP4 提取器逐样本时长定位与 Media3 一致`() {
+        val bytes = File("src/test/resources/audio/sample.m4a").readBytes()
+        val oracle = media3Extract(
+            { Mp4Extractor(SubtitleParser.Factory.UNSUPPORTED, Mp4Extractor.FLAG_EMIT_RAW_SUBTITLE_DATA) },
+            bytes,
+        )
+        val media3Format = Mp4Extractor(
+            SubtitleParser.Factory.UNSUPPORTED,
+            Mp4Extractor.FLAG_EMIT_RAW_SUBTITLE_DATA,
+        ).extractAllFormat(bytes)
+        val result = drive(ContainerExtractors.mp4(), bytes)
+
+        assertEquals(MimeTypes.AUDIO_AAC, result.format.sampleMimeType)
+        assertEquals(oracle.sampleRate, result.format.sampleRate)
+        assertEquals(oracle.channelCount, result.format.channelCount)
+        assertArrayEquals(
+            media3Format.initializationData[0],
+            result.format.initializationData[0],
+        )
+        assertEquals(oracle.durationUs, result.seekMap.getDurationUs())
+        assertEquals(oracle.durationUs, result.durationUs)
+        assertEquals(oracle.sampleTimes, result.sampleTimes)
+        assertArrayEquals(oracle.samples, result.samples)
+        // Media3 的 SeekPoint.timeUs 取请求时间，这里只对照定位偏移，落点时间不超过目标
+        assertSeekPointsMatch(oracle, result.seekMap, oracle.durationUs, compareTimes = false)
+        assertSeekContinuesFromTarget(ContainerExtractors.mp4(), bytes, result)
+    }
+
+    @Test
     fun `嗅探拒绝非对应格式的数据`() {
         val random = ByteArray(4096) { (it * 37 + 11).toByte() }
         val adts = AdtsFixtures.frames(
@@ -230,6 +261,17 @@ class ContainerExtractorTest {
         assertFalse(sniffOf(ContainerExtractors.adts(), oggOpus))
         assertFalse(sniffOf(ContainerExtractors.mp3(), oggOpus))
         assertFalse(sniffOf(ContainerExtractors.flac(), oggOpus))
+
+        val mp4 = File("src/test/resources/audio/sample.m4a").readBytes()
+        assertTrue(sniffOf(ContainerExtractors.mp4(), mp4))
+        assertFalse(sniffOf(ContainerExtractors.mp4(), random))
+        assertFalse(sniffOf(ContainerExtractors.mp4(), adts))
+        assertFalse(sniffOf(ContainerExtractors.mp4(), flac))
+        assertFalse(sniffOf(ContainerExtractors.mp4(), oggOpus))
+        assertFalse(sniffOf(ContainerExtractors.ogg(), mp4))
+        assertFalse(sniffOf(ContainerExtractors.adts(), mp4))
+        assertFalse(sniffOf(ContainerExtractors.mp3(), mp4))
+        assertFalse(sniffOf(ContainerExtractors.flac(), mp4))
         // 嗅探后不得消费正式读取位置
         val input = FakeExtractorInput(adts)
         assertTrue(ContainerExtractors.adts().sniff(input))
@@ -256,15 +298,20 @@ class ContainerExtractorTest {
         seekMap: SeekMap,
         durationUs: Long,
         timeToleranceUs: Long = 0L,
+        compareTimes: Boolean = true,
     ) {
         val probes = listOf(0L, durationUs / 4, durationUs / 2, durationUs - 1L, durationUs, durationUs + 5_000L)
         for (timeUs in probes) {
             val expected = oracle.seekPoints(timeUs).first()
             val actual = seekMap.getSeekPoints(timeUs).first
-            assertTrue(
-                "定位时间 t=$timeUs 期望 ${expected.timeUs} 实际 ${actual.timeUs}",
-                abs(expected.timeUs - actual.timeUs) <= timeToleranceUs,
-            )
+            if (compareTimes) {
+                assertTrue(
+                    "定位时间 t=$timeUs 期望 ${expected.timeUs} 实际 ${actual.timeUs}",
+                    abs(expected.timeUs - actual.timeUs) <= timeToleranceUs,
+                )
+            } else if (timeUs in 0L..durationUs) {
+                assertTrue("定位时间 t=$timeUs 落点 ${actual.timeUs} 不应超过目标", actual.timeUs <= timeUs)
+            }
             assertEquals("定位偏移 t=$timeUs", expected.byteOffset, actual.position)
         }
     }
@@ -282,6 +329,7 @@ class ContainerExtractorTest {
         }
         val resumed = drive(extractor, bytes, seekAtUs = seekAtUs)
         val postTimes = resumed.sampleTimes.drop(resumed.timesBeforeSeek)
+        val postSizes = resumed.sampleSizes.drop(resumed.timesBeforeSeek)
         val postSamples = resumed.samples.copyOfRange(resumed.samplesBeforeSeek, resumed.samples.size)
         if (!full.seekMap.isSeekable) {
             assertEquals(full.sampleTimes, postTimes)
@@ -289,9 +337,10 @@ class ContainerExtractorTest {
             return
         }
         val startIndex = full.sampleTimes.indices.firstOrNull { index ->
-            matchesAt(full.samples, full.sampleSizes.take(index).sum(), postSamples)
+            full.sampleTimes.size - index == postTimes.size &&
+                full.sampleSizes.drop(index) == postSizes &&
+                matchesAt(full.samples, full.sampleSizes.take(index).sum(), postSamples)
         } ?: error("续读样本不是完整序列的后缀")
-        assertEquals(full.sampleTimes.size - startIndex, postTimes.size)
     }
 
     private fun matchesAt(haystack: ByteArray, offset: Int, needle: ByteArray): Boolean {

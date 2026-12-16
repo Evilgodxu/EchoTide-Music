@@ -6,6 +6,7 @@ import com.yichao.evilgodxu.data.music.playback.container.aac.AdtsContainer
 import com.yichao.evilgodxu.data.music.playback.container.amr.AmrContainer
 import com.yichao.evilgodxu.data.music.playback.container.flac.FlacContainer
 import com.yichao.evilgodxu.data.music.playback.container.mp3.Mp3Container
+import com.yichao.evilgodxu.data.music.playback.container.mp4.Mp4Container
 import com.yichao.evilgodxu.data.music.playback.container.ogg.OggContainer
 
 /**
@@ -22,6 +23,9 @@ internal object ContainerExtractors {
     fun mp3(): ContainerExtractor = ContainerExtractor(Mp3Container, ContainerSniffers::mp3)
 
     fun ogg(): ContainerExtractor = ContainerExtractor(OggContainer, ContainerSniffers::ogg)
+
+    /** MP4/M4A 与分片 fMP4 由同一容器入口按 moov/mvex/moof 是否分片分派 */
+    fun mp4(): ContainerExtractor = ContainerExtractor(Mp4Container, ContainerSniffers::mp4)
 
     /**
      * AMR：容器层按恒定码率估算时长与定位，而现状 Media3 `AmrExtractor()` 未开估算 flag（不可定位、时长未知）。

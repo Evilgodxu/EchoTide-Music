@@ -9,6 +9,7 @@ import com.yichao.evilgodxu.data.music.playback.container.aac.AdtsStreamSignatur
 import com.yichao.evilgodxu.data.music.playback.container.amr.AmrBand
 import com.yichao.evilgodxu.data.music.playback.container.mp3.MpegAudioFrameHeader
 import com.yichao.evilgodxu.data.music.playback.container.mp3.MpegAudioHeaders
+import com.yichao.evilgodxu.data.music.playback.container.mp4.Mp4Container
 import com.yichao.evilgodxu.data.music.playback.container.ogg.OggFlac
 import com.yichao.evilgodxu.data.music.playback.container.ogg.OggOpus
 import com.yichao.evilgodxu.data.music.playback.container.ogg.OggVorbis
@@ -153,6 +154,83 @@ internal object ContainerSniffers {
         }
     }
 
+    /**
+     * MP4 家族（含分片 fMP4）：在起始若干 box 内出现兼容品牌的 ftyp，或先遇到 moov/mdat/moof。
+     * 与 Media3 Sniffer 同口径接受无 ftyp 的 QuickTime 布局；是否分片由容器层打开时再判定。
+     */
+    fun mp4(input: ExtractorInput): Boolean {
+        val total = input.length
+        if (total < MP4_MIN_BOX_BYTES) return false
+        return try {
+            var position = 0L
+            var searched = 0
+            while (searched < MP4_SNIFF_BYTES && position + MP4_MIN_BOX_BYTES <= total) {
+                val available = minOf(MP4_LONG_HEADER_BYTES.toLong(), total - position).toInt()
+                val header = ByteArray(available)
+                if (!peekAt(input, position, header, available)) return false
+                val size32 = readU32(header, 0)
+                val type = String(header, 4, 4, Charsets.ISO_8859_1)
+                var headerSize = MP4_MIN_BOX_BYTES
+                var size = size32
+                if (size32 == 1L) {
+                    if (available < MP4_LONG_HEADER_BYTES) return false
+                    size = readU64(header, 8)
+                    headerSize = MP4_LONG_HEADER_BYTES.toLong()
+                } else if (size32 == 0L) {
+                    size = total - position
+                }
+                if (size < headerSize) {
+                    if (type == "free" && headerSize == MP4_MIN_BOX_BYTES) {
+                        size = MP4_MIN_BOX_BYTES
+                    } else {
+                        return false
+                    }
+                }
+                if (position + size > total) {
+                    return type == "mdat"
+                }
+                when (type) {
+                    "ftyp" -> {
+                        val payloadSize = size - headerSize
+                        if (payloadSize < MP4_MIN_FTYP_PAYLOAD) return false
+                        val payloadLength = minOf(payloadSize, MP4_MAX_FTYP_PAYLOAD).toInt()
+                        val payload = ByteArray(payloadLength)
+                        if (!peekAt(input, position + headerSize, payload, payloadLength)) return false
+                        if (!Mp4Container.isFtypCompatible(payload)) return false
+                        searched += size.toInt()
+                        position += size
+                    }
+
+                    "moov", "moof" -> return true
+                    "mdat" -> return true
+                    else -> {
+                        searched += size.toInt()
+                        position += size
+                    }
+                }
+            }
+            false
+        } finally {
+            input.resetPeekPosition()
+        }
+    }
+
+    private fun readU32(bytes: ByteArray, offset: Int): Long {
+        var value = 0L
+        for (index in 0 until 4) {
+            value = (value shl 8) or (bytes[offset + index].toLong() and 0xFF)
+        }
+        return value
+    }
+
+    private fun readU64(bytes: ByteArray, offset: Int): Long {
+        var value = 0L
+        for (index in 0 until 8) {
+            value = (value shl 8) or (bytes[offset + index].toLong() and 0xFF)
+        }
+        return value
+    }
+
     /** AMR：文件头签名即窄带/宽带的分界 */
     fun amr(input: ExtractorInput): Boolean {
         val total = input.length
@@ -251,6 +329,12 @@ internal object ContainerSniffers {
     private const val OGG_MAX_LACING_VALUE = 255
     private const val OGG_FIRST_PACKET_PROBE_BYTES = 4 * 1024
     private const val OGG_VORBIS_IDENTIFICATION_HEADER = 0x01
+
+    private const val MP4_MIN_BOX_BYTES = 8L
+    private const val MP4_LONG_HEADER_BYTES = 16
+    private const val MP4_MIN_FTYP_PAYLOAD = 8L
+    private const val MP4_MAX_FTYP_PAYLOAD = 4096L
+    private const val MP4_SNIFF_BYTES = 4096
 
     private const val FLAC_BLOCK_TYPE_MASK = 0x7F
     private const val FLAC_SEEKTABLE_BLOCK_TYPE = 3
