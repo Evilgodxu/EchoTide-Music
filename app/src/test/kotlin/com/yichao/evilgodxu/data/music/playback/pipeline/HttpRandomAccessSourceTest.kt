@@ -12,6 +12,8 @@ import org.junit.Test
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.nio.ByteBuffer
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /** 在线读源：HTTP Range 随机读、忽略 Range 的回退、长度解析与异常响应 */
@@ -249,6 +251,50 @@ class HttpRandomAccessSourceTest {
             assertEquals(3, requestCount.get())
         } finally {
             source.close()
+        }
+    }
+
+    @Test
+    fun `等待下载时关闭不会卡死且抛出关闭异常`() {
+        val release = CountDownLatch(1)
+        val http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        http.createContext("/slow") { exchange ->
+            try {
+                exchange.responseHeaders.add("Content-Range", "bytes 0-999/1000")
+                exchange.sendResponseHeaders(206, 1_000L)
+                exchange.responseBody.write(ByteArray(5))
+                exchange.responseBody.flush()
+                release.await(5, TimeUnit.SECONDS)
+            } catch (_: Exception) {
+            } finally {
+                exchange.close()
+            }
+        }
+        http.start()
+        val source = HttpRandomAccessSource.open(
+            "http://127.0.0.1:${http.address.port}/slow",
+            1_000,
+            5_000,
+        )
+        try {
+            val prefix = ByteBuffer.allocate(5)
+            assertEquals(5, source.read(0, prefix, 5))
+            val closer = Thread {
+                Thread.sleep(100)
+                source.close()
+            }
+            closer.start()
+            try {
+                source.read(5, ByteBuffer.allocate(100), 100)
+                fail("关闭后等待中的读取应失败")
+            } catch (expected: IOException) {
+                assertTrue(expected.message.orEmpty().contains("关闭"))
+            }
+            closer.join(2_000)
+        } finally {
+            source.close()
+            release.countDown()
+            http.stop(0)
         }
     }
 }

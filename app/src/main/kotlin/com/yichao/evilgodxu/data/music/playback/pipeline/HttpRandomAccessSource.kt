@@ -176,8 +176,18 @@ internal class HttpRandomAccessSource private constructor(
                 if (openAt >= 0L) {
                     val opened = try {
                         openStream(url, openAt, connectTimeoutMs, readTimeoutMs)
-                    } catch (failure: IOException) {
-                        recordFailure(failure)
+                    } catch (io: IOException) {
+                        val stale = lock.withLock {
+                            if (closed) return
+                            if (generation != openedGeneration) {
+                                true
+                            } else {
+                                failure = io
+                                dataAvailable.signalAll()
+                                false
+                            }
+                        }
+                        if (stale) continue
                         return
                     }
                     if (opened == null) {
