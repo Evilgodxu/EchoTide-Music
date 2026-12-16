@@ -117,4 +117,13 @@ internal class PlaybackCore(
     fun stop() {
         coordinator.stop()
     }
+
+    /**
+     * 全量作废输出参数：增益开关变化或标签改写后调用。
+     * 当前项随之回到未落定，输出闸门关闭，须经 [awaitOutput] 重新提交后才恢复出块。
+     */
+    fun invalidateOutputs() {
+        coordinator.stop()
+        planner.invalidateAll()
+    }
 }

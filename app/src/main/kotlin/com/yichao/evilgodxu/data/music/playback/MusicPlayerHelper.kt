@@ -1,50 +1,78 @@
 package com.yichao.evilgodxu.data.music.playback
 
-import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
-import androidx.media3.common.Player
-import androidx.media3.session.MediaController
-import androidx.media3.session.SessionToken
 import androidx.core.net.toUri
 import com.yichao.evilgodxu.data.music.highlight.Highlight
 import com.yichao.evilgodxu.data.music.highlight.HighlightStore
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.model.PlayMode
+import com.yichao.evilgodxu.data.music.playback.core.TimelineRepeatMode
+import com.yichao.evilgodxu.data.music.playback.engine.NativePlaybackEngine
 import com.yichao.evilgodxu.service.MusicPlaybackService
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
-private suspend fun getController(context: Context, state: MusicPlaybackState): MediaController {
-    state.mediaController?.let { return it }
-    val token = SessionToken(context, ComponentName(context, MusicPlaybackService::class.java))
-    val controller = withContext(Dispatchers.Main) {
-        MediaController.Builder(context, token).buildAsync().await()
+/** 拉起播放服务并等它建好引擎；服务已就绪时直接复用 */
+private suspend fun ensureEngine(context: Context, state: MusicPlaybackState): NativePlaybackEngine {
+    state.nativeEngine?.let { return it }
+    val deferred = state.engineReadyDeferred
+        ?: CompletableDeferred<NativePlaybackEngine>().also { state.engineReadyDeferred = it }
+    val engine = withContext(Dispatchers.Main) {
+        context.startService(Intent(context, MusicPlaybackService::class.java))
+        withTimeoutOrNull(ENGINE_READY_TIMEOUT_MS) { deferred.await() }
     }
-    withContext(Dispatchers.Main) {
-        state.mediaController = controller
-        state.player = controller
-        controller.addListener(state.controllerListener)
-        applyPlaybackMode(controller, state.playMode)
+    if (engine == null) {
+        if (state.engineReadyDeferred === deferred) state.engineReadyDeferred = null
+        throw IllegalStateException("播放服务未就绪")
     }
-    return controller
+    return engine
 }
 
-fun applyPlaybackMode(controller: MediaController, mode: PlayMode) {
-    controller.repeatMode = when (mode) {
-        PlayMode.RepeatOne -> Player.REPEAT_MODE_ONE
-        // 心动模式按列表循环，片段不是「播哪首」
-        PlayMode.RepeatAll, PlayMode.Shuffle, PlayMode.Highlight -> Player.REPEAT_MODE_ALL
-    }
-    controller.shuffleModeEnabled = mode == PlayMode.Shuffle
+private const val ENGINE_READY_TIMEOUT_MS = 5_000L
+
+/** 把播放模式落到自研引擎：循环方式与随机状态分开设 */
+internal fun applyPlaybackMode(engine: NativePlaybackEngine, mode: PlayMode) {
+    engine.setCycleMode(repeatModeFor(mode))
+    engine.setShuffleEnabled(mode == PlayMode.Shuffle)
 }
 
-suspend fun playTrackAt(
+private fun repeatModeFor(mode: PlayMode): TimelineRepeatMode = when (mode) {
+    PlayMode.RepeatOne -> TimelineRepeatMode.ONE
+    // 心动模式按列表循环，片段不是「播哪首」
+    else -> TimelineRepeatMode.ALL
+}
+
+/**
+ * 计算本次装载的时间线顺序（播放列表下标序列）。
+ * 随机模式下顺序在进入时间线前展开：以本次起播曲为锚按固定随机环旋转，
+ * 自然接续与手动下一首/上一首沿同一环走，不会每切一首重洗。
+ */
+private fun playOrderFor(state: MusicPlaybackState, tracks: List<MusicTrack>, anchorIndex: Int): List<Int> {
+    if (state.playMode != PlayMode.Shuffle || tracks.isEmpty()) return tracks.indices.toList()
+    val anchorId = tracks.getOrNull(anchorIndex)?.id ?: return tracks.indices.toList()
+    val trackIds = tracks.map { it.id }
+    val saved = state.shuffleOrderIds
+    val orderIds = if (saved.size == trackIds.size && saved.contains(anchorId) && saved.toSet() == trackIds.toSet()) {
+        saved
+    } else {
+        (listOf(anchorId) + trackIds.filter { it != anchorId }.shuffled()).also { state.shuffleOrderIds = it }
+    }
+    val cursor = orderIds.indexOf(anchorId)
+    val rotated = orderIds.drop(cursor) + orderIds.take(cursor)
+    val idToIndex = HashMap<Long, Int>(tracks.size)
+    tracks.forEachIndexed { index, track -> idToIndex[track.id] = index }
+    return rotated.mapNotNull { idToIndex[it] }
+}
+
+internal suspend fun playTrackAt(
     context: Context,
     state: MusicPlaybackState,
     index: Int,
@@ -56,58 +84,65 @@ suspend fun playTrackAt(
     state.playTrackMutex.withLock {
         // 手动切歌清空插队队列，自然接续由调用方关闭
         if (clearQueue) state.clearPlayNextQueue()
-        val track = state.playlist.getOrNull(index) ?: return
+        val tracks = state.playlist
+        val track = tracks.getOrNull(index) ?: return
         // 目标即当前曲时不记类型
         if (track.id != state.currentTrack?.id) {
             state.beginTrackSwitch(switchKind)
         }
-        val controller = getController(context, state)
+        val engine = ensureEngine(context, state)
         // 起播前落定源位深与声道，避免轨道回调同步读头
         withContext(Dispatchers.IO) {
             state.recordSourceBitDepthBeforePlayback(track)
-            // 增益同批落定：换曲回调晚于首个缓冲块，等它再取值曲首会按上一首的系数响
-            state.prepareTrackGain(track)
         }
         // 队列项由片段表推出，装载不含解析
-        val items = state.cachedMediaItems ?: withContext(Dispatchers.IO) {
-            state.playlist.map { trackItem -> toMediaItem(trackItem, clipFor(state, trackItem)) }.also {
-                state.cachedMediaItems = it
+        val playOrder = playOrderFor(state, tracks, index)
+        val isIdentityOrder = playOrder.indices.all { playOrder[it] == it }
+        val items = withContext(Dispatchers.IO) {
+            if (isIdentityOrder) {
+                state.cachedMediaItems ?: tracks.map { toMediaItem(it, clipFor(state, it)) }.also {
+                    state.cachedMediaItems = it
+                }
+            } else {
+                playOrder.map { tracks[it] }.map { toMediaItem(it, clipFor(state, it)) }
             }
         }
+        val startTimelineIndex = playOrder.indexOf(index).coerceAtLeast(0)
 
         withContext(Dispatchers.Main) {
-            applyPlaybackMode(controller, state.playMode)
+            val activeEngine = state.nativeEngine ?: engine
             // 播放器已在目标曲上时沿用实际进度，避免从头重播
-            val sameTrack = controller.currentMediaItem?.mediaId == track.id.toString()
+            val sameTrack = activeEngine.currentMediaId == track.id.toString()
             val resumePosition = when {
                 state.pendingSavedUri == track.audioUri ->
                     mapSavedResumePosition(state.playMode, track, state.pendingResumePosition)
-                sameTrack -> controller.currentPosition.coerceAtLeast(0L)
+                sameTrack -> activeEngine.currentPositionMs().coerceAtLeast(0L)
                 else -> 0L
             }
             // 以保存位置起播时记锚点，真实切歌不设
             state.resumeAnchorPosition = if (resumePosition > 0L) resumePosition else -1L
             state.resumeAnchorTrackId = if (resumePosition > 0L) track.id else -1L
             // 队列一致性含 URI 与裁剪区间
-            val sameQueue = queueItemsMatch(controller, items)
+            val sameQueue = queueItemsMatch(activeEngine, items)
 
             state.currentIndex = index
             state.currentTrack = track
             // 队列已接入播放器，待接入位置失效
             state.pendingQueueStartIndex = null
             state.errorMsg = null
+            applyPlaybackMode(activeEngine, state.playMode)
             if (!sameQueue) {
-                controller.setMediaItems(items, index, resumePosition)
-                controller.prepare()
+                activeEngine.load(items, startTimelineIndex, resumePosition, repeatModeFor(state.playMode))
             } else if (!sameTrack) {
-                controller.seekToDefaultPosition(index)
-            } else if (resumePosition > 0L && controller.currentPosition == 0L) {
-                controller.seekTo(resumePosition)
+                activeEngine.select(startTimelineIndex)
+                if (resumePosition > 0L) activeEngine.seekToMs(resumePosition)
+            } else if (resumePosition > 0L && activeEngine.currentPositionMs() == 0L) {
+                activeEngine.seekToMs(resumePosition)
             }
             if (autoPlay) {
-                controller.play()
+                activeEngine.setPlayWhenReady(true)
             } else {
-                controller.pause()
+                activeEngine.pause()
             }
             state.pendingSavedUri = null
             state.pendingResumePosition = 0L
@@ -167,7 +202,7 @@ internal fun applyHighlightModeChange(context: Context, state: MusicPlaybackStat
     // 队列项随模式变化，缓存作废
     state.cachedMediaItems = null
     if (tracks.isEmpty()) {
-        state.mediaController?.let { applyPlaybackMode(it, state.playMode) }
+        state.nativeEngine?.let { applyPlaybackMode(it, state.playMode) }
         return
     }
     val enteringHighlight = state.playMode == PlayMode.Highlight
@@ -180,44 +215,48 @@ internal fun applyHighlightModeChange(context: Context, state: MusicPlaybackStat
         // 构建期间模式又变了，结果作废
         if ((state.playMode == PlayMode.Highlight) != enteringHighlight) return@launch
         state.cachedMediaItems = items
-        val controller = state.mediaController ?: return@launch
+        val engine = state.nativeEngine ?: return@launch
         withContext(Dispatchers.Main) {
             // 装载前读取位置，装载后已是新坐标
-            val absoluteBefore = currentClipStartMs(controller) + controller.currentPosition.coerceAtLeast(0L)
-            // 起播下标以播放器为准
-            val index = controller.currentMediaItemIndex.takeIf { it in items.indices }
+            val absoluteBefore = currentClipStartMs(state) + engine.currentPositionMs().coerceAtLeast(0L)
+            // 起播下标以引擎当前项为准
+            val index = engine.currentMediaId?.toLongOrNull()
+                ?.let { id -> tracks.indexOfFirst { it.id == id } }
+                ?.takeIf { it in items.indices }
                 ?: state.currentIndex.coerceIn(0, items.lastIndex)
-            val wasPlaying = controller.isPlaying
+            val wasPlaying = engine.isPlaying || engine.playWhenReady
             // 进入片段模式且有片段则从头听；否则沿用整曲位置
             val hasSegment = tracks.getOrNull(index)?.let { HighlightStore.segmentOf(it.id) } != null
             val target = if (enteringHighlight && hasSegment) 0L else absoluteBefore
             // 本次自带起播位置，清掉锚点
             state.resumeAnchorPosition = -1L
             state.resumeAnchorTrackId = -1L
-            applyPlaybackMode(controller, state.playMode)
+            applyPlaybackMode(engine, state.playMode)
             // 队列未变则不重载，只摆正位置
-            if (queueItemsMatch(controller, items)) {
-                if (controller.currentPosition != target) controller.seekTo(target)
+            if (queueItemsMatch(engine, items)) {
+                if (engine.currentPositionMs() != target) engine.seekToMs(target)
             } else {
-                controller.setMediaItems(items, index, target)
-                controller.prepare()
+                engine.load(items, index, target, repeatModeFor(state.playMode))
             }
-            if (wasPlaying) controller.play() else controller.pause()
+            if (wasPlaying) engine.setPlayWhenReady(true) else engine.pause()
         }
         state.persistState()
     }
 }
 
 // 当前项片段起点，只由已装载项决定
-private fun currentClipStartMs(controller: MediaController): Long =
-    controller.currentMediaItem?.clippingConfiguration?.startPositionMs
-        ?.takeIf { it > 0L } ?: 0L
+private fun currentClipStartMs(state: MusicPlaybackState): Long {
+    val engine = state.nativeEngine ?: return 0L
+    val item = engine.loadedItems.getOrNull(engine.loadedIndex) ?: return 0L
+    return item.clippingConfiguration.startPositionMs.takeIf { it > 0L } ?: 0L
+}
 
 /** 队列逐项一致：须比 mediaId、URI 与裁剪区间 */
-private fun queueItemsMatch(controller: MediaController, items: List<MediaItem>): Boolean {
-    if (controller.mediaItemCount != items.size) return false
-    return (0 until items.size).all { index ->
-        val loaded = controller.getMediaItemAt(index)
+private fun queueItemsMatch(engine: NativePlaybackEngine, items: List<MediaItem>): Boolean {
+    val loadedItems = engine.loadedItems
+    if (loadedItems.size != items.size) return false
+    return items.indices.all { index ->
+        val loaded = loadedItems[index]
         val target = items[index]
         loaded.mediaId == target.mediaId &&
             loaded.localConfiguration?.uri?.toString() == target.localConfiguration?.uri?.toString() &&
@@ -228,32 +267,36 @@ private fun queueItemsMatch(controller: MediaController, items: List<MediaItem>)
 /** 片段表更新后补到非当前项，避免打断播放；替换后作废缓存 */
 internal fun applyNewClipsToLoadedQueue(state: MusicPlaybackState) {
     if (state.playMode != PlayMode.Highlight) return
-    val controller = state.mediaController ?: return
+    val engine = state.nativeEngine ?: return
     val tracks = state.playlist
     state.playbackScope.launch {
         withContext(Dispatchers.Main) {
             if (state.playMode != PlayMode.Highlight) return@withContext
+            val currentMediaId = engine.currentMediaId
             var replaced = false
-            tracks.forEachIndexed { index, track ->
-                if (index >= controller.mediaItemCount) return@forEachIndexed
-                if (index == controller.currentMediaItemIndex) return@forEachIndexed
+            val updated = engine.loadedItems.map { loaded ->
+                val track = tracks.firstOrNull { it.id.toString() == loaded.mediaId } ?: return@map loaded
+                if (loaded.mediaId == currentMediaId) return@map loaded
                 val desired = toMediaItem(track, HighlightStore.segmentOf(track.id))
-                if (controller.getMediaItemAt(index).clippingConfiguration == desired.clippingConfiguration) {
-                    return@forEachIndexed
+                if (loaded.clippingConfiguration == desired.clippingConfiguration) {
+                    loaded
+                } else {
+                    replaced = true
+                    desired
                 }
-                controller.replaceMediaItem(index, desired)
-                replaced = true
             }
-            if (replaced) state.cachedMediaItems = null
+            if (replaced) {
+                engine.replaceEntries(updated)
+                state.cachedMediaItems = null
+            }
         }
     }
 }
 
-
 fun togglePlayPause(state: MusicPlaybackState) {
     state.playbackScope.launch {
-        val controller = state.mediaController
-        if (controller == null) {
+        val engine = state.nativeEngine
+        if (engine == null) {
             val context = state.appContext
             val index = state.currentIndex
             if (index >= 0) {
@@ -262,27 +305,30 @@ fun togglePlayPause(state: MusicPlaybackState) {
             }
             return@launch
         }
-        if (controller.isPlaying) controller.pause() else controller.play()
+        if (engine.isPlaying || engine.playWhenReady) engine.pause() else engine.setPlayWhenReady(true)
     }
 }
 
 /**
  * 定位并起播：seek、play 顺序执行。
- * 无控制器时定位改由装载起始位置完成。
+ * 无引擎时定位改由装载起始位置完成。
  */
 fun seekToAndPlay(state: MusicPlaybackState, positionMs: Long) {
-    val controller = state.mediaController
-    if (controller == null) {
+    val engine = state.nativeEngine
+    if (engine == null) {
         playTrackAtPosition(state, positionMs)
         return
     }
+    // 作废歌词时间轴并复位回卷基准
+    state.lyricTimeline.invalidate()
+    state.progress.resetAfterSeek()
     state.playbackScope.launch {
-        controller.seekTo(positionMs)
-        controller.play()
+        engine.seekToMs(positionMs)
+        engine.setPlayWhenReady(true)
     }
 }
 
-/** 无控制器时按指定位置装载，锚点用整曲时间 */
+/** 无引擎时按指定位置装载，锚点用整曲时间 */
 private fun playTrackAtPosition(state: MusicPlaybackState, positionMs: Long) {
     val context = state.appContext
     val index = state.currentIndex
@@ -292,84 +338,74 @@ private fun playTrackAtPosition(state: MusicPlaybackState, positionMs: Long) {
     state.playbackScope.launch { playTrackAt(context, state, index, clearQueue = false) }
 }
 
-/** 换源期间临时关闭随机，走确定性路径 */
-private fun withoutShuffle(controller: MediaController, block: () -> Unit) {
-    if (!controller.shuffleModeEnabled) {
-        block()
-        return
-    }
-    controller.shuffleModeEnabled = false
-    try {
-        block()
-    } finally {
-        controller.shuffleModeEnabled = true
-    }
-}
-
 /** 就地替换队列中该曲的项，不重建时间线；返回是否已无旧项 */
 internal suspend fun replaceLoadedTrackSource(state: MusicPlaybackState, track: MusicTrack): Boolean =
     withContext(Dispatchers.Main) {
-        val controller = state.mediaController ?: return@withContext true
+        val engine = state.nativeEngine ?: return@withContext true
         var currentStillOld = false
-        for (index in 0 until controller.mediaItemCount) {
-            val loaded = controller.getMediaItemAt(index)
-            if (loaded.mediaId != track.id.toString()) continue
-            if (index == controller.currentMediaItemIndex) {
+        var changed = false
+        val updated = engine.loadedItems.map { loaded ->
+            if (loaded.mediaId != track.id.toString()) return@map loaded
+            if (loaded.mediaId == engine.currentMediaId) {
                 // 当前项由调用方按进度换源，这里不动
                 currentStillOld = true
-                continue
+                return@map loaded
             }
-            controller.replaceMediaItem(index, toMediaItem(track, clipFor(state, track)))
+            changed = true
+            toMediaItem(track, clipFor(state, track))
         }
-        state.cachedMediaItems = null
+        if (changed) {
+            engine.replaceEntries(updated)
+            state.cachedMediaItems = null
+        }
         !currentStillOld
     }
 
 /** 元数据变更后刷新队列同名项，只换元数据不重建 */
 internal suspend fun refreshLoadedTrackMetadata(state: MusicPlaybackState, track: MusicTrack) =
     withContext(Dispatchers.Main) {
-        val controller = state.mediaController ?: return@withContext
+        val engine = state.nativeEngine ?: return@withContext
         val metadata = mediaMetadataFor(track)
-        for (index in 0 until controller.mediaItemCount) {
-            val loaded = controller.getMediaItemAt(index)
-            if (loaded.mediaId != track.id.toString()) continue
-            if (loaded.mediaMetadata == metadata) continue
-            controller.replaceMediaItem(index, loaded.buildUpon().setMediaMetadata(metadata).build())
+        var changed = false
+        val updated = engine.loadedItems.map { loaded ->
+            if (loaded.mediaId != track.id.toString()) return@map loaded
+            if (loaded.mediaMetadata == metadata) return@map loaded
+            changed = true
+            loaded.buildUpon().setMediaMetadata(metadata).build()
         }
-        state.cachedMediaItems = null
+        if (changed) {
+            engine.replaceEntries(updated)
+            state.cachedMediaItems = null
+        }
     }
 
 /** 当前项就地换成新无损文件并按原进度续播；返回是否生效 */
 suspend fun swapCurrentSourceToUri(state: MusicPlaybackState, index: Int, positionMs: Long): Boolean =
     withContext(Dispatchers.Main) {
-        val controller = state.mediaController ?: return@withContext false
+        val engine = state.nativeEngine ?: return@withContext false
         val track = state.playlist.getOrNull(index) ?: return@withContext false
-        val current = controller.currentMediaItem ?: return@withContext false
-        // 播放器已离开目标曲，替换会落错项
-        if (current.mediaId != track.id.toString()) return@withContext false
-        // 下标取播放器当前项，状态层可能已收缩
-        val playerIndex = controller.currentMediaItemIndex
+        val playerIndex = engine.loadedIndex
         if (playerIndex == C.INDEX_UNSET) return@withContext false
+        val current = engine.loadedItems.getOrNull(playerIndex) ?: return@withContext false
+        // 播放器已离开目标曲，替换会落错项
+        if (engine.currentMediaId != track.id.toString()) return@withContext false
         val newItem = toMediaItem(track, clipFor(state, track))
         if (current.localConfiguration?.uri?.toString() == newItem.localConfiguration?.uri?.toString()) {
             return@withContext false
         }
         // 保持播放意图
-        val wasPlaying = controller.isPlaying
+        val wasPlaying = engine.isPlaying || engine.playWhenReady
         val resumePosition = positionMs.coerceAtLeast(0L)
         // 记锚点防进度清 0 再回填
         state.resumeAnchorPosition = if (resumePosition > 0L) resumePosition else -1L
         state.resumeAnchorTrackId = if (resumePosition > 0L) track.id else -1L
         // 在播放作用域执行，调用方取消不中断
         state.playbackScope.launch {
-            withoutShuffle(controller) {
-                controller.replaceMediaItem(playerIndex, newItem)
-                if (resumePosition > 0L) controller.seekTo(resumePosition)
-                if (controller.playbackState == Player.STATE_IDLE) {
-                    controller.prepare()
-                }
-                if (wasPlaying) controller.play() else controller.pause()
-            }
+            val updated = engine.loadedItems.toMutableList()
+            if (playerIndex in updated.indices) updated[playerIndex] = newItem
+            engine.replaceEntries(updated)
+            if (resumePosition > 0L) engine.seekToMs(resumePosition)
+            if (wasPlaying) engine.setPlayWhenReady(true) else engine.pause()
         }.join()
         true
     }

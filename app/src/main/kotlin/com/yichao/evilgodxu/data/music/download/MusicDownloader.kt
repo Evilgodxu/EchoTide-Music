@@ -371,7 +371,7 @@ internal suspend fun upgradeTrackToLossless(
     val newPath = queryMediaPath(context, downloadedUri.toUri()).orEmpty()
     // 记录进度，新文件起播时还原
     val resumePosition = withContext(Dispatchers.Main) {
-        playbackState.mediaController?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        playbackState.nativeEngine?.currentPositionMs()?.coerceAtLeast(0L) ?: 0L
     }
     // 索引指向新文件，同时更新本地路径
     val upgradedIndex = withContext(Dispatchers.Main) {
@@ -400,7 +400,7 @@ internal suspend fun upgradeTrackToLossless(
         playbackState.playlist.firstOrNull { it.id == track.id }
     }
     val sourceReplaced = withContext(Dispatchers.Main) {
-        val currentMediaId = playbackState.mediaController?.currentMediaItem?.mediaId
+        val currentMediaId = playbackState.nativeEngine?.currentMediaId
         val target = updatedTrack ?: track.copy(audioUri = downloadedUri, path = newPath)
         when {
             upgradedIndex >= 0 && currentMediaId == track.id.toString() ->

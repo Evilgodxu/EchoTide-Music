@@ -1,41 +1,43 @@
 package com.yichao.evilgodxu.data.music.playback
 
 import android.content.Context
-import androidx.media3.common.Player
-import com.yichao.evilgodxu.data.music.model.PlayMode
+import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.music.analysis.TrackAudioInfoReader
 import com.yichao.evilgodxu.data.music.analysis.formatDisplayName
+import com.yichao.evilgodxu.data.music.model.PlayMode
 import com.yichao.evilgodxu.data.music.panel.retryQualityPlayback
+import com.yichao.evilgodxu.data.music.playback.core.EntryChangeReason
 import com.yichao.evilgodxu.data.music.playback.engine.EngineAudioTrackInfo
-import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.data.music.playback.engine.EnginePlaybackState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-/** 播放器事件到状态的迁移：切曲、插队、定时关闭等 */
-internal fun handleMediaItemTransition(
+/**
+ * 引擎事件到状态的迁移：切曲、插队、定时关闭等。
+ * 自然接续（引擎播完当前项推进）与手动装/选/替换走不同收尾。
+ */
+internal fun handleCurrentEntryChanged(
     state: MusicPlaybackState,
-    mediaItem: androidx.media3.common.MediaItem?,
-    reason: Int,
+    mediaId: String?,
+    reason: EntryChangeReason,
 ) {
     // 换曲后歌词进度不再适用
     state.lyricTimeline.invalidate()
     // 新曲按无异常起算，上一曲的断点不再代表现役链路
     state.audioFault = AudioFault.NONE
+    val natural = reason == EntryChangeReason.NATURAL
     // 自然播完计一次完整播放；手动切歌与片段不计
     // 须先记录，此刻 currentTrack 仍是上一首
-    if (state.playMode != PlayMode.Highlight &&
-        (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
-            reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
-    ) {
+    if (natural && state.playMode != PlayMode.Highlight) {
         state.currentTrack?.id?.let { state.recordPlayed(it) }
     }
-    if (state.sleepTimer.stopAfterCurrentTrack && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+    if (natural && state.sleepTimer.stopAfterCurrentTrack) {
         // 定时关闭：本曲自然结束即停止
         state.sleepTimer.complete(songFinished = true)
         return
     }
     // 自然切换时消费插队队首，其后按列表顺延
-    if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && state.playNext.tracks.isNotEmpty()) {
+    if (natural && state.playNext.tracks.isNotEmpty()) {
         val queued = state.playNext.consumeFirst() ?: return
         state.syncPlayNextHold()
         val queuedIndex = state.playlist.indexOfFirst { it.id == queued.id }
@@ -54,9 +56,7 @@ internal fun handleMediaItemTransition(
     }
     // 待接入队列接管自然接续，避免续播旧来源
     val pendingStart = state.pendingQueueStartIndex
-    if (pendingStart != null && state.playlist.isNotEmpty() &&
-        reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
-    ) {
+    if (pendingStart != null && state.playlist.isNotEmpty() && natural) {
         state.pendingQueueStartIndex = null
         state.playbackScope.launch {
             playTrackAt(
@@ -69,7 +69,7 @@ internal fun handleMediaItemTransition(
         }
         return
     }
-    val id = mediaItem?.mediaId?.toLongOrNull() ?: return
+    val id = mediaId?.toLongOrNull() ?: return
     val index = state.playlist.indexOfFirst { it.id == id }
     if (index >= 0) {
         // 续播锚点：仅归属曲目上消费，避免旧源回调抢先
@@ -87,8 +87,8 @@ internal fun handleMediaItemTransition(
         state.recordSourceBitDepthBeforePlayback(state.playlist[index])
         state.currentIndex = index
         state.currentTrack = state.playlist[index]
-        // 无缝接续时播放器停在 READY，不会重发状态回调；就绪按播放器现状落定
-        state.isPrepared = state.mediaController?.playbackState == Player.STATE_READY
+        // 无缝接续时引擎停在 READY，不会重发状态回调；就绪按引擎现状落定
+        state.isPrepared = state.nativeEngine?.playbackState == EnginePlaybackState.READY
         state.currentPosition = if (resumePos > 0L) resumePos else 0L
         state.duration = if (resumePos > 0L) state.playlist[index].duration else 0L
         // 复位进度单调基准
@@ -100,12 +100,12 @@ internal fun handleMediaItemTransition(
         // 预读新曲源格式，避免信息条空白
         state.refreshIdleTrackFormatInfo(state.appContext)
         // 预读下一曲容器头：自动接续时配置期就要定档
-        val nextIndex = state.player?.nextMediaItemIndex ?: (index + 1)
+        val nextIndex = state.nextIndex()
         state.playlist.getOrNull(nextIndex)?.let(state::preloadSourceFormat)
     }
     // 清理未播放的在线曲，避免常驻列表
     state.playlistRemoval.cleanupIdleOnlineTracks()
-    // 从控制器校正当前曲目
+    // 从引擎校正当前曲目
     state.syncPlaybackState()
     // 心动模式：定不到副歌则跳过
     state.highlightPolicy.onTrackSettled()
@@ -125,12 +125,12 @@ internal fun handleEndOfMediaItem(state: MusicPlaybackState) {
     // 先撤下曲末暂停，下一首无缝接续
     state.syncPlayNextHold()
     if (queued == null) {
-        state.mediaController?.play()
+        state.nativeEngine?.setPlayWhenReady(true)
         return
     }
     val queuedIndex = state.playlist.indexOfFirst { it.id == queued.id }
     if (queuedIndex < 0) {
-        state.mediaController?.play()
+        state.nativeEngine?.setPlayWhenReady(true)
         return
     }
     state.playbackScope.launch {
@@ -144,25 +144,17 @@ internal fun handleEndOfMediaItem(state: MusicPlaybackState) {
     }
 }
 
-internal fun handlePositionDiscontinuity(state: MusicPlaybackState, reason: Int) {
-    // 作废歌词时间轴快照
-    state.lyricTimeline.invalidate()
-    // 手动拖动进度：重置回卷检测基准
-    if (reason == Player.DISCONTINUITY_REASON_SEEK) {
-        state.progress.resetAfterSeek()
-    }
-}
-
-internal fun handlePlaybackStateChanged(state: MusicPlaybackState, playbackState: Int) {
-    state.mediaController ?: return
+internal fun handlePlaybackStateChanged(state: MusicPlaybackState, playbackState: EnginePlaybackState) {
+    val engine = state.nativeEngine ?: return
     when (playbackState) {
-        Player.STATE_READY -> {
+        EnginePlaybackState.READY -> {
             state.isPrepared = true
             state.progress.ensureTicker()
             state.searchPanel.onPlaybackReady()
             state.syncPlaybackState()
+            if (engine.playWhenReady) state.isPlaying = true
         }
-        Player.STATE_ENDED -> {
+        EnginePlaybackState.ENDED -> {
             state.isPlaying = false
             state.currentPosition = state.duration
             // 无切歌回调时兜底计入完整播放，不重复
@@ -192,21 +184,22 @@ internal fun handlePlaybackStateChanged(state: MusicPlaybackState, playbackState
             }
         }
         // 缓冲中无需处理，由 READY/ENDED 驱动
-        Player.STATE_BUFFERING -> Unit
+        EnginePlaybackState.BUFFERING -> Unit
         // 拆流即清读：解码器与流规格只对应现役链路
-        Player.STATE_IDLE -> state.clearChainReadings()
+        EnginePlaybackState.IDLE -> state.clearChainReadings()
     }
 }
 
-internal fun handlePlayerError(state: MusicPlaybackState, errorCode: Int) {
+/** 引擎失败：解码/解复用/输出异常经会话上报，先按试播档位重试再收尾 */
+internal fun handlePlayerError(state: MusicPlaybackState, error: Throwable) {
     // 试播逐档：仍有未尝试的档位时换档续试，全部档位不可用才收尾判失败
     if (shouldRetryQualityPlayback(state)) {
         state.searchPanel.qualityRetryJob = state.playbackScope.launch {
-            if (!retryQualityPlayback(state)) finishPlaybackFailure(state, errorCode)
+            if (!retryQualityPlayback(state)) finishPlaybackFailure(state, error)
         }
         return
     }
-    finishPlaybackFailure(state, errorCode)
+    finishPlaybackFailure(state, error)
 }
 
 // 仅当前试播曲目自身失败才换档，已切歌则按普通失败处理
@@ -219,20 +212,20 @@ private fun shouldRetryQualityPlayback(state: MusicPlaybackState): Boolean {
 }
 
 // 播放失败收尾：移除试播曲目、写入失败文案并停表
-private fun finishPlaybackFailure(state: MusicPlaybackState, errorCode: Int) {
+private fun finishPlaybackFailure(state: MusicPlaybackState, error: Throwable) {
     // 试播失败：移除试播曲目并保留对话框
     state.searchPanel.onPlaybackFailed(state.appContext.getString(R.string.music_panel_quality_failed))
         ?.let(state::removeTrack)
     // 写入可展示的失败文案
     state.errorMsg = state.appContext.getString(R.string.music_panel_play_failed)
     // 面板据此指明断在哪一环
-    state.audioFault = audioFaultOf(errorCode)
+    state.audioFault = audioFaultOf(error)
     state.isPlaying = false
     state.isPrepared = false
     state.progress.stopTicker()
     state.searchPanel.onPlaybackAborted()
     state.suppressAutoNext = true
-    state.mediaController?.stop()
+    state.nativeEngine?.stop()
 }
 
 /** 音频轨信息迁移：解码格式、解码器归属与源格式落到播放状态 */

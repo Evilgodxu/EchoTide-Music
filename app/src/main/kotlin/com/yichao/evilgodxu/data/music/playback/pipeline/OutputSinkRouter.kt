@@ -31,6 +31,8 @@ internal class OutputSinkRouter(
     private val onRouteChanged: (OutputRoute) -> Unit = {},
     /** 独占配置或写出失败（已退回共享）；应用据此决定是否归还设备 */
     private val onExclusiveFailed: (Throwable) -> Unit = {},
+    /** 独占建流前试配失败（设备档位接不下该规格或会话不在）；默认与写出失败同样处理 */
+    private val onExclusiveUnsupported: (Throwable) -> Unit = onExclusiveFailed,
 ) : ReroutableOutputSink {
 
     private var route: OutputRoute = OutputRoute.SHARED
@@ -120,7 +122,7 @@ internal class OutputSinkRouter(
         true
     } catch (failure: RuntimeException) {
         ignoreFailure { exclusive.close() }
-        onExclusiveFailed(failure)
+        onExclusiveUnsupported(failure)
         false
     }
 

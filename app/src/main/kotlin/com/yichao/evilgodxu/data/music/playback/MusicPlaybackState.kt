@@ -1,14 +1,19 @@
 package com.yichao.evilgodxu.data.music.playback
 
 import android.content.Context
+import android.content.Intent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
-import androidx.media3.common.Player
-import androidx.media3.session.MediaController
 import com.yichao.evilgodxu.data.music.PlaylistRefresher
+import com.yichao.evilgodxu.data.music.playback.core.EntryChangeReason
+import com.yichao.evilgodxu.data.music.playback.core.TimelineRepeatMode
+import com.yichao.evilgodxu.data.music.playback.engine.EngineListener
+import com.yichao.evilgodxu.data.music.playback.engine.EnginePlaybackState
+import com.yichao.evilgodxu.data.music.playback.engine.NativePlaybackEngine
+import com.yichao.evilgodxu.data.music.playback.engine.PlayWhenReadyChangeReason
 import com.yichao.evilgodxu.data.music.metadata.CurrentCoverCache
 import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
 import com.yichao.evilgodxu.data.music.metadata.MusicMetadataCache
@@ -23,6 +28,7 @@ import com.yichao.evilgodxu.data.playlist.PlaylistStore
 import com.yichao.evilgodxu.data.playlist.albumIdentity
 import kotlin.jvm.JvmName
 import kotlinx.coroutines.async
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -51,40 +57,51 @@ class MusicPlaybackState(
     // 冷启动恢复任务去重，多个调用方共享同一任务
     private val restoreMutex = Mutex()
     private var restoreJob: Deferred<Unit>? = null
-    var mediaController: MediaController? by mutableStateOf(null)
-    var player: Player? by mutableStateOf(null)
+    internal var shuffleOrderIds: List<Long> = emptyList()
+    // 自研播放引擎由服务装配并托管，这里只持有引用
+    internal var nativeEngine: NativePlaybackEngine? by mutableStateOf(null)
+    internal var engineReadyDeferred: CompletableDeferred<NativePlaybackEngine>? = null
     internal var suppressAutoNext = false
-    // 播放器事件在此分发
-    val controllerListener = object : Player.Listener {
-        override fun onIsPlayingChanged(isPlaying: Boolean) {
+    // 引擎事件在主线程分发
+    private val engineListener = object : EngineListener {
+        override fun onPlaybackStateChanged(state: EnginePlaybackState) {
+            handlePlaybackStateChanged(this@MusicPlaybackState, state)
+        }
+
+        override fun onPlayWhenReadyChanged(
+            playWhenReady: Boolean,
+            reason: PlayWhenReadyChangeReason,
+        ) {
             syncPlaybackState()
         }
 
-        override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
-            handleMediaItemTransition(this@MusicPlaybackState, mediaItem, reason)
-        }
-
-        override fun onPositionDiscontinuity(
-            oldPosition: Player.PositionInfo,
-            newPosition: Player.PositionInfo,
-            reason: Int,
-        ) {
-            handlePositionDiscontinuity(this@MusicPlaybackState, reason)
-        }
-
-        override fun onPlaybackStateChanged(playbackState: Int) {
-            handlePlaybackStateChanged(this@MusicPlaybackState, playbackState)
-        }
-
-        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-            handlePlayerError(this@MusicPlaybackState, error.errorCode)
+        override fun onCurrentEntryChanged(mediaId: String?, reason: EntryChangeReason) {
+            handleCurrentEntryChanged(this@MusicPlaybackState, mediaId, reason)
         }
     }
+
+    /** 服务建好引擎后接入：挂事件监听、落定播放模式并唤醒等待方 */
+    internal fun onEngineReady(engine: NativePlaybackEngine) {
+        nativeEngine = engine
+        engine.addListener(engineListener)
+        val deferred = engineReadyDeferred
+            ?: CompletableDeferred<NativePlaybackEngine>().also { engineReadyDeferred = it }
+        deferred.complete(engine)
+    }
+
+    /** 服务销毁：摘掉引擎引用，下次起播重新拉起服务 */
+    internal fun onEngineReleased() {
+        nativeEngine = null
+        engineReadyDeferred = null
+        isPlaying = false
+        isPrepared = false
+    }
+
     var isPlaying by mutableStateOf(false)
     var isPrepared by mutableStateOf(false)
     val isPlayerActive: Boolean
-        get() = mediaController?.let { ctrl ->
-            ctrl.isPlaying || ctrl.playbackState == Player.STATE_BUFFERING
+        get() = nativeEngine?.let { engine ->
+            engine.playWhenReady || engine.isPlaying || engine.playbackState == EnginePlaybackState.BUFFERING
         } ?: false
     var duration: Long
         get() = progress.duration
@@ -272,11 +289,11 @@ class MusicPlaybackState(
 
     /** 相邻曲目：随机按 next/previous，插队优先 */
     private fun adjacentPlaybackTrack(forward: Boolean): MusicTrack? {
-        val controller = mediaController ?: return null
+        if (nativeEngine == null) return null
         if (forward) {
             playNext.tracks.firstOrNull()?.let { return it }
         }
-        val index = if (forward) controller.nextMediaItemIndex else controller.previousMediaItemIndex
+        val index = if (forward) nextIndex() else previousIndex()
         return playlist.getOrNull(index)
     }
     // 封面缓存作废归 coverCache
@@ -315,40 +332,38 @@ class MusicPlaybackState(
     )
     // 心动模式自行退出的原因，消费后清空
     var highlightExitNotice by highlightPolicy::exitNotice
-    // ReplayGain：按本曲标签算系数，由写出侧按块施加
-    internal val replayGainVolume = ReplayGainVolume(
-        scope = { playbackScope },
-        context = { appContext },
-        currentTrack = { currentTrack },
-    )
+    // 音量增益开关设置值，引擎线程按条目读标签时据此折算
+    @Volatile
+    internal var volumeGainSwitchOn = false
     internal val highlightFade = HighlightFadeController(
         playMode = { playMode },
         currentTrack = { currentTrack },
-        mediaController = { mediaController },
+        engine = { nativeEngine },
     )
 
-    /** 曲目增益系数，写出侧每块读一次；关闭或本曲无标签时为 1 */
-    val trackGain: Float get() = replayGainVolume.linear
-
-    /** 把音量增益开关落到运行时，当前曲目立即生效 */
+    /** 把音量增益开关落到引擎：全量作废已落定参数，当前条目立即按新开关重读标签 */
     internal fun setVolumeGainEnabled(enabled: Boolean) {
-        replayGainVolume.applyEnabled(enabled)
+        if (volumeGainSwitchOn == enabled) return
+        volumeGainSwitchOn = enabled
+        nativeEngine?.invalidateGains()
     }
-
-    /**
-     * 起播前落定该曲的增益系数；须在 IO 线程调用，由起播路径装载队列前调用。
-     * 换曲回调晚于首个缓冲块，等它再取值曲首就会按上一首的系数响出去。
-     */
-    internal suspend fun prepareTrackGain(track: MusicTrack?) = replayGainVolume.prepare(track)
 
     /** 增益标签被批量改写后作废缓存，当前曲目按新值生效 */
     internal fun invalidateReplayGainTags() {
-        playbackScope.launch { replayGainVolume.invalidate() }
+        nativeEngine?.invalidateGains()
+    }
+
+    /** 当前项片段起点（毫秒），未裁剪为 0 */
+    private fun currentClipStartMs(): Long {
+        val engine = nativeEngine ?: return 0L
+        val item = engine.loadedItems.getOrNull(engine.loadedIndex) ?: return 0L
+        return item.clippingConfiguration.startPositionMs.takeIf { it > 0L } ?: 0L
     }
 
     internal val progress = PlaybackProgressTracker(
         scope = { playbackScope },
-        controller = { mediaController },
+        engine = { nativeEngine },
+        clipStartMs = ::currentClipStartMs,
         currentTrack = { currentTrack },
         isPrepared = { isPrepared },
         isPlaying = { isPlaying },
@@ -451,8 +466,13 @@ class MusicPlaybackState(
     // 定时关闭归 sleepTimer
     internal val sleepTimer = SleepTimerController(
         isPlaying = { isPlaying },
-        playMode = { playMode },
-        mediaController = { mediaController },
+        disableLoopForStop = {
+            nativeEngine?.let { engine ->
+                engine.setCycleMode(TimelineRepeatMode.OFF)
+                engine.setShuffleEnabled(false)
+            }
+        },
+        restorePlaybackMode = { nativeEngine?.let { applyPlaybackMode(it, playMode) } },
         onCountdownFinished = ::onSleepTimerCountdownFinished,
     )
     var timerMinutes by sleepTimer::timerMinutes
@@ -649,15 +669,16 @@ class MusicPlaybackState(
         // 清掉未消费的续播锚点
         resumeAnchorPosition = -1L
         resumeAnchorTrackId = -1L
-        mediaController?.let { controller ->
-            controller.pause()
-            controller.stop()
-            controller.removeListener(controllerListener)
-            playbackScope.launch { controller.release() }
+        nativeEngine?.let { engine ->
+            engine.pause()
+            engine.stop()
         }
-        mediaController = null
-        player = null
+        nativeEngine = null
+        engineReadyDeferred = null
+        // 释放后停掉服务，下次起播重新拉起
+        appContext.stopService(Intent(appContext, com.yichao.evilgodxu.service.MusicPlaybackService::class.java))
         isPlaying = false
+        isPrepared = false
         // 释放后复位单调基准
         progress.resetMonotonicBaseline()
     }
@@ -672,16 +693,12 @@ class MusicPlaybackState(
         // 清掉未消费的续播锚点
         resumeAnchorPosition = -1L
         resumeAnchorTrackId = -1L
-        mediaController?.let { controller ->
-            playbackScope.launch {
-                controller.stop()
-                controller.removeListener(controllerListener)
-                controller.release()
-            }
-        }
-
-        mediaController = null
-        player = null
+        val engine = nativeEngine
+        engine?.pause()
+        engine?.stop()
+        nativeEngine = null
+        engineReadyDeferred = null
+        appContext.stopService(Intent(appContext, com.yichao.evilgodxu.service.MusicPlaybackService::class.java))
         // 进度归零并作废歌词时间轴
         progress.reset()
         lyricTimeline.invalidate()
@@ -710,7 +727,6 @@ class MusicPlaybackState(
         if (track.id == currentTrack?.id) return
         currentIndex = next
         currentTrack = track
-        replayGainVolume.onTrackChanged()
         currentPosition = 0L
         duration = track.duration
         isPlaying = false
@@ -790,19 +806,19 @@ class MusicPlaybackState(
     }
 
     fun syncPlaybackState() {
-        val controller = mediaController ?: return
-        val playbackState = controller.playbackState
-        val isActive = playbackState == Player.STATE_READY || playbackState == Player.STATE_BUFFERING
-        val mediaId = controller.currentMediaItem?.mediaId?.toLongOrNull()
+        val engine = nativeEngine ?: return
+        val playbackState = engine.playbackState
+        val isActive = playbackState == EnginePlaybackState.READY ||
+            playbackState == EnginePlaybackState.BUFFERING
+        val mediaId = engine.currentMediaId?.toLongOrNull()
         val index = mediaId?.let { id -> playlist.indexOfFirst { it.id == id } } ?: -1
         if (index >= 0) {
             currentIndex = index
             currentTrack = playlist[index]
         }
-        replayGainVolume.onTrackChanged()
-        progress.syncFromController(isActive)
-        // 播放意图只由播放器事件维护，轮询不回写
-        isPlaying = controller.isPlaying
+        progress.syncFromEngine(isActive)
+        // 播放意图只由引擎事件维护，轮询不回写
+        isPlaying = engine.isPlaying
     }
 
     internal fun calculateIndex(direction: Int, repeatOne: Boolean, from: Int = currentIndex): Int {
@@ -815,7 +831,19 @@ class MusicPlaybackState(
             playMode == PlayMode.RepeatOne && repeatOne -> from
             playMode == PlayMode.Shuffle -> {
                 if (playlist.size == 1) 0
-                else playlist.indices.filter { it != from }.random()
+                else {
+                    // 已展开随机环时沿环走，保证与时间线里的自然接续一致；否则随机取另一首
+                    val fromId = playlist.getOrNull(from)?.id
+                    val order = shuffleOrderIds
+                    val pos = if (fromId != null) order.indexOf(fromId) else -1
+                    val nextId = if (pos >= 0 && order.size == playlist.size) {
+                        order[(pos + direction + order.size) % order.size]
+                    } else {
+                        null
+                    }
+                    nextId?.let { id -> playlist.indexOfFirst { it.id == id } }?.takeIf { it >= 0 }
+                        ?: playlist.indices.filter { it != from }.random()
+                }
             }
             direction < 0 -> (from - 1 + playlist.size) % playlist.size
             else -> (from + 1) % playlist.size
@@ -835,8 +863,28 @@ class MusicPlaybackState(
         val previous = playMode
         playMode = mode
         highlightPolicy.onModeChanged()
+        // 进出随机：时间线要按随机环重排（随机顺序由队列层在进入时间线前展开）
+        if ((previous == PlayMode.Shuffle) != (mode == PlayMode.Shuffle)) {
+            val engine = nativeEngine
+            val track = currentTrack
+            if (engine != null && track != null) {
+                if (mode == PlayMode.Shuffle) shuffleOrderIds = emptyList()
+                val autoPlay = engine.playWhenReady
+                val index = currentIndex
+                playbackScope.launch {
+                    playTrackAt(
+                        appContext,
+                        this@MusicPlaybackState,
+                        index,
+                        autoPlay = autoPlay,
+                        clearQueue = false,
+                        switchKind = TrackSwitchKind.Select,
+                    )
+                }
+            }
+        }
         // 仅跨越心动模式边界时重建队列，避免切模式卡顿
-        if (previous != PlayMode.Highlight && mode != PlayMode.Highlight) return
+        if ((previous == PlayMode.Highlight) == (mode == PlayMode.Highlight)) return
         // 退出片段即刻撤下音量斜坡
         if (mode != PlayMode.Highlight) highlightFade.syncFadeVolume()
         // 队列项随模式变化，缓存作废

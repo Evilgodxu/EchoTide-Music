@@ -30,8 +30,8 @@ internal fun playModeLabelRes(mode: PlayMode): Int = when (mode) {
 // 更新状态、同步控制器并落盘
 internal fun selectPlayMode(playbackState: MusicPlaybackState, mode: PlayMode) {
     playbackState.setPlayMode(mode)
-    playbackState.mediaController?.let { controller ->
-        applyPlaybackMode(controller, playbackState.playMode)
+    playbackState.nativeEngine?.let { engine ->
+        applyPlaybackMode(engine, playbackState.playMode)
     }
     playbackState.persistState()
 }

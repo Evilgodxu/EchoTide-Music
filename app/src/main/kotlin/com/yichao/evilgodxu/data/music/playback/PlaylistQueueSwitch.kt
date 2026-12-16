@@ -65,7 +65,7 @@ internal fun switchPlaylistSource(
     val currentId = state.currentTrack?.id
     // 当前曲目是否仍出声（含缓冲）
     val currentPlaying = currentId != null && state.isPlayerActive &&
-        state.mediaController?.currentMediaItem?.mediaId == currentId.toString()
+        state.nativeEngine?.currentMediaId == currentId.toString()
     if (!currentPlaying) {
         // 未出声则直接装载；暂停中定位原曲，否则从首曲起播
         switchToPlaylistQueue(

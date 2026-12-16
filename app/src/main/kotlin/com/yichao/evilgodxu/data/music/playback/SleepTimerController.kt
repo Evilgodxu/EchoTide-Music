@@ -3,8 +3,6 @@ package com.yichao.evilgodxu.data.music.playback
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
-import androidx.media3.common.Player
-import androidx.media3.session.MediaController
 import com.yichao.evilgodxu.data.music.model.PlayMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,8 +15,10 @@ import kotlinx.coroutines.withContext
 /** 定时关闭：倒计时与「播完本曲即停」布防；收尾交宿主 */
 internal class SleepTimerController(
     private val isPlaying: () -> Boolean,
-    private val playMode: () -> PlayMode,
-    private val mediaController: () -> MediaController?,
+    /** 布防：关循环与随机，播毕不再续播 */
+    private val disableLoopForStop: () -> Unit,
+    /** 撤防：还原用户播放模式 */
+    private val restorePlaybackMode: () -> Unit,
     private val onCountdownFinished: (songFinished: Boolean) -> Unit,
 ) {
 
@@ -61,11 +61,7 @@ internal class SleepTimerController(
             if (isPlaying()) {
                 stopAfterCurrentTrack = true
                 withContext(Dispatchers.Main) {
-                    mediaController()?.let { controller ->
-                        // 关循环与随机，播毕不再续播
-                        controller.repeatMode = Player.REPEAT_MODE_OFF
-                        controller.shuffleModeEnabled = false
-                    }
+                    disableLoopForStop()
                 }
             } else {
                 stopAfterCurrentTrack = false
@@ -82,7 +78,7 @@ internal class SleepTimerController(
         timerRemaining = 0
         // 已布防则还原用户播放模式
         if (wasArmed) {
-            mediaController()?.let { applyPlaybackMode(it, playMode()) }
+            restorePlaybackMode()
         }
     }
 

@@ -4,6 +4,8 @@ import com.yichao.evilgodxu.data.music.playback.PcmTrimmer
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
 import com.yichao.evilgodxu.data.music.playback.container.AudioDemuxer
+import com.yichao.evilgodxu.data.music.playback.container.AudioStreamFormat
+import com.yichao.evilgodxu.data.music.playback.container.AudioStreamInfo
 import com.yichao.evilgodxu.data.music.playback.container.DemuxException
 import com.yichao.evilgodxu.data.music.playback.container.DemuxRead
 import com.yichao.evilgodxu.data.music.playback.container.PacketBuffer
@@ -106,6 +108,18 @@ internal fun interface TrackOpener {
     suspend fun open(entry: TimelineEntry): OpenedTrack
 }
 
+/** 当前打开条目的解码与流规格快照：位置映射、信息面板与界面时长都从此取数 */
+internal data class OpenedTrackSnapshot(
+    val entryKey: String,
+    val info: AudioStreamInfo,
+    val outputSampleRate: Int,
+    val channelCount: Int,
+    val outputEncoding: PcmEncoding,
+    val decoderName: String,
+) {
+    val format: AudioStreamFormat get() = info.format
+}
+
 /**
  * 核心输出拉取循环（纯 Kotlin）：解复用器 → 解码器 → 裁首尾 → 带增益写出。
  *
@@ -122,6 +136,10 @@ internal class PlaybackPump(
     private val opener: TrackOpener,
     private val sink: PcmOutputSink,
     private val scope: CoroutineScope,
+    /** 写出增益的额外倍率（片段淡入淡出等），按块读取，与已提交参数相乘后交给写出端 */
+    private val gainScale: () -> Float = { 1f },
+    /** 条目打开/关闭时回报当前解码与流规格，关闭回报 null */
+    private val onTrackOpened: (OpenedTrackSnapshot?) -> Unit = {},
 ) : AutoCloseable {
 
     private var opened: OpenedTrack? = null
@@ -152,7 +170,7 @@ internal class PlaybackPump(
             val track = opened!!
             val pending = pendingPcm
             if (pending != null && pending.hasRemaining()) {
-                val accepted = sink.write(pending, parameters.linearGain)
+                val accepted = sink.write(pending, parameters.linearGain * gainScale())
                 if (accepted <= 0) return PumpResult.WOULD_BLOCK
                 if (!pending.hasRemaining()) pendingPcm = null
                 return PumpResult.PROGRESS
@@ -248,6 +266,16 @@ internal class PlaybackPump(
             packetBuffer = PacketBuffer(ByteBuffer.allocate(track.packetCapacity))
             opened = track
             renderedEntryKey = entry.entryKey
+            onTrackOpened(
+                OpenedTrackSnapshot(
+                    entryKey = entry.entryKey,
+                    info = track.demuxer.info,
+                    outputSampleRate = decoder.outputSampleRate,
+                    channelCount = decoder.channelCount,
+                    outputEncoding = encoding,
+                    decoderName = decoder.decoderName,
+                )
+            )
             val window = playClipOf(entry)
             clip = window
             if (window.startUs > 0L) {
@@ -261,7 +289,9 @@ internal class PlaybackPump(
     }
 
     private fun finishTrack() {
+        val hadTrack = renderedEntryKey != null
         opened?.let { track -> ignoreFailure { track.close() } }
+        if (hadTrack) onTrackOpened(null)
         opened = null
         renderedEntryKey = null
         packetBuffer = null

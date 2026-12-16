@@ -9,6 +9,9 @@ import java.nio.ByteBuffer
  */
 internal interface InProcessDecoder : Closeable {
 
+    /** 解码器展示名，供音频信息面板标注现役解码路径 */
+    val decoderName: String get() = this::class.simpleName ?: "Decoder"
+
     val channelCount: Int
 
     val sampleRate: Int

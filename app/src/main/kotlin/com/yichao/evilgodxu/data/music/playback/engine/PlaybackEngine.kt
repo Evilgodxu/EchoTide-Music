@@ -1,6 +1,8 @@
 package com.yichao.evilgodxu.data.music.playback.engine
 
 import androidx.media3.common.Player
+import com.yichao.evilgodxu.data.music.playback.AudioStreamSpec
+import com.yichao.evilgodxu.data.music.playback.core.EntryChangeReason
 
 /**
  * 播放引擎边界：服务侧只依赖本接口，装配细节不外露。
@@ -80,6 +82,12 @@ internal interface EngineListener {
 
     /** 音频轨组变化；null 表示已无音频组 */
     fun onTracksChanged(info: EngineAudioTrackInfo?) {}
+
+    /** 解码输出 PCM 规格变化；null 表示链路断开 */
+    fun onDecodedSpecChanged(spec: AudioStreamSpec?) {}
+
+    /** 当前条目变化：mediaId 为新当前项，reason 区分自然接续与手动切换 */
+    fun onCurrentEntryChanged(mediaId: String?, reason: EntryChangeReason) {}
 }
 
 /** 起播意图变化原因：曲末暂停据此区别于用户暂停 */

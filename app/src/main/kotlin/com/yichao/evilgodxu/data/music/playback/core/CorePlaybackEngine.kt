@@ -29,13 +29,30 @@ internal enum class PlayWhenReadyReason {
     OTHER,
 }
 
+/** 当前条目变化的原因：自然接续与手动切换在应用侧走不同的收尾流程 */
+internal enum class EntryChangeReason {
+    /** 装载队列 */
+    LOAD,
+
+    /** 手动点播、下一首、上一首 */
+    SELECT,
+
+    /** 当前条目自然播完推进（含曲末暂停后再次起播推进） */
+    NATURAL,
+
+    /** 队列替换后落到新条目 */
+    REPLACE,
+}
+
 /** 引擎事件，均可空实现，回调在引擎线程上触发 */
 internal interface CoreEngineListener {
     fun onStateChanged(state: CoreEngineState) {}
 
     fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: PlayWhenReadyReason) {}
 
-    fun onCurrentEntryChanged(index: Int, entry: TimelineEntry) {}
+    fun onCurrentEntryChanged(index: Int, entry: TimelineEntry, reason: EntryChangeReason) {}
+
+    fun onTrackOpened(snapshot: OpenedTrackSnapshot?) {}
 
     fun onError(error: Throwable) {}
 }
@@ -57,16 +74,39 @@ internal class CorePlaybackEngine(
     private val sink: PcmOutputSink,
     private val scope: CoroutineScope,
     private val blockRetryMs: Long = DEFAULT_BLOCK_RETRY_MS,
+    /** 写出增益的额外倍率提供方（片段斜坡），按块读取 */
+    private val gainScaleProvider: () -> Float = { 1f },
+    /** 引擎线程上条目打开/关闭的规格快照回报 */
+    private val trackOpenedListener: (OpenedTrackSnapshot?) -> Unit = {},
 ) : AutoCloseable {
 
-    private val pump = PlaybackPump(core, opener, sink, scope)
     private val commands = Channel<suspend () -> Unit>(Channel.UNLIMITED)
     private val wake = Channel<Unit>(Channel.CONFLATED)
 
     private var listener: CoreEngineListener? = null
 
+    /** 以下状态与快照供界面线程读取，故按易变字段发布 */
+    @Volatile
     private var state: CoreEngineState = CoreEngineState.IDLE
+
+    @Volatile
     private var playWhenReady = false
+
+    /** 定位后的位置基准：写出端在定位冲刷后从零计，当前条目位置由此加上写出端进度 */
+    @Volatile
+    private var positionBaseUs = 0L
+
+    /** 当前条目播放窗口总时长（微秒），未知为 null */
+    @Volatile
+    private var durationUs: Long? = null
+
+    /** 片段斜坡等动态倍率，写出端每块读取 */
+    @Volatile
+    private var gainScale = 1f
+
+    @Volatile
+    private var trackSnapshot: OpenedTrackSnapshot? = null
+
     private var holdAtItemEnd = false
 
     /** 队列已播完，等待重新装载、切歌或再次起播 */
@@ -80,6 +120,15 @@ internal class CorePlaybackEngine(
     private var drainCause: DrainCause? = null
     private var closed = false
 
+    private val pump = PlaybackPump(
+        core = core,
+        opener = opener,
+        sink = sink,
+        scope = scope,
+        gainScale = { gainScaleProvider() },
+        onTrackOpened = ::publishTrackOpened,
+    )
+
     private val loopJob: Job = scope.launch { runLoop() }
 
     val currentEntry: TimelineEntry?
@@ -90,6 +139,41 @@ internal class CorePlaybackEngine(
 
     val repeatMode: TimelineRepeatMode
         get() = core.repeatMode
+
+    /** 引擎当前状态（任意线程可读） */
+    val currentState: CoreEngineState
+        get() = state
+
+    /** 起播意图（任意线程可读） */
+    val isPlayWhenReady: Boolean
+        get() = playWhenReady
+
+    /** 是否真的在出声：起播意图成立且已就绪 */
+    val isPlaying: Boolean
+        get() = playWhenReady && state == CoreEngineState.READY
+
+    /** 当前条目已播放位置（微秒，相对片段起点），任意线程可读 */
+    fun positionUs(): Long = (positionBaseUs + sink.positionUs()).coerceAtLeast(0L)
+
+    /** 当前条目播放窗口总时长（微秒），未知为 null */
+    fun durationUs(): Long? = durationUs
+
+    /** 当前打开条目的解码与流规格快照；未打开为 null */
+    fun currentTrackSnapshot(): OpenedTrackSnapshot? = trackSnapshot
+
+    /** 设置写出增益的额外倍率（片段淡入淡出），任意线程可写，下一块生效 */
+    fun setGainScale(scale: Float) {
+        gainScale = scale.coerceAtLeast(0f)
+    }
+
+    /**
+     * 全量作废已提交与已武装的输出参数：增益开关变化或标签改写后调用。
+     * 输出闸门随之关闭，泵在下一块前等重新准备落定，不会沿用旧系数。
+     */
+    fun invalidateAllOutputs() {
+        core.invalidateOutputs()
+        wakeLoop()
+    }
 
     fun addListener(listener: CoreEngineListener) {
         this.listener = listener
@@ -106,7 +190,7 @@ internal class CorePlaybackEngine(
             abandonEntries()
             false
         } else {
-            resetPlaybackPosition()
+            resetPlaybackPosition(EntryChangeReason.LOAD)
             true
         }
     }
@@ -117,7 +201,7 @@ internal class CorePlaybackEngine(
             abandonEntries()
             false
         } else {
-            resetPlaybackPosition()
+            resetPlaybackPosition(EntryChangeReason.SELECT)
             true
         }
     }
@@ -125,14 +209,14 @@ internal class CorePlaybackEngine(
     /** 手动下一首；没有下一首时返回 false 并停在本项 */
     suspend fun skipNext(): Boolean = dispatch {
         if (core.skipNext(scope) == null) return@dispatch false
-        resetPlaybackPosition()
+        resetPlaybackPosition(EntryChangeReason.SELECT)
         true
     }
 
     /** 手动上一首；没有上一首时返回 false 并停在本项 */
     suspend fun skipPrevious(): Boolean = dispatch {
         if (core.skipPrevious(scope) == null) return@dispatch false
-        resetPlaybackPosition()
+        resetPlaybackPosition(EntryChangeReason.SELECT)
         true
     }
 
@@ -149,7 +233,7 @@ internal class CorePlaybackEngine(
             draining = false
             drainCause = null
             if (core.current?.entryKey != before) {
-                resetPlaybackPosition()
+                resetPlaybackPosition(EntryChangeReason.REPLACE)
             } else if (playWhenReady) {
                 sink.play()
             }
@@ -183,7 +267,7 @@ internal class CorePlaybackEngine(
                 setState(CoreEngineState.ENDED)
                 return@dispatch
             }
-            emitCurrentEntry()
+            emitEntryChanged(EntryChangeReason.NATURAL)
         }
         terminal = false
         setPlayWhenReady(true, PlayWhenReadyReason.USER)
@@ -212,6 +296,7 @@ internal class CorePlaybackEngine(
             holdingAtEnd = holding
             return@dispatch false
         }
+        positionBaseUs = positionUs.coerceAtLeast(0L)
         if (playWhenReady) sink.play()
         setState(CoreEngineState.BUFFERING)
         wakeLoop()
@@ -233,9 +318,12 @@ internal class CorePlaybackEngine(
      */
     suspend fun refreshOutputRoute(reseek: Boolean): Boolean = dispatch {
         val switchable = sink as? ReroutableOutputSink ?: return@dispatch false
-        val positionUs = sink.positionUs()
+        val positionBefore = positionUs()
         if (!switchable.refreshRoute()) return@dispatch false
-        if (reseek && positionUs > 0L && pump.seekTo(positionUs)) {
+        // 新输出端从零计，基准挪到换路前的位置
+        positionBaseUs = positionBefore
+        if (reseek && positionBefore > 0L && pump.seekTo(positionBefore)) {
+            positionBaseUs = positionBefore
             if (playWhenReady) sink.play()
             setState(CoreEngineState.BUFFERING)
         }
@@ -248,6 +336,9 @@ internal class CorePlaybackEngine(
         core.stop()
         pump.close()
         sink.pause()
+        // 冲掉未播余量并让写出端位置归零，停下后进度从零计
+        sink.flush()
+        positionBaseUs = 0L
         terminal = false
         holdingAtEnd = false
         draining = false
@@ -325,7 +416,9 @@ internal class CorePlaybackEngine(
                 continue
             }
             val entryAfter = core.current
-            if (entryAfter != null && entryAfter.entryKey != entryBefore) emitCurrentEntry()
+            if (entryAfter != null && entryAfter.entryKey != entryBefore) {
+                emitEntryChanged(EntryChangeReason.NATURAL)
+            }
             when (result) {
                 PumpResult.PROGRESS -> setState(CoreEngineState.READY)
                 PumpResult.WOULD_BLOCK -> awaitWritable()
@@ -398,19 +491,45 @@ internal class CorePlaybackEngine(
     }
 
     /** 切到新的当前项之后：清掉播完/滞留标记，起播意图成立时继续播放并回到缓冲态 */
-    private fun resetPlaybackPosition() {
+    private fun resetPlaybackPosition(reason: EntryChangeReason) {
         terminal = false
         holdingAtEnd = false
         draining = false
         drainCause = null
-        emitCurrentEntry()
+        positionBaseUs = 0L
+        emitEntryChanged(reason)
         if (playWhenReady) sink.play()
         setState(CoreEngineState.BUFFERING)
     }
 
-    private fun emitCurrentEntry() {
+    /** 当前项换了：位置从零计、时长按新条目窗口重算，再对外回报 */
+    private fun emitEntryChanged(reason: EntryChangeReason) {
+        positionBaseUs = 0L
+        durationUs = computeDurationUs()
+        emitCurrentEntry(reason)
+    }
+
+    private fun emitCurrentEntry(reason: EntryChangeReason) {
         val entry = core.current ?: return
-        listener?.onCurrentEntryChanged(core.currentIndex, entry)
+        listener?.onCurrentEntryChanged(core.currentIndex, entry, reason)
+    }
+
+    private fun publishTrackOpened(snapshot: OpenedTrackSnapshot?) {
+        trackSnapshot = snapshot
+        durationUs = if (snapshot == null) null else computeDurationUs(snapshot)
+        trackOpenedListener(snapshot)
+    }
+
+    private fun computeDurationUs(snapshot: OpenedTrackSnapshot? = null): Long? {
+        val entry = core.current ?: return null
+        val raw = (snapshot ?: trackSnapshot)?.info?.durationUs
+        val startUs = (entry.clipStartMs ?: 0L) * 1_000L
+        val endMs = entry.clipEndMs
+        return when {
+            endMs != null -> (endMs * 1_000L - startUs).coerceAtLeast(0L)
+            raw != null -> (raw - startUs).coerceAtLeast(0L)
+            else -> null
+        }
     }
 
     private fun setPlayWhenReady(value: Boolean, reason: PlayWhenReadyReason) {

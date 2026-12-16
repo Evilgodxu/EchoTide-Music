@@ -3,19 +3,21 @@ package com.yichao.evilgodxu.data.music.playback
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
-import androidx.media3.common.Player
-import androidx.media3.session.MediaController
 import com.yichao.evilgodxu.data.music.model.MusicTrack
+import com.yichao.evilgodxu.data.music.playback.engine.EnginePlaybackState
+import com.yichao.evilgodxu.data.music.playback.engine.NativePlaybackEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/** 进度跟踪：控制器进度、轮询与循环回卷检测 */
+/** 进度跟踪：引擎进度、轮询与循环回卷检测 */
 internal class PlaybackProgressTracker(
     private val scope: () -> CoroutineScope,
-    private val controller: () -> MediaController?,
+    private val engine: () -> NativePlaybackEngine?,
+    /** 当前项片段起点（毫秒），未裁剪为 0 */
+    private val clipStartMs: () -> Long,
     private val currentTrack: () -> MusicTrack?,
     private val isPrepared: () -> Boolean,
     private val isPlaying: () -> Boolean,
@@ -61,12 +63,12 @@ internal class PlaybackProgressTracker(
 
     // 即时位置，连续推进无台阶，供歌词锚点
     val livePositionMs: Long
-        get() = controller()?.currentPosition?.takeIf { it >= 0L } ?: currentPosition
+        get() = engine()?.let { it.currentPositionMs().takeIf { position -> position >= 0L } ?: currentPosition }
+            ?: currentPosition
 
     /** 当前项片段起点偏移，未裁剪为 0 */
     val highlightPositionOffsetMs: Long
-        get() = controller()?.currentMediaItem?.clippingConfiguration
-            ?.startPositionMs?.takeIf { it > 0L } ?: 0L
+        get() = clipStartMs().takeIf { it > 0L } ?: 0L
 
     /** 歌词时间轴位置：曲目内绝对时间 */
     val lyricPositionMs: Long
@@ -103,12 +105,12 @@ internal class PlaybackProgressTracker(
     }
 
     fun updatePosition() {
-        val controller = controller() ?: return
-        val playbackState = controller.playbackState
-        val isActive = playbackState == Player.STATE_READY || playbackState == Player.STATE_BUFFERING
-        syncFromController(isActive)
+        val engine = engine() ?: return
+        val state = engine.playbackState
+        val isActive = state == EnginePlaybackState.READY || state == EnginePlaybackState.BUFFERING
+        syncFromEngine(isActive)
         // 播放期间周期落盘，异常退出可恢复
-        if (isActive && controller.isPlaying) {
+        if (isActive && engine.isPlaying) {
             val now = System.currentTimeMillis()
             if (now - lastStatePersistAt >= STATE_PERSIST_INTERVAL_MS) {
                 lastStatePersistAt = now
@@ -119,17 +121,17 @@ internal class PlaybackProgressTracker(
         }
     }
 
-    fun syncFromController(isActive: Boolean) {
-        val controller = controller() ?: return
+    fun syncFromEngine(isActive: Boolean) {
+        val engine = engine() ?: return
         if (isActive) {
-            val mediaId = controller.currentMediaItem?.mediaId?.toLongOrNull()
-            val controllerDuration = controller.duration
-            val controllerPosition = controller.currentPosition
-            if (controllerPosition >= 0L) {
+            val mediaId = engine.currentMediaId?.toLongOrNull()
+            val engineDuration = engine.currentDurationMs() ?: 0L
+            val enginePosition = engine.currentPositionMs()
+            if (enginePosition >= 0L) {
                 // 容器报不出时长（裸 ADTS 等）时退回已知时长限幅，不能让进度停更
-                val knownDuration = controllerDuration.takeIf { it > 0L }
+                val knownDuration = engineDuration.takeIf { it > 0L }
                 val limit = knownDuration ?: duration.takeIf { it > 0L }
-                val raw = limit?.let { controllerPosition.coerceIn(0L, it) } ?: controllerPosition
+                val raw = limit?.let { enginePosition.coerceIn(0L, it) } ?: enginePosition
                 // 未 READY 时控制器可能报 0，防清 0 再回填
                 if (!isPrepared() && currentPosition > 0L &&
                     raw < currentPosition - MONO_REBASELINE_JUMP_MS
@@ -183,7 +185,7 @@ internal class PlaybackProgressTracker(
         val track = currentTrack() ?: return
         if (duration <= 0L) return
         // 用原始位置检测回卷，免被单调钳制漏记
-        val cur = controller()?.currentPosition
+        val cur = engine()?.currentPositionMs()
             ?.coerceIn(0L, duration) ?: return
         val trackChanged = lastTickTrackId != track.id
         lastTickTrackId = track.id

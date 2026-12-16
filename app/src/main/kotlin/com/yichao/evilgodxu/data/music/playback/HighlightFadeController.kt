@@ -1,16 +1,16 @@
 package com.yichao.evilgodxu.data.music.playback
 
-import androidx.media3.session.MediaController
 import com.yichao.evilgodxu.data.music.highlight.HighlightStore
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.model.PlayMode
+import com.yichao.evilgodxu.data.music.playback.engine.NativePlaybackEngine
 
-/** 播放器音量的唯一写入方：片段斜坡。
- * 曲目增益不走这里——播放器音量契约是 0..1，抬不上去，交给写出侧按峰值缩放。 */
+/** 写出增益里片段斜坡的唯一写入方。
+ * 曲目增益由过渡计划按条目落定；这里只承担心动片段首尾淡入淡出的动态倍率。 */
 internal class HighlightFadeController(
     private val playMode: () -> PlayMode,
     private val currentTrack: () -> MusicTrack?,
-    private val mediaController: () -> MediaController?,
+    private val engine: () -> NativePlaybackEngine?,
 ) {
 
     private companion object {
@@ -23,23 +23,22 @@ internal class HighlightFadeController(
         playMode() == PlayMode.Highlight &&
             currentTrack()?.let { HighlightStore.segmentOf(it.id) } != null
 
-    /** 把片段首尾的淡入淡出写进播放器音量，位置以片段为原点 */
+    /** 把片段首尾的淡入淡出写成写出增益倍率，位置以片段为原点 */
     fun syncFadeVolume() {
-        val controller = mediaController() ?: return
+        val engine = engine() ?: return
         val fade = if (isClipActive()) {
-            val duration = controller.duration
-            val position = controller.currentPosition
-            if (duration <= 0L || position < 0L) {
+            val durationMs = engine.currentDurationMs() ?: 0L
+            val positionMs = engine.currentPositionMs()
+            if (durationMs <= 0L || positionMs < 0L) {
                 1f
             } else {
-                val fadeIn = position.toFloat() / HIGHLIGHT_FADE_MS
-                val fadeOut = (duration - position).toFloat() / HIGHLIGHT_FADE_MS
+                val fadeIn = positionMs.toFloat() / HIGHLIGHT_FADE_MS
+                val fadeOut = (durationMs - positionMs).toFloat() / HIGHLIGHT_FADE_MS
                 minOf(fadeIn, fadeOut).coerceIn(0f, 1f)
             }
         } else {
             1f
         }
-        // 播放器音量限 0..1，这里只承担片段斜坡
-        if (controller.volume != fade) controller.volume = fade
+        engine.setFadeScale(fade)
     }
 }

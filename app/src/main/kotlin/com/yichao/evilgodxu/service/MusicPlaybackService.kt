@@ -8,7 +8,6 @@ import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.compose.runtime.snapshotFlow
-import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -16,25 +15,22 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.yichao.evilgodxu.App
 import com.yichao.evilgodxu.data.music.playback.AudioFault
+import com.yichao.evilgodxu.data.music.playback.AudioStreamSpec
 import com.yichao.evilgodxu.data.music.playback.ExclusiveVolume
 import com.yichao.evilgodxu.data.music.playback.ExclusiveVolumePlayer
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
-import com.yichao.evilgodxu.data.music.playback.PcmAudioSink
 import com.yichao.evilgodxu.data.music.playback.TrackSwitchKind
 import com.yichao.evilgodxu.data.music.playback.engine.EngineAudioTrackInfo
 import com.yichao.evilgodxu.data.music.playback.engine.EngineListener
 import com.yichao.evilgodxu.data.music.playback.engine.EnginePlaybackState
-import com.yichao.evilgodxu.data.music.playback.engine.ExoPlayerEngine
+import com.yichao.evilgodxu.data.music.playback.engine.NativePlaybackEngine
 import com.yichao.evilgodxu.data.music.playback.engine.PlayWhenReadyChangeReason
-import com.yichao.evilgodxu.data.music.playback.engine.PlaybackEngine
 import com.yichao.evilgodxu.data.music.playback.handleEndOfMediaItem
 import com.yichao.evilgodxu.data.music.playback.handleTracksChanged
 import com.yichao.evilgodxu.data.music.playback.playTrackAt
-import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveAudioSink
 import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveDac
 import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveOutput
 import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveState
-import com.yichao.evilgodxu.data.music.playback.usb.UsbOutputSink
 import com.yichao.evilgodxu.data.settings.exclusiveVolumeUnitsFlow
 import com.yichao.evilgodxu.data.settings.saveExclusiveVolumeUnits
 import com.yichao.evilgodxu.data.settings.usbExclusiveOutputModeFlow
@@ -54,8 +50,8 @@ import kotlinx.coroutines.sync.withLock
 
 @OptIn(UnstableApi::class)
 class MusicPlaybackService : MediaSessionService() {
-    /** 播放引擎：播放器依赖集中于一处 */
-    private lateinit var engine: PlaybackEngine
+    /** 播放引擎：自研核心装配，应用侧操作与系统会话视图都出自这里 */
+    private lateinit var engine: NativePlaybackEngine
     // 服务由系统创建，经 Application 取单例
     private val playbackState: MusicPlaybackState
         get() = (application as App).container.playbackState
@@ -64,8 +60,9 @@ class MusicPlaybackService : MediaSessionService() {
     private var audioFocusRequest: AudioFocusRequest? = null
     /** USB 独占：接口收归本应用 */
     private lateinit var usbExclusiveOutput: UsbExclusiveOutput
-    /** 输出路由：平台与独占二选一；让出设备须与拆流同趟 */
-    private lateinit var outputSink: UsbOutputSink
+    /** 交还设备期间先让路由离开独占端，再放手设备 */
+    @Volatile
+    private var exclusiveReleasePending = false
     /** 独占路径的自持音量：绕开混音器，音量键经会话落到此处 */
     private val exclusiveVolume = ExclusiveVolume()
 
@@ -127,60 +124,38 @@ class MusicPlaybackService : MediaSessionService() {
         audioManager = getSystemService(AudioManager::class.java)
         notification = PlaybackNotification(this, serviceScope) { mediaSession?.platformToken }
         notification.createChannel()
-        // 平台输出：非独占一律由它写出，固定浮点并以低延迟模式申请
-        val platformSink = PcmAudioSink(
-            C.ENCODING_PCM_FLOAT,
-            preferLowLatency = { true },
-            // 音量增益不经播放器音量：那条路是 0..1，抬不动安静曲目
-            trackGain = { playbackState.trackGain },
-            onOutputStreamChanged = { spec -> playbackState.recordOutputSpec(spec) },
-        )
-        // 独占与平台在设备层互斥，配置时二选一
-        val exclusiveSink = UsbExclusiveAudioSink(
-            session = {
-                if (::usbExclusiveOutput.isInitialized) usbExclusiveOutput.currentSession() else null
+        // 自研核心：过渡计划按条目读增益标签，共享/独占写出端由路由二选一，全部线程由运行时托管
+        engine = NativePlaybackEngine(
+            context = this,
+            gainEnabled = { playbackState.volumeGainSwitchOn },
+            trackOf = { mediaId ->
+                playbackState.playlist.firstOrNull { it.id.toString() == mediaId }
             },
-            // 独占绕开混音器，由写出侧施加自持音量
+            exclusiveSession = {
+                if (exclusiveReleasePending) null
+                else if (::usbExclusiveOutput.isInitialized) usbExclusiveOutput.currentSession()
+                else null
+            },
             appVolume = { exclusiveVolume.gain() },
-            // 音量增益与档位无关，硬件接管期间也仍在软件侧按块缩放
-            trackGain = { playbackState.trackGain },
-            // 位深按源格式选，未知时退回解码位深
-            sourceBitDepth = { playbackState.currentSourceBitDepth },
-            // 换曲时界面仍是上一曲，位深按配置里的曲目 id 取
-            trackBitDepth = { trackId -> trackId?.let(playbackState::bitDepthOfTrack) },
             onOutputStreamChanged = { spec -> playbackState.recordOutputSpec(spec) },
-        )
-        outputSink = UsbOutputSink(
-            platform = platformSink,
-            exclusive = exclusiveSink,
-            exclusiveReady = {
-                ::usbExclusiveOutput.isInitialized && usbExclusiveOutput.currentSession() != null
-            },
-            // 链路失效即归还设备；先拆掉独占流，免得设备被收走时流还挂在旧端点上
-            onExclusiveFailed = {
-                exclusiveSink.release()
-                playbackState.audioFault = AudioFault.DEVICE
-                if (::usbExclusiveOutput.isInitialized) usbExclusiveOutput.onStreamFailed()
-            },
-            onRouteChanged = { exclusive ->
-                playbackState.usbExclusiveRoute = exclusive
-            },
-            onDecodedStreamChanged = { spec -> playbackState.audioDecodedSpec = spec },
-            // 独占接不下本曲就交还设备，免得共享输出也找不到它而落到扬声器
-            onExclusiveYielded = {
-                // 先拆流：交还设备前流不能还挂在即将被收回的端点上
-                exclusiveSink.release()
-                if (::usbExclusiveOutput.isInitialized) usbExclusiveOutput.yieldForUnsupportedTrack()
-            },
-            // 新曲设备接得住就收回，接管成后路由自行改道
-            onExclusiveReclaimRequested = { sampleRate, channelCount, sourceBitDepth ->
-                if (::usbExclusiveOutput.isInitialized) {
-                    usbExclusiveOutput.reclaimAfterYield(sampleRate, channelCount, sourceBitDepth)
+            // 独占接不下本曲就交还设备，让共享输出能重新找到它
+            onExclusiveUnsupported = {
+                serviceScope.launch {
+                    if (::usbExclusiveOutput.isInitialized) usbExclusiveOutput.yieldForUnsupportedTrack()
                 }
             },
+            // 独占写出途中失败：归还设备并记链路异常，余量已由路由改走共享
+            onExclusiveFailed = {
+                serviceScope.launch {
+                    playbackState.audioFault = AudioFault.DEVICE
+                    if (::usbExclusiveOutput.isInitialized) usbExclusiveOutput.onStreamFailed()
+                }
+            },
+            onRouteChanged = { exclusive ->
+                serviceScope.launch { playbackState.usbExclusiveRoute = exclusive }
+            },
         )
-        // 播放器装配全部收在引擎实现里
-        engine = ExoPlayerEngine(this, outputSink)
+        playbackState.onEngineReady(engine)
         // 插队队列非空时停在曲末，由队列决定下一首
         playbackState.playNextHoldChanged = { hold -> engine.setHoldAtItemEnd(hold) }
         playbackState.syncPlayNextHold()
@@ -236,12 +211,18 @@ class MusicPlaybackService : MediaSessionService() {
                 playbackState.audioDecoderName = decoderName
             }
 
+            override fun onDecodedSpecChanged(spec: AudioStreamSpec?) {
+                playbackState.audioDecodedSpec = spec
+            }
+
             // 起播意图由入口决定，避免 seek 或换列表自动起播
         })
         mediaSession = MediaSession.Builder(this, SkipProxyPlayer(exclusiveVolumePlayer))
             .setSessionActivity(notification.contentIntent)
             .setCallback(sessionCallback)
             .build()
+        // 应用不再经控制器绑定服务，会话须显式挂进服务，系统媒体键与外部控制才可达
+        mediaSession?.let { addSession(it) }
         // 独占自订阅接入与授权，此处只喂开关；成色不由开关代替
         usbExclusiveOutput = UsbExclusiveOutput(
             context = this,
@@ -252,11 +233,9 @@ class MusicPlaybackService : MediaSessionService() {
                 serviceScope.launch { exclusiveVolumePlayer.setRemote(claimed) }
                 // 接管一瞬把档位落到设备，避免起播先按设备旧音量出声
                 syncExclusiveVolumeHardware(claimed)
-                // 成色一变就地改道，否则本曲余下落在扬声器
-                outputSink.syncRouting()
+                // 成色一变就地改道并回到原位置，否则本曲余下落错端
+                serviceScope.launch { engine.refreshOutputRoute(reseek = true) }
             },
-            // 接管三步须同趟，交由写出路由执行
-            beforeClaim = outputSink::runTakeover,
         )
         // 开关开着不等于接管成功，成色另由路由上报
         serviceScope.launch {
@@ -264,8 +243,11 @@ class MusicPlaybackService : MediaSessionService() {
                 if (enabled) {
                     usbExclusiveOutput.setEnabled(true)
                 } else {
-                    // 关闭独占会收走设备：先经路由拆流再放手
-                    outputSink.runRelease { usbExclusiveOutput.setEnabled(false) }
+                    // 关闭独占会收走设备：先经路由离开独占端并拆流，再放手设备
+                    exclusiveReleasePending = true
+                    engine.refreshOutputRoute(reseek = true)
+                    usbExclusiveOutput.setEnabled(false)
+                    exclusiveReleasePending = false
                 }
             }
         }
@@ -288,7 +270,8 @@ class MusicPlaybackService : MediaSessionService() {
                 .distinctUntilChanged()
                 .collect { (current, _) ->
                     if (!current) return@collect
-                    outputSink.syncRouting()
+                    // 源位深变化只改输出规格，保持在播位置
+                    engine.refreshOutputRoute(reseek = true)
                 }
         }
         // 曲目与封面版本变化时刷新通知
@@ -316,7 +299,7 @@ class MusicPlaybackService : MediaSessionService() {
     private fun refreshNotification() {
         if (!::notification.isInitialized || !::engine.isInitialized) return
         // 队列尚未落定：推进中保留旧通知，停着则收掉服务
-        if (engine.sessionPlayer.currentTimeline.isEmpty) {
+        if (engine.loadedItems.isEmpty()) {
             if (!isPlaybackInProgress()) {
                 notification.clear()
                 stopSelf()
@@ -328,7 +311,7 @@ class MusicPlaybackService : MediaSessionService() {
             playWhenReady = engine.playWhenReady,
             isPlaying = engine.isPlaying,
             foreground = isPlaybackInProgress(),
-            positionMs = engine.sessionPlayer.currentPosition.coerceAtLeast(0L),
+            positionMs = engine.currentPositionMs().coerceAtLeast(0L),
             coverRevision = playbackState.coverRevision,
         )
     }
@@ -524,11 +507,12 @@ class MusicPlaybackService : MediaSessionService() {
     /** 失焦归还解码器：继续持有会卡住系统音频栈 */
     private fun releaseExclusiveDevice() {
         if (!::usbExclusiveOutput.isInitialized) return
-        // 拆流与归还须同趟，经路由代劳
-        if (::outputSink.isInitialized) {
-            outputSink.runRelease { usbExclusiveOutput.releaseForFocusLoss() }
-        } else {
+        // 先让路由离开独占端并拆流，再归还设备
+        serviceScope.launch {
+            exclusiveReleasePending = true
+            if (::engine.isInitialized) engine.refreshOutputRoute(reseek = true)
             usbExclusiveOutput.releaseForFocusLoss()
+            exclusiveReleasePending = false
         }
     }
 
@@ -558,6 +542,7 @@ class MusicPlaybackService : MediaSessionService() {
         abandonAudioFocus()
         engine.stop()
         if (::notification.isInitialized) notification.clear()
+        mediaSession?.let { removeSession(it) }
         mediaSession?.release()
         mediaSession = null
         stopSelf()
@@ -574,9 +559,11 @@ class MusicPlaybackService : MediaSessionService() {
         playbackState.exclusiveVolumeMinStep = null
         playbackState.exclusiveVolumeMaxStep = null
         if (::notification.isInitialized) notification.clear()
+        mediaSession?.let { removeSession(it) }
         mediaSession?.release()
         mediaSession = null
         engine.release()
+        playbackState.onEngineReleased()
         super.onDestroy()
     }
 }

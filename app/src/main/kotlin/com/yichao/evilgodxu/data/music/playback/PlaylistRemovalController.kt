@@ -20,7 +20,7 @@ internal class PlaylistRemovalController(private val state: MusicPlaybackState) 
         if (state.playlist.none { it.id == trackId }) return
         val removedCurrent = state.currentTrack?.id == trackId
         // 记录删除前是否在播，决定递补后是否续播
-        val wasPlaying = state.mediaController?.isPlaying == true || state.isPlaying
+        val wasPlaying = state.nativeEngine?.isPlaying == true || state.isPlaying
         // 环形取删除项之后的一首
         val nextTrack = if (removedCurrent) {
             val oldIndex = state.playlist.indexOfFirst { it.id == trackId }
@@ -33,7 +33,7 @@ internal class PlaylistRemovalController(private val state: MusicPlaybackState) 
             val nextIndex = nextTrack?.let { track -> state.playlist.indexOfFirst { t -> t.id == track.id } } ?: -1
             if (advanceToNext && nextIndex >= 0) {
                 // 先停旧播放，避免播已删源
-                state.mediaController?.stop()
+                state.nativeEngine?.stop()
                 // 同帧记切换类型，漏记会沿用旧类型
                 state.beginTrackSwitch(TrackSwitchKind.Next)
                 state.currentIndex = nextIndex
@@ -54,7 +54,7 @@ internal class PlaylistRemovalController(private val state: MusicPlaybackState) 
                     )
                 }
             } else {
-                state.mediaController?.stop()
+                state.nativeEngine?.stop()
                 state.currentTrack = null
                 state.currentIndex = -1
                 state.isPlaying = false
@@ -121,7 +121,7 @@ internal class PlaylistRemovalController(private val state: MusicPlaybackState) 
             state.playlist = state.playlist.filterNot { it.id in unavailableIds }
             state.currentIndex = state.playlist.indexOfFirst { it.id == state.currentTrack?.id }
             if (currentWasRemoved) {
-                state.mediaController?.stop()
+                state.nativeEngine?.stop()
                 state.currentTrack = null
                 state.currentIndex = -1
                 state.isPlaying = false
@@ -136,8 +136,8 @@ internal class PlaylistRemovalController(private val state: MusicPlaybackState) 
 
     // 清理未播在线曲，保留已缓存与缓存中
     fun cleanupIdleOnlineTracks() {
-        // 以控制器实际播放项为准
-        val activeId = state.mediaController?.currentMediaItem?.mediaId?.toLongOrNull() ?: state.currentTrack?.id
+        // 以引擎实际当前项为准
+        val activeId = state.nativeEngine?.currentMediaId?.toLongOrNull() ?: state.currentTrack?.id
         val kept = state.playlist.filter { track ->
             track.id == activeId || track.id in state.cacheInProgressIds || !isOnlineStreaming(track)
         }
