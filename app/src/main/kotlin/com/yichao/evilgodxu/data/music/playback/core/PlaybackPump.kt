@@ -21,6 +21,9 @@ internal enum class PumpResult {
 
     /** 队列已播完，没有下一项 */
     ENDED,
+
+    /** 曲末暂停：当前条目已播完但不推进，等待外部指令 */
+    HELD_AT_ITEM_END,
 }
 
 /**
@@ -120,6 +123,9 @@ internal class PlaybackPump(
     private var pcmScratch: ByteBuffer = ByteBuffer.allocateDirect(0)
     private var pendingPcm: ByteBuffer? = null
 
+    /** 曲末暂停开关：打开时当前条目播完只关闭条目并返回 [PumpResult.HELD_AT_ITEM_END]，不推进时间线 */
+    var holdAtItemEnd: Boolean = false
+
     /** 当前条目的播放窗口 */
     private var clip: PlayClip? = null
 
@@ -145,7 +151,7 @@ internal class PlaybackPump(
             pendingPcm = null
             when (track.demuxer.read(packetBuffer!!)) {
                 DemuxRead.EndOfStream -> {
-                    if (!finishEntry()) return PumpResult.ENDED
+                    finishEntry()?.let { return it }
                 }
 
                 DemuxRead.Packet -> {
@@ -153,7 +159,7 @@ internal class PlaybackPump(
                     val window = clip ?: playClipOf(entry)
                     // 片段终点：起点已到窗口之外的包不再解码，按条目播完处理
                     if (window.endUs != null && packet.timeUs >= window.endUs) {
-                        if (!finishEntry()) return PumpResult.ENDED
+                        finishEntry()?.let { return it }
                         continue
                     }
                     val skipUntil = skipUntilUs
@@ -204,15 +210,16 @@ internal class PlaybackPump(
         finishTrack()
     }
 
-    /** 条目播完：交出裁剪滞留区，没有余量才关闭条目并推进时间线；返回是否还有内容可拉取 */
-    private suspend fun finishEntry(): Boolean {
+    /** 条目播完：交出裁剪滞留区，没有余量才关闭条目并推进时间线；返回 null 表示仍有内容可拉取 */
+    private suspend fun finishEntry(): PumpResult? {
         val tail = trimmer?.onEndOfStream()
         if (tail != null && tail.hasRemaining()) {
             pendingPcm = tail
-            return true
+            return null
         }
         finishTrack()
-        return core.advanceNaturally(scope) != null
+        if (holdAtItemEnd) return PumpResult.HELD_AT_ITEM_END
+        return if (core.advanceNaturally(scope) != null) null else PumpResult.ENDED
     }
 
     private suspend fun awaitParameters(): OutputParameters? = when (val gate = core.outputGate()) {

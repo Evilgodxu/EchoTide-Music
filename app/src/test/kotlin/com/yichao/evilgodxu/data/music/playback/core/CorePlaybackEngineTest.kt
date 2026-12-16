@@ -1,0 +1,413 @@
+package com.yichao.evilgodxu.data.music.playback.core
+
+import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
+import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
+import com.yichao.evilgodxu.data.music.playback.container.AudioDemuxer
+import com.yichao.evilgodxu.data.music.playback.container.AudioStreamInfo
+import com.yichao.evilgodxu.data.music.playback.container.DemuxRead
+import com.yichao.evilgodxu.data.music.playback.container.PacketBuffer
+import com.yichao.evilgodxu.data.music.playback.container.PcmSampleFormat
+import com.yichao.evilgodxu.data.music.playback.container.PcmStreamFormat
+import com.yichao.evilgodxu.data.music.playback.container.SeekIndex
+import com.yichao.evilgodxu.data.music.playback.container.SeekTarget
+import com.yichao.evilgodxu.data.music.playback.container.UnseekableIndex
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.nio.ByteBuffer
+
+/** 播放引擎：命令串行、起播暂停、写不进等待、定位、曲末暂停与错误回报 */
+@OptIn(ExperimentalCoroutinesApi::class)
+class CorePlaybackEngineTest {
+
+    private fun entry(id: String) = TimelineEntry(mediaId = id, sourceKey = "file:///music/$id.flac")
+
+    private fun entries(vararg ids: String) = ids.map { entry(it) }
+
+    private fun plannerWith(vararg gains: Pair<String, Float>): TransitionPlanner {
+        val table = gains.toMap()
+        return TransitionPlanner(OutputParametersLoader { OutputParameters(table.getValue(it.mediaId)) })
+    }
+
+    private class Harness(
+        val core: PlaybackCore,
+        val engine: CorePlaybackEngine,
+        val sink: FakeSink,
+        val events: EventLog,
+        val opens: MutableMap<String, Int>,
+    )
+
+    private suspend fun kotlinx.coroutines.test.TestScope.harness(
+        sink: FakeSink = FakeSink(),
+        vararg tracks: Pair<String, TrackModel>,
+    ): Harness {
+        val table = tracks.toMap()
+        val opens = mutableMapOf<String, Int>()
+        val core = PlaybackCore(TransitionPlanner(OutputParametersLoader { OutputParameters(gainOf(it.mediaId, table)) }))
+        val opener = TrackOpener { item ->
+            val model = table.getValue(item.mediaId)
+            opens[item.mediaId] = (opens[item.mediaId] ?: 0) + 1
+            OpenedTrack(
+                demuxer = FakeDemuxer(model),
+                decoder = FakeDecoder(model.pcmSize),
+                outputEncoding = PcmEncoding.INT16,
+                packetCapacity = 64,
+                decoderFactory = { DecoderAssembly(FakeDecoder(model.pcmSize), PcmEncoding.INT16) },
+            )
+        }
+        val events = EventLog()
+        val engine = CorePlaybackEngine(core, opener, sink, backgroundScope)
+        engine.addListener(events)
+        return Harness(core, engine, sink, events, opens)
+    }
+
+    private fun gainOf(id: String, table: Map<String, TrackModel>): Float = table.getValue(id).gain
+
+    private class TrackModel(
+        val packetCount: Int = 1,
+        val gain: Float = 1f,
+        val packetTimesUs: List<Long>? = null,
+        val packetDurationsUs: List<Long>? = null,
+        val seekToPacket: (Long) -> Int = { 0 },
+        val pcmSize: Int = 4,
+    )
+
+    @Test
+    fun `起播回报缓冲就绪并在写出端排空后结束`() = runTest {
+        val sink = FakeSink().apply { pendingPolls = 2 }
+        val harness = harness(sink, "a" to TrackModel(packetCount = 2, gain = 0.5f))
+        val core = harness.core
+        val engine = harness.engine
+        val events = harness.events
+
+        assertTrue(engine.load(entries("a")))
+        assertEquals(listOf(CoreEngineState.BUFFERING), events.states)
+
+        engine.play()
+        assertEquals(listOf(CoreEngineState.BUFFERING, CoreEngineState.READY), events.states)
+        assertTrue(events.playWhenReady.any { it.first && it.second == PlayWhenReadyReason.USER })
+        assertEquals(1, sink.endOfStreamMarks)
+        assertEquals(2, sink.writes.size)
+        assertTrue("尚在排空，未到结束态", CoreEngineState.ENDED !in events.states)
+
+        advanceTimeBy(20)
+        assertEquals(CoreEngineState.ENDED, events.states.last())
+        assertEquals(false to PlayWhenReadyReason.END_OF_MEDIA_ITEM, events.playWhenReady.last())
+        assertEquals("a", core.current?.mediaId)
+    }
+
+    @Test
+    fun `暂停后不再出块恢复后继续拉取`() = runTest {
+        val sink = FakeSink()
+        val harness = harness(sink, "a" to TrackModel(packetCount = 3))
+        val engine = harness.engine
+
+        assertTrue(engine.load(entries("a")))
+        sink.blocked = true
+        engine.play()
+        advanceTimeBy(10)
+        assertTrue(sink.writes.isEmpty())
+        assertEquals(listOf(CoreEngineState.BUFFERING), harness.events.states)
+
+        engine.pause()
+        assertFalse(harness.events.playWhenReady.last().first)
+        assertEquals(1, sink.pauseCount)
+        sink.blocked = false
+        advanceTimeBy(50)
+        assertTrue("暂停期间不写块", sink.writes.isEmpty())
+
+        engine.play()
+        assertEquals(3, sink.writes.size)
+        assertEquals(CoreEngineState.ENDED, harness.events.states.last())
+        assertTrue(sink.playCount >= 2)
+    }
+
+    @Test
+    fun `写出端写不进时短暂让出可写后继续`() = runTest {
+        val sink = FakeSink()
+        val harness = harness(sink, "a" to TrackModel(packetCount = 2))
+        val engine = harness.engine
+        assertTrue(engine.load(entries("a")))
+        sink.blocked = true
+        engine.play()
+        advanceTimeBy(10)
+        assertTrue(sink.writes.isEmpty())
+        assertEquals(CoreEngineState.BUFFERING, harness.events.states.last())
+
+        sink.blocked = false
+        advanceTimeBy(2)
+        assertEquals(2, sink.writes.size)
+        assertEquals(CoreEngineState.ENDED, harness.events.states.last())
+    }
+
+    @Test
+    fun `定位冲刷写出端并从落点续写`() = runTest {
+        val sink = FakeSink().apply { blockAfterWrites = 1 }
+        val harness = harness(
+            sink,
+            "a" to TrackModel(packetCount = 3, packetTimesUs = listOf(0L, 100_000L, 200_000L), seekToPacket = { 2 }),
+        )
+        val engine = harness.engine
+        assertTrue(engine.load(entries("a")))
+        engine.play()
+        advanceTimeBy(5)
+        assertEquals(1, sink.writes.size)
+        assertEquals(listOf(1, 1, 1, 1), sink.writes.single().bytes.map { it.toInt() })
+
+        assertTrue(engine.seekTo(150_000L))
+        assertEquals(1, sink.flushCount)
+        assertEquals(CoreEngineState.BUFFERING, harness.events.states.last())
+        sink.blockAfterWrites = null
+        advanceTimeBy(5)
+
+        val written = sink.writes.last().bytes.map { it.toInt() }
+        assertEquals("从第 3 包续写", listOf(3, 3, 3, 3), written)
+        assertEquals(CoreEngineState.ENDED, harness.events.states.last())
+    }
+
+    @Test
+    fun `曲末暂停停在当前项再次起播才推进下一项`() = runTest {
+        val sink = FakeSink()
+        val harness = harness(sink, "a" to TrackModel(gain = 0.5f), "b" to TrackModel(gain = 2f))
+        val engine = harness.engine
+
+        assertTrue(engine.load(entries("a", "b")))
+        engine.setHoldAtItemEnd(true)
+        runCurrent()
+        engine.play()
+        advanceUntilIdle()
+        assertEquals(0, engine.currentIndex)
+        assertEquals("b 未打开", null, harness.opens["b"])
+        assertEquals(listOf(0.5f), sink.writes.map { it.gain })
+        assertEquals(CoreEngineState.READY, harness.events.states.last())
+        assertEquals(false to PlayWhenReadyReason.END_OF_MEDIA_ITEM, harness.events.playWhenReady.last())
+
+        engine.setHoldAtItemEnd(false)
+        runCurrent()
+        engine.play()
+        advanceUntilIdle()
+        assertEquals(1, engine.currentIndex)
+        assertEquals(listOf(0.5f, 2f), sink.writes.map { it.gain })
+        assertEquals(CoreEngineState.ENDED, harness.events.states.last())
+        assertEquals(listOf(0, 1), harness.events.entries.map { it.first })
+    }
+
+    @Test
+    fun `手动切歌换项重新配置写出端并按新曲增益出块`() = runTest {
+        val sink = FakeSink().apply { blockAfterWrites = 1 }
+        val harness = harness(sink, "a" to TrackModel(packetCount = 2, gain = 0.5f), "b" to TrackModel(gain = 2f))
+        val engine = harness.engine
+        assertTrue(engine.load(entries("a", "b")))
+        engine.play()
+        advanceTimeBy(5)
+        assertEquals(listOf(0.5f), sink.writes.map { it.gain })
+        assertEquals(1, sink.configures.size)
+
+        assertTrue(engine.skipNext())
+        sink.blockAfterWrites = null
+        advanceTimeBy(10)
+        assertEquals(1, engine.currentIndex)
+        assertEquals(listOf(0.5f, 2f), sink.writes.map { it.gain })
+        assertEquals("换项重新配置写出端", 2, sink.configures.size)
+        assertEquals(listOf(0, 1), harness.events.entries.map { it.first })
+    }
+
+    @Test
+    fun `打开条目失败回报错误并回到空闲`() = runTest {
+        val core = PlaybackCore(plannerWith("bad" to 1f))
+        val sink = FakeSink()
+        val events = EventLog()
+        val failure = IllegalStateException("打开失败")
+        val opener = TrackOpener { throw failure }
+        val engine = CorePlaybackEngine(core, opener, sink, backgroundScope)
+        engine.addListener(events)
+        assertTrue(engine.load(entries("bad")))
+        engine.play()
+        advanceUntilIdle()
+        assertEquals(listOf(failure), events.errors)
+        assertEquals(CoreEngineState.IDLE, events.states.last())
+        assertEquals(false to PlayWhenReadyReason.OTHER, events.playWhenReady.last())
+    }
+
+    @Test
+    fun `替换队列当前项未变时继续播放不重新配置`() = runTest {
+        val sink = FakeSink().apply { blockAfterWrites = 1 }
+        val harness = harness(sink, "a" to TrackModel(packetCount = 3, gain = 0.5f), "x" to TrackModel(gain = 0.25f))
+        val engine = harness.engine
+        assertTrue(engine.load(entries("a")))
+        engine.play()
+        advanceTimeBy(5)
+        assertEquals(1, sink.configures.size)
+
+        assertTrue(engine.replaceEntries(listOf(entry("a"), entry("x"))))
+        assertEquals("同一项不重配写出端", 1, sink.configures.size)
+        sink.blockAfterWrites = null
+        advanceTimeBy(10)
+        assertEquals("a 剩下两包继续写出后接 x", 4, sink.writes.size)
+        assertEquals(listOf(0.5f, 0.5f, 0.5f, 0.25f), sink.writes.map { it.gain })
+        assertEquals(CoreEngineState.ENDED, harness.events.states.last())
+    }
+
+    @Test
+    fun `停止关闭当前条目并回到空闲`() = runTest {
+        val sink = FakeSink().apply { blocked = true }
+        val harness = harness(sink, "a" to TrackModel(packetCount = 2))
+        val engine = harness.engine
+        assertTrue(engine.load(entries("a")))
+        engine.play()
+        advanceTimeBy(5)
+        engine.stop()
+        assertEquals(CoreEngineState.IDLE, harness.events.states.last())
+        assertEquals(1, sink.pauseCount)
+        sink.blocked = false
+        advanceTimeBy(50)
+        assertTrue(sink.writes.isEmpty())
+    }
+
+    private class EventLog : CoreEngineListener {
+        val states = mutableListOf<CoreEngineState>()
+        val playWhenReady = mutableListOf<Pair<Boolean, PlayWhenReadyReason>>()
+        val entries = mutableListOf<Pair<Int, TimelineEntry>>()
+        val errors = mutableListOf<Throwable>()
+
+        override fun onStateChanged(state: CoreEngineState) {
+            states += state
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: PlayWhenReadyReason) {
+            this.playWhenReady += playWhenReady to reason
+        }
+
+        override fun onCurrentEntryChanged(index: Int, entry: TimelineEntry) {
+            entries += index to entry
+        }
+
+        override fun onError(error: Throwable) {
+            errors += error
+        }
+    }
+
+    private class FakeDemuxer(private val model: TrackModel) : AudioDemuxer {
+        override val info = AudioStreamInfo(
+            format = PcmStreamFormat(PcmSampleFormat.Signed16, 44_100, 2),
+            dataStartOffset = 0L,
+            dataLengthBytes = 0L,
+            durationUs = null,
+        )
+        override val seekIndex: SeekIndex = UnseekableIndex(0L)
+        private var readIndex = 0
+        val seekCalls = mutableListOf<Long>()
+
+        override fun seek(timeUs: Long): SeekTarget {
+            seekCalls += timeUs
+            readIndex = model.seekToPacket(timeUs)
+            return SeekTarget(0L, 0L, true)
+        }
+
+        override fun read(packet: PacketBuffer): DemuxRead {
+            val index = readIndex
+            if (index >= model.packetCount) {
+                packet.payload.clear()
+                packet.payload.limit(0)
+                return DemuxRead.EndOfStream
+            }
+            readIndex++
+            packet.payload.clear()
+            packet.payload.put((index + 1).toByte())
+            packet.payload.flip()
+            packet.timeUs = model.packetTimesUs?.getOrNull(index) ?: 0L
+            packet.durationUs = model.packetDurationsUs?.getOrNull(index) ?: 0L
+            return DemuxRead.Packet
+        }
+
+        override fun close() = Unit
+    }
+
+    private class FakeDecoder(private val pcmSize: Int) : InProcessDecoder {
+        private var current: ByteArray = ByteArray(0)
+
+        override val channelCount: Int = 2
+        override val sampleRate: Int = 44_100
+        override val sampleCount: Int
+            get() = current.size / (2 * channelCount)
+
+        override fun decode(data: ByteArray, length: Int) {
+            val value = if (length > 0) data[0] else 0
+            current = ByteArray(pcmSize) { value }
+        }
+
+        override fun frameByteCount(encoding: PcmEncoding): Int = current.size
+
+        override fun writePcm(out: ByteBuffer, encoding: PcmEncoding): Int {
+            out.put(current)
+            return current.size
+        }
+
+        override fun close() = Unit
+    }
+
+    private class FakeSink : PcmOutputSink {
+        class Written(val bytes: ByteArray, val gain: Float)
+
+        val configures = mutableListOf<Triple<Int, Int, PcmEncoding>>()
+        val writes = mutableListOf<Written>()
+        var blocked = false
+        var blockAfterWrites: Int? = null
+        var pendingPolls = 0
+        var flushCount = 0
+        var playCount = 0
+        var pauseCount = 0
+        var endOfStreamMarks = 0
+        var closed = false
+
+        override fun configure(sampleRate: Int, channelCount: Int, encoding: PcmEncoding) {
+            configures += Triple(sampleRate, channelCount, encoding)
+        }
+
+        override fun write(pcm: ByteBuffer, gain: Float): Int {
+            if (blocked) return 0
+            val limitAt = blockAfterWrites
+            if (limitAt != null && writes.size >= limitAt) return 0
+            val count = pcm.remaining()
+            if (count <= 0) return 0
+            val bytes = ByteArray(count)
+            pcm.get(bytes)
+            writes += Written(bytes, gain)
+            return count
+        }
+
+        override fun play() {
+            playCount++
+        }
+
+        override fun pause() {
+            pauseCount++
+        }
+
+        override fun flush() {
+            flushCount++
+        }
+
+        override fun markEndOfStream() {
+            endOfStreamMarks++
+        }
+
+        override fun hasPendingData(): Boolean {
+            if (pendingPolls > 0) {
+                pendingPolls--
+                return true
+            }
+            return false
+        }
+
+        override fun close() {
+            closed = true
+        }
+    }
+}

@@ -1,0 +1,416 @@
+package com.yichao.evilgodxu.data.music.playback.core
+
+import com.yichao.evilgodxu.utils.ignoreFailure
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
+
+/** 引擎对外状态，对齐播放器的空闲/缓冲/就绪/播完四态 */
+internal enum class CoreEngineState {
+    IDLE,
+    BUFFERING,
+    READY,
+    ENDED,
+}
+
+/** 起播意图变化原因：区分用户暂停与曲末暂停 */
+internal enum class PlayWhenReadyReason {
+    USER,
+    END_OF_MEDIA_ITEM,
+    OTHER,
+}
+
+/** 引擎事件，均可空实现，回调在引擎线程上触发 */
+internal interface CoreEngineListener {
+    fun onStateChanged(state: CoreEngineState) {}
+
+    fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: PlayWhenReadyReason) {}
+
+    fun onCurrentEntryChanged(index: Int, entry: TimelineEntry) {}
+
+    fun onError(error: Throwable) {}
+}
+
+/**
+ * 自研播放引擎（纯 Kotlin）：在驱动 scope 上循环调用 [PlaybackPump.pump]，把命令串行化到同一循环里执行。
+ *
+ * - 所有公开方法把动作投递到引擎循环再等待完成，命令与出块不会并发触碰解复用器、解码器与写出端；
+ * - 输出端暂时写不进时等一次写唤醒或短暂让出，暂停时挂在唤醒信号上，不占线程空转；
+ * - 队列播完或曲末暂停时先 [PcmOutputSink.markEndOfStream] 并等 [PcmOutputSink.hasPendingData] 排空，
+ *   再把状态落成 ENDED（起播意图置假）或停在曲末 READY（原因 END_OF_MEDIA_ITEM）；
+ * - 曲末暂停只关闭当前条目不推进时间线，再次 [play] 时按时间线推进到下一项；
+ * - 出块或打开条目失败时回报 [CoreEngineListener.onError]，关闭当前条目并把状态退回 IDLE。
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class CorePlaybackEngine(
+    private val core: PlaybackCore,
+    opener: TrackOpener,
+    private val sink: PcmOutputSink,
+    private val scope: CoroutineScope,
+    private val blockRetryMs: Long = DEFAULT_BLOCK_RETRY_MS,
+) : AutoCloseable {
+
+    private val pump = PlaybackPump(core, opener, sink, scope)
+    private val commands = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+
+    private var listener: CoreEngineListener? = null
+
+    private var state: CoreEngineState = CoreEngineState.IDLE
+    private var playWhenReady = false
+    private var holdAtItemEnd = false
+
+    /** 队列已播完，等待重新装载、切歌或再次起播 */
+    private var terminal = false
+
+    /** 曲末暂停在当前条目末尾，等待再次起播推进或手动切歌 */
+    private var holdingAtEnd = false
+
+    /** 已调用 markEndOfStream，等待写出端排空 */
+    private var draining = false
+    private var drainCause: DrainCause? = null
+    private var closed = false
+
+    private val loopJob: Job = scope.launch { runLoop() }
+
+    val currentEntry: TimelineEntry?
+        get() = core.current
+
+    val currentIndex: Int
+        get() = core.currentIndex
+
+    val repeatMode: TimelineRepeatMode
+        get() = core.repeatMode
+
+    fun addListener(listener: CoreEngineListener) {
+        this.listener = listener
+    }
+
+    /** 装载/替换队列并定位到 [startIndex]，非空时进入缓冲态等待起播 */
+    suspend fun load(
+        entries: List<TimelineEntry>,
+        startIndex: Int = 0,
+        repeatMode: TimelineRepeatMode = this.repeatMode,
+    ): Boolean = dispatch {
+        val parameters = core.load(scope, entries, startIndex, repeatMode)
+        if (parameters == null) {
+            abandonEntries()
+            false
+        } else {
+            resetPlaybackPosition()
+            true
+        }
+    }
+
+    /** 手动点播/切歌 */
+    suspend fun select(index: Int): Boolean = dispatch {
+        if (core.select(scope, index) == null) {
+            abandonEntries()
+            false
+        } else {
+            resetPlaybackPosition()
+            true
+        }
+    }
+
+    /** 手动下一首；没有下一首时返回 false 并停在本项 */
+    suspend fun skipNext(): Boolean = dispatch {
+        if (core.skipNext(scope) == null) return@dispatch false
+        resetPlaybackPosition()
+        true
+    }
+
+    /** 手动上一首；没有上一首时返回 false 并停在本项 */
+    suspend fun skipPrevious(): Boolean = dispatch {
+        if (core.skipPrevious(scope) == null) return@dispatch false
+        resetPlaybackPosition()
+        true
+    }
+
+    /** 替换队列：当前项身份未变时继续播放不重开条目 */
+    suspend fun replaceEntries(entries: List<TimelineEntry>): Boolean = dispatch {
+        val before = core.current?.entryKey
+        val parameters = core.replaceEntries(scope, entries)
+        if (parameters == null) {
+            abandonEntries()
+            false
+        } else {
+            terminal = false
+            holdingAtEnd = false
+            draining = false
+            drainCause = null
+            if (core.current?.entryKey != before) {
+                resetPlaybackPosition()
+            } else if (playWhenReady) {
+                sink.play()
+            }
+            true
+        }
+    }
+
+    fun setRepeatMode(mode: TimelineRepeatMode) {
+        commands.trySend {
+            core.setRepeatMode(scope, mode)
+            wakeLoop()
+        }
+        wakeLoop()
+    }
+
+    fun setHoldAtItemEnd(hold: Boolean) {
+        commands.trySend {
+            holdAtItemEnd = hold
+            pump.holdAtItemEnd = hold
+        }
+        wakeLoop()
+    }
+
+    /** 起播/恢复：播完态从头重播当前项，曲末暂停态推进到下一项 */
+    suspend fun play() = dispatch {
+        if (holdingAtEnd) {
+            holdingAtEnd = false
+            if (core.advanceNaturally(scope) == null) {
+                terminal = true
+                setPlayWhenReady(false, PlayWhenReadyReason.END_OF_MEDIA_ITEM)
+                setState(CoreEngineState.ENDED)
+                return@dispatch
+            }
+            emitCurrentEntry()
+        }
+        terminal = false
+        setPlayWhenReady(true, PlayWhenReadyReason.USER)
+        sink.play()
+        if (state == CoreEngineState.ENDED || state == CoreEngineState.IDLE) {
+            setState(CoreEngineState.BUFFERING)
+        }
+        wakeLoop()
+    }
+
+    /** 暂停：保留条目与已写缓冲，恢复后继续拉取 */
+    suspend fun pause() = dispatch {
+        setPlayWhenReady(false, PlayWhenReadyReason.USER)
+        sink.pause()
+        wakeLoop()
+    }
+
+    /** 定位到当前条目播放窗口内的 [positionUs]（相对片段起点，微秒） */
+    suspend fun seekTo(positionUs: Long): Boolean = dispatch {
+        terminal = false
+        val holding = holdingAtEnd
+        holdingAtEnd = false
+        val seeked = pump.seekTo(positionUs)
+        if (!seeked) {
+            // 暂停在曲末时定位：条目已关闭，重新走一次进入再定位
+            holdingAtEnd = holding
+            return@dispatch false
+        }
+        if (playWhenReady) sink.play()
+        setState(CoreEngineState.BUFFERING)
+        wakeLoop()
+        true
+    }
+
+    /** 停播：关闭当前条目并暂停输出，保留时间线与已提交参数 */
+    suspend fun stop() = dispatch {
+        core.stop()
+        pump.close()
+        sink.pause()
+        terminal = false
+        holdingAtEnd = false
+        draining = false
+        drainCause = null
+        setPlayWhenReady(false, PlayWhenReadyReason.USER)
+        setState(CoreEngineState.IDLE)
+        wakeLoop()
+    }
+
+    override fun close() {
+        closeAndCancel()
+    }
+
+    /** 关闭引擎：停掉循环并释放写出端，挂起等待引擎线程确认 */
+    suspend fun release() {
+        if (closed) return
+        commands.trySend {
+            closed = true
+            ignoreFailure { core.stop() }
+            ignoreFailure { pump.close() }
+            ignoreFailure { sink.close() }
+        }
+        wakeLoop()
+        loopJob.join()
+    }
+
+    private fun closeAndCancel() {
+        if (closed) return
+        closed = true
+        ignoreFailure { core.stop() }
+        ignoreFailure { pump.close() }
+        ignoreFailure { sink.close() }
+        loopJob.cancel()
+    }
+
+    private suspend fun <T> dispatch(action: suspend () -> T): T {
+        check(!closed) { "播放引擎已关闭" }
+        val result = CompletableDeferred<T>()
+        commands.trySend {
+            try {
+                result.complete(action())
+            } catch (cancellation: CancellationException) {
+                result.cancel(cancellation)
+            } catch (failure: Throwable) {
+                result.completeExceptionally(failure)
+            }
+        }
+        wakeLoop()
+        return result.await()
+    }
+
+    private suspend fun runLoop() {
+        while (currentCoroutineContext().isActive) {
+            processCommands()
+            if (closed) return
+            if (!playWhenReady) {
+                wake.receive()
+                continue
+            }
+            if (draining) {
+                if (sink.hasPendingData()) {
+                    delay(DRAIN_POLL_MS)
+                    continue
+                }
+                completeDrain()
+                continue
+            }
+            val entryBefore = core.current?.entryKey
+            val result = try {
+                pump.pump()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (failure: Throwable) {
+                fail(failure)
+                continue
+            }
+            val entryAfter = core.current
+            if (entryAfter != null && entryAfter.entryKey != entryBefore) emitCurrentEntry()
+            when (result) {
+                PumpResult.PROGRESS -> setState(CoreEngineState.READY)
+                PumpResult.WOULD_BLOCK -> awaitWritable()
+                PumpResult.ENDED -> beginDrain(DrainCause.QUEUE_ENDED)
+                PumpResult.HELD_AT_ITEM_END -> beginDrain(DrainCause.HELD)
+            }
+        }
+    }
+
+    private suspend fun processCommands() {
+        while (true) {
+            val command = commands.tryReceive().getOrNull() ?: return
+            command()
+        }
+    }
+
+    private suspend fun awaitWritable() {
+        select<Unit> {
+            wake.onReceive { }
+            onTimeout(blockRetryMs.coerceAtLeast(1L)) { }
+        }
+    }
+
+    private fun beginDrain(cause: DrainCause) {
+        sink.markEndOfStream()
+        draining = true
+        drainCause = cause
+    }
+
+    private fun completeDrain() {
+        draining = false
+        when (drainCause) {
+            DrainCause.QUEUE_ENDED -> {
+                terminal = true
+                setPlayWhenReady(false, PlayWhenReadyReason.END_OF_MEDIA_ITEM)
+                setState(CoreEngineState.ENDED)
+            }
+
+            DrainCause.HELD -> {
+                holdingAtEnd = true
+                setPlayWhenReady(false, PlayWhenReadyReason.END_OF_MEDIA_ITEM)
+                setState(CoreEngineState.READY)
+            }
+
+            null -> Unit
+        }
+        drainCause = null
+    }
+
+    private fun fail(failure: Throwable) {
+        ignoreFailure { pump.close() }
+        terminal = true
+        holdingAtEnd = false
+        draining = false
+        drainCause = null
+        setPlayWhenReady(false, PlayWhenReadyReason.OTHER)
+        setState(CoreEngineState.IDLE)
+        listener?.onError(failure)
+    }
+
+    /** 队列清空或没有可落定条目：关条目、清状态回到空闲 */
+    private fun abandonEntries() {
+        pump.close()
+        terminal = false
+        holdingAtEnd = false
+        draining = false
+        drainCause = null
+        setPlayWhenReady(false, PlayWhenReadyReason.OTHER)
+        setState(CoreEngineState.IDLE)
+    }
+
+    /** 切到新的当前项之后：清掉播完/滞留标记，起播意图成立时继续播放并回到缓冲态 */
+    private fun resetPlaybackPosition() {
+        terminal = false
+        holdingAtEnd = false
+        draining = false
+        drainCause = null
+        emitCurrentEntry()
+        if (playWhenReady) sink.play()
+        setState(CoreEngineState.BUFFERING)
+    }
+
+    private fun emitCurrentEntry() {
+        val entry = core.current ?: return
+        listener?.onCurrentEntryChanged(core.currentIndex, entry)
+    }
+
+    private fun setPlayWhenReady(value: Boolean, reason: PlayWhenReadyReason) {
+        if (playWhenReady == value) return
+        playWhenReady = value
+        listener?.onPlayWhenReadyChanged(value, reason)
+    }
+
+    private fun setState(next: CoreEngineState) {
+        if (state == next) return
+        state = next
+        listener?.onStateChanged(next)
+    }
+
+    private fun wakeLoop() {
+        wake.trySend(Unit)
+    }
+
+    private enum class DrainCause {
+        QUEUE_ENDED,
+        HELD,
+    }
+
+    private companion object {
+        const val DEFAULT_BLOCK_RETRY_MS = 2L
+        const val DRAIN_POLL_MS = 5L
+    }
+}
