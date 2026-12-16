@@ -26,13 +26,13 @@ internal class UsbExclusiveDac private constructor(
     val descriptors: UsbAudioDevice,
     private val connection: UsbDeviceConnection,
     private val claimed: List<UsbInterface>,
-) : Closeable {
+) : Closeable, UsbExclusiveSession {
 
     /** 设备名，取不到产品名时退回节点名 */
     val deviceName: String = deviceNameOf(device)
 
     /** 设备声明的可播放格式，供写出侧挑选 */
-    val formats: List<UsbAudioOutputFormat> get() = descriptors.outputs
+    override val formats: List<UsbAudioOutputFormat> get() = descriptors.outputs
 
     /**
      * 设备侧操作的互斥锁。
@@ -86,7 +86,7 @@ internal class UsbExclusiveDac private constructor(
      * 设备节点 fd，已归还时为 -1。
      * 原生等时层靠它提交 URB，Java USB 无此入口。
      */
-    val fileDescriptor: Int get() = withDevice(-1) { connection.fileDescriptor }
+    override val fileDescriptor: Int get() = withDevice(-1) { connection.fileDescriptor }
 
     /** 已就绪流接口号，0 表示未就绪，停止输出时据此退零带宽 */
     private var activeStreamInterface = 0
@@ -114,7 +114,7 @@ internal class UsbExclusiveDac private constructor(
     @Volatile
     private var declaredRates: List<Int>? = null
 
-    fun declaredSampleRates(): List<Int> {
+    override fun declaredSampleRates(): List<Int> {
         declaredRates?.let { return it }
         return (declaredCapabilities()?.supportedSampleRates ?: emptyList()).also { declaredRates = it }
     }
@@ -130,7 +130,7 @@ internal class UsbExclusiveDac private constructor(
      * 两版的速率设置顺序相反且不可互换：UAC2 在时钟实体上、须在切备用设置**之前**；
      * UAC1 在流端点上、须在**之后**。设完回读核对，不符即失败，避免时间轴错却无报错。
      */
-    fun prepareStream(format: UsbAudioOutputFormat, sampleRate: Int): Boolean =
+    override fun prepareStream(format: UsbAudioOutputFormat, sampleRate: Int): Boolean =
         withDevice(false) { prepareStreamLocked(format, sampleRate) }
 
     private fun prepareStreamLocked(format: UsbAudioOutputFormat, sampleRate: Int): Boolean {
@@ -183,7 +183,7 @@ internal class UsbExclusiveDac private constructor(
      * 把流接口退回零带宽，仍保持接管。
      * 零带宽免得白占，换曲不必重 claim。
      */
-    fun idle() = withDevice(Unit) { idleLocked() }
+    override fun idle() = withDevice(Unit) { idleLocked() }
 
     private fun idleLocked() {
         val streamInterface = activeStreamInterface

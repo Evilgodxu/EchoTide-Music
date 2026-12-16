@@ -68,15 +68,15 @@ internal class UsbIsoOutput private constructor(
     private val handle: Long,
     /** 每帧字节 = 声道数 × 子槽字节数 */
     private val frameBytes: Int,
-    val sampleRate: Int,
+    override val sampleRate: Int,
     val channels: Int,
-    val subslotBytes: Int,
+    override val subslotBytes: Int,
     /**
      * 环形缓冲容量帧数，建流后不再变。
      * 写侧一律填满，故环内水位以它为上限。
      */
-    val bufferFrames: Int,
-) : Closeable {
+    override val bufferFrames: Int,
+) : Closeable, UsbIsoStream {
 
     /**
      * 本层总共能积压的未播帧数：环容量 + 在飞段。
@@ -84,7 +84,7 @@ internal class UsbIsoOutput private constructor(
      * 在飞段（已进内核的 URB）不在环上，环满时存量会超过环容量；两者之差正是在飞时长。
      * 容量按本值报，存量才不会显得比容量还大。
      */
-    val capacityFrames: Int
+    override val capacityFrames: Int
         get() = bufferFrames + sampleRate * IN_FLIGHT_TARGET_MS / 1000
 
     /** 关停在播放线程，其他线程可能正读容量 */
@@ -100,7 +100,7 @@ internal class UsbIsoOutput private constructor(
      * 最多等 [waitBudgetMs]，写不进的部分交回调用方下一轮再喂——media3 的 handleBuffer 不得阻塞。
      * 只接受直接缓冲，避免额外拷贝。
      */
-    fun write(pcm: ByteBuffer, frames: Int, waitBudgetMs: Int = WRITE_BUDGET_MS): Int {
+    override fun write(pcm: ByteBuffer, frames: Int, waitBudgetMs: Int): Int {
         if (closed) return -1
         if (frames <= 0) return 0
         val bytes = frames * frameBytes
@@ -111,7 +111,7 @@ internal class UsbIsoOutput private constructor(
     }
 
     /** 等到已写入的数据全部送出设备 */
-    fun drain() {
+    override fun drain() {
         if (!closed) UsbIsoNative.drain(handle)
     }
 
@@ -120,7 +120,7 @@ internal class UsbIsoOutput private constructor(
      * 换曲只丢本层未交出的一段，免重开
      * 在飞 URB 仍会送出，调用方的记账清零须同时发生。
      */
-    fun flushRing() {
+    override fun flushRing() {
         if (!closed) UsbIsoNative.flushRing(handle)
     }
 
@@ -129,20 +129,20 @@ internal class UsbIsoOutput private constructor(
      * 取走环里未播出的部分会让媒体3 判空。
      * 解除暂停时由原生层唤醒等在环上的播放线程，调用方不必再补通知。
      */
-    fun setPaused(paused: Boolean) {
+    override fun setPaused(paused: Boolean) {
         if (!closed) UsbIsoNative.setPaused(handle, paused)
     }
 
-    fun stop() {
+    override fun stop() {
         if (!closed) UsbIsoNative.stop(handle)
     }
 
     /** 等暂停淡出的尾巴取进 URB；只在停机路径用，播放线程可接受这段等待 */
-    fun waitFadeSubmitted(timeoutMs: Int) {
+    override fun waitFadeSubmitted(timeoutMs: Int) {
         if (!closed) UsbIsoNative.waitFadeSubmitted(handle, timeoutMs)
     }
 
-    fun stats(): Stats {
+    override fun stats(): Stats {
         if (closed) return Stats(framesPlayed = 0, underruns = 0)
         UsbIsoNative.stats(handle, statsValues)
         val values = statsValues
@@ -180,7 +180,7 @@ internal class UsbIsoOutput private constructor(
          *
          * 渲染侧的唤醒间隔下限是 10ms，本值留在它之内：环满时到此即交回余量，播放线程不被扣住。
          */
-        private const val WRITE_BUDGET_MS = 8
+        const val WRITE_BUDGET_MS = 8
 
         /** 原生统计回填的字段数 */
         private const val STATS_VALUE_COUNT = 2

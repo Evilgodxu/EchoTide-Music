@@ -1,0 +1,378 @@
+package com.yichao.evilgodxu.data.music.playback.pipeline
+
+import com.yichao.evilgodxu.data.music.playback.AudioStreamSpec
+import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
+import com.yichao.evilgodxu.data.music.playback.usb.UsbAudioOutputFormat
+import com.yichao.evilgodxu.data.music.playback.usb.UsbAudioSyncType
+import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveSession
+import com.yichao.evilgodxu.data.music.playback.usb.UsbIsoOutput
+import com.yichao.evilgodxu.data.music.playback.usb.UsbIsoStream
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/** USB 独占写出端：档位选择、增益打包、部分接纳、冲刷、重建与收尾排空 */
+class UsbExclusivePcmSinkTest {
+
+    private val streams = mutableListOf<FakeStream>()
+    private val specs = mutableListOf<AudioStreamSpec>()
+    private val prepared = mutableListOf<Pair<UsbAudioOutputFormat, Int>>()
+    private var idleCount = 0
+    private var session: UsbExclusiveSession? = FakeSession()
+    private var streamFactory: () -> FakeStream? = { FakeStream() }
+
+    private val sink = UsbExclusivePcmSink(
+        session = { session },
+        openStream = { _, _, _ -> streamFactory()?.also { streams += it } },
+        onOutputStreamChanged = { specs += it },
+    )
+
+    private inner class FakeSession : UsbExclusiveSession {
+        override val formats: List<UsbAudioOutputFormat> = listOf(
+            format(subslotBytes = 2, bitResolution = 16),
+            format(subslotBytes = 3, bitResolution = 24),
+            format(subslotBytes = 4, bitResolution = 32),
+        )
+        override val fileDescriptor: Int = 7
+        override fun declaredSampleRates(): List<Int> = listOf(44_100, 48_000)
+        override fun prepareStream(format: UsbAudioOutputFormat, sampleRate: Int): Boolean {
+            prepared += format to sampleRate
+            return true
+        }
+        override fun idle() {
+            idleCount++
+        }
+    }
+
+    private inner class FakeStream : UsbIsoStream {
+        override val sampleRate: Int = 48_000
+        override val subslotBytes: Int = 3
+        override val bufferFrames: Int = 960
+        override val capacityFrames: Int = 1920
+
+        var maxFramesPerWrite = Int.MAX_VALUE
+        var terminateOnWrite = false
+        var framesPlayed = 0L
+        var lastPaused = false
+        var drainCount = 0
+        var flushCount = 0
+        var stopCount = 0
+        var closeCount = 0
+        var fadeWaits = 0
+        var pausedTransitions = mutableListOf<Boolean>()
+        val bytes = ByteArray(0).toMutableList()
+
+        override fun write(pcm: ByteBuffer, frames: Int, waitBudgetMs: Int): Int {
+            if (terminateOnWrite) {
+                terminateOnWrite = false
+                return -1
+            }
+            val accepted = minOf(frames, maxFramesPerWrite)
+            val frameBytes = 2 * 3
+            repeat(accepted * frameBytes) { bytes += pcm.get() }
+            return accepted
+        }
+
+        override fun drain() {
+            drainCount++
+        }
+
+        override fun flushRing() {
+            flushCount++
+        }
+
+        override fun setPaused(paused: Boolean) {
+            this.lastPaused = paused
+            pausedTransitions += paused
+        }
+
+        override fun stop() {
+            stopCount++
+        }
+
+        override fun waitFadeSubmitted(timeoutMs: Int) {
+            fadeWaits++
+        }
+
+        override fun stats(): UsbIsoOutput.Stats = UsbIsoOutput.Stats(framesPlayed, 0)
+
+        override fun close() {
+            closeCount++
+        }
+
+        fun output(): ByteArray = bytes.toByteArray()
+    }
+
+    private fun format(subslotBytes: Int, bitResolution: Int): UsbAudioOutputFormat =
+        UsbAudioOutputFormat(
+            interfaceNumber = 1,
+            altSetting = 1,
+            endpointAddress = 0x01,
+            maxPacketBytes = 192,
+            interval = 1,
+            syncType = UsbAudioSyncType.ASYNCHRONOUS,
+            feedbackEndpoint = 0x82,
+            feedbackMaxPacketBytes = 3,
+            formatTag = 1,
+            channels = 2,
+            subslotBytes = subslotBytes,
+            bitResolution = bitResolution,
+            continuousRates = false,
+            minRate = 0,
+            maxRate = 0,
+            rates = listOf(44_100, 48_000),
+            rateControlOnEndpoint = false,
+            clockId = 1,
+            terminalLink = 1,
+        )
+
+    /** 小端 16 位立体声 PCM，按帧交替给左右样本 */
+    private fun int16Pcm(vararg frames: Pair<Int, Int>): ByteBuffer {
+        val buffer = ByteBuffer.allocate(frames.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+        frames.forEach { (left, right) ->
+            buffer.putShort(left.toShort())
+            buffer.putShort(right.toShort())
+        }
+        buffer.flip()
+        return buffer
+    }
+
+    private fun configureInt16(sampleRate: Int = 48_000) {
+        sink.configure(sampleRate, 2, PcmEncoding.INT16)
+    }
+
+    @Test
+    fun `按源位深选带余量的最窄档位并回报写出规格`() {
+        configureInt16()
+        val plan = prepared.single()
+        assertEquals(24, plan.first.bitResolution)
+        assertEquals(3, plan.first.subslotBytes)
+        assertEquals(48_000, plan.second)
+        assertEquals(
+            AudioStreamSpec(
+                codec = "PCM",
+                sampleRate = 48_000,
+                bitWidth = 24,
+                isFloat = false,
+                channels = 2,
+            ),
+            specs.single(),
+        )
+    }
+
+    @Test
+    fun `首块按传入增益打包成设备子槽并推进源缓冲`() {
+        configureInt16()
+        val stream = streams.single()
+        val source = int16Pcm(16384 to -16384)
+
+        val accepted = sink.write(source, 0.5f)
+
+        assertEquals(4, accepted)
+        assertEquals(0, source.remaining())
+        assertArrayEquals(
+            byteArrayOf(
+                0x00, 0x00, 0x20, 0x00, 0x00, 0xE0.toByte(),
+            ),
+            stream.output(),
+        )
+    }
+
+    @Test
+    fun `块内增益从上一块末线性斜坡到新目标`() {
+        configureInt16()
+        val stream = streams.single()
+        sink.write(int16Pcm(16384 to 16384), 0.5f)
+
+        sink.write(int16Pcm(16384 to 16384, 16384 to 16384), 0.75f)
+
+        // 第二块两帧增益分别落在 0.5 与 0.75
+        assertArrayEquals(
+            byteArrayOf(
+                0x00, 0x00, 0x20, 0x00, 0x00, 0x20,
+                0x00, 0x00, 0x30, 0x00, 0x00, 0x30,
+            ),
+            stream.output().copyOfRange(6, 18),
+        )
+    }
+
+    @Test
+    fun `部分接纳保留余量下次从断点续写`() {
+        configureInt16()
+        val stream = streams.single()
+        stream.maxFramesPerWrite = 1
+        val source = int16Pcm(16384 to -16384, 8192 to -8192)
+
+        val first = sink.write(source, 0.5f)
+        assertEquals(4, first)
+        assertEquals(4, source.remaining())
+        assertTrue(sink.hasPendingData())
+
+        stream.maxFramesPerWrite = Int.MAX_VALUE
+        val second = sink.write(source, 0.5f)
+        assertEquals(4, second)
+        assertEquals(0, source.remaining())
+        assertEquals(12, stream.output().size)
+        // 不重复写第一帧
+        assertArrayEquals(
+            byteArrayOf(0x00, 0x00, 0x10, 0x00, 0x00, 0xF0.toByte()),
+            stream.output().copyOfRange(6, 12),
+        )
+    }
+
+    @Test
+    fun `写不进时源缓冲原样保留待重试`() {
+        configureInt16()
+        val stream = streams.single()
+        stream.maxFramesPerWrite = 0
+        val source = int16Pcm(16384 to -16384)
+
+        val blocked = sink.write(source, 0.5f)
+        assertEquals(0, blocked)
+        assertEquals(4, source.remaining())
+        assertTrue(sink.hasPendingData())
+
+        stream.maxFramesPerWrite = Int.MAX_VALUE
+        assertEquals(4, sink.write(source, 0.5f))
+        assertEquals(0, source.remaining())
+        assertArrayEquals(
+            byteArrayOf(0x00, 0x00, 0x20, 0x00, 0x00, 0xE0.toByte()),
+            stream.output(),
+        )
+    }
+
+    @Test
+    fun `冲刷清余量并让下一块从目标增益直接起步`() {
+        configureInt16()
+        val stream = streams.single()
+        stream.maxFramesPerWrite = 1
+        sink.write(int16Pcm(16384 to 16384, 16384 to 16384), 0.5f)
+        sink.flush()
+        assertFalse(sink.hasPendingData())
+        assertEquals(1, stream.flushCount)
+        assertEquals(0L, sink.positionUs())
+
+        stream.maxFramesPerWrite = Int.MAX_VALUE
+        val source = int16Pcm(16384 to 16384, 16384 to 16384)
+        sink.write(source, 0.25f)
+        assertArrayEquals(
+            byteArrayOf(
+                0x00, 0x00, 0x10, 0x00, 0x00, 0x10,
+                0x00, 0x00, 0x10, 0x00, 0x00, 0x10,
+            ),
+            stream.output().copyOfRange(6, 18),
+        )
+    }
+
+    @Test
+    fun `暂停保留待播量恢复后继续送流`() {
+        configureInt16()
+        val stream = streams.single()
+        sink.pause()
+        assertTrue(stream.lastPaused)
+        sink.write(int16Pcm(16384 to -16384), 1f)
+        assertTrue(sink.hasPendingData())
+
+        sink.play()
+        assertFalse(stream.lastPaused)
+        assertEquals(listOf(true, false), stream.pausedTransitions.takeLast(2))
+    }
+
+    @Test
+    fun `同档位重配复用现有流不重建`() {
+        configureInt16()
+        val stream = streams.single()
+
+        configureInt16()
+
+        assertEquals(1, streams.size)
+        assertEquals(1, prepared.size)
+        assertEquals(0, stream.closeCount)
+    }
+
+    @Test
+    fun `换档位或采样率时拆流重建`() {
+        configureInt16(48_000)
+        val first = streams.single()
+
+        configureInt16(44_100)
+
+        assertEquals(2, streams.size)
+        assertEquals(2, prepared.size)
+        assertEquals(1, first.stopCount)
+        assertEquals(1, first.closeCount)
+        assertEquals(1, first.fadeWaits)
+    }
+
+    @Test
+    fun `收尾排空后转静音保持且不再有待播数据`() {
+        configureInt16()
+        val stream = streams.single()
+        sink.write(int16Pcm(16384 to -16384), 1f)
+
+        sink.markEndOfStream()
+
+        assertEquals(1, stream.drainCount)
+        assertTrue(stream.lastPaused)
+        assertEquals(0, stream.closeCount)
+        assertFalse(sink.hasPendingData())
+        // 重复收尾不重复排空
+        sink.markEndOfStream()
+        assertEquals(1, stream.drainCount)
+    }
+
+    @Test
+    fun `流已终止时拆流并抛错`() {
+        configureInt16()
+        val stream = streams.single()
+        stream.terminateOnWrite = true
+
+        try {
+            sink.write(int16Pcm(16384 to -16384), 1f)
+            fail("应当抛出写出失败")
+        } catch (_: IllegalStateException) {
+        }
+        assertEquals(1, stream.stopCount)
+        assertEquals(1, stream.closeCount)
+    }
+
+    @Test
+    fun `无独占会话或设备接不下时配置失败`() {
+        session = null
+        try {
+            configureInt16()
+            fail("无会话应当配置失败")
+        } catch (_: IllegalStateException) {
+        }
+
+        session = object : UsbExclusiveSession {
+            override val formats: List<UsbAudioOutputFormat> = emptyList()
+            override val fileDescriptor: Int = 7
+            override fun declaredSampleRates(): List<Int> = emptyList()
+            override fun prepareStream(format: UsbAudioOutputFormat, sampleRate: Int): Boolean = false
+            override fun idle() = Unit
+        }
+        try {
+            configureInt16()
+            fail("无可用档位应当配置失败")
+        } catch (_: IllegalStateException) {
+        }
+    }
+
+    @Test
+    fun `关闭时拆流并交还零带宽`() {
+        configureInt16()
+        val stream = streams.single()
+
+        sink.close()
+
+        assertEquals(1, stream.stopCount)
+        assertEquals(1, stream.closeCount)
+        assertEquals(1, idleCount)
+    }
+}
