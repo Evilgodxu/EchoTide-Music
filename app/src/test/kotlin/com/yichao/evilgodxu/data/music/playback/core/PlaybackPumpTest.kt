@@ -200,11 +200,127 @@ class PlaybackPumpTest {
         assertEquals(1, sink.writes.size)
     }
 
+    @Test
+    fun `定位冲刷写出端并重建解码器从落点续播`() = runTest {
+        val planner = plannerWith("a" to 0.5f)
+        val core = PlaybackCore(planner)
+        val sink = FakeSink()
+        val spec = trackSpec(
+            decoded = listOf(byteArrayOf(1, 2, 3, 4), byteArrayOf(5, 6, 7, 8), byteArrayOf(9, 10, 11, 12)),
+            packetTimesUs = listOf(0L, 100_000L, 200_000L),
+            packetDurationsUs = listOf(100_000L, 100_000L, 100_000L),
+            seekToIndex = { 2 },
+        )
+        val pump = PlaybackPump(core, openerWith("a" to spec), sink, this)
+        core.load(this, entries("a"))
+        advanceUntilIdle()
+        assertEquals(PumpResult.PROGRESS, pump.pump())
+
+        assertTrue(pump.seekTo(150_000L))
+        assertEquals(listOf(150_000L), spec.demuxer.seekCalls)
+        assertEquals(1, sink.flushCount)
+        assertTrue(spec.decoder.closed)
+        assertEquals(1, spec.rebuildCount)
+
+        assertEquals(PumpResult.PROGRESS, pump.pump())
+        // 新解码器从落点包（第 3 包）开始解
+        assertEquals("a", core.current?.mediaId)
+        assertEquals(3, spec.demuxer.readCount)
+        assertEquals(listOf(1, 2, 3, 4), sink.writes.last().bytes.map { it.toInt() })
+        // 规格未变不重配写出端
+        assertEquals(1, sink.configures.size)
+    }
+
+    @Test
+    fun `定位落点早于目标时丢弃结束不晚于目标的包`() = runTest {
+        val planner = plannerWith("a" to 0.5f)
+        val core = PlaybackCore(planner)
+        val sink = FakeSink()
+        val spec = trackSpec(
+            decoded = listOf(byteArrayOf(1, 2, 3, 4), byteArrayOf(5, 6, 7, 8), byteArrayOf(9, 10, 11, 12)),
+            packetTimesUs = listOf(0L, 100_000L, 200_000L),
+            packetDurationsUs = listOf(100_000L, 100_000L, 100_000L),
+            seekToIndex = { 0 },
+        )
+        val pump = PlaybackPump(core, openerWith("a" to spec), sink, this)
+        core.load(this, entries("a"))
+        advanceUntilIdle()
+        assertEquals(PumpResult.PROGRESS, pump.pump())
+
+        assertTrue(pump.seekTo(150_000L))
+        assertEquals(PumpResult.PROGRESS, pump.pump())
+        // 第 1 包结束于 100ms 被丢弃，第 2 包跨越目标被解码写出
+        assertEquals(2, spec.demuxer.readCount)
+        assertEquals(2, sink.writes.size)
+        assertEquals(1, spec.rebuildCount)
+    }
+
+    @Test
+    fun `片段起点先定位并跳过起点前内容且定位位置相对片段起点钳制`() = runTest {
+        val planner = plannerWith("a" to 0.5f)
+        val core = PlaybackCore(planner)
+        val sink = FakeSink()
+        val spec = trackSpec(
+            decoded = listOf(byteArrayOf(1, 2, 3, 4), byteArrayOf(5, 6, 7, 8), byteArrayOf(9, 10, 11, 12)),
+            packetTimesUs = listOf(0L, 100_000L, 200_000L),
+            packetDurationsUs = listOf(100_000L, 100_000L, 100_000L),
+            seekToIndex = { 1 },
+        )
+        val clipEntry = TimelineEntry("a", "file:///music/a.flac", clipStartMs = 100, clipEndMs = 200)
+        val pump = PlaybackPump(core, openerWith("a" to spec), sink, this)
+        core.load(this, listOf(clipEntry))
+        advanceUntilIdle()
+
+        assertEquals(PumpResult.PROGRESS, pump.pump())
+        assertEquals("打开片段即定位到片段起点", listOf(100_000L), spec.demuxer.seekCalls)
+        assertEquals(listOf(1, 2, 3, 4), sink.writes.single().bytes.map { it.toInt() })
+
+        assertTrue(pump.seekTo(50_000L))
+        assertEquals(150_000L, spec.demuxer.seekCalls.last())
+        assertTrue(pump.seekTo(999_000L))
+        assertEquals("不超过片段终点", 200_000L, spec.demuxer.seekCalls.last())
+        assertTrue(pump.seekTo(-10L))
+        assertEquals("不低于片段起点", 100_000L, spec.demuxer.seekCalls.last())
+    }
+
+    @Test
+    fun `到达片段终点按条目播完并自然接续下一首`() = runTest {
+        val planner = plannerWith("a" to 0.5f, "b" to 2f)
+        val core = PlaybackCore(planner)
+        val sink = FakeSink()
+        val a = trackSpec(
+            decoded = listOf(byteArrayOf(1, 2, 3, 4), byteArrayOf(5, 6, 7, 8), byteArrayOf(9, 10, 11, 12)),
+            packetTimesUs = listOf(0L, 100_000L, 200_000L),
+            packetDurationsUs = listOf(100_000L, 100_000L, 100_000L),
+            seekToIndex = { 1 },
+        )
+        val b = trackSpec(decoded = listOf(byteArrayOf(21, 22, 23, 24)))
+        val clipEntry = TimelineEntry("a", "file:///music/a.flac", clipStartMs = 100, clipEndMs = 200)
+        val pump = PlaybackPump(core, openerWith("a" to a, "b" to b), sink, this)
+        core.load(this, listOf(clipEntry, entry("b")))
+        advanceUntilIdle()
+
+        assertEquals(PumpResult.PROGRESS, pump.pump())
+        assertEquals(0.5f, sink.writes.last().gain, 0f)
+        // 下一包起点已到 200ms 片段终点：a 收尾并接上 b，首块即 b 的增益
+        assertEquals(PumpResult.PROGRESS, pump.pump())
+        assertEquals("b", core.current?.mediaId)
+        assertEquals(2f, sink.writes.last().gain, 0f)
+        assertEquals(listOf(21, 22, 23, 24), sink.writes.last().bytes.map { it.toInt() })
+        assertTrue(a.demuxer.closed)
+        assertTrue(a.decoder.closed)
+    }
+
     private class TrackSpec(
         val demuxer: FakeDemuxer,
         val decoder: FakeDecoder,
         val encoding: PcmEncoding,
-    )
+        val channelCount: Int,
+        val sampleRate: Int,
+        val decoded: List<ByteArray>,
+    ) {
+        var rebuildCount = 0
+    }
 
     private fun trackSpec(
         channelCount: Int = 2,
@@ -213,6 +329,9 @@ class PlaybackPumpTest {
         encoderPaddingSamples: Int = 0,
         encoding: PcmEncoding = PcmEncoding.INT16,
         sampleRate: Int = 44_100,
+        packetTimesUs: List<Long>? = null,
+        packetDurationsUs: List<Long>? = null,
+        seekToIndex: (Long) -> Int = { 0 },
     ): TrackSpec {
         val info = AudioStreamInfo(
             format = PcmStreamFormat(PcmSampleFormat.Signed16, sampleRate, channelCount),
@@ -223,9 +342,18 @@ class PlaybackPumpTest {
             encoderPaddingSamples = encoderPaddingSamples,
         )
         return TrackSpec(
-            demuxer = FakeDemuxer(info, packetCount = decoded.size),
+            demuxer = FakeDemuxer(
+                info,
+                packetCount = decoded.size,
+                packetTimesUs = packetTimesUs,
+                packetDurationsUs = packetDurationsUs,
+                seekToIndex = seekToIndex,
+            ),
             decoder = FakeDecoder(channelCount, sampleRate, decoded),
             encoding = encoding,
+            channelCount = channelCount,
+            sampleRate = sampleRate,
+            decoded = decoded,
         )
     }
 
@@ -233,30 +361,53 @@ class PlaybackPumpTest {
         val table = tracks.toMap()
         return TrackOpener { entry ->
             val spec = table.getValue(entry.mediaId)
-            OpenedTrack(spec.demuxer, spec.decoder, spec.encoding, packetCapacity = 64)
+            OpenedTrack(
+                spec.demuxer,
+                spec.decoder,
+                spec.encoding,
+                packetCapacity = 64,
+                decoderFactory = {
+                    spec.rebuildCount++
+                    DecoderAssembly(
+                        FakeDecoder(spec.channelCount, spec.sampleRate, spec.decoded),
+                        spec.encoding,
+                    )
+                },
+            )
         }
     }
 
     private class FakeDemuxer(
         override val info: AudioStreamInfo,
         private val packetCount: Int,
+        private val packetTimesUs: List<Long>? = null,
+        private val packetDurationsUs: List<Long>? = null,
+        private val seekToIndex: (Long) -> Int = { 0 },
     ) : AudioDemuxer {
         override val seekIndex: SeekIndex = UnseekableIndex(0L)
         var readCount = 0
         var closed = false
+        val seekCalls = mutableListOf<Long>()
 
-        override fun seek(timeUs: Long): SeekTarget = SeekTarget(0L, 0L, true)
+        override fun seek(timeUs: Long): SeekTarget {
+            seekCalls += timeUs
+            readCount = seekToIndex(timeUs)
+            return SeekTarget(0L, 0L, true)
+        }
 
         override fun read(packet: PacketBuffer): DemuxRead {
-            if (readCount >= packetCount) {
+            val index = readCount
+            if (index >= packetCount) {
                 packet.payload.clear()
                 packet.payload.limit(0)
                 return DemuxRead.EndOfStream
             }
             readCount++
             packet.payload.clear()
-            packet.payload.put(readCount.toByte())
+            packet.payload.put((index + 1).toByte())
             packet.payload.flip()
+            packet.timeUs = packetTimesUs?.getOrNull(index) ?: 0L
+            packet.durationUs = packetDurationsUs?.getOrNull(index) ?: 0L
             return DemuxRead.Packet
         }
 
@@ -302,6 +453,7 @@ class PlaybackPumpTest {
         var blockNext = 0
         var maxPerWrite = Int.MAX_VALUE
         var closed = false
+        var flushCount = 0
 
         override fun configure(sampleRate: Int, channelCount: Int, encoding: PcmEncoding) {
             configures += Triple(sampleRate, channelCount, encoding)
@@ -324,7 +476,9 @@ class PlaybackPumpTest {
 
         override fun pause() = Unit
 
-        override fun flush() = Unit
+        override fun flush() {
+            flushCount++
+        }
 
         override fun close() {
             closed = true

@@ -2,6 +2,7 @@ package com.yichao.evilgodxu.data.music.playback.pipeline
 
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
+import com.yichao.evilgodxu.data.music.playback.core.DecoderAssembly
 import com.yichao.evilgodxu.data.music.playback.container.AacStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.AlacStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.AmrStreamFormat
@@ -20,12 +21,6 @@ import com.yichao.evilgodxu.data.music.playback.flac.FlacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.flac.FlacSpecificConfig
 import com.yichao.evilgodxu.data.music.playback.mp3.Mp3NativeDecoder
 import com.yichao.evilgodxu.data.music.playback.opus.OpusNativeDecoder
-
-/** 一条已打开条目的解码器及其期望写出编码 */
-internal class DecoderAssembly(
-    val decoder: InProcessDecoder,
-    val outputEncoding: PcmEncoding,
-)
 
 /** 按容器规格装配解码器；不接管的格式返回 null */
 internal fun interface ContainerDecoderFactory {

@@ -45,6 +45,7 @@ internal class ContainerTrackOpener(
                 decoder = assembly.decoder,
                 outputEncoding = assembly.outputEncoding,
                 packetCapacity = packetCapacityOf(info.format),
+                decoderFactory = { decoderFactory.create(info.format) },
             )
         } catch (failure: Throwable) {
             if (demuxer != null) {

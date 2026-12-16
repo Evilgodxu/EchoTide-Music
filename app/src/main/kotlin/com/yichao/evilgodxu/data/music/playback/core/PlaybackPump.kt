@@ -4,6 +4,7 @@ import com.yichao.evilgodxu.data.music.playback.PcmTrimmer
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
 import com.yichao.evilgodxu.data.music.playback.container.AudioDemuxer
+import com.yichao.evilgodxu.data.music.playback.container.DemuxException
 import com.yichao.evilgodxu.data.music.playback.container.DemuxRead
 import com.yichao.evilgodxu.data.music.playback.container.PacketBuffer
 import com.yichao.evilgodxu.utils.ignoreFailure
@@ -50,13 +51,35 @@ internal interface PcmOutputSink {
     fun close()
 }
 
-/** 一条已打开的条目：容器解复用器配好对应格式的解码器 */
+/**
+ * 一条已打开的条目：容器解复用器配好对应格式的解码器。
+ * [decoderFactory] 供 seek 后重建解码器；未装配工厂的实现视为解码器无状态，直接沿用。
+ */
 internal class OpenedTrack(
     val demuxer: AudioDemuxer,
-    val decoder: InProcessDecoder,
-    val outputEncoding: PcmEncoding,
+    decoder: InProcessDecoder,
+    outputEncoding: PcmEncoding,
     val packetCapacity: Int,
+    private val decoderFactory: (() -> DecoderAssembly?)? = null,
 ) : AutoCloseable {
+
+    var decoder: InProcessDecoder = decoder
+        private set
+
+    var outputEncoding: PcmEncoding = outputEncoding
+        private set
+
+    /** 重建解码器以清空定位后的解码状态；新解码器装配失败抛容器不支持 */
+    fun reopenDecoder() {
+        val factory = decoderFactory ?: return
+        val assembly = factory()
+            ?: throw DemuxException.UnsupportedContainer("定位后无法重建解码器")
+        val previous = decoder
+        decoder = assembly.decoder
+        outputEncoding = assembly.outputEncoding
+        ignoreFailure { previous.close() }
+    }
+
     override fun close() {
         try {
             decoder.close()
@@ -76,7 +99,10 @@ internal fun interface TrackOpener {
  *
  * 每次出块前都过 [PlaybackCore.outputGate]：闸门关闭时只等 [PlaybackCore.awaitOutput] 落定，
  * 绝不用上一项参数或满幅 1f 写块，因此自然接续的首个输出块就是新曲增益。
- * 条目播完（解复用器到流尾且尾裁滞留区已处理）时经 [PlaybackCore.advanceNaturally] 推进并重开下一条目。
+ * 条目播完（解复用器到流尾或到达片段终点，且尾裁滞留区已处理）时经 [PlaybackCore.advanceNaturally]
+ * 推进并重开下一条目。[TimelineEntry.clipStartMs]/[TimelineEntry.clipEndMs] 限定播放窗口：
+ * 起点非零时先定位并丢弃终点不晚于起点的包，终点由包起点判定。
+ * 定位经 [seekTo]：冲刷写出端、定位解复用器、重建解码器并重置裁剪，落点前多余的包读后丢弃。
  * 一次 [pump] 至多写出一帧的 PCM 或其一部分；阻塞与等待都在挂起点上，由引擎调度。
  */
 internal class PlaybackPump(
@@ -94,6 +120,15 @@ internal class PlaybackPump(
     private var pcmScratch: ByteBuffer = ByteBuffer.allocateDirect(0)
     private var pendingPcm: ByteBuffer? = null
 
+    /** 当前条目的播放窗口 */
+    private var clip: PlayClip? = null
+
+    /** 定位或片段起点后：结束时间不晚于它的包直接丢弃，首个跨越它的包解除 */
+    private var skipUntilUs: Long? = null
+
+    /** 写出端当前生效的解码输出规格，解码器重建后据此决定是否重配 */
+    private var sinkSpec: SinkSpec? = null
+
     suspend fun pump(): PumpResult {
         while (true) {
             val entry = core.current ?: return PumpResult.ENDED
@@ -110,16 +145,22 @@ internal class PlaybackPump(
             pendingPcm = null
             when (track.demuxer.read(packetBuffer!!)) {
                 DemuxRead.EndOfStream -> {
-                    val tail = trimmer?.onEndOfStream()
-                    if (tail != null && tail.hasRemaining()) {
-                        pendingPcm = tail
-                        continue
-                    }
-                    finishTrack()
-                    if (core.advanceNaturally(scope) == null) return PumpResult.ENDED
+                    if (!finishEntry()) return PumpResult.ENDED
                 }
 
                 DemuxRead.Packet -> {
+                    val packet = packetBuffer!!
+                    val window = clip ?: playClipOf(entry)
+                    // 片段终点：起点已到窗口之外的包不再解码，按条目播完处理
+                    if (window.endUs != null && packet.timeUs >= window.endUs) {
+                        if (!finishEntry()) return PumpResult.ENDED
+                        continue
+                    }
+                    val skipUntil = skipUntilUs
+                    if (skipUntil != null) {
+                        if (packet.timeUs + packet.durationUs <= skipUntil) continue
+                        skipUntilUs = null
+                    }
                     val decoded = decodePacket(track) ?: continue
                     val trimmed = trimmer?.trim(decoded) ?: decoded
                     if (!trimmed.hasRemaining()) continue
@@ -129,9 +170,49 @@ internal class PlaybackPump(
         }
     }
 
+    /**
+     * 定位到当前条目播放窗口内的 [positionUs]（相对片段起点，微秒），钳制在窗口范围内。
+     * 冲刷写出端、解复用器定位、重建解码器并重置裁剪；落点前多余的包在后续拉取时丢弃。
+     * 没有当前条目或参数无法落定时返回 false。
+     */
+    suspend fun seekTo(positionUs: Long): Boolean {
+        val entry = core.current ?: return false
+        awaitParameters() ?: return false
+        if (renderedEntryKey != entry.entryKey) openEntry(entry)
+        val track = opened ?: return false
+        val window = clip ?: playClipOf(entry)
+        val absolute = window.startUs + positionUs.coerceAtLeast(0L)
+        val target = window.endUs?.let { minOf(absolute, it) } ?: absolute
+
+        sink.flush()
+        pendingPcm = null
+        track.demuxer.seek(target)
+        val before = sinkSpecOf(track)
+        track.reopenDecoder()
+        trimmer = trimmerFor(track)
+        val after = sinkSpecOf(track)
+        if (after != before) {
+            sink.configure(after.sampleRate, after.channelCount, after.encoding)
+        }
+        sinkSpec = after
+        skipUntilUs = target
+        return true
+    }
+
     /** 关闭当前条目并释放输出，不关闭写出端 */
     override fun close() {
         finishTrack()
+    }
+
+    /** 条目播完：交出裁剪滞留区，没有余量才关闭条目并推进时间线；返回是否还有内容可拉取 */
+    private suspend fun finishEntry(): Boolean {
+        val tail = trimmer?.onEndOfStream()
+        if (tail != null && tail.hasRemaining()) {
+            pendingPcm = tail
+            return true
+        }
+        finishTrack()
+        return core.advanceNaturally(scope) != null
     }
 
     private suspend fun awaitParameters(): OutputParameters? = when (val gate = core.outputGate()) {
@@ -144,18 +225,19 @@ internal class PlaybackPump(
         val track = opener.open(entry)
         try {
             val decoder = track.decoder
-            val channels = decoder.channelCount
             val encoding = track.outputEncoding
-            sink.configure(decoder.outputSampleRate, channels, encoding)
-            val info = track.demuxer.info
-            trimmer = PcmTrimmer(
-                frameSize = encoding.bytesPerSample * channels,
-                encoderDelay = info.encoderDelaySamples,
-                encoderPadding = info.encoderPaddingSamples,
-            )
+            sink.configure(decoder.outputSampleRate, decoder.channelCount, encoding)
+            sinkSpec = sinkSpecOf(track)
+            trimmer = trimmerFor(track)
             packetBuffer = PacketBuffer(ByteBuffer.allocate(track.packetCapacity))
             opened = track
             renderedEntryKey = entry.entryKey
+            val window = playClipOf(entry)
+            clip = window
+            if (window.startUs > 0L) {
+                track.demuxer.seek(window.startUs)
+                skipUntilUs = window.startUs
+            }
         } catch (failure: Throwable) {
             ignoreFailure { track.close() }
             throw failure
@@ -169,7 +251,25 @@ internal class PlaybackPump(
         packetBuffer = null
         trimmer = null
         pendingPcm = null
+        clip = null
+        skipUntilUs = null
+        sinkSpec = null
     }
+
+    private fun trimmerFor(track: OpenedTrack): PcmTrimmer {
+        val info = track.demuxer.info
+        return PcmTrimmer(
+            frameSize = track.outputEncoding.bytesPerSample * track.decoder.channelCount,
+            encoderDelay = info.encoderDelaySamples,
+            encoderPadding = info.encoderPaddingSamples,
+        )
+    }
+
+    private fun sinkSpecOf(track: OpenedTrack): SinkSpec = SinkSpec(
+        sampleRate = track.decoder.outputSampleRate,
+        channelCount = track.decoder.channelCount,
+        encoding = track.outputEncoding,
+    )
 
     /** 解一包并把 PCM 写进复用缓冲；解码不出样本返回 null */
     private fun decodePacket(track: OpenedTrack): ByteBuffer? {
@@ -179,11 +279,12 @@ internal class PlaybackPump(
         if (packetBytes.size < length) packetBytes = ByteArray(length)
         payload.get(packetBytes, 0, length)
         val decoder = track.decoder
+        val encoding = track.outputEncoding
         decoder.decode(packetBytes, length)
-        val byteCount = decoder.frameByteCount(track.outputEncoding)
+        val byteCount = decoder.frameByteCount(encoding)
         if (byteCount <= 0) return null
         val target = scratchFor(byteCount)
-        val written = decoder.writePcm(target, track.outputEncoding)
+        val written = decoder.writePcm(target, encoding)
         if (written <= 0) return null
         target.position(0)
         target.limit(written)
@@ -197,5 +298,24 @@ internal class PlaybackPump(
             return current
         }
         return ByteBuffer.allocateDirect(size).also { pcmScratch = it }
+    }
+
+    private data class PlayClip(
+        val startUs: Long,
+        val endUs: Long?,
+    )
+
+    private data class SinkSpec(
+        val sampleRate: Int,
+        val channelCount: Int,
+        val encoding: PcmEncoding,
+    )
+
+    private companion object {
+        fun playClipOf(entry: TimelineEntry): PlayClip {
+            val startUs = (entry.clipStartMs ?: 0L).coerceAtLeast(0L) * 1_000L
+            val endUs = entry.clipEndMs?.let { maxOf(it * 1_000L, startUs) }
+            return PlayClip(startUs, endUs)
+        }
     }
 }

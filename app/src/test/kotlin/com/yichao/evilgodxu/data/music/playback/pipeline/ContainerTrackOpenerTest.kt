@@ -15,6 +15,7 @@ import com.yichao.evilgodxu.data.music.playback.container.PcmStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.RandomAccessSource
 import com.yichao.evilgodxu.data.music.playback.container.VorbisStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.packetCapacityOf
+import com.yichao.evilgodxu.data.music.playback.core.DecoderAssembly
 import com.yichao.evilgodxu.data.music.playback.core.TimelineEntry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
