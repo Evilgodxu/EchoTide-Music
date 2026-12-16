@@ -1,0 +1,220 @@
+package com.yichao.evilgodxu.data.music.playback.pipeline
+
+import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
+import com.yichao.evilgodxu.data.music.playback.core.PcmOutputSink
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.nio.ByteBuffer
+
+/** 输出选路：独占/共享二选一、换路重配、独占失败就地退回共享 */
+class OutputSinkRouterTest {
+
+    private class FakeSink : PcmOutputSink {
+        val configures = mutableListOf<Triple<Int, Int, PcmEncoding>>()
+        var configureFailure: RuntimeException? = null
+        var writeFailure: RuntimeException? = null
+        val writes = mutableListOf<Pair<ByteArray, Float>>()
+        var playCount = 0
+        var pauseCount = 0
+        var flushCount = 0
+        var closeCount = 0
+        var eosCount = 0
+        var pending = false
+        var positionUsValue = 0L
+
+        override fun configure(sampleRate: Int, channelCount: Int, encoding: PcmEncoding) {
+            configureFailure?.let { throw it }
+            configures += Triple(sampleRate, channelCount, encoding)
+        }
+
+        override fun write(pcm: ByteBuffer, gain: Float): Int {
+            writeFailure?.let { throw it }
+            val count = pcm.remaining()
+            if (count <= 0) return 0
+            val bytes = ByteArray(count)
+            pcm.get(bytes)
+            writes += bytes to gain
+            return count
+        }
+
+        override fun play() {
+            playCount++
+        }
+
+        override fun pause() {
+            pauseCount++
+        }
+
+        override fun flush() {
+            flushCount++
+        }
+
+        override fun positionUs(): Long = positionUsValue
+
+        override fun markEndOfStream() {
+            eosCount++
+        }
+
+        override fun hasPendingData(): Boolean = pending
+
+        override fun close() {
+            closeCount++
+        }
+    }
+
+    private val shared = FakeSink()
+    private val exclusive = FakeSink()
+    private var ready = false
+    private val routes = mutableListOf<OutputRoute>()
+    private val failures = mutableListOf<Throwable>()
+    private val router = OutputSinkRouter(
+        shared = shared,
+        exclusive = exclusive,
+        exclusiveReady = { ready },
+        onRouteChanged = { routes += it },
+        onExclusiveFailed = { failures += it },
+    )
+
+    private fun pcm(vararg bytes: Int): ByteBuffer =
+        ByteBuffer.wrap(ByteArray(bytes.size) { bytes[it].toByte() })
+
+    @Test
+    fun `独占就绪且配置成功时走独占并上报路线`() {
+        ready = true
+        router.configure(44_100, 2, PcmEncoding.INT16)
+
+        assertEquals(listOf(Triple(44_100, 2, PcmEncoding.INT16)), exclusive.configures)
+        assertTrue(shared.configures.isEmpty())
+        assertEquals(OutputRoute.USB_EXCLUSIVE, router.currentRoute)
+        assertEquals(listOf(OutputRoute.USB_EXCLUSIVE), routes)
+        assertTrue(failures.isEmpty())
+    }
+
+    @Test
+    fun `独占未就绪时直接走共享且不触碰独占`() {
+        router.configure(48_000, 1, PcmEncoding.FLOAT)
+
+        assertEquals(listOf(Triple(48_000, 1, PcmEncoding.FLOAT)), shared.configures)
+        assertTrue(exclusive.configures.isEmpty())
+        assertEquals(OutputRoute.SHARED, router.currentRoute)
+        assertTrue(routes.isEmpty())
+    }
+
+    @Test
+    fun `独占配置失败退回共享并上报失败`() {
+        ready = true
+        val failure = IllegalStateException("设备未声明匹配的播放格式")
+        exclusive.configureFailure = failure
+
+        router.configure(44_100, 2, PcmEncoding.INT24)
+
+        assertEquals(listOf(Triple(44_100, 2, PcmEncoding.INT24)), shared.configures)
+        assertEquals(OutputRoute.SHARED, router.currentRoute)
+        assertEquals(listOf<Throwable>(failure), failures)
+        assertTrue("初始就是共享，路线未变不上报", routes.isEmpty())
+        assertEquals("失败时释放独占端", 1, exclusive.closeCount)
+    }
+
+    @Test
+    fun `刷新路由在独占就绪时换到独占并用上次规格重配`() {
+        router.configure(44_100, 2, PcmEncoding.INT16)
+        router.play()
+        assertEquals(1, shared.playCount)
+
+        ready = true
+        assertTrue(router.refreshRoute())
+
+        assertEquals(OutputRoute.USB_EXCLUSIVE, router.currentRoute)
+        assertEquals(listOf(Triple(44_100, 2, PcmEncoding.INT16)), exclusive.configures)
+        assertEquals("退出方复位", 1, shared.flushCount)
+        assertEquals("补起播意图", 1, exclusive.playCount)
+        assertEquals(listOf(OutputRoute.USB_EXCLUSIVE), routes)
+        assertEquals(listOf(44_100, 2, PcmEncoding.INT16), shared.configures.single().toList())
+    }
+
+    @Test
+    fun `刷新路由在独占失效时换回共享`() {
+        ready = true
+        router.configure(48_000, 2, PcmEncoding.INT16)
+        router.play()
+
+        ready = false
+        assertTrue(router.refreshRoute())
+
+        assertEquals(OutputRoute.SHARED, router.currentRoute)
+        assertEquals(listOf(Triple(48_000, 2, PcmEncoding.INT16)), shared.configures)
+        assertEquals("退出方释放", 1, exclusive.closeCount)
+        assertEquals(1, shared.playCount)
+        assertEquals(listOf(OutputRoute.USB_EXCLUSIVE, OutputRoute.SHARED), routes)
+    }
+
+    @Test
+    fun `刷新路由路线不变时不重配不打断当前输出`() {
+        router.configure(44_100, 2, PcmEncoding.INT16)
+        assertFalse(router.refreshRoute())
+        assertEquals(1, shared.configures.size)
+        assertTrue(exclusive.configures.isEmpty())
+
+        ready = true
+        assertTrue(router.refreshRoute())
+        val exclusiveConfigures = exclusive.configures.size
+        assertFalse(router.refreshRoute())
+        assertEquals(exclusiveConfigures, exclusive.configures.size)
+        assertEquals(1, exclusive.configures.size)
+    }
+
+    @Test
+    fun `未配置时刷新路由无动作`() {
+        ready = true
+        assertFalse(router.refreshRoute())
+        assertTrue(routes.isEmpty())
+        assertTrue(exclusive.configures.isEmpty())
+        assertTrue(shared.configures.isEmpty())
+    }
+
+    @Test
+    fun `独占写出失败就地退回共享并续写余量`() {
+        ready = true
+        router.configure(44_100, 1, PcmEncoding.INT16)
+        router.play()
+        val failure = IllegalStateException("USB 独占输出已终止")
+        exclusive.writeFailure = failure
+
+        val accepted = router.write(pcm(1, 2, 3, 4), 0.5f)
+
+        assertEquals(4, accepted)
+        assertEquals(OutputRoute.SHARED, router.currentRoute)
+        assertEquals(listOf<Throwable>(failure), failures)
+        assertEquals(listOf(Triple(44_100, 1, PcmEncoding.INT16)), shared.configures)
+        assertEquals(1, shared.playCount)
+        assertEquals(1, exclusive.closeCount)
+        assertEquals(listOf(OutputRoute.USB_EXCLUSIVE, OutputRoute.SHARED), routes)
+        val written = shared.writes.single()
+        assertEquals(listOf<Byte>(1, 2, 3, 4), written.first.toList())
+        assertEquals(0.5f, written.second)
+    }
+
+    @Test
+    fun `常规方法转发到当前路`() {
+        router.configure(44_100, 2, PcmEncoding.INT16)
+        router.play()
+        router.write(pcm(1, 2), 0.25f)
+        shared.positionUsValue = 1_500L
+        assertEquals(1_500L, router.positionUs())
+        shared.pending = true
+        assertTrue(router.hasPendingData())
+        router.markEndOfStream()
+        router.pause()
+        assertEquals(1, shared.writes.size)
+        assertEquals(0.25f, shared.writes.single().second)
+        assertEquals(1, shared.eosCount)
+        assertEquals(1, shared.pauseCount)
+        assertTrue(exclusive.writes.isEmpty())
+
+        router.close()
+        assertEquals(1, shared.closeCount)
+        assertEquals(1, exclusive.closeCount)
+    }
+}

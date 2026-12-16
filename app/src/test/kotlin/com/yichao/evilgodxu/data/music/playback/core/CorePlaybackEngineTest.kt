@@ -255,6 +255,86 @@ class CorePlaybackEngineTest {
     }
 
     @Test
+    fun `外部唤醒让等待可写的循环立刻恢复出块`() = runTest {
+        val sink = FakeSink()
+        val harness = harness(sink, "a" to TrackModel(packetCount = 2))
+        val engine = harness.engine
+        assertTrue(engine.load(entries("a")))
+        sink.blocked = true
+        engine.play()
+        advanceTimeBy(1)
+        assertTrue(sink.writes.isEmpty())
+
+        sink.blocked = false
+        engine.wake()
+        runCurrent()
+        assertEquals(2, sink.writes.size)
+    }
+
+    @Test
+    fun `换路后按需重定位回换路前位置并从落点续写`() = runTest {
+        val sink = FakeReroutableSink().apply {
+            blockAfterWrites = 1
+            positionUsValue = 150_000L
+            switchRoute = true
+        }
+        val harness = harness(
+            sink,
+            "a" to TrackModel(
+                packetCount = 3,
+                packetTimesUs = listOf(0L, 100_000L, 200_000L),
+                seekToPacket = { 2 },
+            ),
+        )
+        val engine = harness.engine
+        assertTrue(engine.load(entries("a")))
+        engine.play()
+        advanceTimeBy(5)
+        assertEquals(1, sink.writes.size)
+
+        assertTrue(engine.refreshOutputRoute(reseek = true))
+        assertEquals(1, sink.flushCount)
+        assertEquals(CoreEngineState.BUFFERING, harness.events.states.last())
+
+        sink.blockAfterWrites = null
+        advanceTimeBy(5)
+        assertEquals("从落点对应的第 3 包续写", listOf(3, 3, 3, 3), sink.writes.last().bytes.map { it.toInt() })
+    }
+
+    @Test
+    fun `换路不要求重定位时不触碰播放位置`() = runTest {
+        val sink = FakeReroutableSink().apply {
+            blockAfterWrites = 1
+            positionUsValue = 150_000L
+            switchRoute = true
+        }
+        val harness = harness(sink, "a" to TrackModel(packetCount = 2))
+        val engine = harness.engine
+        assertTrue(engine.load(entries("a")))
+        engine.play()
+        advanceTimeBy(5)
+
+        assertTrue(engine.refreshOutputRoute(reseek = false))
+        assertEquals("不重定位就不冲刷不 seek", 0, sink.flushCount)
+    }
+
+    @Test
+    fun `路线未变或输出端不可换路时返回 false`() = runTest {
+        val sink = FakeReroutableSink()
+        val harness = harness(sink, "a" to TrackModel(packetCount = 1))
+        val engine = harness.engine
+        assertTrue(engine.load(entries("a")))
+        engine.play()
+        advanceTimeBy(5)
+        assertFalse(engine.refreshOutputRoute(reseek = true))
+
+        val plainSink = FakeSink()
+        val plain = harness(plainSink, "a" to TrackModel(packetCount = 1))
+        assertTrue(plain.engine.load(entries("a")))
+        assertFalse(plain.engine.refreshOutputRoute(reseek = true))
+    }
+
+    @Test
     fun `停止关闭当前条目并回到空闲`() = runTest {
         val sink = FakeSink().apply { blocked = true }
         val harness = harness(sink, "a" to TrackModel(packetCount = 2))
@@ -352,7 +432,7 @@ class CorePlaybackEngineTest {
         override fun close() = Unit
     }
 
-    private class FakeSink : PcmOutputSink {
+    private open class FakeSink : PcmOutputSink {
         class Written(val bytes: ByteArray, val gain: Float)
 
         val configures = mutableListOf<Triple<Int, Int, PcmEncoding>>()
@@ -365,6 +445,7 @@ class CorePlaybackEngineTest {
         var pauseCount = 0
         var endOfStreamMarks = 0
         var closed = false
+        var positionUsValue = 0L
 
         override fun configure(sampleRate: Int, channelCount: Int, encoding: PcmEncoding) {
             configures += Triple(sampleRate, channelCount, encoding)
@@ -409,5 +490,13 @@ class CorePlaybackEngineTest {
         override fun close() {
             closed = true
         }
+
+        override fun positionUs(): Long = positionUsValue
+    }
+
+    private class FakeReroutableSink : FakeSink(), ReroutableOutputSink {
+        var switchRoute = false
+
+        override fun refreshRoute(): Boolean = switchRoute
     }
 }

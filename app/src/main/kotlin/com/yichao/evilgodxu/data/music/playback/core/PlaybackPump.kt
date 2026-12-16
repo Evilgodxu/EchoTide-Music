@@ -55,6 +55,15 @@ internal interface PcmOutputSink {
 }
 
 /**
+ * 可在播放中换路的输出端：独占开关或设备状态变化时由引擎线程调用 [refreshRoute]，
+ * 用上次配置把输出换到当前应走的路，返回是否真的换了路。
+ * 换路后新输出位置从零开始，是否重新定位由调用方决定。
+ */
+internal interface ReroutableOutputSink : PcmOutputSink {
+    fun refreshRoute(): Boolean
+}
+
+/**
  * 一条已打开的条目：容器解复用器配好对应格式的解码器。
  * [decoderFactory] 供 seek 后重建解码器；未装配工厂的实现视为解码器无状态，直接沿用。
  */

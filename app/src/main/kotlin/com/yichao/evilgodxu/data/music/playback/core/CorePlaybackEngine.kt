@@ -218,6 +218,31 @@ internal class CorePlaybackEngine(
         true
     }
 
+    /**
+     * 外部唤醒引擎循环：写出端缓冲腾空或外部事件到达时调用，任意线程可调。
+     * 只置唤醒信号，不直接触碰播放状态。
+     */
+    fun wake() {
+        wakeLoop()
+    }
+
+    /**
+     * 重新评估输出选路（独占开关或设备状态变化时调用）。
+     * 发生换路返回 true：新输出位置从零开始，[reseek] 为真时回到换路前位置。
+     * 未接入可换路输出端或路线未变时返回 false。
+     */
+    suspend fun refreshOutputRoute(reseek: Boolean): Boolean = dispatch {
+        val switchable = sink as? ReroutableOutputSink ?: return@dispatch false
+        val positionUs = sink.positionUs()
+        if (!switchable.refreshRoute()) return@dispatch false
+        if (reseek && positionUs > 0L && pump.seekTo(positionUs)) {
+            if (playWhenReady) sink.play()
+            setState(CoreEngineState.BUFFERING)
+        }
+        wakeLoop()
+        true
+    }
+
     /** 停播：关闭当前条目并暂停输出，保留时间线与已提交参数 */
     suspend fun stop() = dispatch {
         core.stop()
