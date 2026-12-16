@@ -9,6 +9,7 @@ import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.amr.AmrExtractor
 import androidx.media3.extractor.flac.FlacExtractor
 import androidx.media3.extractor.mp3.Mp3Extractor
+import androidx.media3.extractor.ogg.OggExtractor
 import androidx.media3.extractor.ts.AdtsExtractor
 import com.yichao.evilgodxu.data.music.playback.container.aac.AdtsFixtures
 import com.yichao.evilgodxu.data.music.playback.container.amr.AmrContainer
@@ -169,6 +170,25 @@ class ContainerExtractorTest {
     }
 
     @Test
+    fun `OGG 提取器逐样本时长定位与 Media3 一致`() {
+        for (name in OGG_FIXTURES) {
+            val bytes = File("src/test/resources/audio/$name").readBytes()
+            val oracle = media3Extract({ OggExtractor() }, bytes)
+            val result = drive(ContainerExtractors.ogg(), bytes)
+
+            assertEquals(name, oracle.sampleRate, result.format.sampleRate)
+            assertEquals(name, oracle.channelCount, result.format.channelCount)
+            assertEquals(name, oracle.durationUs, result.seekMap.getDurationUs())
+            assertEquals(name, oracle.durationUs, result.durationUs)
+            assertEquals(name, oracle.sampleTimes, result.sampleTimes)
+            assertArrayEquals(name, oracle.samples, result.samples)
+            // OGG 定位落点按页边界与落页起始样本给出（与 Media3 的定位估算口径不同），这里验证定位后能续读为原序列后缀
+            assertTrue(name, result.seekMap.isSeekable)
+            assertSeekContinuesFromTarget(ContainerExtractors.ogg(), bytes, result)
+        }
+    }
+
+    @Test
     fun `嗅探拒绝非对应格式的数据`() {
         val random = ByteArray(4096) { (it * 37 + 11).toByte() }
         val adts = AdtsFixtures.frames(
@@ -198,6 +218,18 @@ class ContainerExtractorTest {
         assertTrue(sniffOf(ContainerExtractors.mp3(), mp3))
         assertTrue(sniffOf(ContainerExtractors.amr(), amrNb))
         assertTrue(sniffOf(ContainerExtractors.amr(), amrWb))
+
+        val oggVorbis = File("src/test/resources/audio/sample.ogg").readBytes()
+        val oggOpus = File("src/test/resources/audio/sample.opus").readBytes()
+        assertFalse(sniffOf(ContainerExtractors.ogg(), random))
+        assertFalse(sniffOf(ContainerExtractors.ogg(), adts))
+        assertFalse(sniffOf(ContainerExtractors.ogg(), flac))
+        assertFalse(sniffOf(ContainerExtractors.ogg(), mp3))
+        assertTrue(sniffOf(ContainerExtractors.ogg(), oggVorbis))
+        assertTrue(sniffOf(ContainerExtractors.ogg(), oggOpus))
+        assertFalse(sniffOf(ContainerExtractors.adts(), oggOpus))
+        assertFalse(sniffOf(ContainerExtractors.mp3(), oggOpus))
+        assertFalse(sniffOf(ContainerExtractors.flac(), oggOpus))
         // 嗅探后不得消费正式读取位置
         val input = FakeExtractorInput(adts)
         assertTrue(ContainerExtractors.adts().sniff(input))
@@ -353,6 +385,14 @@ class ContainerExtractorTest {
             "conformance-escaped.flac",
             "conformance-partitions.flac",
             "conformance-wasted.flac",
+        )
+
+        val OGG_FIXTURES = listOf(
+            "sample.ogg",
+            "sample.opus",
+            "opus-celt-stereo-128k.opus",
+            "opus-silk-mono-12k.opus",
+            "opus-silk-stereo-32k.opus",
         )
 
         val MP3_FIXTURES = listOf(

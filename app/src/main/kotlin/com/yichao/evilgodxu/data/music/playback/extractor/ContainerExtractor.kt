@@ -65,8 +65,8 @@ internal class ContainerExtractor(
             ?: ExtractorInputSource(input, input.length).also { source = it }
         return try {
             readFrom(currentSource)
-        } catch (rewind: RewindRequested) {
-            positionHolder.position = rewind.offset
+        } catch (redirect: RedirectRequested) {
+            positionHolder.position = redirect.offset
             Extractor.RESULT_SEEK
         }
     }
@@ -84,6 +84,8 @@ internal class ContainerExtractor(
     private fun readFrom(source: ExtractorInputSource): Int {
         var currentDemuxer = demuxer
         if (currentDemuxer == null) {
+            // 打开阶段允许重定位；跨 RESULT_SEEK 后从头重试，块缓存保证重试向前推进
+            source.allowRelocate = true
             val opened = translate { opener.open(source) }
                 ?: throw ParserException.createForMalformedContainer("嗅探已通过的容器未能打开", null)
             currentDemuxer = opened
@@ -92,9 +94,12 @@ internal class ContainerExtractor(
         }
         if (pendingSeekTimeUs != C.TIME_UNSET) {
             val timeUs = pendingSeekTimeUs
+            // 定位可能随机跳读；中途重定向时保留 pendingSeekTimeUs，重试同一次定位
+            source.allowRelocate = true
             translate { currentDemuxer.seek(timeUs) }
             pendingSeekTimeUs = C.TIME_UNSET
         }
+        source.allowRelocate = false
         val packet = checkNotNull(packetBuffer)
         return when (translate { currentDemuxer.read(packet) }) {
             DemuxRead.EndOfStream -> Extractor.RESULT_END_OF_INPUT

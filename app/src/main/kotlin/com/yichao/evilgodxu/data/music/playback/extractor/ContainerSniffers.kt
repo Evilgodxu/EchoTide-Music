@@ -9,6 +9,9 @@ import com.yichao.evilgodxu.data.music.playback.container.aac.AdtsStreamSignatur
 import com.yichao.evilgodxu.data.music.playback.container.amr.AmrBand
 import com.yichao.evilgodxu.data.music.playback.container.mp3.MpegAudioFrameHeader
 import com.yichao.evilgodxu.data.music.playback.container.mp3.MpegAudioHeaders
+import com.yichao.evilgodxu.data.music.playback.container.ogg.OggFlac
+import com.yichao.evilgodxu.data.music.playback.container.ogg.OggOpus
+import com.yichao.evilgodxu.data.music.playback.container.ogg.OggVorbis
 
 /**
  * 各容器的头部嗅探：只 peek 不消费输入，判定口径与 Media3 对同格式的 sniff 一致。
@@ -111,6 +114,45 @@ internal object ContainerSniffers {
         }
     }
 
+    /** 与 Media3 `OggExtractor` 一致：起始页须为带 BOS 标志的合法 Ogg 页，首包为 Opus/Vorbis/FLAC 映射头 */
+    fun ogg(input: ExtractorInput): Boolean {
+        val total = input.length
+        if (total < OGG_PAGE_HEADER_BYTES) return false
+        return try {
+            val header = ByteArray(OGG_PAGE_HEADER_BYTES)
+            if (!peekAt(input, 0L, header, header.size)) return false
+            if (!matchesAscii(header, "OggS")) return false
+            if (header[4].toInt() != 0) return false
+            if ((header[5].toInt() and OGG_FLAG_BOS) == 0) return false
+            val segmentCount = header[26].toInt() and 0xFF
+            if (segmentCount == 0) return false
+            val segmentTableOffset = OGG_PAGE_HEADER_BYTES.toLong()
+            if (segmentTableOffset + segmentCount > total) return false
+            val lacing = ByteArray(segmentCount)
+            if (!peekAt(input, segmentTableOffset, lacing, segmentCount)) return false
+            var firstPacketSize = 0
+            var packetComplete = false
+            for (index in 0 until segmentCount) {
+                val value = lacing[index].toInt() and 0xFF
+                if (!packetComplete) {
+                    firstPacketSize += value
+                    if (value < OGG_MAX_LACING_VALUE) packetComplete = true
+                }
+            }
+            if (firstPacketSize <= 0) return false
+            val probeLength = minOf(firstPacketSize, OGG_FIRST_PACKET_PROBE_BYTES)
+            val bodyOffset = segmentTableOffset + segmentCount
+            if (bodyOffset + probeLength > total) return false
+            val packet = ByteArray(probeLength)
+            if (!peekAt(input, bodyOffset, packet, probeLength)) return false
+            OggOpus.isOpusHead(packet, probeLength) ||
+                OggVorbis.isHeader(packet, probeLength, OGG_VORBIS_IDENTIFICATION_HEADER) ||
+                OggFlac.isMappingHeader(packet, probeLength)
+        } finally {
+            input.resetPeekPosition()
+        }
+    }
+
     /** AMR：文件头签名即窄带/宽带的分界 */
     fun amr(input: ExtractorInput): Boolean {
         val total = input.length
@@ -204,6 +246,12 @@ internal object ContainerSniffers {
     private const val FLAC_MARKER = "fLaC"
     private const val FLAC_METADATA_HEADER_BYTES = 4
     private const val FLAC_STREAMINFO_BYTES = 34
+    private const val OGG_PAGE_HEADER_BYTES = 27
+    private const val OGG_FLAG_BOS = 0x02
+    private const val OGG_MAX_LACING_VALUE = 255
+    private const val OGG_FIRST_PACKET_PROBE_BYTES = 4 * 1024
+    private const val OGG_VORBIS_IDENTIFICATION_HEADER = 0x01
+
     private const val FLAC_BLOCK_TYPE_MASK = 0x7F
     private const val FLAC_SEEKTABLE_BLOCK_TYPE = 3
 }

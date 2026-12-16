@@ -6,6 +6,7 @@ import com.yichao.evilgodxu.data.music.playback.container.aac.AdtsContainer
 import com.yichao.evilgodxu.data.music.playback.container.amr.AmrContainer
 import com.yichao.evilgodxu.data.music.playback.container.flac.FlacContainer
 import com.yichao.evilgodxu.data.music.playback.container.mp3.Mp3Container
+import com.yichao.evilgodxu.data.music.playback.container.ogg.OggContainer
 
 /**
  * 容器层提取器工厂：用来替换 AudioExtractorsFactory 中对应的 Media3 提取器。
@@ -19,6 +20,8 @@ internal object ContainerExtractors {
     fun flac(): ContainerExtractor = ContainerExtractor(FlacContainer, ContainerSniffers::flac)
 
     fun mp3(): ContainerExtractor = ContainerExtractor(Mp3Container, ContainerSniffers::mp3)
+
+    fun ogg(): ContainerExtractor = ContainerExtractor(OggContainer, ContainerSniffers::ogg)
 
     /**
      * AMR：容器层按恒定码率估算时长与定位，而现状 Media3 `AmrExtractor()` 未开估算 flag（不可定位、时长未知）。
