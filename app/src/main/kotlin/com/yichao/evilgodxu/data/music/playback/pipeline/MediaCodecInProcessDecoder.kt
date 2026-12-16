@@ -28,6 +28,7 @@ internal class MediaCodecInProcessDecoder(
 ) : InProcessDecoder {
 
     private val codec: MediaCodec = MediaCodec.createDecoderByType(spec.mime)
+    override val decoderName: String = runCatching { codec.name }.getOrNull() ?: spec.mime
     private val bufferInfo = MediaCodec.BufferInfo()
     private val outputBytes = GrowableBytes()
 

@@ -107,6 +107,17 @@ class PcmGainPackerTest {
     }
 
     @Test
+    fun `24位整型可转成浮点写出`() {
+        val packer = PcmGainPacker()
+        // 0.5 满幅的 24 位小端样本 → 0.5f
+        val source = bytes(0x00, 0x00, 0x40, 0x00, 0x00, 0xC0)
+        val packed = packer.pack(source, PcmEncoding.INT24, PcmEncoding.FLOAT, channelCount = 2, gain = 1f)
+        assertEquals(8, packed.remaining())
+        assertEquals(0.5f, packed.float, 1e-6f)
+        assertEquals(-0.5f, packed.float, 1e-6f)
+    }
+
+    @Test
     fun `同一块重复打包互不污染`() {
         val packer = PcmGainPacker()
         val first = packer.pack(bytes(0x00, 0x40), PcmEncoding.INT16, 1, 0.5f)

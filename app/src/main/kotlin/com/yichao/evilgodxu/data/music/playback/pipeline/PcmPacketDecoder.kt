@@ -24,6 +24,8 @@ internal class PcmPacketDecoder(
     private val format: PcmStreamFormat,
 ) : InProcessDecoder {
 
+    override val decoderName: String = "echotide.pcm.decoder"
+
     private val sourceEncoding = mediaEncodingOf(format.sampleFormat)
     private val frameSize = format.frameSize
 

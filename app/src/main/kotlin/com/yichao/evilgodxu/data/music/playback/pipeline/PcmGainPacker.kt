@@ -27,18 +27,38 @@ internal class PcmGainPacker {
         encoding: PcmEncoding,
         channelCount: Int,
         gain: Float,
+    ): ByteBuffer = pack(source, encoding, encoding, channelCount, gain)
+
+    /**
+     * 把 [source] 从 [sourceEncoding] 转成 [targetEncoding] 并按增益缩放，经复用缓冲返回。
+     * 末尾不足一帧的零头丢弃；[source] 整体被消费，便于调用方按已接受字节记账。
+     * 无可用整帧时返回空缓冲。
+     */
+    fun pack(
+        source: ByteBuffer,
+        sourceEncoding: PcmEncoding,
+        targetEncoding: PcmEncoding,
+        channelCount: Int,
+        gain: Float,
     ): ByteBuffer {
-        val frameSize = encoding.bytesPerSample * channelCount
+        val frameSize = sourceEncoding.bytesPerSample * channelCount
         val usable = if (frameSize > 0) source.remaining() / frameSize * frameSize else 0
         if (usable <= 0) {
             source.position(source.limit())
             return EMPTY
         }
-        val target = scratchFor(usable)
+        val frameCount = usable / frameSize
+        val targetBytes = frameCount * channelCount * targetEncoding.bytesPerSample
+        val target = scratchFor(targetBytes)
         val sourceLimit = source.limit()
         source.limit(source.position() + usable)
-        val audioEncoding = audioFormatEncoding(encoding)
-        packIntPcm(source, target, audioEncoding, audioEncoding, gain)
+        packIntPcm(
+            source,
+            target,
+            audioFormatEncoding(sourceEncoding),
+            audioFormatEncoding(targetEncoding),
+            gain,
+        )
         source.limit(sourceLimit)
         // 零头不再参与本次或下次打包
         source.position(sourceLimit)

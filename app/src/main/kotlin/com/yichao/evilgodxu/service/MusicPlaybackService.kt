@@ -299,12 +299,9 @@ class MusicPlaybackService : Service() {
     /** 通知唯一刷新入口：状态取自引擎与播放状态，前台条件与前台服务一致 */
     private fun refreshNotification() {
         if (!::notification.isInitialized || !::engine.isInitialized) return
-        // 队列尚未落定：推进中保留旧通知，停着则收掉服务
+        // 队列尚未装载：起播流程正在准备，保留服务等待装载；显式停播由 stopPlayback 收服务
         if (engine.loadedItems.isEmpty()) {
-            if (!isPlaybackInProgress()) {
-                notification.clear()
-                stopSelf()
-            }
+            notification.clear()
             return
         }
         notification.update(

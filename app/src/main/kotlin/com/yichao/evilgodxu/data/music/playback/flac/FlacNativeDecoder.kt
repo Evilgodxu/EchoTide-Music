@@ -14,6 +14,8 @@ import java.nio.ByteBuffer
  */
 internal class FlacNativeDecoder(private val config: FlacSpecificConfig) : InProcessDecoder {
 
+    override val decoderName: String = "echotide.flac.decoder"
+
     private val handle: Long = NativeCodec.createFlac(
         sampleRate = config.sampleRate,
         channelCount = config.channelCount,

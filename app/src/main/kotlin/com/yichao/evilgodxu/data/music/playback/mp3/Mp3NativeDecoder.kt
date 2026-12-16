@@ -17,6 +17,8 @@ internal class Mp3NativeDecoder(
     override val channelCount: Int,
 ) : InProcessDecoder {
 
+    override val decoderName: String = "echotide.mp3.decoder"
+
     private val handle: Long = NativeCodec.createMp3(sampleRate, channelCount)
 
     override var sampleCount: Int = 0

@@ -5,7 +5,6 @@ import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
 import com.yichao.evilgodxu.data.music.playback.core.DecoderAssembly
 import com.yichao.evilgodxu.data.music.playback.container.AacStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.AlacStreamFormat
-import com.yichao.evilgodxu.data.music.playback.container.AmrStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.AudioStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.FlacStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.Mp3StreamFormat
@@ -13,7 +12,6 @@ import com.yichao.evilgodxu.data.music.playback.container.MpegLayer
 import com.yichao.evilgodxu.data.music.playback.container.OpusStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.PcmSampleFormat
 import com.yichao.evilgodxu.data.music.playback.container.PcmStreamFormat
-import com.yichao.evilgodxu.data.music.playback.container.VorbisStreamFormat
 import com.yichao.evilgodxu.data.music.playback.aac.AacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.alac.AlacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.alac.AlacSpecificConfig
@@ -21,28 +19,90 @@ import com.yichao.evilgodxu.data.music.playback.flac.FlacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.flac.FlacSpecificConfig
 import com.yichao.evilgodxu.data.music.playback.mp3.Mp3NativeDecoder
 import com.yichao.evilgodxu.data.music.playback.opus.OpusNativeDecoder
+import com.yichao.evilgodxu.utils.ignoreFailure
 
 /** 按容器规格装配解码器；不接管的格式返回 null */
 internal fun interface ContainerDecoderFactory {
     fun create(format: AudioStreamFormat): DecoderAssembly?
 }
 
+/** 解码器优先级：自研核优先（默认）或平台 MediaCodec 优先 */
+internal enum class DecoderPriority {
+    NATIVE_FIRST,
+    PLATFORM_FIRST,
+}
+
 /**
- * 进程内解码核的装配：有自研核的格式优先走自研核，不依赖系统编解码器。
+ * 进程内解码核的装配：默认自研核优先，平台 MediaCodec 作为可用路径保留。
  *
- * 写出编码按源精度选取：有损格式（AAC/MP3/Opus）统一浮点交出，整数无损与 PCM 保留源位深；
- * 进一步的目标编码转换与增益由写出端负责。Vorbis、AMR 与 MPEG Layer I/II 落到系统解码器回退，输出 16 位整型。
+ * - [DecoderPriority.NATIVE_FIRST]：有自研核的格式先建自研核；自研核建不起来或解码失败时切到平台解码器续解；
+ * - [DecoderPriority.PLATFORM_FIRST]：所有压缩格式先走平台解码器，平台不支持或解码失败时切回自研核；
+ * - 线性 PCM 由进程内直通解码，不经 MediaCodec。
+ *
+ * 写出编码按首选解码器选取：有损格式（AAC/MP3/Opus）自研核交浮点，平台解码器交 16 位整型；
+ * 整数无损与 PCM 保留源位深。回退解码器的写出端统一按装配时的编码转码。
  */
 internal object InProcessDecoderFactory : ContainerDecoderFactory {
 
-    override fun create(format: AudioStreamFormat): DecoderAssembly? = when (format) {
-        is PcmStreamFormat -> DecoderAssembly(
-            PcmPacketDecoder(format),
-            pcmOutputEncoding(format.sampleFormat),
-        )
+    override fun create(format: AudioStreamFormat): DecoderAssembly =
+        create(format, DecoderPriority.NATIVE_FIRST)
 
-        is FlacStreamFormat -> DecoderAssembly(
-            FlacNativeDecoder(
+    fun create(format: AudioStreamFormat, priority: DecoderPriority): DecoderAssembly {
+        if (format is PcmStreamFormat) {
+            return DecoderAssembly(PcmPacketDecoder(format), pcmOutputEncoding(format.sampleFormat))
+        }
+        return when (priority) {
+            DecoderPriority.NATIVE_FIRST -> nativeFirstAssembly(format)
+            DecoderPriority.PLATFORM_FIRST -> platformFirstAssembly(format)
+        }
+    }
+
+    private fun nativeFirstAssembly(format: AudioStreamFormat): DecoderAssembly {
+        val native = createNative(format)
+        val platform = { createSystemDecoder(format) }
+        if (native != null) {
+            val decoder = if (systemDecoderSpecFor(format) != null) {
+                FallbackInProcessDecoder(native, platform)
+            } else {
+                native
+            }
+            return DecoderAssembly(decoder, nativeOutputEncoding(format))
+        }
+        val fallback = platform() ?: unsupported(format)
+        return DecoderAssembly(fallback, PcmEncoding.INT16)
+    }
+
+    private fun platformFirstAssembly(format: AudioStreamFormat): DecoderAssembly {
+        val platform = createSystemDecoder(format)
+        val native = { createNative(format) }
+        if (platform != null) {
+            val decoder = if (supportsNative(format)) {
+                FallbackInProcessDecoder(platform, native)
+            } else {
+                platform
+            }
+            return DecoderAssembly(decoder, PcmEncoding.INT16)
+        }
+        val fallback = native() ?: unsupported(format)
+        return DecoderAssembly(fallback, nativeOutputEncoding(format))
+    }
+
+    private fun unsupported(format: AudioStreamFormat): Nothing =
+        throw IllegalArgumentException("没有可用解码器：${format::class.simpleName}")
+
+    private fun supportsNative(format: AudioStreamFormat): Boolean = when (format) {
+        is PcmStreamFormat -> true
+        is FlacStreamFormat, is AacStreamFormat, is AlacStreamFormat -> true
+        is Mp3StreamFormat -> format.layer == MpegLayer.Layer3
+        is OpusStreamFormat -> OpusNativeDecoder.isSupported(format.channelCount, format.toOpusHead())
+        else -> false
+    }
+
+    /** 自研核解码器；格式没有自研核或不支持该参数时返回 null */
+    private fun createNative(format: AudioStreamFormat): InProcessDecoder? = try {
+        when (format) {
+            is PcmStreamFormat -> PcmPacketDecoder(format)
+            is FlacStreamFormat -> FlacNativeDecoder(
                 FlacSpecificConfig(
                     sampleRate = format.sampleRate,
                     channelCount = format.channelCount,
@@ -51,48 +111,26 @@ internal object InProcessDecoderFactory : ContainerDecoderFactory {
                     maxBlockSize = format.maxBlockSize,
                     totalSamples = format.totalSamples,
                 )
-            ),
-            integerOutputEncoding(format.bitsPerSample),
-        )
-
-        is AacStreamFormat -> DecoderAssembly(
-            AacNativeDecoder(
+            )
+            is AacStreamFormat -> AacNativeDecoder(
                 csd = format.audioSpecificConfig,
                 sampleRate = format.sampleRate,
                 declaredChannels = format.channelCount,
-            ),
-            PcmEncoding.FLOAT,
-        )
-
-        is Mp3StreamFormat -> {
-            // 自研核只解 MPEG Layer III；Layer I/II 交给系统解码器回退
-            if (format.layer != MpegLayer.Layer3) {
-                createSystemDecoder(format)
+            )
+            is Mp3StreamFormat -> if (format.layer == MpegLayer.Layer3) {
+                Mp3NativeDecoder(format.sampleRate, format.channelCount)
             } else {
-                DecoderAssembly(
-                    Mp3NativeDecoder(format.sampleRate, format.channelCount),
-                    PcmEncoding.FLOAT,
-                )
-            }
-        }
-
-        is OpusStreamFormat -> {
-            val head = format.toOpusHead()
-            if (!OpusNativeDecoder.isSupported(format.channelCount, head)) {
                 null
-            } else {
-                DecoderAssembly(
-                    OpusNativeDecoder(
-                        streamChannels = format.channelCount,
-                        csd = head,
-                    ),
-                    PcmEncoding.FLOAT,
-                )
             }
-        }
-
-        is AlacStreamFormat -> DecoderAssembly(
-            AlacNativeDecoder(
+            is OpusStreamFormat -> {
+                val head = format.toOpusHead()
+                if (OpusNativeDecoder.isSupported(format.channelCount, head)) {
+                    OpusNativeDecoder(streamChannels = format.channelCount, csd = head)
+                } else {
+                    null
+                }
+            }
+            is AlacStreamFormat -> AlacNativeDecoder(
                 AlacSpecificConfig(
                     frameLength = format.frameLength,
                     bitDepth = format.bitDepth,
@@ -103,21 +141,31 @@ internal object InProcessDecoderFactory : ContainerDecoderFactory {
                     maxFrameBytes = format.maxFrameBytes,
                     sampleRate = format.sampleRate,
                 )
-            ),
-            alacOutputEncoding(format.bitDepth),
-        )
-
-        is VorbisStreamFormat, is AmrStreamFormat -> createSystemDecoder(format)
+            )
+            else -> null
+        }
+    } catch (_: RuntimeException) {
+        null
     }
 
-    /** 没有自研核的格式落到系统解码器；设备不支持该 MIME 时返回 null，由打开方报无可用解码器 */
-    private fun createSystemDecoder(format: AudioStreamFormat): DecoderAssembly? {
+    /** 平台解码器；设备不支持该 MIME 或建解码器失败时返回 null */
+    private fun createSystemDecoder(format: AudioStreamFormat): InProcessDecoder? {
         val spec = systemDecoderSpecFor(format) ?: return null
         return try {
-            DecoderAssembly(MediaCodecInProcessDecoder(spec), PcmEncoding.INT16)
+            MediaCodecInProcessDecoder(spec)
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun nativeOutputEncoding(format: AudioStreamFormat): PcmEncoding = when (format) {
+        is PcmStreamFormat -> pcmOutputEncoding(format.sampleFormat)
+        is FlacStreamFormat -> integerOutputEncoding(format.bitsPerSample)
+        is AacStreamFormat -> PcmEncoding.FLOAT
+        is Mp3StreamFormat -> PcmEncoding.FLOAT
+        is OpusStreamFormat -> PcmEncoding.FLOAT
+        is AlacStreamFormat -> alacOutputEncoding(format.bitDepth)
+        else -> PcmEncoding.INT16
     }
 
     private fun pcmOutputEncoding(sampleFormat: PcmSampleFormat): PcmEncoding = when (sampleFormat) {
@@ -137,5 +185,72 @@ internal object InProcessDecoderFactory : ContainerDecoderFactory {
         32 -> PcmEncoding.INT32
         24, 20 -> PcmEncoding.INT24
         else -> PcmEncoding.INT16
+    }
+}
+
+/**
+ * 带回退的解码器：首选解码器解码抛错时就地切到备用解码器并重解当前包，后续一直走备用。
+ * 展示名、声道/采样率随当前生效的解码器；写出端统一按外部传入的编码转码。
+ */
+internal class FallbackInProcessDecoder(
+    primary: InProcessDecoder,
+    private val fallbackFactory: () -> InProcessDecoder?,
+) : InProcessDecoder {
+
+    private var active: InProcessDecoder = primary
+    private var fallback: InProcessDecoder? = null
+
+    override val decoderName: String
+        get() = active.decoderName
+
+    override val channelCount: Int
+        get() = active.channelCount
+
+    override val sampleRate: Int
+        get() = active.sampleRate
+
+    override val outputSampleRate: Int
+        get() = active.outputSampleRate
+
+    override val sampleCount: Int
+        get() = active.sampleCount
+
+    override fun decode(data: ByteArray, length: Int) {
+        try {
+            active.decode(data, length)
+        } catch (failure: RuntimeException) {
+            if (!switchToFallback()) throw failure
+            active.decode(data, length)
+        }
+    }
+
+    override fun decodeSkippingCorrupt(data: ByteArray, length: Int) {
+        try {
+            active.decodeSkippingCorrupt(data, length)
+        } catch (failure: RuntimeException) {
+            if (!switchToFallback()) throw failure
+            active.decodeSkippingCorrupt(data, length)
+        }
+    }
+
+    override fun frameByteCount(encoding: PcmEncoding): Int = active.frameByteCount(encoding)
+
+    override fun writePcm(out: java.nio.ByteBuffer, encoding: PcmEncoding): Int = active.writePcm(out, encoding)
+
+    override fun close() {
+        ignoreFailure { active.close() }
+        fallback?.let { if (it !== active) ignoreFailure { it.close() } }
+    }
+
+    private fun switchToFallback(): Boolean {
+        val next = try {
+            fallbackFactory()
+        } catch (_: RuntimeException) {
+            null
+        } ?: return false
+        ignoreFailure { active.close() }
+        fallback = next
+        active = next
+        return true
     }
 }

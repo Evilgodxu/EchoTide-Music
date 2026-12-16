@@ -1,9 +1,13 @@
 package com.yichao.evilgodxu.data.music.playback.pipeline
 
+import com.yichao.evilgodxu.data.music.playback.container.AacStreamFormat
+import com.yichao.evilgodxu.data.music.playback.container.AlacStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.AmrStreamFormat
+import com.yichao.evilgodxu.data.music.playback.container.FlacStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.Mp3StreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.MpegLayer
 import com.yichao.evilgodxu.data.music.playback.container.MpegVersion
+import com.yichao.evilgodxu.data.music.playback.container.OpusStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.PcmSampleFormat
 import com.yichao.evilgodxu.data.music.playback.container.PcmStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.VorbisStreamFormat
@@ -13,7 +17,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 系统解码器回退规格映射：Vorbis/AMR/MPEG Layer I/II 建 MediaCodec，其余不接管 */
+/** 系统解码器规格映射：压缩格式都给平台路径，线性 PCM 不经 MediaCodec */
 class SystemDecoderSpecsTest {
 
     private fun vorbis(rate: Int = 44_100, channels: Int = 2) = VorbisStreamFormat(
@@ -54,17 +58,8 @@ class SystemDecoderSpecsTest {
     }
 
     @Test
-    fun `MP3 的 Layer III 不走系统回退而其余层走 audio mpeg`() {
-        val layer3 = Mp3StreamFormat(
-            sampleRate = 44_100,
-            channelCount = 2,
-            version = MpegVersion.Mpeg1,
-            layer = MpegLayer.Layer3,
-            samplesPerFrame = 1_152,
-        )
-        assertNull(systemDecoderSpecFor(layer3))
-
-        for (layer in listOf(MpegLayer.Layer1, MpegLayer.Layer2)) {
+    fun `MP3 各层都映射到 audio mpeg`() {
+        for (layer in MpegLayer.entries) {
             val spec = systemDecoderSpecFor(
                 Mp3StreamFormat(
                     sampleRate = 44_100,
@@ -82,7 +77,99 @@ class SystemDecoderSpecsTest {
     }
 
     @Test
-    fun `已有自研核或其他格式不让系统解码器接管`() {
+    fun `FLAC 映射到 audio flac 并给出 42 字节流头作为 csd`() {
+        val format = FlacStreamFormat(
+            sampleRate = 96_000,
+            channelCount = 2,
+            bitsPerSample = 24,
+            minBlockSize = 1_024,
+            maxBlockSize = 4_096,
+            minFrameSize = 0,
+            maxFrameSize = 0,
+            totalSamples = 960_000L,
+        )
+        val spec = systemDecoderSpecFor(format)!!
+        assertEquals(MIME_FLAC, spec.mime)
+        assertEquals(1, spec.codecSpecificData.size)
+        val header = spec.codecSpecificData[0]
+        assertEquals(42, header.size)
+        assertArrayEquals("fLaC".toByteArray(Charsets.US_ASCII), header.copyOfRange(0, 4))
+        assertEquals(0x80, header[4].toInt() and 0xFF)
+        assertEquals(34, header[7].toInt() and 0xFF)
+        assertEquals(1_024, ((header[8].toInt() and 0xFF) shl 8) or (header[9].toInt() and 0xFF))
+        assertEquals(4_096, ((header[10].toInt() and 0xFF) shl 8) or (header[11].toInt() and 0xFF))
+    }
+
+    @Test
+    fun `AAC 映射到 audio mp4a latm 并带上 AudioSpecificConfig`() {
+        val format = AacStreamFormat(
+            sampleRate = 48_000,
+            channelCount = 2,
+            audioObjectType = 2,
+            samplingFrequencyIndex = 3,
+            channelConfiguration = 2,
+        )
+        val spec = systemDecoderSpecFor(format)!!
+        assertEquals(MIME_AAC, spec.mime)
+        assertEquals(1, spec.codecSpecificData.size)
+        assertArrayEquals(format.audioSpecificConfig, spec.codecSpecificData[0])
+    }
+
+    @Test
+    fun `Opus 给出 OpusHead 与预跳、预滚两块 csd`() {
+        val format = OpusStreamFormat(
+            sampleRate = 48_000,
+            channelCount = 2,
+            preSkipSamples = 312,
+            inputSampleRate = 48_000,
+            outputGainQ8 = 0,
+            mappingFamily = 0,
+            streamCount = 1,
+            coupledCount = 1,
+        )
+        val spec = systemDecoderSpecFor(format)!!
+        assertEquals(MIME_OPUS, spec.mime)
+        assertEquals(48_000, spec.sampleRate)
+        assertEquals(3, spec.codecSpecificData.size)
+        assertEquals(19, spec.codecSpecificData[0].size)
+        assertEquals(8, spec.codecSpecificData[1].size)
+        assertEquals(6_500_000L, readLittleEndianLong(spec.codecSpecificData[1]))
+        assertEquals(80_000_000L, readLittleEndianLong(spec.codecSpecificData[2]))
+    }
+
+    @Test
+    fun `ALAC 映射到 audio alac 并给出 24 字节 magic cookie`() {
+        val format = AlacStreamFormat(
+            sampleRate = 44_100,
+            channelCount = 2,
+            frameLength = 4_096,
+            bitDepth = 24,
+            pb = 40,
+            mb = 10,
+            kb = 14,
+            maxFrameBytes = 16_000,
+        )
+        val spec = systemDecoderSpecFor(format)!!
+        assertEquals(MIME_ALAC, spec.mime)
+        assertEquals(1, spec.codecSpecificData.size)
+        val cookie = spec.codecSpecificData[0]
+        assertEquals(24, cookie.size)
+        assertEquals(4_096, ((cookie[0].toInt() and 0xFF) shl 24) or ((cookie[1].toInt() and 0xFF) shl 16) or
+            ((cookie[2].toInt() and 0xFF) shl 8) or (cookie[3].toInt() and 0xFF))
+        assertEquals(24, cookie[5].toInt() and 0xFF)
+        assertEquals(2, cookie[9].toInt() and 0xFF)
+        assertEquals(44_100, ((cookie[20].toInt() and 0xFF) shl 24) or ((cookie[21].toInt() and 0xFF) shl 16) or
+            ((cookie[22].toInt() and 0xFF) shl 8) or (cookie[23].toInt() and 0xFF))
+    }
+
+    @Test
+    fun `线性 PCM 不经系统解码器`() {
         assertNull(systemDecoderSpecFor(PcmStreamFormat(PcmSampleFormat.Signed16, 44_100, 2)))
+    }
+
+    private fun readLittleEndianLong(bytes: ByteArray): Long {
+        var value = 0L
+        for (index in bytes.indices) value = value or ((bytes[index].toLong() and 0xFF) shl (index * 8))
+        return value
     }
 }

@@ -22,6 +22,7 @@ import com.yichao.evilgodxu.data.music.playback.core.TimelineEntry
 import com.yichao.evilgodxu.data.music.playback.core.TimelineRepeatMode
 import com.yichao.evilgodxu.data.music.playback.core.TransitionPlanner
 import com.yichao.evilgodxu.data.music.playback.pipeline.AudioTrackPcmSink
+import com.yichao.evilgodxu.data.music.playback.pipeline.ContainerDecoderFactory
 import com.yichao.evilgodxu.data.music.playback.pipeline.ContainerTrackOpener
 import com.yichao.evilgodxu.data.music.playback.pipeline.InProcessDecoderFactory
 import com.yichao.evilgodxu.data.music.playback.pipeline.OutputRoute
@@ -63,6 +64,8 @@ internal class NativePlaybackEngine(
     private val onRouteChanged: (exclusive: Boolean) -> Unit,
     /** 状态、曲目或位置变化后通知系统媒体会话刷新；在主线程调用 */
     private val onSessionChanged: () -> Unit,
+    /** 解码器装配（默认自研核优先，可注入平台优先用于对照测试） */
+    private val decoderFactory: ContainerDecoderFactory = InProcessDecoderFactory,
 ) : PlaybackEngine {
 
     private val appContext = context.applicationContext
@@ -112,7 +115,7 @@ internal class NativePlaybackEngine(
 
     private val runtime: PlaybackCoreRuntime = PlaybackCoreRuntime(
         core = core,
-        opener = ContainerTrackOpener(androidTrackSourceOpener(appContext), InProcessDecoderFactory),
+        opener = ContainerTrackOpener(androidTrackSourceOpener(appContext), decoderFactory),
         sink = router,
         gainScale = { fadeScale },
         onTrackOpened = ::onCoreTrackOpened,

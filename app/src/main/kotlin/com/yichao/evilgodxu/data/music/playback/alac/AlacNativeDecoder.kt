@@ -13,6 +13,8 @@ import java.nio.ByteBuffer
  */
 internal class AlacNativeDecoder(internal val config: AlacSpecificConfig) : InProcessDecoder {
 
+    override val decoderName: String = "echotide.alac.decoder"
+
     private val handle: Long = NativeCodec.createAlac(
         frameLength = config.frameLength,
         bitDepth = config.bitDepth,

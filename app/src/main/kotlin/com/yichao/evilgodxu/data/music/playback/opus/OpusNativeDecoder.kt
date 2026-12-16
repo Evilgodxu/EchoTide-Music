@@ -23,6 +23,8 @@ internal class OpusNativeDecoder(
     outputChannels: Int = 0,
 ) : InProcessDecoder {
 
+    override val decoderName: String = "echotide.opus.decoder"
+
     /** 实际输出声道数：分析路径可请求单声道，播放路径跟随码流 */
     override val channelCount: Int =
         if (outputChannels in 1..2) outputChannels else streamChannels

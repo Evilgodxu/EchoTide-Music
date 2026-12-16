@@ -2,7 +2,6 @@ package com.yichao.evilgodxu.data.music.playback.pipeline
 
 import com.yichao.evilgodxu.data.music.playback.AudioStreamSpec
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -29,6 +28,11 @@ class AudioTrackPcmSinkTest {
         sink.configure(sampleRate, channels, PcmEncoding.INT16)
     }
 
+    private fun floatsOf(bytes: ByteArray): List<Float> =
+        ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).asFloatBuffer().let { buffer ->
+            List(buffer.remaining()) { buffer.get() }
+        }
+
     @Test
     fun `播放请求后首帧被接纳才启动轨道`() {
         configureInt16()
@@ -39,7 +43,8 @@ class AudioTrackPcmSinkTest {
         val accepted = sink.write(pcm(0x00, 0x40, 0x00, 0xC0), 0.5f)
         assertEquals(4, accepted)
         assertEquals(1, track.startCount)
-        assertArrayEquals(byteArrayOf(0x00, 0x20, 0x00, 0xE0.toByte()), track.joinedWrites())
+        assertEquals(listOf(0.25f, -0.25f), floatsOf(track.joinedWrites()))
+        assertEquals(PcmEncoding.FLOAT, track.spec.encoding)
     }
 
     @Test
@@ -57,7 +62,8 @@ class AudioTrackPcmSinkTest {
     fun `部分接纳保留余量下次从断点续写`() {
         configureInt16(channels = 1)
         val track = tracks.single()
-        track.maxPerWrite = 2
+        // 目标轨是浮点：单声道一帧 4 字节，每次只接纳一帧
+        track.maxPerWrite = 4
         val source = pcm(0x00, 0x40, 0x00, 0xC0)
 
         val first = sink.write(source, 0.5f)
@@ -68,7 +74,7 @@ class AudioTrackPcmSinkTest {
         val second = sink.write(source, 0.5f)
         assertEquals(2, second)
         assertEquals(0, source.remaining())
-        assertArrayEquals(byteArrayOf(0x00, 0x20, 0x00, 0xE0.toByte()), track.joinedWrites())
+        assertEquals(listOf(0.25f, -0.25f), floatsOf(track.joinedWrites()))
     }
 
     @Test
@@ -89,7 +95,7 @@ class AudioTrackPcmSinkTest {
         val accepted = sink.write(source, 0.5f)
         assertEquals(4, accepted)
         assertEquals(0, source.remaining())
-        assertArrayEquals(byteArrayOf(0x00, 0x20, 0x00, 0xE0.toByte()), track.joinedWrites())
+        assertEquals(listOf(0.25f, -0.25f), floatsOf(track.joinedWrites()))
         assertEquals(1, track.startCount)
     }
 
@@ -97,7 +103,7 @@ class AudioTrackPcmSinkTest {
     fun `冲刷清掉余量并回到首帧起播`() {
         configureInt16(channels = 1)
         val track = tracks.single()
-        track.maxPerWrite = 2
+        track.maxPerWrite = 4
         sink.play()
         sink.write(pcm(0x00, 0x40, 0x00, 0xC0), 1f)
         assertTrue(sink.hasPendingData())
@@ -112,7 +118,7 @@ class AudioTrackPcmSinkTest {
         val accepted = sink.write(pcm(0x00, 0x40), 1f)
         assertEquals(2, accepted)
         assertEquals("冲刷后重新写入须重新起播", 2, track.startCount)
-        assertArrayEquals(byteArrayOf(0x00, 0x40), track.joinedWrites().copyOfRange(2, 4))
+        assertEquals(listOf(0.5f), floatsOf(track.joinedWrites().copyOfRange(4, 8)))
     }
 
     @Test
@@ -154,6 +160,11 @@ class AudioTrackPcmSinkTest {
         configureInt16(sampleRate = 44_100, channels = 2)
         val old = tracks.single()
         sink.write(pcm(0x00, 0x40, 0x00, 0xC0), 1f)
+
+        assertEquals(
+            AudioStreamSpec(codec = "PCM", sampleRate = 44_100, bitWidth = 32, isFloat = true, channels = 2),
+            specs.first(),
+        )
 
         sink.configure(48_000, 1, PcmEncoding.FLOAT)
         assertEquals(1, old.releaseCount)

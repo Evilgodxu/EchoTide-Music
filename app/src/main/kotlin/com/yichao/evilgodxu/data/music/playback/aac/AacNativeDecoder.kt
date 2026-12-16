@@ -24,6 +24,8 @@ internal class AacNativeDecoder(
     adtsHeaders: Boolean = false,
 ) : InProcessDecoder {
 
+    override val decoderName: String = "echotide.aac.decoder"
+
     // 核内降混后输出声道数由这里决定；首帧之前还问不出来，先按构造值算
     override val channelCount: Int
         get() = actualChannelCount().takeIf { it > 0 }

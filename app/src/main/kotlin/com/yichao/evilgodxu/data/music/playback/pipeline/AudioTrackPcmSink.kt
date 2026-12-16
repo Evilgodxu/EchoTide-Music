@@ -73,6 +73,8 @@ internal class AudioTrackPcmSink(
     private val onOutputStreamChanged: (AudioStreamSpec) -> Unit = {},
     /** 轨道缓冲腾空时的唤醒回调；在平台回调线程触发，只应做轻量信号 */
     private val onWritable: (() -> Unit)? = null,
+    /** 共享轨道的写出编码：固定浮点，对齐平台混音精度，不随源/解码位深变化 */
+    private val outputEncoding: PcmEncoding = PcmEncoding.FLOAT,
 ) : PcmOutputSink {
 
     constructor(
@@ -88,11 +90,19 @@ internal class AudioTrackPcmSink(
     private val packer = PcmGainPacker()
 
     private var output: PcmTrackHandle? = null
+    /** 解码器交来的源编码 */
     private var encoding: PcmEncoding? = null
     private var channelCount = 0
     private var frameBytes = 0
 
     private var pendingOutput: ByteBuffer? = null
+    /** 当前待写完的打包块：源起点、源帧大小与目标帧大小，用于把目标轨道已写字节换算回源进度 */
+    private var pendingSourceStart = 0
+    private var pendingSourceLimit = 0
+    private var pendingSourceFrameBytes = 0
+    private var pendingOutputFrameBytes = 0
+    private var pendingOutputTotalBytes = 0
+    private var pendingSourceFrames = 0
     private var writtenBytes = 0L
     private var dataSinceFlush = false
     private var playRequested = false
@@ -114,8 +124,8 @@ internal class AudioTrackPcmSink(
         started = false
         this.encoding = encoding
         this.channelCount = channelCount
-        frameBytes = encoding.bytesPerSample * channelCount
-        val track = opener.open(PcmTrackSpec(sampleRate, channelCount, encoding))
+        frameBytes = outputEncoding.bytesPerSample * channelCount
+        val track = opener.open(PcmTrackSpec(sampleRate, channelCount, outputEncoding))
         output = track
         onWritable?.let { callback ->
             ignoreFailure { track.setWritableCallback(callback) }
@@ -123,8 +133,8 @@ internal class AudioTrackPcmSink(
         val spec = AudioStreamSpec(
             codec = PCM_CODEC_NAME,
             sampleRate = track.sampleRate.takeIf { it > 0 },
-            bitWidth = encoding.bytesPerSample * BITS_PER_BYTE,
-            isFloat = encoding == PcmEncoding.FLOAT,
+            bitWidth = outputEncoding.bytesPerSample * BITS_PER_BYTE,
+            isFloat = outputEncoding == PcmEncoding.FLOAT,
             channels = track.channelCount.takeIf { it > 0 },
         )
         outputSpec = spec
@@ -137,32 +147,48 @@ internal class AudioTrackPcmSink(
             releaseOutput()
             throw IllegalStateException("输出轨道已失效")
         }
-        var acceptedTotal = 0
+        val entryPosition = pcm.position()
         val pending = pendingOutput
         if (pending != null && pending.hasRemaining()) {
             val accepted = writeTrack(track, pending)
             if (accepted > 0) {
-                acceptedTotal += accepted
-                advanceSource(pcm, accepted)
                 noteWritten(track, accepted)
+                advanceSource(pcm, pending)
             }
-            if (pending.hasRemaining()) return acceptedTotal
+            if (pending.hasRemaining()) return pcm.position() - entryPosition
             pendingOutput = null
         }
-        if (!pcm.hasRemaining()) return acceptedTotal
+        if (!pcm.hasRemaining()) return pcm.position() - entryPosition
         val start = pcm.position()
-        val packed = packer.pack(pcm, checkNotNull(encoding), channelCount, gain)
-        if (!packed.hasRemaining()) return acceptedTotal
-        // 打包已把源读到尾；源位置只按真正被接纳的字节推进
+        val sourceLimit = pcm.limit()
+        val packed = packer.pack(pcm, checkNotNull(encoding), outputEncoding, channelCount, gain)
+        if (!packed.hasRemaining()) return pcm.position() - entryPosition
+        // 打包已把源读到尾；源位置只按真正被接纳的整帧推进
         pcm.position(start)
+        pendingSourceStart = start
+        pendingSourceLimit = sourceLimit
+        pendingSourceFrameBytes = checkNotNull(encoding).bytesPerSample * channelCount
+        pendingOutputFrameBytes = outputEncoding.bytesPerSample * channelCount
+        pendingOutputTotalBytes = packed.remaining()
+        pendingSourceFrames = pendingOutputTotalBytes / pendingOutputFrameBytes
         val accepted = writeTrack(track, packed)
         if (accepted > 0) {
-            acceptedTotal += accepted
-            pcm.position(start + accepted)
             noteWritten(track, accepted)
+            advanceSource(pcm, packed)
         }
         pendingOutput = packed.takeIf { it.hasRemaining() }
-        return acceptedTotal
+        return pcm.position() - entryPosition
+    }
+
+    /** 按已写入的目标帧数推进源位置；整块写完时吞掉末尾不足一帧的零头 */
+    private fun advanceSource(pcm: ByteBuffer, pending: ByteBuffer) {
+        val writtenOutput = pendingOutputTotalBytes - pending.remaining()
+        if (writtenOutput >= pendingOutputTotalBytes) {
+            pcm.position(pendingSourceLimit)
+            return
+        }
+        val frames = minOf(pendingSourceFrames, writtenOutput / pendingOutputFrameBytes)
+        pcm.position(pendingSourceStart + frames * pendingSourceFrameBytes)
     }
 
     override fun play() {
