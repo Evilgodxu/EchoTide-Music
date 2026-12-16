@@ -181,7 +181,8 @@ internal class FakeTrackOutput : TrackOutput {
     }
 
     override fun sampleData(buffer: ParsableByteArray, length: Int, sampleDataPart: Int) {
-        error("测试不走内存缓冲入口")
+        sampleBytes.write(buffer.getData(), buffer.getPosition(), length)
+        buffer.setPosition(buffer.getPosition() + length)
     }
 
     override fun sampleMetadata(
