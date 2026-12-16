@@ -89,15 +89,21 @@ internal data class Mp3StreamFormat(
     val encoderPadding: Int = 0,
 ) : AudioStreamFormat
 
-/** ADTS AAC 流规格：对象类型统一按 AAC LC 建 AudioSpecificConfig，HE-AAC 由解码核识别 SBR/PS */
+/**
+ * AAC 流规格：裸 ADTS 按 AAC LC 生成两字节 AudioSpecificConfig；
+ * MP4 保留 esds 中的原始 ASC（可含显式 SBR/PS 等扩展字段）。
+ * [audioObjectType] / [samplingFrequencyIndex] / [channelConfiguration] 为头部原始字段，
+ * [sampleRate] / [channelCount] 为按 Media3 口径解析后的有效输出参数。
+ */
 internal data class AacStreamFormat(
     override val sampleRate: Int,
     override val channelCount: Int,
     val audioObjectType: Int,
     val samplingFrequencyIndex: Int,
     val channelConfiguration: Int,
+    val rawAudioSpecificConfig: ByteArray? = null,
 ) : AudioStreamFormat {
-    val audioSpecificConfig: ByteArray = byteArrayOf(
+    val audioSpecificConfig: ByteArray = rawAudioSpecificConfig ?: byteArrayOf(
         (((audioObjectType shl 3) and 0xF8) or ((samplingFrequencyIndex ushr 1) and 0x07)).toByte(),
         (((samplingFrequencyIndex shl 7) and 0x80) or ((channelConfiguration shl 3) and 0x78)).toByte(),
     )
@@ -147,6 +153,18 @@ internal data class OpusStreamFormat(
         const val OPUS_HEAD_VERSION: Byte = 1
     }
 }
+
+/** ALAC 流规格，字段与 ALACSpecificConfig magic cookie 一一对应 */
+internal data class AlacStreamFormat(
+    override val sampleRate: Int,
+    override val channelCount: Int,
+    val frameLength: Int,
+    val bitDepth: Int,
+    val pb: Int,
+    val mb: Int,
+    val kb: Int,
+    val maxFrameBytes: Int,
+) : AudioStreamFormat
 
 /** Ogg Vorbis 流规格；两块长来自 identification 头，解码初始化数据为原始 ident/setup 头 */
 internal data class VorbisStreamFormat(
