@@ -19,6 +19,8 @@ internal class Media3OracleStream(
     val durationUs: Long,
     val samples: ByteArray,
     val sampleTimes: List<Long>,
+    val encoderDelay: Int,
+    val encoderPadding: Int,
     private val seekMap: SeekMap,
 ) {
     /** 查询时刻前后 Media3 给出的合法定位点；单点时合并为列表方便逐点对照 */
@@ -41,6 +43,8 @@ internal fun media3Extract(factory: () -> Extractor, bytes: ByteArray): Media3Or
         durationUs = seekDuration ?: extracted.durationUs,
         samples = extracted.samples,
         sampleTimes = extracted.sampleTimes,
+        encoderDelay = extracted.format.encoderDelay.takeIf { it != Format.NO_VALUE } ?: 0,
+        encoderPadding = extracted.format.encoderPadding.takeIf { it != Format.NO_VALUE } ?: 0,
         seekMap = extracted.seekMap,
     )
 }

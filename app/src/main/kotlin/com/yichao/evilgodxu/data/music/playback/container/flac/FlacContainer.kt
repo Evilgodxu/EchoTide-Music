@@ -8,6 +8,7 @@ import com.yichao.evilgodxu.data.music.playback.container.ContainerOpener
 import com.yichao.evilgodxu.data.music.playback.container.DemuxException
 import com.yichao.evilgodxu.data.music.playback.container.DemuxRead
 import com.yichao.evilgodxu.data.music.playback.container.FlacStreamFormat
+import com.yichao.evilgodxu.data.music.playback.container.Id3v2
 import com.yichao.evilgodxu.data.music.playback.container.PacketBuffer
 import com.yichao.evilgodxu.data.music.playback.container.RandomAccessSource
 import com.yichao.evilgodxu.data.music.playback.container.SeekIndex
@@ -25,7 +26,7 @@ import com.yichao.evilgodxu.data.music.playback.container.readBytes
 internal object FlacContainer : ContainerOpener {
 
     override fun open(source: RandomAccessSource): AudioDemuxer? {
-        var position = skipId3v2(source)
+        var position = Id3v2.skipTags(source)
         if (position + STREAM_MARKER_BYTES > source.size) return null
         val marker = source.readBytes(position, STREAM_MARKER_BYTES)
         if (!ContainerBytes.matches(marker, 0, STREAM_MARKER)) return null
@@ -128,19 +129,6 @@ internal object FlacContainer : ContainerOpener {
         )
     }
 
-    private fun skipId3v2(source: RandomAccessSource): Long {
-        if (source.size < ID3_HEADER_BYTES) return 0L
-        val header = source.readBytes(0L, ID3_HEADER_BYTES)
-        if (!ContainerBytes.matches(header, 0, ID3_MAGIC)) return 0L
-        val flags = header[5].toInt() and 0xFF
-        val size = ((header[6].toInt() and 0x7F) shl 21) or
-            ((header[7].toInt() and 0x7F) shl 14) or
-            ((header[8].toInt() and 0x7F) shl 7) or
-            (header[9].toInt() and 0x7F)
-        val footerBytes = if ((flags and ID3_FOOTER_FLAG) != 0) ID3_FOOTER_BYTES else 0
-        return ID3_HEADER_BYTES.toLong() + size + footerBytes
-    }
-
     private fun parseStreamInfo(bytes: ByteArray): FlacStreamFormat {
         val minBlockSize = readU16be(bytes, 0)
         val maxBlockSize = readU16be(bytes, 2)
@@ -234,10 +222,6 @@ internal object FlacContainer : ContainerOpener {
     private const val MAX_BITS_PER_SAMPLE = 32
     private const val MIN_BLOCK_SIZE = 16
     private const val MAX_BLOCK_SIZE = 65_535
-    private const val ID3_MAGIC = "ID3"
-    private const val ID3_HEADER_BYTES = 10
-    private const val ID3_FOOTER_BYTES = 10L
-    private const val ID3_FOOTER_FLAG = 0x10
 }
 
 /** FLAC 解复用：按帧头边界整帧交付，定位后从目标帧继续读 */

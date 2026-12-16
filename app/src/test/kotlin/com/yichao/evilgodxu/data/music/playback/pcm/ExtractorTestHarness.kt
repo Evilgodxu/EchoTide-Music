@@ -56,6 +56,8 @@ internal class FakeExtractorInput(private val data: ByteArray) : ExtractorInput 
     override fun skip(length: Int): Int {
         val count = minOf(length, data.size - readPosition)
         readPosition += count
+        // 真实输入消费 peek 缓冲后读/peek 位置重新对齐，嗅探后再读依赖同一基线
+        peekPosition = readPosition
         return if (count == 0) C.RESULT_END_OF_INPUT else count
     }
 
@@ -63,11 +65,13 @@ internal class FakeExtractorInput(private val data: ByteArray) : ExtractorInput 
         if (data.size - readPosition < length) {
             if (allowEndOfInput) {
                 readPosition = data.size
+                peekPosition = readPosition
                 return false
             }
             throw EOFException("跳过越界：需要 $length 字节")
         }
         readPosition += length
+        peekPosition = readPosition
         return true
     }
 

@@ -66,6 +66,29 @@ internal data class FlacStreamFormat(
         }
 }
 
+internal enum class MpegVersion(val idBits: Int) {
+    Mpeg1(idBits = 3),
+    Mpeg2(idBits = 2),
+    Mpeg25(idBits = 0),
+}
+
+internal enum class MpegLayer(val idBits: Int) {
+    Layer1(idBits = 3),
+    Layer2(idBits = 2),
+    Layer3(idBits = 1),
+}
+
+/** MPEG 音频流规格；层与版本共同决定每帧样本数与帧长 */
+internal data class Mp3StreamFormat(
+    override val sampleRate: Int,
+    override val channelCount: Int,
+    val version: MpegVersion,
+    val layer: MpegLayer,
+    val samplesPerFrame: Int,
+    val encoderDelay: Int = 0,
+    val encoderPadding: Int = 0,
+) : AudioStreamFormat
+
 /**
  * 解复用得到的一条音频流。
  *
