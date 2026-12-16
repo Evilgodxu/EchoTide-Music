@@ -218,6 +218,7 @@ class MusicPlaybackService : Service() {
             onSkipToNext = ::handleNextTrack,
             onSkipToPrevious = ::handlePreviousTrack,
         )
+        mediaSession?.start()
         refreshSession()
         // 独占自订阅接入与授权，此处只喂开关；成色不由开关代替
         usbExclusiveOutput = UsbExclusiveOutput(
@@ -285,16 +286,35 @@ class MusicPlaybackService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (::engine.isInitialized) {
-            when (intent?.action) {
-                PlaybackNotification.ACTION_TOGGLE ->
-                    if (engine.playWhenReady) engine.pause() else engine.setPlayWhenReady(true)
-                PlaybackNotification.ACTION_PREVIOUS -> handlePreviousTrack()
-                PlaybackNotification.ACTION_NEXT -> handleNextTrack()
-                PlaybackNotification.ACTION_DISMISS -> if (!isPlaybackInProgress()) stopPlayback()
-            }
-        }
+        dispatchServiceIntent(intent)
         return super.onStartCommand(intent, flags, startId)
+    }
+
+    private fun dispatchServiceIntent(intent: Intent?) {
+        if (!::engine.isInitialized) return
+        val mediaKey = remoteMediaKeyIntentOf(intent, packageName)?.let {
+            remoteMediaKeyOf(it.keyCode, it.action, playbackState.isPlaying || engine.isPlaying, it.repeatCount)
+        }
+        when (intent?.action) {
+            Intent.ACTION_MEDIA_BUTTON -> when (mediaKey) {
+                RemoteMediaKey.PLAY -> if (!engine.playWhenReady && engine.loadedItems.isNotEmpty()) engine.setPlayWhenReady(true)
+                RemoteMediaKey.PAUSE -> engine.pause()
+                RemoteMediaKey.STOP -> engine.stop()
+                RemoteMediaKey.TOGGLE -> if (engine.playWhenReady) engine.pause() else engine.setPlayWhenReady(true)
+                RemoteMediaKey.NEXT -> if (engine.loadedItems.isNotEmpty()) handleNextTrack()
+                RemoteMediaKey.PREVIOUS -> if (engine.loadedItems.isNotEmpty()) handlePreviousTrack()
+                RemoteMediaKey.SEEK_FORWARD, RemoteMediaKey.SEEK_BACKWARD -> {
+                    val delta = if (mediaKey == RemoteMediaKey.SEEK_FORWARD) 10_000L else -10_000L
+                    val target = (engine.currentPositionMs() + delta).coerceAtLeast(0L)
+                    serviceScope.launch { engine.seekToMs(target) }
+                }
+                null, RemoteMediaKey.NONE -> Unit
+            }
+            PlaybackNotification.ACTION_TOGGLE -> if (engine.playWhenReady) engine.pause() else engine.setPlayWhenReady(true)
+            PlaybackNotification.ACTION_PREVIOUS -> handlePreviousTrack()
+            PlaybackNotification.ACTION_NEXT -> handleNextTrack()
+            PlaybackNotification.ACTION_DISMISS -> if (!isPlaybackInProgress()) stopPlayback()
+        }
     }
 
     /** 通知唯一刷新入口：状态取自引擎与播放状态，前台条件与前台服务一致 */

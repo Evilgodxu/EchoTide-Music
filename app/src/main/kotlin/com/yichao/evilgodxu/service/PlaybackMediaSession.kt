@@ -1,8 +1,12 @@
 package com.yichao.evilgodxu.service
 
-import android.app.Service
 import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioAttributes
 import android.media.MediaMetadata
 import android.media.VolumeProvider
@@ -12,6 +16,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
+import androidx.core.content.ContextCompat
+import com.yichao.evilgodxu.utils.ignoreFailure
 import com.yichao.evilgodxu.data.music.playback.engine.EnginePlaybackState
 
 /** 会话发布所需的一帧状态，由服务从引擎与当前曲目读取 */
@@ -26,12 +32,54 @@ internal data class PlaybackSessionSnapshot(
     val isPlaying: Boolean,
 )
 
+/** 平台会话的按键语义，不依赖播放器类型；真正的指令由服务执行。 */
+internal enum class RemoteMediaKey {
+    PLAY,
+    PAUSE,
+    STOP,
+    TOGGLE,
+    NEXT,
+    PREVIOUS,
+    SEEK_FORWARD,
+    SEEK_BACKWARD,
+    NONE,
+}
+
+internal fun remoteMediaKeyOf(keyCode: Int, action: Int, isPlaying: Boolean, repeatCount: Int = 0): RemoteMediaKey {
+    if (action != KeyEvent.ACTION_DOWN || repeatCount > 0) return RemoteMediaKey.NONE
+    return when (keyCode) {
+        KeyEvent.KEYCODE_MEDIA_PLAY -> RemoteMediaKey.PLAY
+        KeyEvent.KEYCODE_MEDIA_PAUSE -> RemoteMediaKey.PAUSE
+        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK ->
+            if (isPlaying) RemoteMediaKey.PAUSE else RemoteMediaKey.PLAY
+        KeyEvent.KEYCODE_MEDIA_STOP -> RemoteMediaKey.STOP
+        KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD -> RemoteMediaKey.NEXT
+        KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD -> RemoteMediaKey.PREVIOUS
+        KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> RemoteMediaKey.SEEK_FORWARD
+        KeyEvent.KEYCODE_MEDIA_REWIND -> RemoteMediaKey.SEEK_BACKWARD
+        else -> RemoteMediaKey.NONE
+    }
+}
+
+@Suppress("DEPRECATION") // getParcelableExtra(String, Class) 的兼容路径对系统转发来的按键 Intent 不可用。
+internal fun remoteMediaKeyIntentOf(mediaButtonIntent: Intent?, packageName: String? = null): KeyEvent? {
+    if (mediaButtonIntent == null || mediaButtonIntent.action != Intent.ACTION_MEDIA_BUTTON) return null
+    val component = mediaButtonIntent.component
+    if (packageName != null) {
+        if (component != null && component.packageName != packageName) return null
+        // 平台派发来的广播 Intent 会被补上本包的应用上下文，不能把它当来源包写进会话。
+        val targetPackage = mediaButtonIntent.`package`
+        if (targetPackage != null && targetPackage != packageName) return null
+    }
+    return runCatching { mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT) as? KeyEvent }.getOrNull()
+}
+
 /**
  * 系统媒体会话：平台 MediaSession 直连系统媒体控件、蓝牙与媒体键。
  * 只在主线程创建、更新与释放；独占期间把音量通道切到远端，音量键与系统音量面板都落到自持音量。
  */
 internal class PlaybackMediaSession(
-    service: Service,
+    private val service: Service,
     contentIntent: PendingIntent,
     private val onPlay: () -> Unit,
     private val onPause: () -> Unit,
@@ -67,33 +115,71 @@ internal class PlaybackMediaSession(
             this@PlaybackMediaSession.onSkipToPrevious()
         }
 
-        // 上一首/下一首的媒体键直接走应用切歌，不落回平台默认的曲目跳转
         override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
-            val keyEvent = mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
-            if (keyEvent?.action == KeyEvent.ACTION_DOWN) {
-                when (keyEvent.keyCode) {
-                    KeyEvent.KEYCODE_MEDIA_PREVIOUS,
-                    KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD -> {
-                        this@PlaybackMediaSession.onSkipToPrevious()
-                        return true
-                    }
-                    KeyEvent.KEYCODE_MEDIA_NEXT,
-                    KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD -> {
-                        this@PlaybackMediaSession.onSkipToNext()
-                        return true
-                    }
-                }
-            }
-            return super.onMediaButtonEvent(mediaButtonIntent)
+            val keyEvent = remoteMediaKeyIntentOf(mediaButtonIntent, service.packageName) ?: return false
+            return handleRemoteMediaKey(keyEvent)
         }
+
     }
 
     private val session: MediaSession = MediaSession(service, SESSION_TAG).apply {
         setSessionActivity(contentIntent)
         setCallback(callback, handler)
+        isActive = true
     }
 
     val token: MediaSession.Token get() = session.sessionToken
+    private var snapshot: PlaybackSessionSnapshot? = null
+    private var buttonPlayerIntent: PendingIntent? = null
+    private var receiverRegistered = false
+    private val buttonReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val event = remoteMediaKeyIntentOf(intent, service.packageName) ?: return
+            if (context?.packageName == service.packageName) handleRemoteMediaKey(event)
+        }
+    }
+
+    /** 播放通知的媒体键与系统派发的媒体键走同一入口，可切歌而不只停在当前曲目。 */
+    fun start() {
+        val component = ComponentName(service, MusicPlaybackService::class.java)
+        buttonPlayerIntent = PendingIntent.getService(
+            service, 0, Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(component),
+            PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val filter = IntentFilter(Intent.ACTION_MEDIA_BUTTON).apply { addCategory(Intent.CATEGORY_DEFAULT) }
+        if (!receiverRegistered) {
+            ContextCompat.registerReceiver(service, buttonReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            receiverRegistered = true
+        }
+        refreshActive()
+    }
+
+    fun receiveRemoteKey(intent: Intent) {
+        val key = remoteMediaKeyIntentOf(intent, service.packageName) ?: return
+        if (intent.component?.packageName != service.packageName) return
+        handleRemoteMediaKey(key)
+    }
+
+    private fun handleRemoteMediaKey(event: KeyEvent): Boolean {
+        if (event.action != KeyEvent.ACTION_DOWN) return false
+        val key = remoteMediaKeyOf(event.keyCode, event.action, snapshot?.isPlaying ?: false, event.repeatCount)
+        return when (key) {
+            RemoteMediaKey.PLAY -> { onPlay(); true }
+            RemoteMediaKey.PAUSE -> { onPause(); true }
+            RemoteMediaKey.STOP -> { onStop(); true }
+            RemoteMediaKey.TOGGLE -> { if (snapshot?.playbackState == EnginePlaybackState.BUFFERING) onPause() else onPlay(); true }
+            RemoteMediaKey.NEXT -> { onSkipToNext(); true }
+            RemoteMediaKey.PREVIOUS -> { onSkipToPrevious(); true }
+            RemoteMediaKey.SEEK_FORWARD -> { onSeekTo((snapshot?.positionMs ?: 0L) + 10_000L); true }
+            RemoteMediaKey.SEEK_BACKWARD -> { onSeekTo(((snapshot?.positionMs ?: 0L) - 10_000L).coerceAtLeast(0L)); true }
+            RemoteMediaKey.NONE -> false
+        }
+    }
+
+    private fun refreshActive() {
+        val current = snapshot
+        session.isActive = current !== null && (current.mediaId != null || current.title != null)
+    }
 
     private data class MetadataKey(
         val mediaId: String?,
@@ -111,6 +197,8 @@ internal class PlaybackMediaSession(
 
     /** 发布一帧播放状态；元数据只在字段变化时重发 */
     fun publish(snapshot: PlaybackSessionSnapshot) {
+        this.snapshot = snapshot
+        refreshActive()
         publishMetadata(snapshot)
         val stateCode = when (sessionPlaybackStateOf(snapshot.playbackState, snapshot.isPlaying)) {
             SessionPlaybackState.NONE -> PlaybackState.STATE_NONE
@@ -165,6 +253,13 @@ internal class PlaybackMediaSession(
     }
 
     fun release() {
+        if (receiverRegistered) {
+            ignoreFailure { service.unregisterReceiver(buttonReceiver) }
+            receiverRegistered = false
+        }
+        // 服务被回收后由媒体键按包内组件启动，而不是寻址由其他进程承载的会话。
+        buttonPlayerIntent = null
+        session.isActive = false
         handler.removeCallbacksAndMessages(null)
         volumeProvider = null
         onRemoteSetVolume = null
