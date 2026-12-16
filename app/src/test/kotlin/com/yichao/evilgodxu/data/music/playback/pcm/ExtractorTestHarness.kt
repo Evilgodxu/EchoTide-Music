@@ -135,7 +135,9 @@ internal class FakeExtractorOutput : ExtractorOutput {
     lateinit var trackOutput: FakeTrackOutput
         private set
 
-    override fun track(id: Int, type: Int): TrackOutput = FakeTrackOutput().also { trackOutput = it }
+    override fun track(id: Int, type: Int): TrackOutput = FakeTrackOutput().also { track ->
+        if (type == C.TRACK_TYPE_AUDIO || !::trackOutput.isInitialized) trackOutput = track
+    }
 
     override fun endTracks() = Unit
 

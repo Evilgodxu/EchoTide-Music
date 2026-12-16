@@ -89,6 +89,20 @@ internal data class Mp3StreamFormat(
     val encoderPadding: Int = 0,
 ) : AudioStreamFormat
 
+/** ADTS AAC 流规格：对象类型统一按 AAC LC 建 AudioSpecificConfig，HE-AAC 由解码核识别 SBR/PS */
+internal data class AacStreamFormat(
+    override val sampleRate: Int,
+    override val channelCount: Int,
+    val audioObjectType: Int,
+    val samplingFrequencyIndex: Int,
+    val channelConfiguration: Int,
+) : AudioStreamFormat {
+    val audioSpecificConfig: ByteArray = byteArrayOf(
+        (((audioObjectType shl 3) and 0xF8) or ((samplingFrequencyIndex ushr 1) and 0x07)).toByte(),
+        (((samplingFrequencyIndex shl 7) and 0x80) or ((channelConfiguration shl 3) and 0x78)).toByte(),
+    )
+}
+
 /**
  * 解复用得到的一条音频流。
  *
