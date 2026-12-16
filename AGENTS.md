@@ -41,7 +41,7 @@ UI → ViewModel → Repository → DataStore                事件自下而上
 
 ## 构建验证
 
-- 改动后跑 `:app:assembleDebug`、`:app:testDebugUnitTest`、`:app:lintDebug`、`:app:assembleRelease`。
+- 按改动范围选择验证，不做无关构建：纯逻辑或状态持有者改动跑 `:app:testDebugUnitTest`；UI、资源或清单改动跑 `:app:assembleDebug`；依赖、lint 配置或发布前跑 `:app:lintDebug`；仅改文档或不影响构建的注释无需构建。
 - Lint 须 0 error 0 warning；`allWarningsAsErrors` 已开，弃用 API 必须迁移到等价接口。
 - `checkReleaseBuilds = false`：发布前执行 `./gradlew :app:lintRelease` 或 `./gradlew check`。
 - 删 `UnusedResources` 前先查依赖库是否按名解析（解开 AAR 看 `values.xml`）。确认误报后在 `app/lint.xml` 定向 `ignore path` 并写明理由，不 `disable` 整个检查。
