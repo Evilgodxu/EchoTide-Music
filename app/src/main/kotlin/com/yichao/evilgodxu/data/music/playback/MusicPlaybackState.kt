@@ -89,8 +89,9 @@ class MusicPlaybackState(
         deferred.complete(engine)
     }
 
-    /** 服务销毁：摘掉引擎引用，下次起播重新拉起服务 */
-    internal fun onEngineReleased() {
+    /** 服务销毁：摘掉引擎引用，下次起播重新拉起服务；仅当仍是同一实例 */
+    internal fun onEngineReleased(engine: NativePlaybackEngine? = nativeEngine) {
+        if (engine != null && nativeEngine !== engine) return
         nativeEngine = null
         engineReadyDeferred = null
         isPlaying = false

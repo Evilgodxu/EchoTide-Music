@@ -89,6 +89,7 @@ internal suspend fun playTrackAt(
         if (track.id != state.currentTrack?.id) {
             state.beginTrackSwitch(switchKind)
         }
+        // 先确保服务就绪；准备队列期间服务可能被回收，进入主线程后再核对
         val engine = ensureEngine(context, state)
         // 起播前落定源位深与声道，避免轨道回调同步读头
         withContext(Dispatchers.IO) {
@@ -109,7 +110,8 @@ internal suspend fun playTrackAt(
         val startTimelineIndex = playOrder.indexOf(index).coerceAtLeast(0)
 
         withContext(Dispatchers.Main) {
-            val activeEngine = state.nativeEngine ?: engine
+            // 准备期间服务可能被回收，重新拉起后再驱动
+            val activeEngine = if (state.nativeEngine === engine) engine else ensureEngine(context, state)
             // 播放器已在目标曲上时沿用实际进度，避免从头重播
             val sameTrack = activeEngine.currentMediaId == track.id.toString()
             val resumePosition = when {
@@ -214,8 +216,8 @@ internal fun applyHighlightModeChange(context: Context, state: MusicPlaybackStat
         // 构建期间模式又变了，结果作废
         if ((state.playMode == PlayMode.Highlight) != enteringHighlight) return@launch
         state.cachedMediaItems = items
-        val engine = state.nativeEngine ?: return@launch
         withContext(Dispatchers.Main) {
+            val engine = state.nativeEngine ?: return@withContext
             // 装载前读取位置，装载后已是新坐标
             val absoluteBefore = currentClipStartMs(state) + engine.currentPositionMs().coerceAtLeast(0L)
             // 起播下标以引擎当前项为准
@@ -271,9 +273,11 @@ internal fun applyNewClipsToLoadedQueue(state: MusicPlaybackState) {
     state.playbackScope.launch {
         withContext(Dispatchers.Main) {
             if (state.playMode != PlayMode.Highlight) return@withContext
-            val currentMediaId = engine.currentMediaId
+            // 期间服务可能被回收，取当前引擎
+            val activeEngine = state.nativeEngine ?: return@withContext
+            val currentMediaId = activeEngine.currentMediaId
             var replaced = false
-            val updated = engine.loadedItems.map { loaded ->
+            val updated = activeEngine.loadedItems.map { loaded ->
                 val track = tracks.firstOrNull { it.id.toString() == loaded.mediaId } ?: return@map loaded
                 if (loaded.mediaId == currentMediaId) return@map loaded
                 val desired = toMediaItem(track, HighlightStore.segmentOf(track.id))
@@ -285,7 +289,7 @@ internal fun applyNewClipsToLoadedQueue(state: MusicPlaybackState) {
                 }
             }
             if (replaced) {
-                engine.replaceEntries(updated)
+                activeEngine.replaceEntries(updated)
                 state.cachedMediaItems = null
             }
         }
@@ -322,8 +326,9 @@ fun seekToAndPlay(state: MusicPlaybackState, positionMs: Long) {
     state.lyricTimeline.invalidate()
     state.progress.resetAfterSeek()
     state.playbackScope.launch {
-        engine.seekToMs(positionMs)
-        engine.setPlayWhenReady(true)
+        val activeEngine = state.nativeEngine ?: return@launch
+        activeEngine.seekToMs(positionMs)
+        activeEngine.setPlayWhenReady(true)
     }
 }
 

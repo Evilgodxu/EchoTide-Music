@@ -557,7 +557,7 @@ class MusicPlaybackService : Service() {
         mediaSession?.release()
         mediaSession = null
         engine.release()
-        playbackState.onEngineReleased()
+        playbackState.onEngineReleased(engine)
         super.onDestroy()
     }
 }

@@ -213,7 +213,10 @@ internal class NativePlaybackEngine(
     override fun setPlayWhenReady(playWhenReady: Boolean) {
         if (released) return
         if (playWhenReady) {
-            mainScope.launch { runCatching { runtime.engine.play() }.onFailure { onEngineActionFailed(it) } }
+            mainScope.launch {
+                if (released) return@launch
+                runCatching { runtime.engine.play() }.onFailure { onEngineActionFailed(it) }
+            }
         } else {
             pause()
         }
@@ -221,12 +224,18 @@ internal class NativePlaybackEngine(
 
     override fun pause() {
         if (released) return
-        mainScope.launch { runCatching { runtime.engine.pause() }.onFailure { onEngineActionFailed(it) } }
+        mainScope.launch {
+            if (released) return@launch
+            runCatching { runtime.engine.pause() }.onFailure { onEngineActionFailed(it) }
+        }
     }
 
     override fun stop() {
         if (released) return
-        mainScope.launch { runCatching { runtime.engine.stop() }.onFailure { onEngineActionFailed(it) } }
+        mainScope.launch {
+            if (released) return@launch
+            runCatching { runtime.engine.stop() }.onFailure { onEngineActionFailed(it) }
+        }
     }
 
     override fun release() {
@@ -242,6 +251,7 @@ internal class NativePlaybackEngine(
     }
 
     override fun setHoldAtItemEnd(hold: Boolean) {
+        if (released) return
         runtime.engine.setHoldAtItemEnd(hold)
     }
 
@@ -256,7 +266,7 @@ internal class NativePlaybackEngine(
         startPositionMs: Long,
         repeat: TimelineRepeatMode,
     ): Boolean {
-        if (items.isEmpty()) return false
+        if (released || items.isEmpty()) return false
         val entries = items.map { it.toTimelineEntry() }
         val index = startIndex.coerceIn(0, items.lastIndex)
         val loaded = runtime.engine.load(entries, index, repeat)
@@ -274,6 +284,7 @@ internal class NativePlaybackEngine(
 
     /** 手动选曲（播放器内切歌） */
     suspend fun select(index: Int): Boolean {
+        if (released) return false
         val selected = runtime.engine.select(index)
         if (!selected) return false
         if (index in mirrorItems.indices) {
@@ -286,6 +297,7 @@ internal class NativePlaybackEngine(
 
     /** 替换整个队列：当前项按身份跟随，身份不变则不重开条目 */
     suspend fun replaceEntries(items: List<MediaItem>): Boolean {
+        if (released) return false
         val entries = items.map { it.toTimelineEntry() }
         val previousId = currentMediaIdValue
         val previousKey = mirrorEntries.getOrNull(mirrorIndex)?.entryKey
@@ -306,6 +318,7 @@ internal class NativePlaybackEngine(
     }
 
     suspend fun seekToMs(positionMs: Long): Boolean {
+        if (released) return false
         val seeked = runtime.engine.seekTo(positionMs.coerceAtLeast(0L) * 1_000L)
         if (seeked) notifySessionChanged()
         return seeked
@@ -313,22 +326,26 @@ internal class NativePlaybackEngine(
 
     /** 循环方式（列表循环/单曲循环/不循环），下一块输出前生效 */
     fun setCycleMode(mode: TimelineRepeatMode) {
+        if (released) return
         runtime.engine.setRepeatMode(mode)
         notifySessionChanged()
     }
 
     /** 增益开关变化或标签改写后全量作废输出参数，输出闸门关闭直到重新落定 */
     fun invalidateGains() {
+        if (released) return
         runtime.engine.invalidateAllOutputs()
     }
 
     /** 片段淡入淡出倍率，引擎线程下一块生效 */
     fun setFadeScale(scale: Float) {
+        if (released) return
         fadeScale = scale.coerceIn(0f, 1f)
     }
 
     /** 重新评估输出选路；发生换路返回 true，[reseek] 为真时回到换路前位置 */
     suspend fun refreshOutputRoute(reseek: Boolean): Boolean {
+        if (released) return false
         val switched = runtime.engine.refreshOutputRoute(reseek)
         if (switched) notifySessionChanged()
         return switched
