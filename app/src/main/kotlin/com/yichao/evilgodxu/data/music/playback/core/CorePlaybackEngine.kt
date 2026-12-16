@@ -521,6 +521,9 @@ internal class CorePlaybackEngine(
 
     private fun publishTrackOpened(snapshot: OpenedTrackSnapshot?) {
         trackSnapshot = snapshot
+        // 打开条目即从条目起点开始，定位后的落点基准由 seekTo 另行写回；
+        // 单曲循环回到开头时条目身份不变、不会触发换项事件，基准必须在这里归零，否则会叠上上一遍定位留下的位置
+        if (snapshot != null) positionBaseUs = 0L
         durationUs = if (snapshot == null) null else computeDurationUs(snapshot)
         trackOpenedListener(snapshot)
     }

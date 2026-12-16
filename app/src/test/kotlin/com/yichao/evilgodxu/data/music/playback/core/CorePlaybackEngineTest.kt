@@ -475,6 +475,39 @@ class CorePlaybackEngineTest {
     }
 
     @Test
+    fun `单曲循环定位后回卷到开头时位置基准归零`() = runTest {
+        val sink = FakeSink().apply { blockAfterWrites = 1 }
+        val harness = harness(
+            sink,
+            "a" to TrackModel(
+                packetCount = 2,
+                packetTimesUs = listOf(0L, 1_000_000L),
+                packetDurationsUs = listOf(1_000_000L, 1_000_000L),
+                seekToPacket = { 1 },
+            ),
+        )
+        val engine = harness.engine
+
+        assertTrue(engine.load(entries("a"), repeatMode = TimelineRepeatMode.ONE))
+        engine.play()
+        advanceTimeBy(5)
+        assertEquals(1, sink.writes.size)
+
+        // 定位后基准承担落点，写出端从零计
+        assertTrue(engine.seekTo(1_000_000L))
+        sink.positionUsValue = 0L
+        assertEquals(1_000_000L, engine.positionUs())
+
+        // 播完剩下的包回到开头重开同一项：写出端配置归零，位置基准也不能残留
+        sink.blockAfterWrites = 2
+        advanceTimeBy(5)
+        assertEquals("同一项被重新打开", 2, harness.opens["a"])
+        sink.positionUsValue = 0L
+        assertEquals(0L, engine.positionUs())
+        assertEquals(CoreEngineState.READY, harness.events.states.last())
+    }
+
+    @Test
     fun `轨道打开回报解码规格且时长按片段窗口裁剪`() = runTest {
         val sink = FakeSink()
         sink.blocked = true
