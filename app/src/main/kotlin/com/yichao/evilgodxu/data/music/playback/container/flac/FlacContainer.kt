@@ -129,7 +129,7 @@ internal object FlacContainer : ContainerOpener {
         )
     }
 
-    private fun parseStreamInfo(bytes: ByteArray): FlacStreamFormat {
+    internal fun parseStreamInfo(bytes: ByteArray): FlacStreamFormat {
         val minBlockSize = readU16be(bytes, 0)
         val maxBlockSize = readU16be(bytes, 2)
         val minFrameSize = readU24be(bytes, 4)
