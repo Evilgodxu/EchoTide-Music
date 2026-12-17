@@ -64,6 +64,8 @@ internal class NativePlaybackEngine(
     private val onRouteChanged: (exclusive: Boolean) -> Unit,
     /** 状态、曲目或位置变化后通知系统媒体会话刷新；在主线程调用 */
     private val onSessionChanged: () -> Unit,
+    /** 路由离开独占端并拆流后交还设备（在引擎线程调用）；须先于平台输出建立 */
+    private val onExclusiveStopped: () -> Unit = {},
     /** 解码器装配（默认自研核优先，可注入平台优先用于对照测试） */
     private val decoderFactory: ContainerDecoderFactory = InProcessDecoderFactory,
 ) : PlaybackEngine {
@@ -110,6 +112,7 @@ internal class NativePlaybackEngine(
         onRouteChanged = { route -> onRouteChanged(route == OutputRoute.USB_EXCLUSIVE) },
         onExclusiveFailed = { failure -> onExclusiveFailed(failure) },
         onExclusiveUnsupported = { failure -> onExclusiveUnsupported(failure) },
+        onExclusiveStopped = onExclusiveStopped,
     )
 
     private val runtime: PlaybackCoreRuntime = PlaybackCoreRuntime(

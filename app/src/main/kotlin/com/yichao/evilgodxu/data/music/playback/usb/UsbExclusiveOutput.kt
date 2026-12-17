@@ -140,10 +140,13 @@ internal class UsbExclusiveOutput(
     @Synchronized
     fun reclaimAfterFocusLoss() {
         if (!suspendedForFocus) return
-        suspendedForFocus = false
-        if (!enabled || claim != null) return
+        if (!enabled || claim != null) {
+            suspendedForFocus = false
+            return
+        }
         ensureRegistered()
         acquire(prompt = false)
+        // 没收上时保留标志，下次起播或设备接入还能再试
     }
 
     /**
@@ -248,6 +251,8 @@ internal class UsbExclusiveOutput(
             return
         }
         claim = opened
+        // 收回成功即消费失焦让出的那一轮
+        suspendedForFocus = false
         // 独占期间只有此处读得到设备声明，留一份给诊断报告
         ignoreFailure { opened.declaredCapabilities() }
         publish(UsbExclusiveState.Active(opened.deviceName))

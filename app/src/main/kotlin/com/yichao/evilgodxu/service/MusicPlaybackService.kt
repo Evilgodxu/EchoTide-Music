@@ -75,6 +75,8 @@ class MusicPlaybackService : Service() {
     private var resumeAfterFocusLoss = false
     /** 是否在一轮失焦中：避免后续失焦覆盖播放意图 */
     private var focusLossActive = false
+    /** 当前这轮暂停由失焦发起：暂停回调据此区分用户暂停 */
+    private var pausingForFocusLoss = false
     private val audioFocusHandler = Handler(Looper.getMainLooper())
 
     /** 抢占焦点时暂停，恢复后按需续播 */
@@ -85,13 +87,15 @@ class MusicPlaybackService : Service() {
                 // 先收回解码器再续播，否则开头会走平台路径
                 reclaimExclusiveDevice()
                 if (resumeAfterFocusLoss) {
-                    resumeAfterFocusLoss = false
+                    // 意图留到真正起播才消费：短暂 GAIN 后又失焦时不会被覆盖
                     engine.setPlayWhenReady(true)
                 }
             }
             AudioManager.AUDIOFOCUS_LOSS -> {
                 focusLossActive = false
                 resumeAfterFocusLoss = false
+                // 引擎状态经主线程回调异步到达，不依赖此刻 playWhenReady 判定暂停来路
+                pausingForFocusLoss = true
                 engine.pause()
                 releaseExclusiveDevice()
                 abandonAudioFocus()
@@ -101,9 +105,11 @@ class MusicPlaybackService : Service() {
                 // 只在首次失焦记播放意图，避免被前次暂停态覆盖
                 val firstLossInRound = !focusLossActive
                 if (firstLossInRound) {
-                    resumeAfterFocusLoss = engine.isPlaying
+                    // 按起播意图判续播：缓冲中或刚恢复还没 READY 时也算想播
+                    if (engine.isPlaying || engine.playWhenReady) resumeAfterFocusLoss = true
                     focusLossActive = true
                 }
+                pausingForFocusLoss = true
                 engine.pause()
                 // 让出设备也只做一次，避免反复解绑
                 if (firstLossInRound) releaseExclusiveDevice()
@@ -146,6 +152,10 @@ class MusicPlaybackService : Service() {
                 serviceScope.launch { playbackState.usbExclusiveRoute = exclusive }
             },
             onSessionChanged = ::refreshSession,
+            // 路由离开独占端并拆流后立刻交还设备：赶在平台输出建立之前，失焦时也不例外
+            onExclusiveStopped = {
+                if (::usbExclusiveOutput.isInitialized) usbExclusiveOutput.releaseForFocusLoss()
+            },
         )
         playbackState.onEngineReady(engine)
         // 插队队列非空时停在曲末，由队列决定下一首
@@ -162,21 +172,38 @@ class MusicPlaybackService : Service() {
                 reason: PlayWhenReadyChangeReason,
             ) {
                 if (playWhenReady) {
-                    // 起播即申请焦点，被拒则收回；引擎内置焦点处理已关
-                    if (requestAudioFocus()) {
+                    if (focusLossActive) {
+                        // 失焦期间不起播：此刻重新申请会顶掉临时占着焦点的应用（通话中则被系统拒绝）
+                        pausingForFocusLoss = true
+                        engine.pause()
+                    } else if (requestAudioFocus()) {
                         // 重新申请焦点无 GAIN 回调，回收设备须挂在此处
                         reclaimExclusiveDevice()
                     } else {
+                        // 焦点被拒（如通话中）：这次暂停不算用户意图，不丢续播意图
+                        pausingForFocusLoss = true
                         engine.pause()
                     }
-                } else if (reason == PlayWhenReadyChangeReason.END_OF_MEDIA_ITEM) {
-                    // 停在曲末：由插队队列接管下一首
-                    handleEndOfMediaItem(playbackState)
+                } else {
+                    if (pausingForFocusLoss) {
+                        pausingForFocusLoss = false
+                    } else if (!focusLossActive) {
+                        // 非失焦引起的暂停（用户暂停、曲末）取消自动续播
+                        resumeAfterFocusLoss = false
+                    }
+                    if (reason == PlayWhenReadyChangeReason.END_OF_MEDIA_ITEM) {
+                        // 停在曲末：由插队队列接管下一首
+                        handleEndOfMediaItem(playbackState)
+                    }
                 }
                 refreshNotification()
             }
 
             override fun onPlaybackStateChanged(state: EnginePlaybackState) {
+                // 真正出声后才消费续播意图；下一轮失焦再按当下起播意图记录
+                if (state == EnginePlaybackState.READY && engine.playWhenReady && !focusLossActive) {
+                    resumeAfterFocusLoss = false
+                }
                 refreshNotification()
             }
 
@@ -222,14 +249,17 @@ class MusicPlaybackService : Service() {
         usbExclusiveOutput = UsbExclusiveOutput(
             context = this,
             onStateChanged = { state ->
-                val claimed = state is UsbExclusiveState.Active
-                playbackState.usbExclusiveClaimed = claimed
-                // 接管即切远端音量；归还即交还系统
-                setRemoteVolume(claimed)
-                // 接管一瞬把档位落到设备，避免起播先按设备旧音量出声
-                syncExclusiveVolumeHardware(claimed)
-                // 成色一变就地改道并回到原位置，否则本曲余下落错端
-                serviceScope.launch { engine.refreshOutputRoute(reseek = true) }
+                // 归还可能发生在引擎线程（换路同一趟里），界面与会话操作一律回主线程
+                serviceScope.launch {
+                    val claimed = state is UsbExclusiveState.Active
+                    playbackState.usbExclusiveClaimed = claimed
+                    // 接管即切远端音量；归还即交还系统
+                    setRemoteVolume(claimed)
+                    // 接管一瞬把档位落到设备，避免起播先按设备旧音量出声
+                    syncExclusiveVolumeHardware(claimed)
+                    // 成色一变就地改道并回到原位置，否则本曲余下落错端
+                    serviceScope.launch { engine.refreshOutputRoute(reseek = true) }
+                }
             },
         )
         // 开关开着不等于接管成功，成色另由路由上报
@@ -240,9 +270,13 @@ class MusicPlaybackService : Service() {
                 } else {
                     // 关闭独占会收走设备：先经路由离开独占端并拆流，再放手设备
                     exclusiveReleasePending = true
-                    engine.refreshOutputRoute(reseek = true)
-                    usbExclusiveOutput.setEnabled(false)
-                    exclusiveReleasePending = false
+                    try {
+                        runCatching { engine.refreshOutputRoute(reseek = true) }
+                            .onFailure { CrashLogManager.logException("MusicPlaybackService", "关闭独占换路失败", it) }
+                        usbExclusiveOutput.setEnabled(false)
+                    } finally {
+                        exclusiveReleasePending = false
+                    }
                 }
             }
         }
@@ -528,12 +562,23 @@ class MusicPlaybackService : Service() {
     /** 失焦归还解码器：继续持有会卡住系统音频栈 */
     private fun releaseExclusiveDevice() {
         if (!::usbExclusiveOutput.isInitialized) return
-        // 先让路由离开独占端并拆流，再归还设备
+        // 先让路由离开独占端并拆流，同一趟里归还设备（换路中间不插定位，也不依赖定位成功）
         serviceScope.launch {
             exclusiveReleasePending = true
-            if (::engine.isInitialized) engine.refreshOutputRoute(reseek = true)
-            usbExclusiveOutput.releaseForFocusLoss()
-            exclusiveReleasePending = false
+            try {
+                if (::engine.isInitialized) {
+                    runCatching { engine.refreshOutputRoute(reseek = true) }
+                        .onFailure { CrashLogManager.logException("MusicPlaybackService", "失焦换路失败", it) }
+                }
+                // 路由原本就不在独占端时不会经过归还钩子，这里兜底
+                usbExclusiveOutput.releaseForFocusLoss()
+            } finally {
+                exclusiveReleasePending = false
+                // 归还途中焦点已回来并收回了设备：补一次换路，别停在平台路径上
+                if (::engine.isInitialized && usbExclusiveOutput.currentSession() != null) {
+                    serviceScope.launch { engine.refreshOutputRoute(reseek = true) }
+                }
+            }
         }
     }
 
@@ -551,6 +596,9 @@ class MusicPlaybackService : Service() {
         engine.playWhenReady || engine.playbackState == EnginePlaybackState.BUFFERING
 
     fun stopPlayback() {
+        resumeAfterFocusLoss = false
+        focusLossActive = false
+        pausingForFocusLoss = false
         abandonAudioFocus()
         engine.stop()
         if (::notification.isInitialized) notification.clear()

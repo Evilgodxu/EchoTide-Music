@@ -33,6 +33,11 @@ internal class OutputSinkRouter(
     private val onExclusiveFailed: (Throwable) -> Unit = {},
     /** 独占建流前试配失败（设备档位接不下该规格或会话不在）；默认与写出失败同样处理 */
     private val onExclusiveUnsupported: (Throwable) -> Unit = onExclusiveFailed,
+    /**
+     * 离开独占端并拆流之后调用：由持有方归还设备。
+     * 必须赶在配置平台输出之前——平台输出要在设备回到系统之后再建立。
+     */
+    private val onExclusiveStopped: () -> Unit = {},
 ) : ReroutableOutputSink {
 
     private var route: OutputRoute = OutputRoute.SHARED
@@ -53,33 +58,50 @@ internal class OutputSinkRouter(
         val spec = OutputSpec(sampleRate, channelCount, encoding)
         lastSpec = spec
         val previous = route
-        val next = if (exclusiveReady() && configureExclusive(spec)) {
-            OutputRoute.USB_EXCLUSIVE
+        val ready = exclusiveReady()
+        if (ready && configureExclusive(spec)) {
+            if (previous != OutputRoute.USB_EXCLUSIVE) switchRoute(previous, OutputRoute.USB_EXCLUSIVE)
+            return
+        }
+        if (previous == OutputRoute.USB_EXCLUSIVE) {
+            // 离开独占：先拆流、归还设备，再建平台输出
+            route = OutputRoute.SHARED
+            // 试配失败时 configureExclusive 已关闭独占端；只有本就是借出状态才调归还钩子
+            if (!ready) {
+                ignoreFailure { exclusive.close() }
+                onExclusiveStopped()
+            }
+            shared.configure(spec.sampleRate, spec.channelCount, spec.encoding)
+            if (playRequested) shared.play()
+            onRouteChanged(OutputRoute.SHARED)
         } else {
             shared.configure(spec.sampleRate, spec.channelCount, spec.encoding)
-            OutputRoute.SHARED
         }
-        if (next != previous) switchRoute(previous, next)
     }
 
     override fun refreshRoute(): Boolean {
         val spec = lastSpec ?: return false
-        val previous = route
-        val next = when (previous) {
+        return when (route) {
             // 独占正生效且仍就绪：不重配，避免打断当前流
             OutputRoute.USB_EXCLUSIVE -> if (exclusiveReady()) return false else {
+                // 离开独占的顺序是硬要求：先拆等时流，再归还接口，最后才建平台输出；
+                // 接口归还后内核驱动立即重绑，仍在飞的 URB 会打到已不属于本应用的端点上。
+                route = OutputRoute.SHARED
+                ignoreFailure { exclusive.close() }
+                onExclusiveStopped()
                 shared.configure(spec.sampleRate, spec.channelCount, spec.encoding)
-                OutputRoute.SHARED
+                if (playRequested) shared.play()
+                onRouteChanged(OutputRoute.SHARED)
+                true
             }
 
             OutputRoute.SHARED -> if (exclusiveReady() && configureExclusive(spec)) {
-                OutputRoute.USB_EXCLUSIVE
+                switchRoute(OutputRoute.SHARED, OutputRoute.USB_EXCLUSIVE)
+                true
             } else {
-                return false
+                false
             }
         }
-        switchRoute(previous, next)
-        return true
     }
 
     override fun write(pcm: ByteBuffer, gain: Float): Int {

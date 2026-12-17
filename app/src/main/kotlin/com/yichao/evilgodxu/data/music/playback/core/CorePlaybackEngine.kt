@@ -96,6 +96,14 @@ internal class CorePlaybackEngine(
     @Volatile
     private var positionBaseUs = 0L
 
+    /**
+     * 换路期间对外仍报换路前的位置。
+     * 换路会先拆旧输出、新输出从零计，这段窗口里直接读基准加写出端进度会得到 0；
+     * 界面轮询恰好读到就会把进度重置到起点。
+     */
+    @Volatile
+    private var routeSwitchAnchorUs: Long? = null
+
     /** 当前条目播放窗口总时长（微秒），未知为 null */
     @Volatile
     private var durationUs: Long? = null
@@ -153,7 +161,8 @@ internal class CorePlaybackEngine(
         get() = playWhenReady && state == CoreEngineState.READY
 
     /** 当前条目已播放位置（微秒，相对片段起点），任意线程可读 */
-    fun positionUs(): Long = (positionBaseUs + sink.positionUs()).coerceAtLeast(0L)
+    fun positionUs(): Long = routeSwitchAnchorUs
+        ?: (positionBaseUs + sink.positionUs()).coerceAtLeast(0L)
 
     /** 当前条目播放窗口总时长（微秒），未知为 null */
     fun durationUs(): Long? = durationUs
@@ -319,16 +328,26 @@ internal class CorePlaybackEngine(
     suspend fun refreshOutputRoute(reseek: Boolean): Boolean = dispatch {
         val switchable = sink as? ReroutableOutputSink ?: return@dispatch false
         val positionBefore = positionUs()
-        if (!switchable.refreshRoute()) return@dispatch false
-        // 新输出端从零计，基准挪到换路前的位置
-        positionBaseUs = positionBefore
-        if (reseek && positionBefore > 0L && pump.seekTo(positionBefore)) {
+        var switched = false
+        // 换路全程对外报换路前的位置，拆旧输出与新输出从零计的窗口不被读成 0
+        routeSwitchAnchorUs = positionBefore
+        try {
+            if (!switchable.refreshRoute()) return@dispatch false
+            switched = true
+            // 新输出端从零计，基准挪到换路前的位置
             positionBaseUs = positionBefore
-            if (playWhenReady) sink.play()
-            setState(CoreEngineState.BUFFERING)
+            if (reseek && positionBefore > 0L && pump.seekTo(positionBefore)) {
+                positionBaseUs = positionBefore
+                if (playWhenReady) sink.play()
+                setState(CoreEngineState.BUFFERING)
+            }
+            wakeLoop()
+            true
+        } finally {
+            // 定位途中重建条目会把基准归零，换路成功后统一落回换路前位置
+            if (switched) positionBaseUs = positionBefore
+            routeSwitchAnchorUs = null
         }
-        wakeLoop()
-        true
     }
 
     /** 停播：关闭当前条目并暂停输出，保留时间线与已提交参数 */

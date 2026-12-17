@@ -23,10 +23,12 @@ class OutputSinkRouterTest {
         var eosCount = 0
         var pending = false
         var positionUsValue = 0L
+        var onEvent: (String) -> Unit = {}
 
         override fun configure(sampleRate: Int, channelCount: Int, encoding: PcmEncoding) {
             configureFailure?.let { throw it }
             configures += Triple(sampleRate, channelCount, encoding)
+            onEvent("configure")
         }
 
         override fun write(pcm: ByteBuffer, gain: Float): Int {
@@ -41,6 +43,7 @@ class OutputSinkRouterTest {
 
         override fun play() {
             playCount++
+            onEvent("play")
         }
 
         override fun pause() {
@@ -61,6 +64,7 @@ class OutputSinkRouterTest {
 
         override fun close() {
             closeCount++
+            onEvent("close")
         }
     }
 
@@ -163,6 +167,35 @@ class OutputSinkRouterTest {
         assertFalse(router.refreshRoute())
         assertEquals(exclusiveConfigures, exclusive.configures.size)
         assertEquals(1, exclusive.configures.size)
+    }
+
+    @Test
+    fun `离开独占时先拆流再归还设备最后才建平台输出`() {
+        val events = mutableListOf<String>()
+        shared.onEvent = { events += "shared.$it" }
+        exclusive.onEvent = { events += "exclusive.$it" }
+        val ordered = OutputSinkRouter(
+            shared = shared,
+            exclusive = exclusive,
+            exclusiveReady = { ready },
+            onRouteChanged = { routes += it },
+            onExclusiveFailed = { failures += it },
+            onExclusiveStopped = { events += "device.release" },
+        )
+        ready = true
+        ordered.configure(48_000, 2, PcmEncoding.INT16)
+        ordered.play()
+        events.clear()
+
+        ready = false
+        assertTrue(ordered.refreshRoute())
+
+        assertEquals(
+            listOf("exclusive.close", "device.release", "shared.configure", "shared.play"),
+            events,
+        )
+        assertEquals(OutputRoute.SHARED, ordered.currentRoute)
+        assertEquals(listOf(OutputRoute.USB_EXCLUSIVE, OutputRoute.SHARED), routes)
     }
 
     @Test

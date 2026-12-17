@@ -339,6 +339,31 @@ class CorePlaybackEngineTest {
     }
 
     @Test
+    fun `换路拆流期间位置不归零且换路后保持换路前位置`() = runTest {
+        val sink = FakeReroutableSink().apply {
+            blockAfterWrites = 1
+            positionUsValue = 150_000L
+            switchRoute = true
+        }
+        val harness = harness(sink, "a" to TrackModel(packetCount = 3))
+        val engine = harness.engine
+        assertTrue(engine.load(entries("a")))
+        engine.play()
+        advanceTimeBy(5)
+        assertEquals(1, sink.writes.size)
+
+        var positionDuringSwitch = -1L
+        sink.duringSwitch = {
+            // 模拟拆掉旧输出后写出端位置归零的窗口
+            sink.positionUsValue = 0L
+            positionDuringSwitch = engine.positionUs()
+        }
+        assertTrue(engine.refreshOutputRoute(reseek = false))
+        assertEquals("换路过程中仍报换路前位置", 150_000L, positionDuringSwitch)
+        assertEquals("新输出从零计也不能把进度读回 0", 150_000L, engine.positionUs())
+    }
+
+    @Test
     fun `路线未变或输出端不可换路时返回 false`() = runTest {
         val sink = FakeReroutableSink()
         val harness = harness(sink, "a" to TrackModel(packetCount = 1))
@@ -660,7 +685,11 @@ private open class FakeSink : PcmOutputSink {
 
     private class FakeReroutableSink : FakeSink(), ReroutableOutputSink {
         var switchRoute = false
+        var duringSwitch: (() -> Unit)? = null
 
-        override fun refreshRoute(): Boolean = switchRoute
+        override fun refreshRoute(): Boolean {
+            duringSwitch?.invoke()
+            return switchRoute
+        }
     }
 }
