@@ -14,7 +14,7 @@ internal object PcmConversion {
 
     /** 每样本字节数；未知编码按调用方约定抛错，不做静默兜底 */
     fun byteDepth(pcmEncoding: Int): Int = when (pcmEncoding) {
-        PcmSampleEncoding.PCM_8BIT -> 1
+        PcmSampleEncoding.PCM_8BIT, PcmSampleEncoding.PCM_8BIT_SIGNED -> 1
         PcmSampleEncoding.PCM_16BIT, PcmSampleEncoding.PCM_16BIT_BIG_ENDIAN -> 2
         PcmSampleEncoding.PCM_24BIT, PcmSampleEncoding.PCM_24BIT_BIG_ENDIAN -> 3
         PcmSampleEncoding.PCM_32BIT,
@@ -79,6 +79,9 @@ internal object PcmConversion {
     fun readAs32BitIntPcm(buffer: ByteBuffer, pcmEncoding: Int): Int = when (pcmEncoding) {
         PcmSampleEncoding.PCM_8BIT ->
             ((buffer.get().toInt() and 0xFF) - 128) shl 24
+
+        PcmSampleEncoding.PCM_8BIT_SIGNED ->
+            buffer.get().toInt() shl 24
 
         PcmSampleEncoding.PCM_16BIT ->
             ((buffer.get().toInt() and 0xFF) shl 16) or
@@ -193,6 +196,8 @@ internal object PcmConversion {
 
             PcmSampleEncoding.PCM_8BIT -> buffer.put(((pcm32Bit shr 24) + 128).toByte())
 
+            PcmSampleEncoding.PCM_8BIT_SIGNED -> buffer.put((pcm32Bit shr 24).toByte())
+
             PcmSampleEncoding.PCM_32BIT_BIG_ENDIAN -> {
                 buffer.put((pcm32Bit shr 24).toByte())
                 buffer.put((pcm32Bit shr 16).toByte())
@@ -211,23 +216,54 @@ internal object PcmConversion {
                 buffer.put((pcm32Bit shr 16).toByte())
             }
 
-            PcmSampleEncoding.PCM_FLOAT -> buffer.putFloat(pcm32ToFloat(pcm32Bit))
+            // 浮点写出与读取一致，按编码自身字节序显式拼装，不依赖缓冲 order
+            PcmSampleEncoding.PCM_FLOAT -> putIntLittleEndian(
+                buffer,
+                java.lang.Float.floatToIntBits(pcm32ToFloat(pcm32Bit))
+            )
 
-            PcmSampleEncoding.PCM_FLOAT_BIG_ENDIAN ->
-                buffer.putInt(
-                    Integer.reverseBytes(java.lang.Float.floatToIntBits(pcm32ToFloat(pcm32Bit)))
-                )
+            PcmSampleEncoding.PCM_FLOAT_BIG_ENDIAN -> putIntBigEndian(
+                buffer,
+                java.lang.Float.floatToIntBits(pcm32ToFloat(pcm32Bit))
+            )
 
-            PcmSampleEncoding.PCM_DOUBLE -> buffer.putDouble(pcm32ToDouble(pcm32Bit))
+            PcmSampleEncoding.PCM_DOUBLE -> putLongLittleEndian(
+                buffer,
+                java.lang.Double.doubleToLongBits(pcm32ToDouble(pcm32Bit))
+            )
 
-            PcmSampleEncoding.PCM_DOUBLE_BIG_ENDIAN ->
-                buffer.putLong(
-                    java.lang.Long.reverseBytes(
-                        java.lang.Double.doubleToLongBits(pcm32ToDouble(pcm32Bit))
-                    )
-                )
+            PcmSampleEncoding.PCM_DOUBLE_BIG_ENDIAN -> putLongBigEndian(
+                buffer,
+                java.lang.Double.doubleToLongBits(pcm32ToDouble(pcm32Bit))
+            )
 
             else -> throw IllegalStateException("未知的 PCM 编码：$pcmEncoding")
+        }
+    }
+
+    private fun putIntLittleEndian(buffer: ByteBuffer, value: Int) {
+        buffer.put(value.toByte())
+        buffer.put((value ushr 8).toByte())
+        buffer.put((value ushr 16).toByte())
+        buffer.put((value ushr 24).toByte())
+    }
+
+    private fun putIntBigEndian(buffer: ByteBuffer, value: Int) {
+        buffer.put((value ushr 24).toByte())
+        buffer.put((value ushr 16).toByte())
+        buffer.put((value ushr 8).toByte())
+        buffer.put(value.toByte())
+    }
+
+    private fun putLongLittleEndian(buffer: ByteBuffer, value: Long) {
+        for (shift in 0 until 64 step 8) {
+            buffer.put((value ushr shift).toByte())
+        }
+    }
+
+    private fun putLongBigEndian(buffer: ByteBuffer, value: Long) {
+        for (shift in 56 downTo 0 step 8) {
+            buffer.put((value ushr shift).toByte())
         }
     }
 

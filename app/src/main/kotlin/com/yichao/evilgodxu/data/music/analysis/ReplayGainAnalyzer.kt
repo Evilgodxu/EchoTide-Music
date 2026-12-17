@@ -25,6 +25,11 @@ internal object ReplayGainAnalyzer {
         if (track.path.isBlank()) return@withContext null
         val extractor = MediaExtractor()
         try {
+            // 平台没有 AIFF 提取器：直接走自实现容器解码，时长与参数由解码侧报上来
+            if (PcmDecode.isAiffFile(track.path)) {
+                val sink = DecodingSink(initialSampleRate = 0, channelMask = 0)
+                return@withContext if (PcmDecode.drainStandalone(track.path, sink)) sink.result() else null
+            }
             extractor.setDataSource(track.path)
             val trackIndex = (0 until extractor.trackCount).firstOrNull { index ->
                 extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)

@@ -18,7 +18,8 @@ class PcmPacketDecoderTest {
         sampleFormat: PcmSampleFormat,
         channelCount: Int = 1,
         sampleRate: Int = 44_100,
-    ) = PcmPacketDecoder(PcmStreamFormat(sampleFormat, sampleRate, channelCount))
+        bigEndian: Boolean = false,
+    ) = PcmPacketDecoder(PcmStreamFormat(sampleFormat, sampleRate, channelCount, bigEndian))
 
     private fun decodedBytes(
         decoder: PcmPacketDecoder,
@@ -39,6 +40,84 @@ class PcmPacketDecoderTest {
         assertEquals(2, decoder.sampleCount)
         assertEquals(8, decoder.frameByteCount(PcmEncoding.INT16))
         assertArrayEquals(packet, decodedBytes(decoder, packet, PcmEncoding.INT16))
+    }
+
+    @Test
+    fun `大端 16 位整型转成小端 INT16`() {
+        val decoder = decoder(PcmSampleFormat.Signed16, channelCount = 2, bigEndian = true)
+        val packet = byteArrayOf(0x40, 0x00, 0xC0.toByte(), 0x00, 0x12, 0x34, 0x56, 0x78)
+        assertArrayEquals(
+            byteArrayOf(0x00, 0x40, 0x00, 0xC0.toByte(), 0x34, 0x12, 0x78, 0x56),
+            decodedBytes(decoder, packet, PcmEncoding.INT16),
+        )
+    }
+
+    @Test
+    fun `大端 24 位整型转成小端 INT24`() {
+        val decoder = decoder(PcmSampleFormat.Signed24, channelCount = 1, bigEndian = true)
+        val packet = byteArrayOf(1, 2, 3, 0x80.toByte(), 0x00, 0x01, 4, 5, 6)
+        assertArrayEquals(
+            byteArrayOf(3, 2, 1, 0x01, 0x00, 0x80.toByte(), 6, 5, 4),
+            decodedBytes(decoder, packet, PcmEncoding.INT24),
+        )
+    }
+
+    @Test
+    fun `大端 32 位整型转成小端 INT32`() {
+        val decoder = decoder(PcmSampleFormat.Signed32, bigEndian = true)
+        val packet = byteArrayOf(0x12, 0x34, 0x56, 0x78, 0x80.toByte(), 0, 0, 1)
+        assertArrayEquals(
+            byteArrayOf(0x78, 0x56, 0x34, 0x12, 0x01, 0, 0, 0x80.toByte()),
+            decodedBytes(decoder, packet, PcmEncoding.INT32),
+        )
+    }
+
+    @Test
+    fun `有符号 8 位转成 16 位整型`() {
+        val decoder = decoder(PcmSampleFormat.Signed8)
+        val packet = byteArrayOf(0x40, 0xC0.toByte(), 0x00)
+        assertArrayEquals(
+            byteArrayOf(0x00, 0x40, 0x00, 0xC0.toByte(), 0x00, 0x00),
+            decodedBytes(decoder, packet, PcmEncoding.INT16),
+        )
+    }
+
+    @Test
+    fun `大端浮点转成小端浮点写出`() {
+        val float32 = decoder(PcmSampleFormat.Float32, channelCount = 2, bigEndian = true)
+        val packet = byteArrayOf(0x3F, 0x00, 0x00, 0x00, 0xBF.toByte(), 0x00, 0x00, 0x00)
+        float32.decode(packet, packet.size)
+        val out = ByteBuffer.allocateDirect(8).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(8, float32.writePcm(out, PcmEncoding.FLOAT))
+        out.position(0)
+        assertEquals(0.5f, out.float, 1e-6f)
+        assertEquals(-0.5f, out.float, 1e-6f)
+
+        val float64 = decoder(PcmSampleFormat.Float64, bigEndian = true)
+        val doublePacket = ByteBuffer.allocate(8).order(ByteOrder.BIG_ENDIAN)
+            .putDouble(0.75).array()
+        float64.decode(doublePacket, doublePacket.size)
+        val converted = ByteBuffer.allocateDirect(4).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(4, float64.writePcm(converted, PcmEncoding.FLOAT))
+        converted.position(0)
+        assertTrueClose(0.75f, converted.float)
+    }
+
+    @Test
+    fun `默认大端序直接缓冲写浮点仍按小端字节序输出`() {
+        val decoder = decoder(PcmSampleFormat.Float32, channelCount = 2, bigEndian = true)
+        val packet = byteArrayOf(0x3F, 0x00, 0x00, 0x00, 0xBF.toByte(), 0x00, 0x00, 0x00)
+        decoder.decode(packet, packet.size)
+        // 播放管线复用的直接缓冲保持默认 BIG_ENDIAN，写出的样本仍须是小端
+        val out = ByteBuffer.allocateDirect(8)
+        assertEquals(8, decoder.writePcm(out, PcmEncoding.FLOAT))
+        out.position(0)
+        val raw = ByteArray(8)
+        out.get(raw)
+        assertArrayEquals(
+            byteArrayOf(0x00, 0x00, 0x00, 0x3F, 0x00, 0x00, 0x00, 0xBF.toByte()),
+            raw,
+        )
     }
 
     @Test

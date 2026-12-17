@@ -3,7 +3,7 @@ package com.yichao.evilgodxu.data.music.metadata
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 
-// WAV 标签：ID3 与 LIST/INFO，只读块头
+// WAV 标签：ID3 与 LIST/INFO；AIFF 标签：ID3 与 NAME/AUTH/(c)/ANNO 文本块；只读块头
 internal object LosslessContainerTags {
 
     // 头/躯干区间/尾；偏移用 Long
@@ -11,10 +11,14 @@ internal object LosslessContainerTags {
 
     // 容器识别
 
-    fun matches(bytes: ByteArray): Boolean = isWav(bytes)
+    fun matches(bytes: ByteArray): Boolean = isWav(bytes) || isAiff(bytes)
 
     fun isWav(bytes: ByteArray): Boolean =
         bytes.startsWithAscii("RIFF", 0) && bytes.startsWithAscii("WAVE", 8)
+
+    fun isAiff(bytes: ByteArray): Boolean =
+        bytes.startsWithAscii("FORM", 0) &&
+            (bytes.startsWithAscii("AIFF", 8) || bytes.startsWithAscii("AIFC", 8))
 
     // 标签在音频之后、需尾窗的容器
     fun usesTrailingTag(header: ByteArray): Boolean = matches(header)
@@ -70,6 +74,7 @@ internal object LosslessContainerTags {
         val magic = source.readAt(0, FORM_MAGIC_BYTES) ?: return null
         return when {
             isWav(magic) -> writeWav(source, fields, cover, removeCover)
+            isAiff(magic) -> writeAiff(source, fields, cover, removeCover)
             else -> null
         }
     }
@@ -85,7 +90,7 @@ internal object LosslessContainerTags {
         val magic = source.readAt(0, RIFF_HEADER_BYTES) ?: return null
         if (!isWav(magic)) return null
         // 容器外尾部标签起点即重建上限
-        val limit = wavTrailingTagStart(source, fileSize)
+        val limit = trailingTagStart(source, fileSize)
         val chunks = readWavChunks(source, limit) ?: return null
         val dataIndex = chunks.indexOfFirst { it.id == WAV_DATA_CHUNK_ID }
         if (dataIndex < 0) return null
@@ -149,6 +154,127 @@ internal object LosslessContainerTags {
         return TagRewrite(headBytes, data.payloadStart, data.payloadEnd, tail.toByteArray())
     }
 
+    // 重建 AIFF 块序：ID3 在 SSND 后，文本块在 SSND 前
+    private fun writeAiff(
+        source: TagSource,
+        fields: TrackTagFields,
+        cover: ByteArray?,
+        removeCover: Boolean,
+    ): TagRewrite? {
+        val fileSize = source.size
+        val magic = source.readAt(0, AIFF_HEADER_BYTES) ?: return null
+        if (!isAiff(magic)) return null
+        // 容器外尾部标签起点即重建上限
+        val limit = trailingTagStart(source, fileSize)
+        val chunks = readAiffChunks(source, limit) ?: return null
+        val soundIndex = chunks.indexOfFirst { it.id == AIFF_SOUND_CHUNK_ID }
+        if (soundIndex < 0) return null
+        val sound = chunks[soundIndex]
+        val trailing = if (limit < fileSize) readChunkBody(source, limit, fileSize - limit) ?: return null else null
+        val embedded = chunks.firstOrNull { it.id in AIFF_TAG_CHUNK_IDS }
+            ?.let { readChunkBody(source, it.payloadStart, it.size.toLong()) ?: return null }
+        val existing = trailing ?: embedded
+        val existingText = collectAiffTextItems(source, chunks) ?: return null
+        val version = Id3v2Tag.versionOf(existing)
+        val frames = Id3v2Tag.replaceFrames(existing, fields, cover, removeCover, version)
+            ?: if (removeCover) ByteArray(0) else null
+        // 先把块体读完，任一失败即整体放弃
+        val keptBefore = chunks.take(soundIndex)
+            .filter { it.id !in AIFF_TAG_CHUNK_IDS && it.id !in AIFF_TEXT_IDS }
+        val bodiesBefore = keptBefore.map { readChunkBody(source, it.payloadStart, it.size.toLong()) ?: return null }
+        val keptAfter = chunks.drop(soundIndex + 1)
+            .filter { it.id !in AIFF_TAG_CHUNK_IDS && it.id !in AIFF_TEXT_IDS }
+        val keptAfterBytes = keptAfter.sumOf { minOf(it.paddedEnd, fileSize) - it.headerStart }
+        if (keptAfterBytes > TARGET_RESIDENT_LIMIT_BYTES) return null
+        val head = ByteArrayOutputStream()
+        head.write(FORM_MAGIC.toByteArray(StandardCharsets.US_ASCII))
+        head.write(ByteArray(4)) // FORM 尺寸占位，最后回填
+        head.write(magic.copyOfRange(8, AIFF_HEADER_BYTES))
+        var textWritten = false
+        var bodyIndex = 0
+        chunks.forEachIndexed { index, chunk ->
+            if (index >= soundIndex) return@forEachIndexed
+            // 标签统一重写到 SSND 之后，避免多份
+            if (chunk.id in AIFF_TAG_CHUNK_IDS) return@forEachIndexed
+            if (chunk.id in AIFF_TEXT_IDS) {
+                if (!textWritten) {
+                    buildAiffText(existingText, fields).forEach { (id, body) -> writeAiffChunk(head, id, body) }
+                    textWritten = true
+                }
+                return@forEachIndexed
+            }
+            writeAiffChunk(head, chunk.id, bodiesBefore[bodyIndex++])
+        }
+        if (!textWritten) {
+            buildAiffText(existingText, fields).forEach { (id, body) -> writeAiffChunk(head, id, body) }
+        }
+        head.write(AIFF_SOUND_CHUNK_ID.toByteArray(StandardCharsets.US_ASCII))
+        head.write(intBytesBE(sound.size))
+        val tail = ByteArrayOutputStream()
+        // 块按偶数字节对齐
+        if (sound.size and 1 != 0) tail.write(0)
+        keptAfter.forEach { chunk -> source.copyRange(chunk.headerStart, minOf(chunk.paddedEnd, fileSize), tail) }
+        frames?.let { writeAiffChunk(tail, TAG_CHUNK_ID, Id3v2Tag.buildTag(it, version)) }
+        val headBytes = head.toByteArray()
+        // FORM 尺寸自标识+长度字段之后起算
+        val declaredSize = headBytes.size.toLong() + sound.size + tail.size() - AIFF_SIZE_BASE_BYTES
+        if (declaredSize > Int.MAX_VALUE) return null
+        writeIntBE(headBytes, FORM_SIZE_OFFSET, declaredSize.toInt())
+        return TagRewrite(headBytes, sound.payloadStart, sound.payloadEnd, tail.toByteArray())
+    }
+
+    // 读 AIFF 块表；结构不成立返回 null
+    private fun readAiffChunks(source: TagSource, limit: Long): List<AiffChunk>? {
+        val chunks = mutableListOf<AiffChunk>()
+        var p = AIFF_HEADER_BYTES.toLong()
+        while (p + CHUNK_HEADER_BYTES <= limit) {
+            val header = source.readAt(p, CHUNK_HEADER_BYTES)
+                ?.takeIf { it.size == CHUNK_HEADER_BYTES } ?: return null
+            val size = readU32BE(header, 4)
+            if (size < 0 || p + CHUNK_HEADER_BYTES + size > limit) return null
+            chunks += AiffChunk(String(header, 0, 4, StandardCharsets.ISO_8859_1), p, size)
+            p += CHUNK_HEADER_BYTES + size + (size and 1)
+        }
+        return chunks.takeIf { it.isNotEmpty() }
+    }
+
+    private fun writeAiffChunk(out: ByteArrayOutputStream, id: String, body: ByteArray) {
+        out.write(id.toByteArray(StandardCharsets.US_ASCII))
+        out.write(intBytesBE(body.size))
+        out.write(body)
+        if (body.size and 1 != 0) out.write(0)
+    }
+
+    // AIFF 文本块承载的字段子集，重建时覆盖对应项并保留其余
+    private fun buildAiffText(
+        existing: List<Pair<String, ByteArray>>,
+        fields: TrackTagFields,
+    ): List<Pair<String, ByteArray>> {
+        val replaced = mutableSetOf<String>()
+        fields.entries().forEach { (field, _) -> AIFF_TEXT_FIELD_IDS[field]?.let { replaced += it } }
+        val items = existing.filterNot { it.first in replaced }.toMutableList()
+        fields.entries().forEach { (field, value) ->
+            AIFF_TEXT_FIELD_IDS[field]?.let { items += it to value.toByteArray(StandardCharsets.UTF_8) }
+        }
+        return items.mapNotNull { (infoId, body) -> INFO_TO_AIFF_TEXT_IDS[infoId]?.let { it to body } }
+    }
+
+    private fun collectAiffTextItems(source: TagSource, chunks: List<AiffChunk>): List<Pair<String, ByteArray>>? {
+        val items = mutableListOf<Pair<String, ByteArray>>()
+        for (chunk in chunks) {
+            val infoId = AIFF_TEXT_IDS[chunk.id] ?: continue
+            val body = readChunkBody(source, chunk.payloadStart, chunk.size.toLong()) ?: return null
+            items += infoId to body
+        }
+        return items
+    }
+
+    private class AiffChunk(val id: String, val headerStart: Long, val size: Int) {
+        val payloadStart get() = headerStart + CHUNK_HEADER_BYTES
+        val payloadEnd get() = payloadStart + size
+        val paddedEnd get() = payloadEnd + (size and 1)
+    }
+
     // 读 WAV 块表；结构不成立返回 null
     private fun readWavChunks(source: TagSource, limit: Long): List<WavChunk>? {
         val chunks = mutableListOf<WavChunk>()
@@ -165,7 +291,7 @@ internal object LosslessContainerTags {
     }
 
     // 尾部标签起始偏移；无则返回文件末尾
-    private fun wavTrailingTagStart(source: TagSource, fileSize: Long): Long {
+    private fun trailingTagStart(source: TagSource, fileSize: Long): Long {
         val windowSize = minOf(fileSize, TRAILING_WINDOW_BYTES.toLong()).toInt()
         val window = source.readAt(fileSize - windowSize, windowSize) ?: return fileSize
         val start = trailingFooterTagStart(window, fileSize - windowSize)
@@ -327,6 +453,7 @@ internal object LosslessContainerTags {
     ): List<EmbeddedTag> {
         val tags = mutableListOf<EmbeddedTag>()
         if (isWav(header)) collectWavTags(header, tail, tailOffset, readAt, tags)
+        else if (isAiff(header)) collectAiffTags(header, tail, tailOffset, readAt, tags)
         return tags
     }
 
@@ -348,6 +475,73 @@ internal object LosslessContainerTags {
         findWavInfoChunk(header, tail, tailOffset, readAt)
             ?.let { readRange(it, header, tail, tailOffset, readAt) }
             ?.let { into += EmbeddedTag.Info(parseInfoItems(it, 0)) }
+    }
+
+    // AIFF 标签三处：容器内 ID3 块、标准文本块与文件尾 footer
+    private fun collectAiffTags(
+        header: ByteArray,
+        tail: ByteArray?,
+        tailOffset: Long,
+        readAt: ((Long, Int) -> ByteArray?)?,
+        into: MutableList<EmbeddedTag>,
+    ) {
+        if (tail != null) {
+            val start = trailingFooterTagStart(tail, tailOffset)
+            if (start >= 0) sliceAt(start, header, tail, tailOffset, readAt)?.let { into += EmbeddedTag.Id3(it) }
+        }
+        findAiffTagChunk(header, tail, tailOffset, readAt)
+            ?.let { readRange(it, header, tail, tailOffset, readAt) }
+            ?.let { into += EmbeddedTag.Id3(it) }
+        findAiffTextItems(header, tail, tailOffset, readAt)
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { into += EmbeddedTag.Info(it) }
+    }
+
+    // 按 AIFF 块表定位 "ID3 " 块，返回载荷区间
+    private fun findAiffTagChunk(
+        header: ByteArray,
+        tail: ByteArray?,
+        tailOffset: Long,
+        readAt: ((Long, Int) -> ByteArray?)?,
+    ): IntRange? {
+        val fileEnd = if (tail != null) tailOffset + tail.size else header.size.toLong()
+        var p = AIFF_HEADER_BYTES.toLong()
+        while (p + CHUNK_HEADER_BYTES <= fileEnd) {
+            val chunk = windowAt(p, CHUNK_HEADER_BYTES, header, tail, tailOffset, readAt) ?: return null
+            val size = readU32BE(chunk, 4)
+            if (size < 0 || p + CHUNK_HEADER_BYTES + size > fileEnd) return null
+            if (String(chunk, 0, 4, StandardCharsets.ISO_8859_1) in AIFF_TAG_CHUNK_IDS) {
+                val bodyStart = p + CHUNK_HEADER_BYTES
+                return bodyStart.toInt()..(bodyStart + size).toInt()
+            }
+            p += CHUNK_HEADER_BYTES + size + (size and 1)
+        }
+        return null
+    }
+
+    // 按块表收集标准文本块，统一折算成 INFO 项标识
+    private fun findAiffTextItems(
+        header: ByteArray,
+        tail: ByteArray?,
+        tailOffset: Long,
+        readAt: ((Long, Int) -> ByteArray?)?,
+    ): List<Pair<String, ByteArray>>? {
+        val items = mutableListOf<Pair<String, ByteArray>>()
+        val fileEnd = if (tail != null) tailOffset + tail.size else header.size.toLong()
+        var p = AIFF_HEADER_BYTES.toLong()
+        while (p + CHUNK_HEADER_BYTES <= fileEnd) {
+            val chunk = windowAt(p, CHUNK_HEADER_BYTES, header, tail, tailOffset, readAt) ?: return items
+            val size = readU32BE(chunk, 4)
+            if (size < 0 || p + CHUNK_HEADER_BYTES + size > fileEnd) return items
+            val infoId = AIFF_TEXT_IDS[String(chunk, 0, 4, StandardCharsets.ISO_8859_1)]
+            if (infoId != null && size > 0) {
+                val start = p + CHUNK_HEADER_BYTES
+                readRange(start.toInt()..(start + size).toInt(), header, tail, tailOffset, readAt)
+                    ?.let { items += infoId to it }
+            }
+            p += CHUNK_HEADER_BYTES + size + (size and 1)
+        }
+        return items
     }
 
     // 读绝对区间：窗口内截取，越界定点读
@@ -513,12 +707,53 @@ internal object LosslessContainerTags {
     private fun intBytesLE(value: Int): ByteArray =
         byteArrayOf(value.toByte(), (value shr 8).toByte(), (value shr 16).toByte(), (value shr 24).toByte())
 
+    private fun readU32BE(bytes: ByteArray, at: Int): Int =
+        if (at + 4 > bytes.size) -1 else
+            ((bytes[at].toInt() and 0xFF) shl 24) or
+                ((bytes[at + 1].toInt() and 0xFF) shl 16) or
+                ((bytes[at + 2].toInt() and 0xFF) shl 8) or
+                (bytes[at + 3].toInt() and 0xFF)
+
+    private fun writeIntBE(bytes: ByteArray, at: Int, value: Int) {
+        if (at + 4 > bytes.size) return
+        bytes[at] = (value shr 24).toByte()
+        bytes[at + 1] = (value shr 16).toByte()
+        bytes[at + 2] = (value shr 8).toByte()
+        bytes[at + 3] = value.toByte()
+    }
+
+    private fun intBytesBE(value: Int): ByteArray =
+        byteArrayOf((value shr 24).toByte(), (value shr 16).toByte(), (value shr 8).toByte(), value.toByte())
+
     // WAV 的 ID3 块标识，读取兼顾小写
     private const val TAG_CHUNK_ID = "ID3 "
     private val WAV_TAG_CHUNK_IDS = setOf("ID3 ", "id3 ")
+    private val AIFF_TAG_CHUNK_IDS = setOf("ID3 ", "id3 ")
 
-    // 容器标识窗口：RIFF 头 12 字节
+    // AIFF 标准文本块与 INFO 项标识的对应；只覆盖两边都有的字段
+    private val AIFF_TEXT_IDS: Map<String, String> = mapOf(
+        "NAME" to INFO_TITLE_ID,
+        "AUTH" to INFO_ARTIST_ID,
+        "(c) " to INFO_COPYRIGHT_ID,
+        "ANNO" to INFO_COMMENT_ID,
+    )
+    private val INFO_TO_AIFF_TEXT_IDS: Map<String, String> =
+        AIFF_TEXT_IDS.entries.associate { (chunkId, infoId) -> infoId to chunkId }
+    private val AIFF_TEXT_FIELD_IDS: Map<TagField, String> = mapOf(
+        TagField.TITLE to INFO_TITLE_ID,
+        TagField.ARTIST to INFO_ARTIST_ID,
+        TagField.COPYRIGHT to INFO_COPYRIGHT_ID,
+        TagField.COMMENT to INFO_COMMENT_ID,
+    )
+
+    // 容器标识窗口：RIFF/FORM 头 12 字节
     private const val FORM_MAGIC_BYTES = 16
+    private const val FORM_MAGIC = "FORM"
+    private const val FORM_SIZE_OFFSET = 4
+    private const val CHUNK_HEADER_BYTES = 8
+    private const val AIFF_HEADER_BYTES = 12
+    private const val AIFF_SIZE_BASE_BYTES = 8
+    private const val AIFF_SOUND_CHUNK_ID = "SSND"
 
     // 尾部标签定位窗口
     private const val TRAILING_WINDOW_BYTES = 64

@@ -20,6 +20,9 @@ class TrackAudioInfoReaderTest {
     fun `无损与 PCM 容器会被读取`() {
         assertTrue(TrackAudioInfoReader.isContainerHeaderFormat("/music/a.flac"))
         assertTrue(TrackAudioInfoReader.isContainerHeaderFormat("/music/a.wav"))
+        assertTrue(TrackAudioInfoReader.isContainerHeaderFormat("/music/a.aif"))
+        assertTrue(TrackAudioInfoReader.isContainerHeaderFormat("/music/a.aiff"))
+        assertTrue(TrackAudioInfoReader.isContainerHeaderFormat("/music/A.AIFC"))
     }
 
     @Test

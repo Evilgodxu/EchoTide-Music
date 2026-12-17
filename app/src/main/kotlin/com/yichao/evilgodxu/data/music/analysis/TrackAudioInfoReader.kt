@@ -18,7 +18,7 @@ internal object TrackAudioInfoReader {
     // 可解析容器头的扩展名：无损与线性 PCM
     // 位深与码流名只能从容器头得到
     private val CONTAINER_HEADER_FORMATS = setOf(
-        "FLAC", "WAV", "WAVE", "RF64",
+        "FLAC", "WAV", "WAVE", "RF64", "AIF", "AIFF", "AIFC",
         "ALAC", "M4A", "M4B", "MP4",
     )
 
@@ -73,10 +73,11 @@ internal object TrackAudioInfoReader {
     fun readIdleFormat(context: Context, track: MusicTrack): AudioSignalPathFormat? {
         if (!track.isLocalAudioSource) return null
         val formatName = trackFormatName(context, track)
-        val sampleRate = readSampleRate(context, track)
+        val container = readContainerFormat(context, track)
+        // 平台无 AIFF 元数据读取能力，采样率回退到容器头
+        val sampleRate = readSampleRate(context, track) ?: container?.sampleRate
         val bitrateKbps = readBitrateKbps(context, track)
         if (formatName == null && sampleRate == null && bitrateKbps == null) return null
-        val container = readContainerFormat(context, track)
         return AudioSignalPathFormat(
             // 容器头给出码流名，读不出才回退
             format = container?.codecName ?: formatName,
@@ -101,6 +102,7 @@ internal object TrackAudioInfoReader {
         "audio/flac" -> "FLAC"
         "audio/alac" -> "ALAC"
         "audio/wav", "audio/x-wav" -> "WAV"
+        "audio/aiff", "audio/x-aiff", "audio/aifc", "audio/x-aifc" -> "AIFF"
         "audio/ogg" -> "OGG"
         "audio/mp4", "audio/aac" -> "AAC"
         null -> null
@@ -215,6 +217,9 @@ private val FORMAT_EXTENSION_NAMES = mapOf(
     "FLAC" to "FLAC",
     "WAV" to "WAV",
     "WAVE" to "WAV",
+    "AIF" to "AIFF",
+    "AIFF" to "AIFF",
+    "AIFC" to "AIFF",
     "AAC" to "AAC",
     "M4A" to "M4A",
     "MP4" to "M4A",

@@ -15,6 +15,9 @@ class FormatDisplayNameTest {
         assertEquals("MP3", formatDisplayName("/music/a.mp3", "audio/mpeg"))
         assertEquals("OPUS", formatDisplayName("/music/a.opus", null))
         assertEquals("WAV", formatDisplayName("/music/a.wav", null))
+        assertEquals("AIFF", formatDisplayName("/music/a.aiff", null))
+        assertEquals("AIF", formatDisplayName("/music/a.aif", null))
+        assertEquals("AIFC", formatDisplayName("/music/a.aifc", null))
         // mpeg 展示名统一为 MP3
         assertEquals("MP3", formatDisplayName("/music/a.mpeg", null))
         assertEquals("FLAC", formatDisplayName("/music/a.FLAC", null))
@@ -42,6 +45,8 @@ class FormatDisplayNameTest {
         assertEquals("MP3", formatDisplayName("/music/no-extension", "audio/mpeg"))
         assertEquals("ALAC", formatDisplayName("/music/no-extension", "audio/alac"))
         assertNull("两边都定不出时不产出条目", formatDisplayName(null, null))
+        assertEquals("AIFF", formatDisplayName(null, "audio/x-aiff"))
+        assertEquals("AIFF", formatDisplayName("/music/no-extension", "audio/aiff"))
     }
 
     @Test

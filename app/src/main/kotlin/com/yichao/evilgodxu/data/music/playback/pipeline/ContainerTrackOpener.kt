@@ -5,6 +5,7 @@ import com.yichao.evilgodxu.data.music.playback.container.ContainerOpener
 import com.yichao.evilgodxu.data.music.playback.container.DemuxException
 import com.yichao.evilgodxu.data.music.playback.container.RandomAccessSource
 import com.yichao.evilgodxu.data.music.playback.container.aac.AdtsContainer
+import com.yichao.evilgodxu.data.music.playback.container.aiff.AiffContainer
 import com.yichao.evilgodxu.data.music.playback.container.amr.AmrContainer
 import com.yichao.evilgodxu.data.music.playback.container.flac.FlacContainer
 import com.yichao.evilgodxu.data.music.playback.container.mkv.MkvContainer
@@ -76,6 +77,7 @@ internal class ContainerTrackOpener(
             Mp4Container,
             OggContainer,
             WavContainer,
+            AiffContainer,
         )
     }
 }

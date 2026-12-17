@@ -8,6 +8,8 @@ package com.yichao.evilgodxu.data.music.playback
  */
 internal object PcmSampleEncoding {
     const val PCM_8BIT = 3
+    // AIFF 的 8 位样本是带符号补码，与 WAV 的无符号口径不同
+    const val PCM_8BIT_SIGNED = 536870912
     const val PCM_16BIT = 2
     const val PCM_16BIT_BIG_ENDIAN = 268435456
     const val PCM_24BIT = 21

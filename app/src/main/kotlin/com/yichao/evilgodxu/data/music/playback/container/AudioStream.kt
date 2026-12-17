@@ -30,6 +30,7 @@ internal enum class PcmSampleFormat(
     val bitsPerSample: Int,
 ) {
     Unsigned8(bytesPerSample = 1, bitsPerSample = 8),
+    Signed8(bytesPerSample = 1, bitsPerSample = 8),
     Signed16(bytesPerSample = 2, bitsPerSample = 16),
     Signed24(bytesPerSample = 3, bitsPerSample = 24),
     Signed32(bytesPerSample = 4, bitsPerSample = 32),
@@ -37,14 +38,52 @@ internal enum class PcmSampleFormat(
     Float64(bytesPerSample = 8, bitsPerSample = 64),
 }
 
-/** 未压缩 PCM 流规格；样本按声道交错，一帧含全部声道 */
+/** 未压缩 PCM 流规格；样本按声道交错，一帧含全部声道，[bigEndian] 标记多字节样本字节序 */
 internal data class PcmStreamFormat(
     val sampleFormat: PcmSampleFormat,
     override val sampleRate: Int,
     override val channelCount: Int,
+    val bigEndian: Boolean = false,
 ) : AudioStreamFormat {
     val frameSize: Int = sampleFormat.bytesPerSample * channelCount
 }
+
+/** AIFF-C 压缩类型：G.711 µ-law / A-law 与 64 样本一包的 IMA ADPCM */
+internal enum class AiffCompression(val framesPerUnit: Int) {
+    Ulaw(1),
+    Alaw(1),
+    Ima4(64);
+
+    /** 每声道独立一块的 IMA4 包必须整包交付，g711 可按任意多帧切块 */
+    val fixedPacket: Boolean get() = this == Ima4
+
+    fun encodedBytesPerUnit(channelCount: Int): Int = when (this) {
+        Ima4 -> IMA4_CHANNEL_BLOCK_BYTES * channelCount
+        Ulaw, Alaw -> channelCount
+    }
+
+    fun availableFrames(soundBytes: Long, channelCount: Int): Long = when (this) {
+        Ima4 -> soundBytes / encodedBytesPerUnit(channelCount) * framesPerUnit
+        Ulaw, Alaw -> soundBytes / channelCount
+    }
+
+    fun encodedBytesForFrames(frameCount: Long, channelCount: Int): Long = when (this) {
+        Ima4 -> ((frameCount + framesPerUnit - 1) / framesPerUnit) * encodedBytesPerUnit(channelCount)
+        Ulaw, Alaw -> frameCount * channelCount
+    }
+
+    companion object {
+        /** 每声道 IMA4 包：2 字节头 + 32 字节半字节流 */
+        const val IMA4_CHANNEL_BLOCK_BYTES = 34
+    }
+}
+
+/** AIFF-C 压缩码流规格，解码后统一输出 16 位有符号 PCM */
+internal data class AiffCompressedStreamFormat(
+    val compression: AiffCompression,
+    override val sampleRate: Int,
+    override val channelCount: Int,
+) : AudioStreamFormat
 
 /** FLAC 流规格，来自 STREAMINFO 块；totalSamples 为 0 表示未知 */
 internal data class FlacStreamFormat(

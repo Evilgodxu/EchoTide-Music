@@ -42,7 +42,7 @@ internal fun RandomAccessSource.readBytes(offset: Long, length: Int): ByteArray 
     return bytes
 }
 
-/** 小端字段读取：只有容器头与块表解析使用 */
+/** 容器头与块表字段读取：WAV 用小端，AIFF 用大端 */
 internal object ContainerBytes {
 
     fun matches(bytes: ByteArray, at: Int, text: String): Boolean {
@@ -67,4 +67,14 @@ internal object ContainerBytes {
             ((bytes[at + 1].toLong() and 0xFF) shl 8) or
             ((bytes[at + 2].toLong() and 0xFF) shl 16) or
             ((bytes[at + 3].toLong() and 0xFF) shl 24)
+
+    fun u16be(bytes: ByteArray, at: Int): Int =
+        ((bytes[at].toInt() and 0xFF) shl 8) or
+            (bytes[at + 1].toInt() and 0xFF)
+
+    fun u32be(bytes: ByteArray, at: Int): Long =
+        ((bytes[at].toLong() and 0xFF) shl 24) or
+            ((bytes[at + 1].toLong() and 0xFF) shl 16) or
+            ((bytes[at + 2].toLong() and 0xFF) shl 8) or
+            (bytes[at + 3].toLong() and 0xFF)
 }

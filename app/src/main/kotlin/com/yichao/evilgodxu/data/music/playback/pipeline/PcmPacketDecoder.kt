@@ -23,7 +23,7 @@ internal class PcmPacketDecoder(
 
     override val decoderName: String = "echotide.pcm.decoder"
 
-    private val sourceEncoding = mediaEncodingOf(format.sampleFormat)
+    private val sourceEncoding = mediaEncodingOf(format.sampleFormat, format.bigEndian)
     private val frameSize = format.frameSize
 
     private var packetBytes = ByteArray(0)
@@ -58,13 +58,19 @@ internal class PcmPacketDecoder(
 
     private companion object {
         /** 源字节口径按容器给出的样本格式解释，与目标写出编码无关 */
-        fun mediaEncodingOf(sampleFormat: PcmSampleFormat): Int = when (sampleFormat) {
+        fun mediaEncodingOf(sampleFormat: PcmSampleFormat, bigEndian: Boolean): Int = when (sampleFormat) {
             PcmSampleFormat.Unsigned8 -> PcmSampleEncoding.PCM_8BIT
-            PcmSampleFormat.Signed16 -> PcmSampleEncoding.PCM_16BIT
-            PcmSampleFormat.Signed24 -> PcmSampleEncoding.PCM_24BIT
-            PcmSampleFormat.Signed32 -> PcmSampleEncoding.PCM_32BIT
-            PcmSampleFormat.Float32 -> PcmSampleEncoding.PCM_FLOAT
-            PcmSampleFormat.Float64 -> PcmSampleEncoding.PCM_DOUBLE
+            PcmSampleFormat.Signed8 -> PcmSampleEncoding.PCM_8BIT_SIGNED
+            PcmSampleFormat.Signed16 ->
+                if (bigEndian) PcmSampleEncoding.PCM_16BIT_BIG_ENDIAN else PcmSampleEncoding.PCM_16BIT
+            PcmSampleFormat.Signed24 ->
+                if (bigEndian) PcmSampleEncoding.PCM_24BIT_BIG_ENDIAN else PcmSampleEncoding.PCM_24BIT
+            PcmSampleFormat.Signed32 ->
+                if (bigEndian) PcmSampleEncoding.PCM_32BIT_BIG_ENDIAN else PcmSampleEncoding.PCM_32BIT
+            PcmSampleFormat.Float32 ->
+                if (bigEndian) PcmSampleEncoding.PCM_FLOAT_BIG_ENDIAN else PcmSampleEncoding.PCM_FLOAT
+            PcmSampleFormat.Float64 ->
+                if (bigEndian) PcmSampleEncoding.PCM_DOUBLE_BIG_ENDIAN else PcmSampleEncoding.PCM_DOUBLE
         }
     }
 }

@@ -6,6 +6,10 @@ package com.yichao.evilgodxu.data.music.playback.container
  */
 internal fun packetCapacityOf(format: AudioStreamFormat): Int = when (format) {
     is PcmStreamFormat -> PCM_CHUNK_BYTES
+    is AiffCompressedStreamFormat -> when (format.compression) {
+        AiffCompression.Ima4 -> format.compression.encodedBytesPerUnit(format.channelCount)
+        AiffCompression.Ulaw, AiffCompression.Alaw -> PCM_CHUNK_BYTES
+    }
     is FlacStreamFormat -> flacFrameCapacity(format)
     is Mp3StreamFormat -> MP3_PACKET_BYTES
     is AacStreamFormat -> ADTS_MAX_FRAME_BYTES

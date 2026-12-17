@@ -11,6 +11,7 @@ import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.core.net.toUri
+import com.yichao.evilgodxu.data.music.analysis.ContainerHeaderParser
 import com.yichao.evilgodxu.data.music.api.stableIdFromString
 import com.yichao.evilgodxu.data.music.metadata.EmbeddedTagBackfill
 import com.yichao.evilgodxu.data.music.metadata.MusicEmbeddedTagReader
@@ -18,6 +19,7 @@ import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.R
 import java.io.File
+import java.io.FileInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -130,6 +132,14 @@ object MusicScanner {
                         cursor.getString(artistIdx)?.takeIf { it.isNotBlank() } ?: unknownArtist
                     } else unknownArtist
                     val duration = if (durationIdx >= 0) cursor.getLong(durationIdx) else 0L
+                    // 平台对 AIFF/AIFC 不解析时长，按容器头 COMM 帧数补算
+                    val resolvedDuration = if (duration > 0L) {
+                        duration
+                    } else if (hasAiffExtension(path)) {
+                        readAiffDurationMs(path)
+                    } else {
+                        0L
+                    }
                     val albumId = if (albumIdIdx >= 0) cursor.getLong(albumIdIdx) else 0L
                     val albumName = if (albumNameIdx >= 0) cursor.getString(albumNameIdx).orEmpty() else ""
                     // DATE_MODIFIED 为秒，转毫秒供排序
@@ -141,7 +151,7 @@ object MusicScanner {
                             audioUri = audioUri.toString(),
                             title = title,
                             artist = artist,
-                            duration = duration,
+                            duration = resolvedDuration,
                             albumId = albumId,
                             albumName = albumName,
                             fileModifiedMs = modifiedMs,
@@ -196,9 +206,41 @@ object MusicScanner {
     }
 }
 
+private val AIFF_EXTENSIONS = setOf("aif", "aiff", "aifc")
+
+private val AIFF_EXTENSION_FILTER = AIFF_EXTENSIONS.joinToString(" OR ", "(", ")") {
+    "${MediaStore.Audio.Media.DATA} LIKE '%.$it'"
+}
+
 // 扫描与签名同源，避免反复重扫
+// 平台对 AIFF/AIFC 常标空时长/非音乐，按扩展名单独纳入，随后由应用补算时长
 private val MUSIC_SELECTION =
-    "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= 30000"
+    "(${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= 30000)" +
+        " OR ((${MediaStore.Audio.Media.DURATION} IS NULL OR ${MediaStore.Audio.Media.DURATION} <= 0)" +
+        " AND $AIFF_EXTENSION_FILTER)" +
+        " OR (${MediaStore.Audio.Media.IS_MUSIC} IS NULL AND $AIFF_EXTENSION_FILTER)"
+
+private fun hasAiffExtension(path: String): Boolean =
+    path.substringAfterLast('/').substringAfterLast('.', "").lowercase() in AIFF_EXTENSIONS
+
+// 只读文件头 16KB，读不到就保持未知时长
+private fun readAiffDurationMs(path: String): Long = runCatching {
+    val file = File(path)
+    if (!file.isFile) return@runCatching 0L
+    val size = minOf(file.length(), 16 * 1024L).toInt()
+    if (size < 12) return@runCatching 0L
+    val head = ByteArray(size)
+    FileInputStream(file).use { input ->
+        var offset = 0
+        while (offset < size) {
+            val read = input.read(head, offset, size - offset)
+            if (read <= 0) break
+            offset += read
+        }
+    }
+    val format = ContainerHeaderParser.parse(head, 0L, file.length()) ?: return@runCatching 0L
+    (format.durationUs ?: 0L) / 1000L
+}.getOrDefault(0L)
 
 // 命中即视为应用资源或解压包音频
 private val NON_MUSIC_PATH_MARKERS = listOf(
@@ -211,7 +253,7 @@ private fun isNonMusicPath(path: String): Boolean =
 
 // 白名单外的容器无提取器，扫描期即排除
 private val SUPPORTED_AUDIO_EXTENSIONS = setOf(
-    "mp3", "mpeg", "flac", "wav", "wave",
+    "mp3", "mpeg", "flac", "wav", "wave", "aif", "aiff", "aifc",
     "m4a", "m4b", "mp4", "aac", "alac", "3gp",
     "ogg", "oga", "opus", "mka", "webm", "amr",
 )

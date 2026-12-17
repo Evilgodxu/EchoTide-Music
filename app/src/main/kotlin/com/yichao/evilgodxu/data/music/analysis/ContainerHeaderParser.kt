@@ -10,10 +10,12 @@ internal data class ContainerFormat(
      * 容器头能认定的码流名，认定不出留空
      */
     val codecName: String? = null,
+    /** 容器头能算出的时长；多数格式依赖平台元数据，这里只填可直接推算的 */
+    val durationUs: Long? = null,
 )
 
 // 只读文件头元数据，不依赖平台解码器
-// 覆盖 FLAC、WAV/RF64、ALAC
+// 覆盖 FLAC、WAV/RF64、AIFF/AIFF-C、ALAC
 // 先校验魔数与块结构，宁可返回 null
 internal object ContainerHeaderParser {
 
@@ -37,6 +39,7 @@ internal object ContainerHeaderParser {
         return when {
             buf.matches(0, "fLaC") -> parseFlac(buf, 0)
             buf.matches(0, "RIFF") || buf.matches(0, "RF64") -> parseRiff(buf, 0)
+            buf.matches(0, "FORM") -> parseAiff(buf, 0)
             isMp4Like(buf) -> parseMp4(buf, windowStart, fileLength)
             else -> null
         }
@@ -119,6 +122,52 @@ internal object ContainerHeaderParser {
             p = (bodyEnd + (size and 1L)).toInt()
         }
         return null
+    }
+
+    // 逐块找 COMM，不假定为首块；AIFF-C 多 4 字节压缩类型
+    private fun parseAiff(buf: ByteArray, from: Int): ContainerFormat? {
+        if (!buf.matches(from, "FORM")) return null
+        val isAifc = buf.matches(from + 8, "AIFC")
+        if (!isAifc && !buf.matches(from + 8, "AIFF")) return null
+        var p = from + 12
+        while (p + 8 <= buf.size) {
+            val size = u32be(buf, p + 4)
+            val body = p + 8
+            val bodyEnd = body + size
+            if (bodyEnd > buf.size) return null
+            if (buf.matches(p, "COMM")) {
+                if (size < if (isAifc) 22 else 18) return null
+                val channels = u16be(buf, body)
+                val sampleFrames = u32be(buf, body + 2)
+                val sampleSize = u16be(buf, body + 6)
+                val sampleRate = extended80ToLong(buf, body + 8) ?: return null
+                val durationUs = if (sampleFrames > 0L && sampleRate > 0L) {
+                    sampleFrames * 1_000_000L / sampleRate
+                } else {
+                    null
+                }
+                return containerFormatOf(sampleRate, sampleSize, channels)?.copy(durationUs = durationUs)
+            }
+            // 块按偶数字节对齐
+            p = (bodyEnd + (size and 1L)).toInt()
+        }
+        return null
+    }
+
+    // IEEE 754 80 位扩展精度（大端）：1 位符号 + 15 位指数 + 64 位尾数
+    private fun extended80ToLong(buf: ByteArray, at: Int): Long? {
+        if (at + 10 > buf.size) return null
+        val first = buf[at].toInt() and 0xFF
+        val exponent = ((first and 0x7F) shl 8) or (buf[at + 1].toInt() and 0xFF)
+        if (first and 0x80 != 0 || exponent == 0 || exponent == 0x7FFF) return null
+        val hi = u32be(buf, at + 2)
+        val lo = u32be(buf, at + 6)
+        val mantissa = hi * 4294967296.0 + lo
+        if (mantissa == 0.0) return null
+        val value = Math.scalb(mantissa, exponent - 16383 - 63)
+        if (!value.isFinite() || value <= 0.0) return null
+        val rounded = Math.round(value)
+        return if (kotlin.math.abs(value - rounded) > 1e-6) null else rounded
     }
 
     // 逐层下钻至 stsd

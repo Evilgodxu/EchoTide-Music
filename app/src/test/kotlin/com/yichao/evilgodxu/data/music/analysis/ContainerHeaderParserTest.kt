@@ -1,5 +1,6 @@
 package com.yichao.evilgodxu.data.music.analysis
 
+import com.yichao.evilgodxu.data.music.playback.container.AiffFixtures
 import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -62,6 +63,43 @@ class ContainerHeaderParserTest {
             validBitsPerSample = 20,
         )
         assertEquals(ContainerFormat(96_000, 20, 2), ContainerHeaderParser.parse(bytes, 0, bytes.size.toLong()))
+    }
+
+    @Test
+    fun `AIFF 与 AIFF-C 的 COMM 块可被解析`() {
+        val aiff = AiffFixtures.aiff(
+            AiffFixtures.chunk("JUNK", ByteArray(64)),
+            AiffFixtures.commChunk(channels = 2, sampleFrames = 10, sampleRate = 48_000, bitsPerSample = 24),
+        )
+        assertEquals(
+            ContainerFormat(48_000, 24, 2, durationUs = 208L),
+            ContainerHeaderParser.parse(aiff, 0, aiff.size.toLong()),
+        )
+        val aifc = AiffFixtures.aifc(
+            AiffFixtures.commChunk(
+                channels = 6,
+                sampleFrames = 10,
+                sampleRate = 96_000,
+                bitsPerSample = 32,
+                compression = "sowt",
+            ),
+        )
+        assertEquals(
+            ContainerFormat(96_000, 32, 6, durationUs = 104L),
+            ContainerHeaderParser.parse(aifc, 0, aifc.size.toLong()),
+        )
+    }
+
+    @Test
+    fun `截断的 AIFF 头部与非法采样率被拒绝`() {
+        val bytes = AiffFixtures.aiff(
+            AiffFixtures.commChunk(channels = 2, sampleFrames = 10, sampleRate = 44_100, bitsPerSample = 16),
+        )
+        assertNull(ContainerHeaderParser.parse(bytes.copyOfRange(0, 20), 0, bytes.size.toLong()))
+        val zeroRate = AiffFixtures.aiff(
+            AiffFixtures.chunk("COMM", byteArrayOf(0, 1, 0, 0, 0, 1, 0, 16) + ByteArray(10)),
+        )
+        assertNull(ContainerHeaderParser.parse(zeroRate, 0, zeroRate.size.toLong()))
     }
 
     @Test

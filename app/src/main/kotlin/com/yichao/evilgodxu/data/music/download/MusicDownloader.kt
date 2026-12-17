@@ -29,6 +29,7 @@ import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.data.music.analysis.computeAndWriteReplayGainTags
 import com.yichao.evilgodxu.data.music.analysis.isLosslessFormatName
 import com.yichao.evilgodxu.data.music.analysis.TrackAudioInfoReader
+import com.yichao.evilgodxu.data.music.analysis.formatDisplayName
 import com.yichao.evilgodxu.data.music.panel.resolvePlayUrlByQuality
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.playback.TrackSwitchKind
@@ -288,7 +289,7 @@ private fun queryMediaPath(context: Context, uri: Uri): String? = runCatching {
 }.getOrNull()
 
 // 支持的扩展名，按 URL 推断格式
-private val AUDIO_EXTENSIONS = setOf("mp3", "flac", "ogg", "m4a", "wav", "aac", "opus")
+private val AUDIO_EXTENSIONS = setOf("mp3", "flac", "ogg", "m4a", "wav", "aif", "aiff", "aifc", "aac", "opus")
 
 // 流式复制缓冲大小
 private const val STREAM_BUFFER_SIZE = 64 * 1024
@@ -329,19 +330,18 @@ private fun isTrialAudioFile(file: File): Boolean {
     }
 }
 
-// 读不到格式或非无损即升级失败
+// 平台读不到 mime 时按扩展名判定，避免 AIFF 等无平台提取器的格式被误判
 private fun isLosslessAudioFile(file: File): Boolean {
     val retriever = MediaMetadataRetriever()
-    return try {
+    val mime = try {
         retriever.setDataSource(file.absolutePath)
-        val mime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
-        val name = TrackAudioInfoReader.mimeToFormatName(mime)
-        name != null && isLosslessFormatName(name)
+        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
     } catch (e: Exception) {
-        false
+        null
     } finally {
         ignoreFailure { retriever.release() }
     }
+    return formatDisplayName(file.absolutePath, mime)?.let(::isLosslessFormatName) == true
 }
 
 private fun audioMimeType(extension: String): String = when (extension) {
@@ -349,6 +349,7 @@ private fun audioMimeType(extension: String): String = when (extension) {
     "ogg" -> "audio/ogg"
     "m4a" -> "audio/mp4"
     "wav" -> "audio/x-wav"
+    "aif", "aiff", "aifc" -> "audio/x-aiff"
     "aac" -> "audio/aac"
     "opus" -> "audio/opus"
     else -> "audio/mpeg"

@@ -436,6 +436,7 @@ internal class NativePlaybackEngine(
             is com.yichao.evilgodxu.data.music.playback.container.OpusStreamFormat -> "audio/opus"
             is com.yichao.evilgodxu.data.music.playback.container.VorbisStreamFormat -> "audio/vorbis"
             is com.yichao.evilgodxu.data.music.playback.container.AmrStreamFormat -> "audio/amr"
+            is com.yichao.evilgodxu.data.music.playback.container.AiffCompressedStreamFormat -> "audio/x-aiff"
         }
 
     private fun updateWakeLock(active: Boolean) {

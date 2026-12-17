@@ -3,6 +3,8 @@ package com.yichao.evilgodxu.data.music.playback.pipeline
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
 import com.yichao.evilgodxu.data.music.playback.core.DecoderAssembly
+import com.yichao.evilgodxu.data.music.playback.aiff.AiffCompressedDecoder
+import com.yichao.evilgodxu.data.music.playback.container.AiffCompressedStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.AacStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.AlacStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.AudioStreamFormat
@@ -92,6 +94,7 @@ internal object InProcessDecoderFactory : ContainerDecoderFactory {
 
     private fun supportsNative(format: AudioStreamFormat): Boolean = when (format) {
         is PcmStreamFormat -> true
+        is AiffCompressedStreamFormat -> true
         is FlacStreamFormat, is AacStreamFormat, is AlacStreamFormat -> true
         is Mp3StreamFormat -> format.layer == MpegLayer.Layer3
         is OpusStreamFormat -> OpusNativeDecoder.isSupported(format.channelCount, format.toOpusHead())
@@ -102,6 +105,7 @@ internal object InProcessDecoderFactory : ContainerDecoderFactory {
     private fun createNative(format: AudioStreamFormat): InProcessDecoder? = try {
         when (format) {
             is PcmStreamFormat -> PcmPacketDecoder(format)
+            is AiffCompressedStreamFormat -> AiffCompressedDecoder(format)
             is FlacStreamFormat -> FlacNativeDecoder(
                 FlacSpecificConfig(
                     sampleRate = format.sampleRate,
@@ -160,6 +164,7 @@ internal object InProcessDecoderFactory : ContainerDecoderFactory {
 
     private fun nativeOutputEncoding(format: AudioStreamFormat): PcmEncoding = when (format) {
         is PcmStreamFormat -> pcmOutputEncoding(format.sampleFormat)
+        is AiffCompressedStreamFormat -> PcmEncoding.INT16
         is FlacStreamFormat -> integerOutputEncoding(format.bitsPerSample)
         is AacStreamFormat -> PcmEncoding.FLOAT
         is Mp3StreamFormat -> PcmEncoding.FLOAT
@@ -169,7 +174,7 @@ internal object InProcessDecoderFactory : ContainerDecoderFactory {
     }
 
     private fun pcmOutputEncoding(sampleFormat: PcmSampleFormat): PcmEncoding = when (sampleFormat) {
-        PcmSampleFormat.Unsigned8, PcmSampleFormat.Signed16 -> PcmEncoding.INT16
+        PcmSampleFormat.Unsigned8, PcmSampleFormat.Signed8, PcmSampleFormat.Signed16 -> PcmEncoding.INT16
         PcmSampleFormat.Signed24 -> PcmEncoding.INT24
         PcmSampleFormat.Signed32 -> PcmEncoding.INT32
         PcmSampleFormat.Float32, PcmSampleFormat.Float64 -> PcmEncoding.FLOAT

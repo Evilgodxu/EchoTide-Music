@@ -6,16 +6,28 @@ import android.media.MediaFormat
 import com.yichao.evilgodxu.data.music.playback.InProcessAudioDecoders
 import com.yichao.evilgodxu.data.music.playback.aac.AacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.aac.AacSpecificConfig
+import com.yichao.evilgodxu.data.music.playback.aiff.AiffCompressedDecoder
 import com.yichao.evilgodxu.data.music.playback.alac.AlacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.alac.AlacSpecificConfig
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
+import com.yichao.evilgodxu.data.music.playback.container.AiffCompression
+import com.yichao.evilgodxu.data.music.playback.container.AiffCompressedStreamFormat
+import com.yichao.evilgodxu.data.music.playback.container.DemuxRead
+import com.yichao.evilgodxu.data.music.playback.container.PacketBuffer
+import com.yichao.evilgodxu.data.music.playback.container.PcmSampleFormat
+import com.yichao.evilgodxu.data.music.playback.container.PcmStreamFormat
+import com.yichao.evilgodxu.data.music.playback.container.aiff.AiffContainer
+import com.yichao.evilgodxu.data.music.playback.container.packetCapacityOf
 import com.yichao.evilgodxu.data.music.playback.flac.FlacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.flac.FlacSpecificConfig
 import com.yichao.evilgodxu.data.music.playback.mp3.Mp3NativeDecoder
 import com.yichao.evilgodxu.data.music.playback.opus.OpusNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.opus.OpusSpecificConfig
+import com.yichao.evilgodxu.data.music.playback.pipeline.FileRandomAccessSource
+import com.yichao.evilgodxu.data.music.playback.pipeline.PcmPacketDecoder
 import com.yichao.evilgodxu.utils.ignoreFailure
+import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
@@ -80,6 +92,8 @@ internal object PcmDecode {
     private const val STREAM_TRUNCATED = -2
     // 探测 Ogg FLAC 映射头要看的字节数，足够跨过首页页头与段表
     private const val OGG_FLAC_PROBE_BYTES = 1024
+    // AIFF 容器标识：FORM + 尺寸 + AIFF/AIFC
+    private const val AIFF_HEADER_BYTES = 12
 
     /**
      * 解整条音轨并交给 [target]。
@@ -546,10 +560,14 @@ internal object PcmDecode {
     )
 
     /**
-     * 容器取不到音轨时的兜底入口：目前只有 Ogg 封装的 FLAC 需要自己解页。
+     * 容器取不到音轨时的兜底入口：AIFF 与 Ogg 封装的 FLAC 需要自己解容器或解页。
      * 认不出这种封装返回 false，调用方按「无有效音频」处理。
      */
     suspend fun drainStandalone(path: String, target: PcmTarget): Boolean {
+        if (isAiffFile(path)) {
+            drainAiff(path, target)
+            return true
+        }
         if (!isOggFlac(path)) return false
         OggFlacStream(path).use { stream ->
             val config = stream.config ?: return false
@@ -559,6 +577,99 @@ internal object PcmDecode {
         }
         target.flush()
         return true
+    }
+
+    /** 文件头是否为 FORM/AIFF 或 FORM/AIFC；平台没有 AIFF 提取器，分析侧直接走自实现容器 */
+    internal fun isAiffFile(path: String): Boolean = runCatching {
+        FileInputStream(path).use { input ->
+            val header = ByteArray(AIFF_HEADER_BYTES)
+            var filled = 0
+            while (filled < header.size) {
+                val read = input.read(header, filled, header.size - filled)
+                if (read < 0) break
+                filled += read
+            }
+            filled == header.size && AiffContainer.matchesHeader(header)
+        }
+    }.getOrDefault(false)
+
+    // AIFF：自实现容器逐包交付原始字节，再经 PCM 直通解码转成分析侧统一的小端编码
+    private suspend fun drainAiff(path: String, target: PcmTarget) {
+        val source = FileRandomAccessSource(File(path))
+        val demuxer = try {
+            AiffContainer.open(source)
+        } catch (failure: Throwable) {
+            ignoreFailure { source.close() }
+            throw failure
+        }
+        if (demuxer == null) {
+            ignoreFailure { source.close() }
+            return
+        }
+        demuxer.use { active ->
+            val format = active.info.format
+            val capacity = packetCapacityOf(format)
+            val decoder: InProcessDecoder
+            val outputEncoding: PcmEncoding
+            val channels: Int
+            val sampleRate: Int
+            val maxSamplesPerPacket: Int
+            when (format) {
+                is PcmStreamFormat -> {
+                    decoder = PcmPacketDecoder(format)
+                    outputEncoding = aiffOutputEncoding(format.sampleFormat)
+                    channels = format.channelCount
+                    sampleRate = format.sampleRate
+                    maxSamplesPerPacket = capacity / format.frameSize
+                }
+                is AiffCompressedStreamFormat -> {
+                    decoder = AiffCompressedDecoder(format)
+                    outputEncoding = PcmEncoding.INT16
+                    channels = format.channelCount
+                    sampleRate = format.sampleRate
+                    maxSamplesPerPacket = if (format.compression == AiffCompression.Ima4) {
+                        AiffCompression.Ima4.framesPerUnit
+                    } else {
+                        capacity / format.channelCount
+                    }
+                }
+                else -> return
+            }
+            val analysisEncoding = analysisEncodingOf(outputEncoding)
+            val packetBuffer = ByteBuffer.allocateDirect(capacity)
+            val packet = PacketBuffer(packetBuffer)
+            val input = ByteArray(capacity)
+            val outCapacity = maxSamplesPerPacket * channels * outputEncoding.bytesPerSample
+            val out = ByteBuffer.allocateDirect(outCapacity).order(ByteOrder.LITTLE_ENDIAN)
+            target.onSampleRate(sampleRate)
+            while (true) {
+                coroutineContext.ensureActive()
+                if (active.read(packet) != DemuxRead.Packet) break
+                val size = packetBuffer.remaining()
+                if (size <= 0) continue
+                packetBuffer.get(input, 0, size)
+                decoder.decode(input, size)
+                if (decoder.sampleCount <= 0) continue
+                out.clear()
+                val written = decoder.writePcm(out, outputEncoding)
+                target.accept(out, 0, written, channels, analysisEncoding)
+            }
+            target.flush()
+        }
+    }
+
+    private fun aiffOutputEncoding(sampleFormat: PcmSampleFormat): PcmEncoding = when (sampleFormat) {
+        PcmSampleFormat.Unsigned8, PcmSampleFormat.Signed8, PcmSampleFormat.Signed16 -> PcmEncoding.INT16
+        PcmSampleFormat.Signed24 -> PcmEncoding.INT24
+        PcmSampleFormat.Signed32 -> PcmEncoding.INT32
+        PcmSampleFormat.Float32, PcmSampleFormat.Float64 -> PcmEncoding.FLOAT
+    }
+
+    private fun analysisEncodingOf(encoding: PcmEncoding): Int = when (encoding) {
+        PcmEncoding.INT16 -> PcmFormat.ENCODING_16BIT
+        PcmEncoding.INT24 -> PcmFormat.ENCODING_24BIT_PACKED
+        PcmEncoding.INT32 -> PcmFormat.ENCODING_32BIT
+        PcmEncoding.FLOAT -> PcmFormat.ENCODING_FLOAT
     }
 
     // 拆解复用：裸 FLAC 是自描述帧流，不需要容器逐帧前进
