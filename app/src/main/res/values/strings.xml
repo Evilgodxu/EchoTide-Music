@@ -206,7 +206,7 @@
     <string name="settings_usb_exclusive_desc">独占音频输出自适应设备</string>
     <string name="settings_section_library">曲库</string>
     <string name="settings_scan_videos_title">曲库扫描</string>
-    <string name="settings_scan_videos_desc">将视频作为音频扫描进库</string>
+    <string name="settings_scan_videos_desc">视频音轨作音频扫描入库</string>
     <string name="settings_section_output">输出</string>
     <string name="settings_volume_gain_title">响度均衡</string>
     <string name="settings_volume_gain_desc">按增益标签均衡曲目响度</string>
