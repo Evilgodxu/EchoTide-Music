@@ -5,6 +5,7 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import com.yichao.evilgodxu.data.music.playback.UsbExclusiveDeviceInfo
 import com.yichao.evilgodxu.data.music.playback.outputEncodingOfBitDepth
+import com.yichao.evilgodxu.data.music.playback.restoredHardwareVolume
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.utils.ignoreFailure
 
@@ -185,6 +186,19 @@ internal object UsbAudioCapabilities {
         withParsedDevice(context, preferProductName) { _, parsed, control ->
             usbAudioStructureLines(parsed, control)
         }
+
+    /**
+     * 把设备硬件音量恢复到中立位置（区间 25%）。
+     * 用于独占异常退出后下次启动的兜底清理；不 claim 接口，不影响内核驱动。
+     */
+    fun restorePlaybackVolume(context: Context, preferProductName: String? = null): Boolean =
+        withParsedDevice(context, preferProductName) { _, parsed, control ->
+            val feature = parsed.outputs
+                .firstNotNullOfOrNull { parsed.playbackFeatureUnit(it) }
+                ?: return@withParsedDevice false
+            val range = control.readVolumeRange(feature) ?: return@withParsedDevice false
+            control.setVolume(feature, restoredHardwareVolume(range))
+        } ?: false
 
     /**
      * 打开设备、解析描述符，交给 block 后关闭。

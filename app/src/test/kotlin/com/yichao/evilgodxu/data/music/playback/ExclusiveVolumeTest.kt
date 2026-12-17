@@ -184,6 +184,24 @@ class ExclusiveVolumeTest {
         assertEquals(-7696, volume.hardwareValue())
     }
 
+    // 归还时不写设备满幅，取区间自下而上的 25% 并对齐设备步进
+    @Test
+    fun `归还硬件音量取区间四分之一并对齐步进`() {
+        assertEquals(
+            -9600,
+            restoredHardwareVolume(HardwareVolumeRange(min = -12800, max = 0, res = 128)),
+        )
+        // 1dB 步进落不到 -37.5dB，向下对齐到 -38dB
+        assertEquals(
+            -9728,
+            restoredHardwareVolume(HardwareVolumeRange(min = -12800, max = 0, res = 256)),
+        )
+        assertEquals(
+            -7500,
+            restoredHardwareVolume(HardwareVolumeRange(min = -10000, max = 0, res = 0)),
+        )
+    }
+
     // 先写设备、再启用区间靠的就是这个不变式：预演值必须等于接管后的实际值
     @Test
     fun `预演值与接管后的音量一致`() {

@@ -142,7 +142,7 @@ internal class PlaybackMediaSession(
     /** 播放通知的媒体键与系统派发的媒体键走同一入口，可切歌而不只停在当前曲目。 */
     fun start() {
         val component = ComponentName(service, MusicPlaybackService::class.java)
-        buttonPlayerIntent = PendingIntent.getService(
+        buttonPlayerIntent = PendingIntent.getForegroundService(
             service, 0, Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(component),
             PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )

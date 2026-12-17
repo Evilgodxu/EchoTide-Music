@@ -50,7 +50,6 @@ internal class UsbExclusivePcmSink(
     private var inputEncoding = 0
     private var channelCount = 0
     private var sourceFrameBytes = 0
-    private var sourceRate = 0
 
     /** 选定的设备档位，null 表示尚未配置 */
     private var plan: UsbOutputPlan? = null
@@ -125,7 +124,6 @@ internal class UsbExclusivePcmSink(
         inputEncoding = audioFormatEncoding(encoding)
         this.channelCount = channelCount
         sourceFrameBytes = encoding.bytesPerSample * channelCount
-        sourceRate = sampleRate
         outputSampleRate = selected.outputSampleRate
         subslotBytes = selected.format.subslotBytes
         outputBitDepth = selected.format.bitResolution
@@ -140,7 +138,7 @@ internal class UsbExclusivePcmSink(
         pendingSourceBytes = 0
         prepareResampler(selected, sampleRate, channelCount, inputEncoding)
 
-        if (canReuseStream(active, selected, sampleRate)) {
+        if (canReuseStream(active, selected)) {
             // 档位没变就沿用现有流，避免切歌顿挫；只更新记账。
             // 换曲必须丢弃上一曲未送出的环内余量并清零帧计数：原生送出帧数与 writtenFrames 同步归零，
             // 否则新曲进度会继承上一曲的累计值，一开播就超过自身时长、卡在曲末
@@ -209,16 +207,14 @@ internal class UsbExclusivePcmSink(
         onOutputStreamChanged(spec)
     }
 
-    /** 现有等时流能否直接承接本次配置：流在、同会话、档位与源采样率都不变 */
+    /** 现有等时流能否直接承接本次配置：流在、同会话、输出档位不变；源采样率由重采样器单独处理 */
     private fun canReuseStream(
         active: UsbExclusiveSession,
         selected: UsbOutputPlan,
-        sampleRate: Int,
     ): Boolean =
         output != null &&
             dac === active &&
-            plan == selected &&
-            sourceRate == sampleRate
+            plan == selected
 
     override fun write(pcm: ByteBuffer, gain: Float): Int {
         val stream = ensureOutput()

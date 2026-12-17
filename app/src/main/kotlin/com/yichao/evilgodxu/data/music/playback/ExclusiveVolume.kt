@@ -24,6 +24,18 @@ internal const val EXCLUSIVE_VOLUME_DEFAULT_UNITS = -30 * 256
 internal data class HardwareVolumeRange(val min: Int, val max: Int, val res: Int)
 
 /**
+ * 归还设备时写回的硬件音量：区间自下而上的 25%，并按设备步进对齐。
+ * 不写满幅：共享路径还要再叠系统音量，设备留在最高档会失去调整余量且整体偏响。
+ */
+internal fun restoredHardwareVolume(range: HardwareVolumeRange): Int {
+    val span = range.max - range.min
+    if (span <= 0) return range.min
+    val target = range.min + span / 4
+    if (range.res <= 0) return target
+    return (range.min + (target - range.min) / range.res * range.res).coerceIn(range.min, range.max)
+}
+
+/**
  * 应用自持音量：以 1/256 dB 为唯一事实，与系统音量无关。
  * 音量键经会话远端通道落到这里。
  *

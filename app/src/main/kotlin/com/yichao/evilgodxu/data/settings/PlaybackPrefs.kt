@@ -52,6 +52,10 @@ fun Context.usbExclusiveOutputModeFlow(): Flow<Boolean> =
 // 音量，单位 1/256 dB，空即未写
 private val exclusiveVolumeUnitsKey = intPreferencesKey("usb_exclusive_volume_units")
 
+// 独占曾改写硬件音量但进程未正常归还：下次启动兜底恢复
+private val usbExclusiveHardwareVolumeTouchedKey =
+    booleanPreferencesKey("usb_exclusive_hardware_volume_touched")
+
 // 默认关闭，开启后按 ReplayGain 增益
 private val volumeGainEnabledKey = booleanPreferencesKey("volume_gain_enabled")
 
@@ -61,11 +65,18 @@ fun Context.volumeGainEnabledFlow(): Flow<Boolean> =
 fun Context.exclusiveVolumeUnitsFlow(): Flow<Int?> =
     settingsDataStore.data.map { it[exclusiveVolumeUnitsKey] }.distinctSetting()
 
+fun Context.usbExclusiveHardwareVolumeTouchedFlow(): Flow<Boolean> =
+    settingsDataStore.data.map { it[usbExclusiveHardwareVolumeTouchedKey] ?: false }.distinctSetting()
+
 suspend fun Context.isScanVideosEnabled(): Boolean =
     runCatching { settingsDataStore.data.first().toPlaybackSettings().scanVideos }.getOrDefault(false)
 
 suspend fun Context.saveExclusiveVolumeUnits(units: Int) = withContext(Dispatchers.IO) {
     settingsDataStore.edit { it[exclusiveVolumeUnitsKey] = units }
+}
+
+suspend fun Context.saveUsbExclusiveHardwareVolumeTouched(touched: Boolean) = withContext(Dispatchers.IO) {
+    settingsDataStore.edit { it[usbExclusiveHardwareVolumeTouchedKey] = touched }
 }
 
 suspend fun Context.saveUsbExclusiveOutputMode(enabled: Boolean) = withContext(Dispatchers.IO) {

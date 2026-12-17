@@ -70,7 +70,6 @@ internal class PlaybackNotification(
     private var isPlaying = false
     private var foreground = false
     private var positionMs = 0L
-    private var serviceStarted = false
     private var inForeground = false
 
     val contentIntent: PendingIntent = PendingIntent.getActivity(
@@ -116,6 +115,35 @@ internal class PlaybackNotification(
         post()
     }
 
+    /**
+     * 进入前台并展示准备中占位通知。
+     * 必须在服务创建后尽早调用：后台启动前台服务只有这一次窗口，之后重试 startForeground 会被系统拒绝。
+     */
+    fun enterForegroundPlaceholder() {
+        showPreparing()
+    }
+
+    /** 准备阶段保持前台占位；已有前台身份时只更新通知，不再重复申请 */
+    fun showPreparing() {
+        val placeholder = Notification.Builder(service, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_transparent)
+            .setBadgeIconType(Notification.BADGE_ICON_NONE)
+            .setContentTitle(service.getString(R.string.app_name))
+            .setContentText(service.getString(R.string.playback_notification_preparing))
+            .setContentIntent(contentIntent)
+            .setCategory(Notification.CATEGORY_TRANSPORT)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            .build()
+        if (inForeground) {
+            notificationManager.notify(NOTIFICATION_ID, placeholder)
+        } else {
+            startForegroundGuarded(placeholder)
+        }
+    }
+
     /** 移除通知并退出前台 */
     fun clear() {
         currentTrack = null
@@ -125,7 +153,6 @@ internal class PlaybackNotification(
         trackKey = null
         coverBitmap = null
         inForeground = false
-        serviceStarted = false
         service.stopForeground(Service.STOP_FOREGROUND_REMOVE)
         notificationManager.cancel(NOTIFICATION_ID)
     }
@@ -162,23 +189,9 @@ internal class PlaybackNotification(
         val token = sessionToken() ?: return
         val notification = buildNotification(track, token)
         if (foreground) {
-            try {
-                if (!serviceStarted) {
-                    service.startForegroundService(Intent(service, MusicPlaybackService::class.java))
-                    serviceStarted = true
-                }
-                if (!inForeground) {
-                    service.startForeground(
-                        NOTIFICATION_ID,
-                        notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
-                    )
-                    inForeground = true
-                } else {
-                    notificationManager.notify(NOTIFICATION_ID, notification)
-                }
-            } catch (e: Exception) {
-                CrashLogManager.logException("PlaybackNotification", "播放通知进入前台失败", e)
+            if (!inForeground) {
+                startForegroundGuarded(notification)
+            } else {
                 notificationManager.notify(NOTIFICATION_ID, notification)
             }
         } else {
@@ -187,6 +200,21 @@ internal class PlaybackNotification(
                 service.stopForeground(Service.STOP_FOREGROUND_DETACH)
                 inForeground = false
             }
+            notificationManager.notify(NOTIFICATION_ID, notification)
+        }
+    }
+
+    /** 进入前台失败只记录并保底更新通知，不再尝试从服务内部重新拉起自己 */
+    private fun startForegroundGuarded(notification: Notification) {
+        try {
+            service.startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+            )
+            inForeground = true
+        } catch (e: Exception) {
+            CrashLogManager.logException("PlaybackNotification", "播放通知进入前台失败", e)
             notificationManager.notify(NOTIFICATION_ID, notification)
         }
     }
@@ -243,7 +271,7 @@ internal class PlaybackNotification(
 
     private fun actionIntent(action: String, requestCode: Int): PendingIntent {
         val intent = Intent(service, MusicPlaybackService::class.java).setAction(action)
-        return PendingIntent.getService(
+        return PendingIntent.getForegroundService(
             service,
             requestCode,
             intent,

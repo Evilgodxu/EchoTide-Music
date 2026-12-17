@@ -22,11 +22,13 @@ import com.yichao.evilgodxu.data.music.playback.engine.PlayWhenReadyChangeReason
 import com.yichao.evilgodxu.data.music.playback.handleEndOfMediaItem
 import com.yichao.evilgodxu.data.music.playback.handleTracksChanged
 import com.yichao.evilgodxu.data.music.playback.playTrackAt
+import com.yichao.evilgodxu.data.music.playback.restoredHardwareVolume
 import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveDac
 import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveOutput
 import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveState
 import com.yichao.evilgodxu.data.settings.exclusiveVolumeUnitsFlow
 import com.yichao.evilgodxu.data.settings.saveExclusiveVolumeUnits
+import com.yichao.evilgodxu.data.settings.saveUsbExclusiveHardwareVolumeTouched
 import com.yichao.evilgodxu.data.settings.usbExclusiveOutputModeFlow
 import com.yichao.evilgodxu.data.settings.volumeGainEnabledFlow
 import com.yichao.evilgodxu.log.CrashLogManager
@@ -66,6 +68,10 @@ class MusicPlaybackService : Service() {
 
     /** 自实现播放通知：展示与前台状态都归它接管 */
     private lateinit var notification: PlaybackNotification
+    /** 准备阶段占位超时清理，避免异常启动后长期挂着空服务 */
+    private var preparingTimeoutJob: Job? = null
+    /** 主动停播或销毁后不再刷新通知，防止引擎释放回调把通知重新挂出来 */
+    private var shuttingDown = false
 
     /** 硬件音量写入串行化：连续改档时保证最后一次生效 */
     private val volumeWriteMutex = Mutex()
@@ -122,6 +128,9 @@ class MusicPlaybackService : Service() {
         audioManager = getSystemService(AudioManager::class.java)
         notification = PlaybackNotification(this, serviceScope) { mediaSession?.token }
         notification.createChannel()
+        // 服务可能由后台 startForegroundService 拉起，创建后立刻占住前台资格；
+        // 等曲目装载完再申请会被系统以 mAllowStartForeground=false 拒绝，服务退化成后台随后被杀
+        notification.enterForegroundPlaceholder()
         // 自研核心：过渡计划按条目读增益标签，共享/独占写出端由路由二选一，全部线程由运行时托管
         engine = NativePlaybackEngine(
             context = this,
@@ -158,6 +167,10 @@ class MusicPlaybackService : Service() {
             },
         )
         playbackState.onEngineReady(engine)
+        preparingTimeoutJob = serviceScope.launch {
+            delay(PREPARE_TIMEOUT_MS)
+            if (!shuttingDown && engine.loadedItems.isEmpty()) stopPlayback()
+        }
         // 插队队列非空时停在曲末，由队列决定下一首
         playbackState.playNextHoldChanged = { hold -> engine.setHoldAtItemEnd(hold) }
         playbackState.syncPlayNextHold()
@@ -367,17 +380,21 @@ class MusicPlaybackService : Service() {
 
     /** 通知唯一刷新入口：状态取自引擎与播放状态，前台条件与前台服务一致 */
     private fun refreshNotification() {
-        if (!::notification.isInitialized || !::engine.isInitialized) return
-        // 队列尚未装载：起播流程正在准备，保留服务等待装载；显式停播由 stopPlayback 收服务
-        if (engine.loadedItems.isEmpty()) {
-            notification.clear()
+        if (!::notification.isInitialized || !::engine.isInitialized || shuttingDown) return
+        val track = playbackState.currentTrack
+        // 队列或当前曲尚未落定：保留前台占位，不能撤掉前台身份；显式停播由 stopPlayback 收服务
+        if (engine.loadedItems.isEmpty() || track == null) {
+            notification.showPreparing()
             return
         }
+        preparingTimeoutJob?.cancel()
+        preparingTimeoutJob = null
         notification.update(
-            track = playbackState.currentTrack,
+            track = track,
             playWhenReady = engine.playWhenReady,
             isPlaying = engine.isPlaying,
-            foreground = isPlaybackInProgress(),
+            // 暂停也保持前台与通知：从后台恢复播放时不再重新申请 startForeground
+            foreground = true,
             positionMs = engine.currentPositionMs().coerceAtLeast(0L),
             coverRevision = playbackState.coverRevision,
         )
@@ -445,7 +462,7 @@ class MusicPlaybackService : Service() {
      * 接管成色变化时同步硬件音量。
      *
      * 控制传输要等设备应答，一律放 IO 线程并与改档写入串行，主线程只做状态刷新。
-     * 两侧不同时满幅：接管先写设备、写成功再让软件让位；归还先让软件接回衰减、再抬设备。
+     * 两侧不同时满幅：接管先写设备、写成功再让软件让位；归还时 close 内把设备恢复到中立位，软件先接回衰减。
      * 顺序反了会有一段「软件 1.0 × 设备 0dB」的窗口，一整个缓冲块的满音量就这么泼出去。
      */
     private fun syncExclusiveVolumeHardware(claimed: Boolean) {
@@ -472,6 +489,8 @@ class MusicPlaybackService : Service() {
     private suspend fun applyHardwareVolume(dac: UsbExclusiveDac) {
         val range = dac.hardwareVolumeRange()
         if (range != null) {
+            // 先落标记再写设备：进程若在此后被强杀，下次启动能据此兜底恢复硬件音量
+            applicationContext.saveUsbExclusiveHardwareVolumeTouched(true)
             val value = exclusiveVolume.previewHardwareValue(range)
             if (dac.setHardwareVolume(value)) {
                 // 设备已衰减到位，此刻才把区间交给硬件：中间只会重复衰减，不会突然变响
@@ -480,8 +499,8 @@ class MusicPlaybackService : Service() {
                 if (clamped) persistExclusiveVolume(exclusiveVolume.currentVolumeUnits)
                 return
             }
-            // 写不进去就不能假定设备在替我们衰减：抬回满幅，全部交回软件
-            dac.setHardwareVolume(range.max)
+            // 写不进去就不能假定设备在替我们衰减：恢复到中立位置，全部交回软件
+            dac.setHardwareVolume(restoredHardwareVolume(range))
         }
         val fellBack = exclusiveVolume.setHardwareRange(null)
         serviceScope.launch { syncRemoteVolume() }
@@ -514,6 +533,7 @@ class MusicPlaybackService : Service() {
     /** 音量落盘合并窗口 */
     private companion object {
         const val VOLUME_PERSIST_DELAY_MS = 500L
+        const val PREPARE_TIMEOUT_MS = 30_000L
     }
 
     private fun handlePreviousTrack() {
@@ -612,6 +632,9 @@ class MusicPlaybackService : Service() {
         engine.playWhenReady || engine.playbackState == EnginePlaybackState.BUFFERING
 
     fun stopPlayback() {
+        shuttingDown = true
+        preparingTimeoutJob?.cancel()
+        preparingTimeoutJob = null
         resumeAfterFocusLoss = false
         focusLossActive = false
         pausingForFocusLoss = false
@@ -624,6 +647,9 @@ class MusicPlaybackService : Service() {
     }
 
     override fun onDestroy() {
+        shuttingDown = true
+        preparingTimeoutJob?.cancel()
+        preparingTimeoutJob = null
         abandonAudioFocus()
         serviceScope.cancel()
         // 独占必须显式归还，否则内核驱动一直解绑

@@ -1,10 +1,14 @@
 package com.yichao.evilgodxu
 
 import android.app.Application
+import com.yichao.evilgodxu.data.music.playback.usb.UsbAudioCapabilities
+import com.yichao.evilgodxu.data.settings.saveUsbExclusiveHardwareVolumeTouched
+import com.yichao.evilgodxu.data.settings.usbExclusiveHardwareVolumeTouchedFlow
 import com.yichao.evilgodxu.data.settings.usbExclusiveOutputModeFlow
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.service.setUsbAttachEntryEnabled
 import com.yichao.evilgodxu.utils.ignoreFailure
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 // 应用入口：建容器并编排启动
@@ -30,6 +34,16 @@ class App : Application() {
         appScope.launch {
             ignoreFailure {
                 usbExclusiveOutputModeFlow().collect { setUsbAttachEntryEnabled(it) }
+            }
+        }
+        // 上次独占未走正常归还（崩溃/强杀）时，启动后把设备音量恢复到中立位置
+        appScope.launch {
+            ignoreFailure {
+                if (!usbExclusiveHardwareVolumeTouchedFlow().first()) return@ignoreFailure
+                if (usbExclusiveOutputModeFlow().first()) return@ignoreFailure
+                if (UsbAudioCapabilities.restorePlaybackVolume(applicationContext)) {
+                    saveUsbExclusiveHardwareVolumeTouched(false)
+                }
             }
         }
     }

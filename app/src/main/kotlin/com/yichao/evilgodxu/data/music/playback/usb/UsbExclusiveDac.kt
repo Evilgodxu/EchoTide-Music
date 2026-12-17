@@ -6,6 +6,7 @@ import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import com.yichao.evilgodxu.data.music.playback.HardwareVolumeRange
 import com.yichao.evilgodxu.data.music.playback.UsbExclusiveDeviceInfo
+import com.yichao.evilgodxu.data.music.playback.restoredHardwareVolume
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.utils.ignoreFailure
 import java.io.Closeable
@@ -46,8 +47,11 @@ internal class UsbExclusiveDac private constructor(
     /** 采样率与音量控制，只在本类锁内取用 */
     private val control = UsbAudioControl(connection, descriptors)
 
-    /** 读到区间后留用的播放链特征单元，只在锁内读写 */
+    /** 读到区间后留用的播放链特征单元与区间，只在锁内读写 */
     private var volumeUnit: UsbAudioFeatureUnit? = null
+    private var volumeRange: HardwareVolumeRange? = null
+    /** 是否写过硬件音量；写过才在归还时恢复到中立位置 */
+    private var hardwareVolumeWritten = false
 
     /**
      * 读一次硬件音量区间并记住承载单元。
@@ -59,12 +63,14 @@ internal class UsbExclusiveDac private constructor(
             ?: return@withDevice null
         val range = control.readVolumeRange(unit) ?: return@withDevice null
         volumeUnit = unit
+        volumeRange = range
         range
     }
 
     /** 写硬件音量，单位 1/256 dB；未读到区间即失败 */
     fun setHardwareVolume(value: Int): Boolean = withDevice(false) {
         val unit = volumeUnit ?: return@withDevice false
+        hardwareVolumeWritten = true
         control.setVolume(unit, value)
     }
 
@@ -211,6 +217,7 @@ internal class UsbExclusiveDac private constructor(
             if (closed) return
             // 交还前先把流接口退回零带宽：接口被收走时设备仍停在使能态，是它无从收尾的状态
             idleLocked()
+            restoreHardwareVolumeLocked()
             closed = true
             // 反序归还，与接管的嵌套顺序相反
             for (intf in claimed.asReversed()) {
@@ -222,6 +229,18 @@ internal class UsbExclusiveDac private constructor(
         } finally {
             deviceLock.unlock()
         }
+    }
+
+    private fun restoreHardwareVolumeLocked() {
+        if (!hardwareVolumeWritten) return
+        val unit = volumeUnit ?: return
+        val range = volumeRange ?: return
+        val restored = runCatching {
+            control.setVolume(unit, restoredHardwareVolume(range))
+        }.onFailure {
+            CrashLogManager.logException(LOG_TAG, "归还前恢复设备硬件音量失败", it)
+        }.getOrDefault(false)
+        if (restored) hardwareVolumeWritten = false
     }
 
     companion object {

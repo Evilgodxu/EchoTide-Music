@@ -2,6 +2,7 @@ package com.yichao.evilgodxu.data.music.playback
 
 import android.content.Context
 import android.content.Intent
+import androidx.core.content.ContextCompat
 import com.yichao.evilgodxu.data.music.highlight.Highlight
 import com.yichao.evilgodxu.data.music.highlight.HighlightStore
 import com.yichao.evilgodxu.data.music.model.MusicTrack
@@ -22,7 +23,7 @@ private suspend fun ensureEngine(context: Context, state: MusicPlaybackState): N
     val deferred = state.engineReadyDeferred
         ?: CompletableDeferred<NativePlaybackEngine>().also { state.engineReadyDeferred = it }
     val engine = withContext(Dispatchers.Main) {
-        context.startService(Intent(context, MusicPlaybackService::class.java))
+        ContextCompat.startForegroundService(context, Intent(context, MusicPlaybackService::class.java))
         withTimeoutOrNull(ENGINE_READY_TIMEOUT_MS) { deferred.await() }
     }
     if (engine == null) {
