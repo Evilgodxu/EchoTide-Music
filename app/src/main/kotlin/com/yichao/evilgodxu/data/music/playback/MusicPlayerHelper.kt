@@ -110,17 +110,25 @@ internal suspend fun playTrackAt(
             val activeEngine = if (state.nativeEngine === engine) engine else ensureEngine(context, state)
             // 播放器已在目标曲上时沿用实际进度，避免从头重播
             val sameTrack = activeEngine.currentMediaId == track.id.toString()
+            val sameQueue = queueItemsMatch(activeEngine, items)
+            // 仅顺序变化（如进出随机播放）且当前条目未变：就地重排时间线，
+            // 当前条目沿用已打开的解码与输出，不重开也不定位，避免音频短暂卡顿
+            val pendingSaved = state.pendingSavedUri == track.audioUri
+            val reorderInPlace = sameTrack && !sameQueue && !pendingSaved && canReorderQueueInPlace(
+                loadedItems = activeEngine.loadedItems,
+                loadedIndex = activeEngine.loadedIndex,
+                items = items,
+                targetIndex = startTimelineIndex,
+            )
             val resumePosition = when {
-                state.pendingSavedUri == track.audioUri ->
+                pendingSaved ->
                     mapSavedResumePosition(state.playMode, track, state.pendingResumePosition)
                 sameTrack -> activeEngine.currentPositionMs().coerceAtLeast(0L)
                 else -> 0L
             }
-            // 以保存位置起播时记锚点，真实切歌不设
-            state.resumeAnchorPosition = if (resumePosition > 0L) resumePosition else -1L
-            state.resumeAnchorTrackId = if (resumePosition > 0L) track.id else -1L
-            // 队列一致性含 URI 与裁剪区间
-            val sameQueue = queueItemsMatch(activeEngine, items)
+            // 以保存位置起播时记锚点，真实切歌不设；就地重排沿用现役进度
+            state.resumeAnchorPosition = if (!reorderInPlace && resumePosition > 0L) resumePosition else -1L
+            state.resumeAnchorTrackId = if (!reorderInPlace && resumePosition > 0L) track.id else -1L
 
             state.currentIndex = index
             state.currentTrack = track
@@ -128,7 +136,9 @@ internal suspend fun playTrackAt(
             state.pendingQueueStartIndex = null
             state.errorMsg = null
             applyPlaybackMode(activeEngine, state.playMode)
-            if (!sameQueue) {
+            if (reorderInPlace) {
+                activeEngine.replaceEntries(items)
+            } else if (!sameQueue) {
                 activeEngine.load(items, startTimelineIndex, resumePosition, repeatModeFor(state.playMode))
             } else if (!sameTrack) {
                 activeEngine.select(startTimelineIndex)
@@ -238,18 +248,40 @@ private fun currentClipStartMs(state: MusicPlaybackState): Long {
     return item.clipStartMs.takeIf { it > 0L } ?: 0L
 }
 
+/** 条目身份：mediaId、来源与裁剪区间决定条目是否重开，元数据不参与 */
+private data class QueueItemKey(
+    val mediaId: String,
+    val uri: String,
+    val clipStartMs: Long,
+    val clipEndMs: Long?,
+)
+
+private fun PlaybackQueueItem.queueKey(): QueueItemKey =
+    QueueItemKey(mediaId, uri, clipStartMs, clipEndMs)
+
 /** 队列逐项一致：须比 mediaId、URI 与裁剪区间 */
 private fun queueItemsMatch(engine: NativePlaybackEngine, items: List<PlaybackQueueItem>): Boolean {
     val loadedItems = engine.loadedItems
     if (loadedItems.size != items.size) return false
-    return items.indices.all { index ->
-        val loaded = loadedItems[index]
-        val target = items[index]
-        loaded.mediaId == target.mediaId &&
-            loaded.uri == target.uri &&
-            loaded.clipStartMs == target.clipStartMs &&
-            loaded.clipEndMs == target.clipEndMs
-    }
+    return items.indices.all { index -> loadedItems[index].queueKey() == items[index].queueKey() }
+}
+
+/**
+ * 已装载队列与目标队列仅顺序不同、且当前条目身份未变：
+ * 可经时间线替换就地重排，不重开当前条目。
+ */
+internal fun canReorderQueueInPlace(
+    loadedItems: List<PlaybackQueueItem>,
+    loadedIndex: Int,
+    items: List<PlaybackQueueItem>,
+    targetIndex: Int,
+): Boolean {
+    if (loadedItems.size != items.size) return false
+    val current = loadedItems.getOrNull(loadedIndex) ?: return false
+    val target = items.getOrNull(targetIndex) ?: return false
+    if (current.queueKey() != target.queueKey()) return false
+    return loadedItems.groupingBy { it.queueKey() }.eachCount() ==
+        items.groupingBy { it.queueKey() }.eachCount()
 }
 
 /** 片段表更新后补到非当前项，避免打断播放；替换后作废缓存 */
