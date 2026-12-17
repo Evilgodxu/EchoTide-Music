@@ -22,7 +22,6 @@ import com.yichao.evilgodxu.data.music.playback.engine.PlayWhenReadyChangeReason
 import com.yichao.evilgodxu.data.music.playback.handleEndOfMediaItem
 import com.yichao.evilgodxu.data.music.playback.handleTracksChanged
 import com.yichao.evilgodxu.data.music.playback.playTrackAt
-import com.yichao.evilgodxu.data.music.playback.restoredHardwareVolume
 import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveDac
 import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveOutput
 import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveState
@@ -499,8 +498,8 @@ class MusicPlaybackService : Service() {
                 if (clamped) persistExclusiveVolume(exclusiveVolume.currentVolumeUnits)
                 return
             }
-            // 写不进去就不能假定设备在替我们衰减：恢复到中立位置，全部交回软件
-            dac.setHardwareVolume(restoredHardwareVolume(range))
+            // 写不进去就直接回退全数字衰减：设备维持写前状态，软件衰减仍会生效，
+            // 最坏只是更小声；不追加一次几乎必然失败的硬件写入
         }
         val fellBack = exclusiveVolume.setHardwareRange(null)
         serviceScope.launch { syncRemoteVolume() }
