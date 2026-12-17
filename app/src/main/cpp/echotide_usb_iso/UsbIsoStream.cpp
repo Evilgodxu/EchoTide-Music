@@ -66,6 +66,14 @@ constexpr int kDataDrainTimeoutMs = 500;
 constexpr int kMaxSubmitRetries = 8;
 
 /**
+ * 后台调度复核间隔（毫秒）。
+ *
+ * 系统在进程状态变化（退到后台、熄屏、回前台）时按进程改写 cpuset，会把整个进程的全部线程一起挪进
+ * 新组，建流时那一次单线程提级因此会被覆盖；回收线程必须周期性复核并重新提级，不能只提一次。
+ */
+constexpr int kSchedulingRecheckMs = 200;
+
+/**
  * 回收线程的调度优先级：音频类的 -19（平台侧等价常量 ANDROID_PRIORITY_URGENT_AUDIO）。
  *
  * 本线程的截止期是**一个服务间隔**（高速下 1ms）：每回收一个 URB 就要立刻补一个上去，否则在飞段一旦
@@ -129,10 +137,10 @@ bool CurrentCpusetGroup(char* group, size_t size) {
     return false;
 }
 
-/** 所在组是否为后台组：是则线程被限制在小核与后台配额上 */
+/** 所在组是否为后台组：是则线程被限制在小核与后台配额上。组名读不到时按后台处理，宁肯多试一次提级 */
 bool IsBackgroundCpuset() {
     char group[64];
-    if (!CurrentCpusetGroup(group, sizeof(group))) return false;
+    if (!CurrentCpusetGroup(group, sizeof(group))) return true;
     // Android 的白名单组：前台、可见、顶部应用（厂商常在名字里再带 rt、reserved 之类的后缀）
     return strstr(group, "top-app") == nullptr &&
            strstr(group, "foreground") == nullptr &&
@@ -174,7 +182,9 @@ bool MoveSelfToCpuset(const char* group) {
  * 3. 最后尝试 SCHED_FIFO：需要调度能力，平台只给音频类应用与进程处于可感知状态时的那类线程，
  *    拿不到就停在 nice 档。
  *
- * 三步对前后台一视同仁：调度组按线程记，进程在不在前台并不改变「线程该在哪一档」的判断。
+ * 三步对前后台一视同仁，但**不是一次性的**：nice 与实时策略按线程记，会一直保留；cpuset 组却随
+ * 进程状态由系统按进程改写，进程退到后台时系统会把全部线程一起挪进后台组，覆盖这里的单线程提级。
+ * 故 [reapLoop] 周期复核并重新提级，见 kSchedulingRecheckMs。
  */
 void ApplyAudioScheduling() {
     setpriority(PRIO_PROCESS, 0, kReapThreadPriority);
@@ -427,11 +437,18 @@ long UsbIsoStream::write(const uint8_t* data, size_t bytes, int waitBudgetMs) {
             // 暂停与恢复都会重置计时基准，见 setPaused
             if (paused_.load()) break;
             if (now - lastProgressMs_.load(std::memory_order_relaxed) >= kWriteStallTimeoutMs) {
-                // 设备不再消费：如实终止这条流，让写侧拿到失败并退回平台路径，播放线程不陪葬
-                disconnected_ = true;
-                running_ = false;
-                pthread_cond_broadcast(&ringCv_);
-                return written > 0 ? long(written) : -1;
+                // 读位置不动不一定是设备不再消费：进程被系统降级或冻结时回收线程同样停摆，这段停滞只是
+                // 没人取环。当成设备失联会拆掉一条完好的独占流（上层记设备异常并退回平台）。回收线程自己
+                // 也超过同一时限没跑过，就顺延计时基准，等调度恢复后再看读位置是否推进
+                if (now - lastReapLoopMs_.load(std::memory_order_relaxed) >= kWriteStallTimeoutMs) {
+                    lastProgressMs_.store(now, std::memory_order_relaxed);
+                } else {
+                    // 设备不再消费：如实终止这条流，让写侧拿到失败并退回平台路径，播放线程不陪葬
+                    disconnected_ = true;
+                    running_ = false;
+                    pthread_cond_broadcast(&ringCv_);
+                    return written > 0 ? long(written) : -1;
+                }
             }
             // 预算内等到空间就继续写；到点交回余量，调用方下一轮再喂（见 kWriteStallTimeoutMs）
             if (now >= deadline) break;
@@ -559,7 +576,17 @@ void UsbIsoStream::reapLoop() {
     // 被拒不是致命错误——照常送流，只是回到了默认档位下更脆弱的状态
     ApplyAudioScheduling();
     int64_t drainDeadline = 0;
+    int64_t nextSchedulingCheckMs = NowMs() + kSchedulingRecheckMs;
+    lastReapLoopMs_.store(NowMs(), std::memory_order_relaxed);
     while (true) {
+        const int64_t loopNowMs = NowMs();
+        lastReapLoopMs_.store(loopNowMs, std::memory_order_relaxed);
+        // 进程退到后台时系统按进程改写 cpuset，会覆盖建流时的线程级提级；复核到被降组就重新提级，
+        // 否则后台配额下错过服务间隔，听感是静音/断续
+        if (loopNowMs >= nextSchedulingCheckMs) {
+            if (IsBackgroundCpuset()) ApplyAudioScheduling();
+            nextSchedulingCheckMs = loopNowMs + kSchedulingRecheckMs;
+        }
         const bool running = running_.load();
         const int pending = inFlightCount_.load();
         if (!running) {
