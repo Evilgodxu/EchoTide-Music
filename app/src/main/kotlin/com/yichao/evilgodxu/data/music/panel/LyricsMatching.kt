@@ -110,33 +110,3 @@ internal suspend fun applyLocalLyrics(
     }
 }
 
-internal suspend fun applyLyricsLineEdit(
-    context: Context,
-    playbackState: MusicPlaybackState,
-    track: MusicTrack,
-    index: Int,
-    rawText: String,
-): Boolean {
-    return try {
-        val updated = withContext(Dispatchers.IO) {
-            val edited = MusicMetadataCache.parseLyricsText(rawText)
-            if (edited.isEmpty()) return@withContext null
-            val lines = track.lyricLines.toMutableList()
-            if (index !in lines.indices) return@withContext null
-            // 编辑结果可能多行，整段替换后按时间排序
-            lines.removeAt(index)
-            lines.addAll(index, edited)
-            val sorted = lines.sortedBy { it.timeMs }
-            val path = MusicMetadataCache.saveLyrics(context, track.title, track.artist, sorted).orEmpty()
-            if (path.isBlank()) return@withContext null
-            track.copy(lyricCachePath = path, lyricLines = sorted, lyricFailed = false)
-        } ?: return false
-        withContext(Dispatchers.Main) {
-            playbackState.updateTrack(updated)
-        }
-        true
-    } catch (e: Exception) {
-        CrashLogManager.logException("LyricsMatching", "编辑歌词原文失败: 歌曲=${track.title}", e)
-        false
-    }
-}

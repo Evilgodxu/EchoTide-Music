@@ -24,7 +24,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -44,11 +43,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import com.yichao.evilgodxu.data.music.metadata.MusicMetadataCache
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.data.music.panel.applyLocalLyrics
 import com.yichao.evilgodxu.data.music.panel.applyLyricsCandidate
-import com.yichao.evilgodxu.data.music.panel.applyLyricsLineEdit
 import com.yichao.evilgodxu.data.music.panel.autoTranslateLyrics
 import com.yichao.evilgodxu.data.music.panel.searchLyricsCandidates
 import com.yichao.evilgodxu.data.music.panel.TranslateOutcome
@@ -64,7 +61,6 @@ import com.yichao.evilgodxu.screens.home.component.player.PlayerControls
 import com.yichao.evilgodxu.ui.component.player.currentTrackNeedsLosslessUpgrade
 import com.yichao.evilgodxu.ui.component.player.MusicErrorBanner
 import com.yichao.evilgodxu.ui.component.player.ProgressSection
-import com.yichao.evilgodxu.ui.component.player.LyricsEditDialog
 import com.yichao.evilgodxu.ui.component.player.LyricsTranslateDialog
 import com.yichao.evilgodxu.ui.component.player.LyricsRefreshDialog
 import com.yichao.evilgodxu.ui.component.menuEdgePositionProvider
@@ -132,18 +128,11 @@ internal fun PortraitPlayer(
     // 歌词长按菜单与本地歌词导入状态
     var showLyricsMenu by remember { mutableStateOf(false) }
     var lyricsImportFailed by remember { mutableStateOf(false) }
-    // 编辑对话框状态：目标为当前演唱行
-    var showLyricsEdit by remember { mutableStateOf(false) }
-    var lyricsEditIndex by remember { mutableIntStateOf(0) }
-    var lyricsEditInitialText by remember { mutableStateOf("") }
-    var lyricsEditFailed by remember { mutableStateOf(false) }
     // 补译在播放作用域继续，运行态与显隐分开
     var translating by remember { mutableStateOf(false) }
     var showTranslateDialog by remember { mutableStateOf(false) }
     var translateProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var translateFailed by remember { mutableStateOf(false) }
-    // 长按定格位置，避免播放推进导致错行
-    var lyricsMenuPositionMs by remember { mutableLongStateOf(0L) }
     val lyricsImportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri ->
@@ -193,34 +182,23 @@ internal fun PortraitPlayer(
                 mediaAudioGranted = mediaAudioGranted,
                 onVerticalFling = onVerticalFling,
                 onVerticalDragClaim = onLyricVerticalDragClaim,
-                onLongPress = { positionMs ->
+                onLongPress = {
                     // 菜单各项都要写文件，无权限先申请再展开
                     val track = playbackState.currentTrack
                     if (track != null && ensureTrackFileWritable(requestAllFilesAccess)) {
-                        lyricsMenuPositionMs = positionMs
                         showLyricsMenu = true
                     }
                 },
                 menuContent = {
                     LyricsContextMenu(
                 visible = showLyricsMenu,
-                // 编辑本行与补译需有歌词行，否则不显示
+                // 补译需有歌词行，否则不显示
                 lyricsAvailable = playbackState.currentTrack?.lyricLines?.isNotEmpty() == true,
                 // 补译中置灰，避免并发写回缓存
                 lyricsTaskIdle = !translating,
-                onEditLine = {
+                onEditMetadata = {
                     showLyricsMenu = false
-                    val track = playbackState.currentTrack
-                    if (track?.lyricLines?.isNotEmpty() == true) {
-                        // 按定格位置定位歌词行
-                        val index = track.lyricLines
-                            .indexOfLast { it.timeMs <= lyricsMenuPositionMs }
-                            .coerceAtLeast(0)
-                        lyricsEditIndex = index
-                        // 预填时间戳 + 歌词 + 翻译行
-                        lyricsEditInitialText = MusicMetadataCache.encodeLyrics(listOf(track.lyricLines[index]))
-                        showLyricsEdit = true
-                    }
+                    playbackState.currentTrack?.let { onOpenMetadata(it.id) }
                 },
                 onAutoTranslate = {
                     showLyricsMenu = false
@@ -342,21 +320,6 @@ internal fun PortraitPlayer(
             onDismiss = { libraryAnalysis.dismiss() },
         )
 
-        LyricsEditDialog(
-            visible = showLyricsEdit,
-            initialValue = lyricsEditInitialText,
-            onConfirm = { newText ->
-                showLyricsEdit = false
-                val track = playbackState.currentTrack
-                if (track != null) {
-                    scope.launch {
-                        lyricsEditFailed = !applyLyricsLineEdit(context, playbackState, track, lyricsEditIndex, newText)
-                    }
-                }
-            },
-            onCancel = { showLyricsEdit = false },
-        )
-
         LyricsTranslateDialog(
             visible = showTranslateDialog,
             progress = translateProgress,
@@ -423,16 +386,7 @@ internal fun PortraitPlayer(
                 onDismiss = { lyricsImportFailed = false },
             )
         }
-        if (lyricsEditFailed) {
-            MusicErrorBanner(
-                message = stringResource(R.string.music_panel_edit_lyrics_failed),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(start = 16.dp, top = topBarInset + 10.dp, end = 16.dp),
-                onDismiss = { lyricsEditFailed = false },
-            )
-        }
-        if (translateFailed) {
+                if (translateFailed) {
             MusicErrorBanner(
                 message = stringResource(R.string.music_panel_auto_translate_failed),
                 modifier = Modifier
@@ -444,13 +398,13 @@ internal fun PortraitPlayer(
     }
 }
 
-// 歌词长按菜单：四项平铺；后两项需歌词行，补译中置灰
+// 歌词长按菜单：四项平铺；补译需歌词行且补译中置灰
 @Composable
 private fun LyricsContextMenu(
     visible: Boolean,
     lyricsAvailable: Boolean,
     lyricsTaskIdle: Boolean,
-    onEditLine: () -> Unit,
+    onEditMetadata: () -> Unit,
     onAutoTranslate: () -> Unit,
     onOnlineSearch: () -> Unit,
     onLocalImport: () -> Unit,
@@ -484,11 +438,11 @@ private fun LyricsContextMenu(
                         text = stringResource(R.string.music_panel_local_lyrics),
                         onClick = onLocalImport,
                     )
+                    LyricsMenuItem(
+                        text = stringResource(R.string.music_panel_edit_mode),
+                        onClick = onEditMetadata,
+                    )
                     if (lyricsAvailable) {
-                        LyricsMenuItem(
-                            text = stringResource(R.string.music_panel_edit_line),
-                            onClick = onEditLine,
-                        )
                         LyricsMenuItem(
                             text = stringResource(R.string.music_panel_auto_translate),
                             enabled = lyricsTaskIdle,
