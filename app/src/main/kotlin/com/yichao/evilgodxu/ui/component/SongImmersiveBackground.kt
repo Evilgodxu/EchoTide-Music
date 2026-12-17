@@ -210,7 +210,8 @@ internal fun SongImmersiveBackground(
     // 换色方向；空表示浏览场景，交叠淡出
     switchKind: TrackSwitchKind? = null,
     onBackgroundColor: ((Color) -> Unit)? = null,
-    onExtractedColors: ((CoverBackgroundColors) -> Unit)? = null,
+    // 回传取色时带上所属曲目地址：取色在 IO 挂起，期间可能已切歌
+    onExtractedColors: ((audioUri: String, colors: CoverBackgroundColors) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val playbackState = LocalPlaybackState.current
@@ -234,8 +235,10 @@ internal fun SongImmersiveBackground(
         if (colors == null && thumbnailState.pending) return@LaunchedEffect
         extracted = colors
         resolved = true
-        // 仅回传新算结果，缓存命中不重复落盘
-        if (colors != null && cached == null) onExtractedColors?.invoke(colors)
+        // 仅回传新算结果，缓存命中不重复落盘；归属以取色所用地址为准，不读当前曲
+        if (colors != null && cached == null && audioUri != null) {
+            onExtractedColors?.invoke(audioUri, colors)
+        }
     }
     val colors = extracted
     val background = colors?.representative ?: restoredColor ?: md_theme_dark_surface

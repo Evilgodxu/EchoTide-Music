@@ -87,20 +87,15 @@ internal class BackgroundColorMemory(
         }
     }
 
-    // 首页真实取色成功后落盘，供下次复用
-    fun saveForCurrentTrack(colors: CoverBackgroundColors) {
-        val uri = currentTrackUri() ?: return
-        saveFor(uri, colors)
-    }
-
-    // 取色按曲目落盘，显示端与切歌预取共用
+    // 取色按曲目回填缓存，只有当前曲目才落盘，避免旧曲结果覆盖当前色
     internal fun saveFor(uri: String, colors: CoverBackgroundColors) {
-        savedColors = colors
-        savedUri = uri
         // 回填缓存，其余显示端直接复用
         CoverColorCache.put(uri, colors)
+        if (currentTrackUri() != uri) return
+        savedColors = colors
+        savedUri = uri
         // 同步更新镜像，冷启动首帧靠它
-        if (currentTrackUri() == uri) onCurrentTrackColorsChanged()
+        onCurrentTrackColorsChanged()
         val context = context() ?: return
         scope().launch {
             withContext(Dispatchers.IO) {

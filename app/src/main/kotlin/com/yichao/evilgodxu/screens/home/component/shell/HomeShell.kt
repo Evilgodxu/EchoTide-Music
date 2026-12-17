@@ -43,7 +43,9 @@ internal fun HomeShell(
                 // 换色与换图同向，类型取自曲目变更
                 switchKind = playbackState.lastSwitchKind,
                 onBackgroundColor = { panelState.backgroundColor = it },
-                onExtractedColors = { colors -> playbackState.backgroundColors.saveForCurrentTrack(colors) },
+                onExtractedColors = { audioUri, colors ->
+                    playbackState.backgroundColors.saveFor(audioUri, colors)
+                },
             )
         }
         Scaffold(
