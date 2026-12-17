@@ -6,7 +6,7 @@ import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import com.yichao.evilgodxu.data.music.playback.HardwareVolumeRange
 import com.yichao.evilgodxu.data.music.playback.UsbExclusiveDeviceInfo
-import com.yichao.evilgodxu.data.music.playback.restoredHardwareVolume
+import com.yichao.evilgodxu.data.music.playback.defaultHardwareVolume
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.utils.ignoreFailure
 import java.io.Closeable
@@ -67,17 +67,12 @@ internal class UsbExclusiveDac private constructor(
         range
     }
 
-    /** 读设备当前硬件音量，单位 1/256 dB；读不到返回 null */
-    fun currentHardwareVolume(): Int? = withDevice(null) {
-        val unit = volumeUnit ?: return@withDevice null
-        control.currentVolume(unit)
-    }
-
-    /** 写硬件音量，单位 1/256 dB；未读到区间即失败 */
+    /** 写硬件音量，单位 1/256 dB；未读到区间即失败。只有真正写成才记归还标记，写失败不触发额外写入 */
     fun setHardwareVolume(value: Int): Boolean = withDevice(false) {
         val unit = volumeUnit ?: return@withDevice false
-        hardwareVolumeWritten = true
-        control.setVolume(unit, value)
+        val written = control.setVolume(unit, value)
+        if (written) hardwareVolumeWritten = true
+        written
     }
 
     /**
@@ -242,7 +237,7 @@ internal class UsbExclusiveDac private constructor(
         val unit = volumeUnit ?: return
         val range = volumeRange ?: return
         val restored = runCatching {
-            control.setVolume(unit, restoredHardwareVolume(range))
+            control.setVolume(unit, defaultHardwareVolume(range))
         }.onFailure {
             CrashLogManager.logException(LOG_TAG, "归还前恢复设备硬件音量失败", it)
         }.getOrDefault(false)

@@ -5,7 +5,7 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import com.yichao.evilgodxu.data.music.playback.UsbExclusiveDeviceInfo
 import com.yichao.evilgodxu.data.music.playback.outputEncodingOfBitDepth
-import com.yichao.evilgodxu.data.music.playback.restoredHardwareVolume
+import com.yichao.evilgodxu.data.music.playback.defaultHardwareVolume
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.utils.ignoreFailure
 
@@ -197,7 +197,7 @@ internal object UsbAudioCapabilities {
                 .firstNotNullOfOrNull { parsed.playbackFeatureUnit(it) }
                 ?: return@withParsedDevice false
             val range = control.readVolumeRange(feature) ?: return@withParsedDevice false
-            control.setVolume(feature, restoredHardwareVolume(range))
+            control.setVolume(feature, defaultHardwareVolume(range))
         } ?: false
 
     /**

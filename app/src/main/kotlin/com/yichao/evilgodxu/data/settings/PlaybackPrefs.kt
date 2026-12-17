@@ -49,8 +49,11 @@ private val usbExclusiveOutputModeKey = booleanPreferencesKey("usb_raw_exclusive
 fun Context.usbExclusiveOutputModeFlow(): Flow<Boolean> =
     settingsDataStore.data.map { it[usbExclusiveOutputModeKey] ?: false }.distinctSetting()
 
-// 音量，单位 1/256 dB，空即未写
-private val exclusiveVolumeUnitsKey = intPreferencesKey("usb_exclusive_volume_units")
+// 数字独占音量，单位 1/256 dB，空即默认 -30dB
+private val exclusiveDigitalVolumeUnitsKey = intPreferencesKey("usb_exclusive_digital_volume_units")
+
+// 用户硬件音量设置，单位 1/256 dB，空即按设备区间 25% 取默认
+private val exclusiveHardwareVolumeUnitsKey = intPreferencesKey("usb_exclusive_hardware_volume_units")
 
 // 独占曾改写硬件音量但进程未正常归还：下次启动兜底恢复
 private val usbExclusiveHardwareVolumeTouchedKey =
@@ -62,8 +65,11 @@ private val volumeGainEnabledKey = booleanPreferencesKey("volume_gain_enabled")
 fun Context.volumeGainEnabledFlow(): Flow<Boolean> =
     settingsDataStore.data.map { it[volumeGainEnabledKey] ?: false }.distinctSetting()
 
-fun Context.exclusiveVolumeUnitsFlow(): Flow<Int?> =
-    settingsDataStore.data.map { it[exclusiveVolumeUnitsKey] }.distinctSetting()
+fun Context.exclusiveDigitalVolumeUnitsFlow(): Flow<Int?> =
+    settingsDataStore.data.map { it[exclusiveDigitalVolumeUnitsKey] }.distinctSetting()
+
+fun Context.exclusiveHardwareVolumeUnitsFlow(): Flow<Int?> =
+    settingsDataStore.data.map { it[exclusiveHardwareVolumeUnitsKey] }.distinctSetting()
 
 fun Context.usbExclusiveHardwareVolumeTouchedFlow(): Flow<Boolean> =
     settingsDataStore.data.map { it[usbExclusiveHardwareVolumeTouchedKey] ?: false }.distinctSetting()
@@ -71,8 +77,12 @@ fun Context.usbExclusiveHardwareVolumeTouchedFlow(): Flow<Boolean> =
 suspend fun Context.isScanVideosEnabled(): Boolean =
     runCatching { settingsDataStore.data.first().toPlaybackSettings().scanVideos }.getOrDefault(false)
 
-suspend fun Context.saveExclusiveVolumeUnits(units: Int) = withContext(Dispatchers.IO) {
-    settingsDataStore.edit { it[exclusiveVolumeUnitsKey] = units }
+suspend fun Context.saveExclusiveDigitalVolumeUnits(units: Int) = withContext(Dispatchers.IO) {
+    settingsDataStore.edit { it[exclusiveDigitalVolumeUnitsKey] = units }
+}
+
+suspend fun Context.saveExclusiveHardwareVolumeUnits(units: Int) = withContext(Dispatchers.IO) {
+    settingsDataStore.edit { it[exclusiveHardwareVolumeUnitsKey] = units }
 }
 
 suspend fun Context.saveUsbExclusiveHardwareVolumeTouched(touched: Boolean) = withContext(Dispatchers.IO) {

@@ -25,8 +25,10 @@ import com.yichao.evilgodxu.data.music.playback.playTrackAt
 import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveDac
 import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveOutput
 import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveState
-import com.yichao.evilgodxu.data.settings.exclusiveVolumeUnitsFlow
-import com.yichao.evilgodxu.data.settings.saveExclusiveVolumeUnits
+import com.yichao.evilgodxu.data.settings.exclusiveDigitalVolumeUnitsFlow
+import com.yichao.evilgodxu.data.settings.exclusiveHardwareVolumeUnitsFlow
+import com.yichao.evilgodxu.data.settings.saveExclusiveDigitalVolumeUnits
+import com.yichao.evilgodxu.data.settings.saveExclusiveHardwareVolumeUnits
 import com.yichao.evilgodxu.data.settings.saveUsbExclusiveHardwareVolumeTouched
 import com.yichao.evilgodxu.data.settings.usbExclusiveOutputModeFlow
 import com.yichao.evilgodxu.data.settings.volumeGainEnabledFlow
@@ -312,12 +314,16 @@ class MusicPlaybackService : Service() {
         serviceScope.launch {
             volumeGainEnabledFlow().collect { playbackState.setVolumeGainEnabled(it) }
         }
-        // 起播前恢复上次音量
+        // 起播前恢复数字与硬件音量设置；两者独立，互斥由当前输出模式决定
         serviceScope.launch {
-            applicationContext.exclusiveVolumeUnitsFlow().first()?.let {
-                if (exclusiveVolume.restoreVolume(it)) syncRemoteVolume()
-                pushExclusiveVolume()
+            applicationContext.exclusiveDigitalVolumeUnitsFlow().first()?.let {
+                exclusiveVolume.restoreDigitalVolume(it)
             }
+            applicationContext.exclusiveHardwareVolumeUnitsFlow().first()?.let {
+                exclusiveVolume.restoreHardwareVolumeSetting(it)
+            }
+            syncRemoteVolume()
+            pushExclusiveVolume()
         }
         // 源位深落定后重算路由；须等格式归属当前曲目
         serviceScope.launch {
@@ -440,20 +446,30 @@ class MusicPlaybackService : Service() {
         mediaSession?.updateRemoteVolume(exclusiveVolume.currentMaxStep, exclusiveVolume.currentStep)
     }
 
-    /** 独占音量步进：界面手势与音量键同路，改档即落盘并写设备 */
+    /** 独占音量步进：界面手势与音量键同路，改档即写设备并按当前生效模式落盘 */
     private fun applyExclusiveStep(step: Int) {
         if (!exclusiveVolume.setStep(step)) return
-        persistExclusiveVolume(exclusiveVolume.currentVolumeUnits)
+        persistActiveExclusiveVolume()
         pushExclusiveVolume()
         syncRemoteVolume()
     }
 
-    /** 延时合并长按改档，仅末次落盘；进程被杀只丢最近一次 */
-    private fun persistExclusiveVolume(units: Int) {
+    /** 延时合并长按改档，仅末次落盘；只保存当前生效的那一路 */
+    private fun persistActiveExclusiveVolume() {
+        if (exclusiveVolume.isHardwareControlled) {
+            val hardwareUnits = exclusiveVolume.hardwareValue() ?: return
+            persistVolume { applicationContext.saveExclusiveHardwareVolumeUnits(hardwareUnits) }
+        } else {
+            val digitalUnits = exclusiveVolume.currentVolumeUnits
+            persistVolume { applicationContext.saveExclusiveDigitalVolumeUnits(digitalUnits) }
+        }
+    }
+
+    private fun persistVolume(save: suspend () -> Unit) {
         persistVolumeJob?.cancel()
         persistVolumeJob = serviceScope.launch {
             delay(VOLUME_PERSIST_DELAY_MS)
-            applicationContext.saveExclusiveVolumeUnits(units)
+            save()
         }
     }
 
@@ -471,10 +487,9 @@ class MusicPlaybackService : Service() {
             null
         }
         if (dac == null) {
-            // 已无会话可写：软件立刻接回衰减，设备留在原档也只多不少
-            val fellBack = exclusiveVolume.setHardwareRange(null)
+            // 已无会话可写：软件立刻接回自己的数字音量，设备留在原档也只多不少
+            exclusiveVolume.setHardwareRange(null)
             serviceScope.launch { syncRemoteVolume() }
-            if (fellBack) persistExclusiveVolume(exclusiveVolume.currentVolumeUnits)
             return
         }
         serviceScope.launch(Dispatchers.IO) {
@@ -487,28 +502,20 @@ class MusicPlaybackService : Service() {
     /** 接管一次：读区间、写设备、写成了才让软件让位；须在 [volumeWriteMutex] 内调用 */
     private suspend fun applyHardwareVolume(dac: UsbExclusiveDac) {
         val range = dac.hardwareVolumeRange()
-        var fallbackHardwareUnits: Int? = null
         if (range != null) {
-            // 先落标记再写设备：进程若在此后被强杀，下次启动能据此兜底恢复硬件音量
-            applicationContext.saveUsbExclusiveHardwareVolumeTouched(true)
             val value = exclusiveVolume.previewHardwareValue(range)
             if (dac.setHardwareVolume(value)) {
+                // 写成功后才记归还标记：写失败不留下待清理标记，也不触发后续额外写入
+                applicationContext.saveUsbExclusiveHardwareVolumeTouched(true)
                 // 设备已衰减到位，此刻才把区间交给硬件：中间只会重复衰减，不会突然变响
-                val clamped = exclusiveVolume.setHardwareRange(range)
+                exclusiveVolume.setHardwareRange(range)
                 serviceScope.launch { syncRemoteVolume() }
-                if (clamped) persistExclusiveVolume(exclusiveVolume.currentVolumeUnits)
                 return
             }
-            // 写失败后不再追加硬件写入，但设备可能还保留着原有衰减（例如上次归还的 25% 档）：
-            // 读回当前值交给软件补偿，避免在设备现有衰减之上再叠一整份 -30dB
-            fallbackHardwareUnits = dac.currentHardwareVolume()
+            // 硬件不可控制：直接回退数字音量，不执行额外写入
         }
-        val fellBack = exclusiveVolume.setHardwareRange(
-            null,
-            fallbackHardwareUnits = fallbackHardwareUnits,
-        )
+        exclusiveVolume.setHardwareRange(null)
         serviceScope.launch { syncRemoteVolume() }
-        if (fellBack) persistExclusiveVolume(exclusiveVolume.currentVolumeUnits)
     }
 
     /**
