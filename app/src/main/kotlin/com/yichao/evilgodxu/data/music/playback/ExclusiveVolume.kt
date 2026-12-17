@@ -60,6 +60,14 @@ internal class ExclusiveVolume(initialUnits: Int = EXCLUSIVE_VOLUME_DEFAULT_UNIT
     @Volatile
     private var hardware: HardwareVolumeRange? = null
 
+    /**
+     * 回退到软件衰减时设备仍保持的硬件音量，单位 1/256 dB。
+     * 写入硬件失败后读回当前值，软件只补足目标音量与设备现有衰减的差值，避免再叠一层满幅衰减；
+     * null 表示按设备满幅（0dB）处理。
+     */
+    @Volatile
+    private var fallbackHardwareUnits: Int? = null
+
     /** 区间下限，单位 1/256 dB */
     @Volatile
     private var minUnits = MIN_VOLUME_UNITS
@@ -91,8 +99,12 @@ internal class ExclusiveVolume(initialUnits: Int = EXCLUSIVE_VOLUME_DEFAULT_UNIT
      * 生效即表示设备侧已按 [previewHardwareValue] 写好：先写设备、再调此处，
      * 中途软件仍在衰减，最多偏轻；顺序反了会出现「软件已满幅、设备还没降下来」的满音量窗口。
      */
-    fun setHardwareRange(range: HardwareVolumeRange?): Boolean {
+    fun setHardwareRange(
+        range: HardwareVolumeRange?,
+        fallbackHardwareUnits: Int? = null,
+    ): Boolean {
         hardware = range
+        this.fallbackHardwareUnits = if (range == null) fallbackHardwareUnits else null
         if (range == null) {
             stepUnits = BASE_STEP_UNITS
             minUnits = MIN_VOLUME_UNITS
@@ -134,7 +146,13 @@ internal class ExclusiveVolume(initialUnits: Int = EXCLUSIVE_VOLUME_DEFAULT_UNIT
     fun softwareGain(): Float? {
         if (muted) return 0f
         if (hardware != null) return null
-        return 10f.pow(volumeUnits / 256f / 20f)
+        // 硬件写失败回退时可能仍保留着自己的衰减；软件只补差值且不做正增益，
+        // 设备当前更小声时宁可比目标轻，也不额外叠加一整份 -30dB
+        val hardwareUnits = fallbackHardwareUnits ?: 0
+        val softwareUnits = (volumeUnits - hardwareUnits)
+            .coerceAtMost(0)
+            .coerceAtLeast(MIN_VOLUME_UNITS)
+        return 10f.pow(softwareUnits / 256f / 20f)
     }
 
     /** 写入档位序号，返回是否变了；越界按区间两端收口 */

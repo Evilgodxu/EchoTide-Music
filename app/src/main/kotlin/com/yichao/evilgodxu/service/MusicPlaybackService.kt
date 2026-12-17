@@ -487,6 +487,7 @@ class MusicPlaybackService : Service() {
     /** 接管一次：读区间、写设备、写成了才让软件让位；须在 [volumeWriteMutex] 内调用 */
     private suspend fun applyHardwareVolume(dac: UsbExclusiveDac) {
         val range = dac.hardwareVolumeRange()
+        var fallbackHardwareUnits: Int? = null
         if (range != null) {
             // 先落标记再写设备：进程若在此后被强杀，下次启动能据此兜底恢复硬件音量
             applicationContext.saveUsbExclusiveHardwareVolumeTouched(true)
@@ -498,10 +499,14 @@ class MusicPlaybackService : Service() {
                 if (clamped) persistExclusiveVolume(exclusiveVolume.currentVolumeUnits)
                 return
             }
-            // 写不进去就直接回退全数字衰减：设备维持写前状态，软件衰减仍会生效，
-            // 最坏只是更小声；不追加一次几乎必然失败的硬件写入
+            // 写失败后不再追加硬件写入，但设备可能还保留着原有衰减（例如上次归还的 25% 档）：
+            // 读回当前值交给软件补偿，避免在设备现有衰减之上再叠一整份 -30dB
+            fallbackHardwareUnits = dac.currentHardwareVolume()
         }
-        val fellBack = exclusiveVolume.setHardwareRange(null)
+        val fellBack = exclusiveVolume.setHardwareRange(
+            null,
+            fallbackHardwareUnits = fallbackHardwareUnits,
+        )
         serviceScope.launch { syncRemoteVolume() }
         if (fellBack) persistExclusiveVolume(exclusiveVolume.currentVolumeUnits)
     }

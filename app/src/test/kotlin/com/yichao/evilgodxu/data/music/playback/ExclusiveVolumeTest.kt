@@ -184,6 +184,28 @@ class ExclusiveVolumeTest {
         assertEquals(-7696, volume.hardwareValue())
     }
 
+    // 硬件写入失败回退数字衰减时，按设备当前硬件音量补偿，不重复叠加整份衰减
+    @Test
+    fun `回退数字衰减按设备当前音量补偿`() {
+        val volume = ExclusiveVolume()
+
+        // 设备在满幅 0dB：软件承担完整 -30dB
+        volume.setHardwareRange(null, fallbackHardwareUnits = 0)
+        assertEquals(10f.pow(-30f / 20f), volume.gain(), tolerance)
+
+        // 设备本身已在 -30dB：软件不再叠加
+        volume.setHardwareRange(null, fallbackHardwareUnits = -7680)
+        assertEquals(1f, volume.gain(), tolerance)
+
+        // 设备比目标更小声（-37.5dB）：软件不补正增益，仍保持设备当前的更小音量
+        volume.setHardwareRange(null, fallbackHardwareUnits = -9600)
+        assertEquals(1f, volume.gain(), tolerance)
+
+        // 设备在 -10dB：软件只补 -20dB，总衰减仍为 -30dB
+        volume.setHardwareRange(null, fallbackHardwareUnits = -2560)
+        assertEquals(10f.pow(-20f / 20f), volume.gain(), tolerance)
+    }
+
     // 归还时不写设备满幅，取区间自下而上的 25% 并对齐设备步进
     @Test
     fun `归还硬件音量取区间四分之一并对齐步进`() {

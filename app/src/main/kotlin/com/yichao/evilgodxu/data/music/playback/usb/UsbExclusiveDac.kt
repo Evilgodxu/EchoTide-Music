@@ -67,6 +67,12 @@ internal class UsbExclusiveDac private constructor(
         range
     }
 
+    /** 读设备当前硬件音量，单位 1/256 dB；读不到返回 null */
+    fun currentHardwareVolume(): Int? = withDevice(null) {
+        val unit = volumeUnit ?: return@withDevice null
+        control.currentVolume(unit)
+    }
+
     /** 写硬件音量，单位 1/256 dB；未读到区间即失败 */
     fun setHardwareVolume(value: Int): Boolean = withDevice(false) {
         val unit = volumeUnit ?: return@withDevice false
