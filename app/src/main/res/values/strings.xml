@@ -208,7 +208,7 @@
     <string name="settings_scan_videos_title">曲库扫描</string>
     <string name="settings_scan_videos_desc">将视频作为音频扫描进库</string>
     <string name="settings_section_output">输出</string>
-    <string name="settings_volume_gain_title">音量增益</string>
+    <string name="settings_volume_gain_title">响度均衡</string>
     <string name="settings_volume_gain_desc">按增益标签均衡曲目响度</string>
     <string name="settings_gain_batch_title">批量增益计算</string>
     <string name="settings_gain_batch_desc">ReplayGain 2.0 重算曲库增益标签</string>
