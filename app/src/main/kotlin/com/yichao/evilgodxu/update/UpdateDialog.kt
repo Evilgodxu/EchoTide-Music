@@ -38,7 +38,7 @@ fun UpdateDialog(
 ) {
     val isDownloading = downloadState is DownloadState.Downloading
     val isFailed = downloadState is DownloadState.Failed
-    val progress = (downloadState as? DownloadState.Downloading)?.progress ?: 0f
+    val progress = ((downloadState as? DownloadState.Downloading)?.progress ?: 0f).coerceIn(0f, 1f)
 
     AppDialog(
         // 下载中不可关闭，避免进度丢失

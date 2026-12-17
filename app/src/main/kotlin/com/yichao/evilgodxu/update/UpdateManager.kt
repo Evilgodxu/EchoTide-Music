@@ -175,29 +175,36 @@ object UpdateManager {
     ): Boolean {
         val fileName = apkFileName(updateInfo.latestVersion)
         // 放自定义 update 子目录，避免留空目录
-        val outFile = java.io.File(
-            java.io.File(context.getExternalFilesDir(null), StoragePaths.UPDATE_DIR_NAME),
-            fileName
-        )
+        val updateDir = java.io.File(context.getExternalFilesDir(null), StoragePaths.UPDATE_DIR_NAME)
+        val finalFile = java.io.File(updateDir, fileName)
 
         // 全部在 IO 线程，避免 IPC 阻塞主线程
         return withContext(Dispatchers.IO) {
             // 真下载时才建目录
-            outFile.parentFile?.mkdirs()
-            if (outFile.exists()) {
-                if (verifyApkHash(outFile, updateInfo.sha256)) {
+            updateDir.mkdirs()
+            if (finalFile.exists()) {
+                if (verifyApkHash(finalFile, updateInfo.sha256)) {
                     onProgress(1f)
-                    installApk(store, context, outFile)
+                    installApk(store, context, finalFile)
                     return@withContext true
                 }
-                outFile.delete()
+                finalFile.delete()
             }
 
             val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            // 进程被杀后系统下载可能仍在跑，先停掉旧任务并清掉残留，避免与新任务写同一目标
+            cancelStaleDownloads(dm, updateInfo.downloadUrl, updateDir)
+            updateDir.listFiles()?.forEach { it.delete() }
+
+            // 每次尝试用独立目标文件，杜绝复用半截文件导致断点续传与进度口径错位
+            val downloadFile = java.io.File(
+                updateDir,
+                "EchoTideMusic_${updateInfo.latestVersion}_${System.currentTimeMillis()}.apk"
+            )
             val req = DownloadManager.Request(requireHttps(updateInfo.downloadUrl).toUri())
                 .setTitle(context.getString(R.string.update_notification_title))
                 .setDescription(context.getString(R.string.update_notification_downloading, updateInfo.latestVersion))
-                .setDestinationUri(Uri.fromFile(outFile))
+                .setDestinationUri(Uri.fromFile(downloadFile))
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
                 .setAllowedOverMetered(true)
                 .setAllowedOverRoaming(true)
@@ -221,27 +228,31 @@ object UpdateManager {
                     DownloadManager.STATUS_SUCCESSFUL -> {
                         onProgress(1f)
                         // 与 SHA-256 比对，不符即拒绝安装
-                        if (!verifyApkHash(outFile, updateInfo.sha256)) {
-                            outFile.delete()
+                        if (!verifyApkHash(downloadFile, updateInfo.sha256)) {
+                            downloadFile.delete()
                             onProgress(-1f)
                             return@withContext false
                         }
-                        installApk(store, context, outFile)
+                        val installFile = promoteDownloadedPackage(downloadFile, finalFile)
+                        installApk(store, context, installFile)
                         return@withContext true
                     }
                     DownloadManager.STATUS_FAILED -> {
+                        downloadFile.delete()
                         onProgress(-1f)
                         return@withContext false
                     }
                     else -> {
                         if (total > 0) {
-                            onProgress(done.toFloat() / total)
+                            // 进度按 0..1 收口，防止异常续传口径把百分比顶过 100%
+                            onProgress((done.toFloat() / total).coerceIn(0f, 1f))
                         }
 
                         if (done == lastProgressBytes) {
                             stallCount++
                             if (stallCount >= STALL_TIMEOUT) {
                                 dm.remove(downloadId)
+                                downloadFile.delete()
                                 onProgress(-1f)
                                 return@withContext false
                             }
@@ -253,9 +264,39 @@ object UpdateManager {
                     }
                 }
             }
+            downloadFile.delete()
             onProgress(-1f)
             false
         }
+    }
+
+    // 只停本应用发起的旧更新下载：同下载地址或目标落在专属更新目录
+    private fun cancelStaleDownloads(dm: DownloadManager, url: String, updateDir: java.io.File) {
+        val dirUri = Uri.fromFile(updateDir).toString().trimEnd('/') + '/'
+        try {
+            val staleIds = mutableListOf<Long>()
+            dm.query(DownloadManager.Query()).use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
+                val uriCol = cursor.getColumnIndex(DownloadManager.COLUMN_URI)
+                val localCol = cursor.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)
+                while (cursor.moveToNext()) {
+                    val uri = if (uriCol >= 0) cursor.getString(uriCol) else null
+                    val local = if (localCol >= 0) cursor.getString(localCol) else null
+                    if (uri == url || local?.startsWith(dirUri) == true) {
+                        staleIds += cursor.getLong(idCol)
+                    }
+                }
+            }
+            staleIds.forEach { dm.remove(it) }
+        } catch (_: Exception) {
+            // 查询失败不影响新任务用独立目标文件继续下载
+        }
+    }
+
+    // 成功后归正为固定文件名，后续清理与校验共用；改名失败直接用临时名安装
+    private fun promoteDownloadedPackage(downloadFile: java.io.File, finalFile: java.io.File): java.io.File {
+        finalFile.delete()
+        return if (downloadFile.renameTo(finalFile)) finalFile else downloadFile
     }
 
     // 安装后清掉待更新，避免重复提示
