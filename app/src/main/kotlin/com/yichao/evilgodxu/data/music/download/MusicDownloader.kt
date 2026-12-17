@@ -10,6 +10,7 @@ import android.provider.MediaStore
 import androidx.core.net.toUri
 import com.yichao.evilgodxu.data.music.api.LOSSLESS_TIERS
 import com.yichao.evilgodxu.data.music.api.MusicHttpClient
+import com.yichao.evilgodxu.data.music.api.NeteaseMusicApi
 import com.yichao.evilgodxu.data.music.api.enrichTrackDetail
 import com.yichao.evilgodxu.data.music.PlaylistRefresher
 import com.yichao.evilgodxu.data.music.metadata.CoverUpdate
@@ -30,13 +31,17 @@ import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.playback.TrackSwitchKind
 import com.yichao.evilgodxu.data.music.playback.replaceLoadedTrackSource
 import com.yichao.evilgodxu.data.music.playback.swapCurrentSourceToUri
+import com.yichao.evilgodxu.data.music.proxy.ProxySourceEngine
 import com.yichao.evilgodxu.data.persistence.StoragePaths
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.utils.ignoreFailure
 import java.io.File
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -71,7 +76,9 @@ internal suspend fun cacheToDownloads(
                 updateTrackAudioUri(playbackState, trackId, existingUri)
             }
             // 等封面就绪再内嵌，扫描时生成系统缩略图
-            val coverEmbedded = embedCachedMetadata(context, playbackState, trackId, result, coverDeferred?.await(), lyricDeferred.awaitLyrics())
+            val coverEmbedded = embedCachedMetadata(
+                context, playbackState, trackId, existingUri, result, coverDeferred.awaitCover(), lyricDeferred.awaitLyrics(),
+            )
             // 补全歌词并回收无引用缓存
             metadataEnricher.enrichAndCleanup(context, playbackState)
             // 旧缓存也要入库刷新，避免从未入库
@@ -132,10 +139,14 @@ internal suspend fun cacheToDownloads(
             updateTrackAudioUri(playbackState, trackId, audioUri)
         }
         // 等封面再内嵌；此时源仍在线，可整文件重写
-        val coverEmbedded = embedCachedMetadata(context, playbackState, trackId, result, coverDeferred?.await(), lyricDeferred.awaitLyrics())
+        val coverEmbedded = embedCachedMetadata(
+            context, playbackState, trackId, audioUri, result, coverDeferred.awaitCover(), lyricDeferred.awaitLyrics(),
+        )
         metadataEnricher.enrichAndCleanup(context, playbackState)
         val path = registerCachedFileAsLocal(context, playbackState, trackId, audioUri, playlistRefresher)
         if (coverEmbedded) notifyCachedCoverReady(playbackState, trackId, path)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (e: Exception) {
         CrashLogManager.logException("MusicDownloader", "缓存下载文件失败", e)
     }
@@ -362,28 +373,73 @@ private const val DETAIL_WAIT_MS = 5_000L
 private suspend fun Deferred<String?>?.awaitLyrics(): String? =
     this?.let { runCatching { withTimeoutOrNull(LYRIC_EMBED_WAIT_MS) { it.await() } }.getOrNull() }
 
+// 封面内嵌等待上限，超时或任务失败改由补取兜底
+private const val COVER_EMBED_WAIT_MS = 8_000L
+
+/** 等待封面字节；任务失败或超时返回 null，调用方自身被取消则照常向上传播 */
+private suspend fun Deferred<ByteArray?>?.awaitCover(): ByteArray? =
+    this?.let { job ->
+        try {
+            withTimeoutOrNull(COVER_EMBED_WAIT_MS) { job.await() }
+        } catch (e: Exception) {
+            // 调用方仍活跃时，封面任务自身失败按未取到处理
+            currentCoroutineContext().ensureActive()
+            null
+        }
+    }
+
+/** 未随任务带入的封面（如换档续试、首次取图失败）就地补取，保证缓存文件内嵌封面 */
+private suspend fun fetchCachedCoverBytes(
+    playbackState: MusicPlaybackState,
+    result: NeteaseSongSearchResult,
+): ByteArray? = withTimeoutOrNull(COVER_EMBED_WAIT_MS) {
+    try {
+        ProxySourceEngine.coverBytes(playbackState.proxySourceStore, result)
+            ?: result.coverUrl?.takeIf { it.isNotBlank() }?.let { NeteaseMusicApi.loadCoverBytes(it) }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (e: Exception) {
+        CrashLogManager.logException("MusicDownloader", "补取缓存封面失败: 歌曲=${result.title}", e)
+        null
+    }
+}
+
 private suspend fun embedCachedMetadata(
     context: Context,
     playbackState: MusicPlaybackState,
     trackId: Long,
+    audioUri: String,
     result: NeteaseSongSearchResult,
     coverOriginal: ByteArray?,
     lyrics: String?,
 ): Boolean {
-    val track = playbackState.playlist.firstOrNull { it.id == trackId } ?: return false
+    // 队列条目可能已被刷新替换，按下载地址兜底构造，避免整段内嵌跳过
+    val track = playbackState.playlist.firstOrNull { it.id == trackId }
+        ?: playbackState.currentTrack?.takeIf { it.id == trackId }
+        ?: MusicTrack(
+            id = trackId,
+            path = "",
+            audioUri = audioUri,
+            title = result.title,
+            artist = result.artist,
+            duration = result.duration,
+            albumId = 0L,
+            isOnlinePlay = true,
+        )
     // 详情接口补全缺少字段，失败则按搜索字段写
     val detailed = withTimeoutOrNull(DETAIL_WAIT_MS) { enrichTrackDetail(result) } ?: result
     val fields = cachedTagFields(track, detailed, lyrics)
-    val coverUpdate = coverOriginal?.let { CoverUpdate.Set(it) } ?: CoverUpdate.Keep
+    val coverBytes = coverOriginal ?: fetchCachedCoverBytes(playbackState, result)
+    val coverUpdate = coverBytes?.let { CoverUpdate.Set(it) } ?: CoverUpdate.Keep
     val ok = MusicMetadataWriter.writeFields(context, track, fields, coverUpdate)
     if (!ok) {
         CrashLogManager.logException(
             "MusicDownloader",
-            "内嵌缓存元数据失败: 歌曲=${track.title} - ${track.artist}, uri=${track.audioUri}, 封面=${coverOriginal?.size ?: 0}B",
+            "内嵌缓存元数据失败: 歌曲=${track.title} - ${track.artist}, uri=${track.audioUri}, 封面=${coverBytes?.size ?: 0}B",
         )
     }
     // 只有确实写入了新封面才需要通知封面链路重取
-    return ok && coverOriginal != null
+    return ok && coverBytes != null
 }
 
 // 升级无损：下载→改索引→写标签→续播→删旧文件

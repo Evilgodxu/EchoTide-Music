@@ -8,6 +8,7 @@ import com.yichao.evilgodxu.data.music.api.MusicQuality
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.data.music.model.RecentCover
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 
 /** 试播逐档上下文：目标曲目与尚未尝试的档位 */
@@ -50,6 +51,9 @@ internal class SearchPanelState {
     var pendingQualityPlayTrackId by mutableStateOf<Long?>(null)
     // 试播逐档：目标曲目与尚未尝试的档位，播放失败后据此换档续试
     var qualityAttempt: OnlineQualityAttempt? = null
+    // 首次试播发起的封面字节/增强歌词任务，换档续试沿用同一份内嵌进新档文件
+    var qualityCoverJob: Deferred<ByteArray?>? = null
+    var qualityLyricsJob: Deferred<String?>? = null
     // 续档协程句柄，重复的失败回调不再触发换档
     var qualityRetryJob: Job? = null
     // 无损升级进行中，阻止重复触发
@@ -95,7 +99,7 @@ internal class SearchPanelState {
         }
         if (pendingQualityPlayTrackId != null) {
             pendingQualityPlayTrackId = null
-            qualityAttempt = null
+            clearQualityAttempt()
             qualityBusy = false
             qualityPickTrack = null
             qualityError = null
@@ -107,7 +111,7 @@ internal class SearchPanelState {
         val pendingId = pendingQualityPlayTrackId
         if (pendingId == null || qualityPickTrack == null) return null
         pendingQualityPlayTrackId = null
-        qualityAttempt = null
+        clearQualityAttempt()
         qualityBusy = false
         qualityError = qualityFailureMessage
         return pendingId
@@ -118,6 +122,13 @@ internal class SearchPanelState {
         closeSearchResultsOnReady = false
         pendingSearchResults = emptyList()
         returnToPlayerRequested = false
+        clearQualityAttempt()
+    }
+
+    // 清空逐档上下文与首次尝试的封面/歌词任务
+    private fun clearQualityAttempt() {
         qualityAttempt = null
+        qualityCoverJob = null
+        qualityLyricsJob = null
     }
 }

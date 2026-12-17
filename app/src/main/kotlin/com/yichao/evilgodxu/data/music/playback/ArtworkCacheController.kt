@@ -54,7 +54,10 @@ internal class ArtworkCacheController(
         coverPrefetchJob?.cancel()
         coverPrefetchJob = scope().launch {
             delay(COVER_PREFETCH_SETTLE_MS)
-            LargeCoverStore.prefetch(context, neighboringTracks(track))
+            // 稳定期后再取实时曲目：期间在线缓存落盘会把 audioUri 迁到本地文件，
+            // 沿用调用时捕获的旧地址剪枝会误删刚迁移好的大封面
+            val current = currentTrack() ?: return@launch
+            LargeCoverStore.prefetch(context, neighboringTracks(current))
         }
     }
 

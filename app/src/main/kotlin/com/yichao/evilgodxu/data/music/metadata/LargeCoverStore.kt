@@ -11,11 +11,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -59,24 +57,29 @@ internal object LargeCoverStore {
     suspend fun get(context: Context, track: MusicTrack): Bitmap? {
         resident.get(track.audioUri)?.let { return it }
         val key = track.audioUri
-        val (pending, owner) = lock.withLock {
-            inflight[key]?.let { return@withLock it to false }
-            scope.async { loadHighRes(context, track) }.also { inflight[key] = it } to true
-        }
-        return try {
-            pending.await()
-        } catch (e: CancellationException) {
-            // 发起方取消时撤掉在飞解码
-            if (owner) pending.cancel()
-            // 别人的取消按本次未取到处理，不向外抛
-            currentCoroutineContext().ensureActive()
-            null
-        } finally {
-            // 清理不经已取消的作业
-            if (owner) withContext(NonCancellable) {
-                lock.withLock { if (inflight[key] === pending) inflight.remove(key) }
+        val pending = lock.withLock {
+            inflight[key]?.let { return@withLock it }
+            scope.async {
+                try {
+                    loadHighRes(context, track)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (e: Exception) {
+                    CrashLogManager.logException(TAG, "首页大封面取图失败: ${track.audioUri}", e)
+                    null
+                }
+            }.also { job ->
+                inflight[key] = job
+                // 在飞取图独立于调用方生命周期：切歌取消预取、列表重建取消效果都不能取消共享中的解码，
+                // 否则其余等待方（首页大图）会拿到取消异常当成取不到，永久回退底图
+                job.invokeOnCompletion {
+                    scope.launch {
+                        lock.withLock { inflight.entries.removeAll { it.value === job } }
+                    }
+                }
             }
         }
+        return pending.await()
     }
 
     /** 预取首页大封面：入参顺序即解码优先级，并顺带算取色 */
@@ -88,7 +91,8 @@ internal object LargeCoverStore {
             if (CoverColorCache.get(track.audioUri) != null) return@forEach
             extractCoverBackgroundColors(cover)?.let { CoverColorCache.put(track.audioUri, it) }
         }
-        prune(context, tracks.map { it.audioUri }.toSet())
+        // 驻留曲目刚落盘的封面也要保留，避免迁移窗口内文件被当成无主清掉
+        prune(context, tracks.map { it.audioUri }.toSet() + resident.snapshot().keys)
     }
 
     /** 曲目换音频地址时把驻留与落盘大封面迁到新键，避免换键瞬间掉回底图 */
@@ -97,6 +101,12 @@ internal object LargeCoverStore {
         resident.get(fromUri)?.let { bitmap ->
             resident.remove(fromUri)
             resident.put(toUri, bitmap)
+        }
+        // 在飞解码一并改键，换地址后新键等待方复用同一份结果
+        lock.withLock {
+            inflight.remove(fromUri)?.let { job ->
+                if (!inflight.containsKey(toUri)) inflight[toUri] = job
+            }
         }
         withContext(Dispatchers.IO) {
             val from = fileFor(context, fromUri)

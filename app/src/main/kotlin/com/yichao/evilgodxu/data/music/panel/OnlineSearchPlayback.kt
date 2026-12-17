@@ -82,6 +82,9 @@ internal suspend fun downloadAndPlay(
         }
     }
 
+    // 记下首次尝试的封面与歌词任务：换档续试下载的新档文件沿用同一份字节内嵌元数据
+    playbackState.searchPanel.qualityCoverJob = coverJob
+    playbackState.searchPanel.qualityLyricsJob = lyricsJob
     startOnlineCaching(context, playbackState, result, url, coverJob, lyricsJob)
 }
 
@@ -113,12 +116,19 @@ private suspend fun publishOnlineCover(
         CrashLogManager.logException("OnlineSearchPlayback", "发布在线封面失败: 歌曲=${track.title}", e)
         return
     }
-    withContext(Dispatchers.Main) {
-        // 曲目或来源已换（切歌、换档续试）则丢弃，避免把旧封面挂到新条目上
-        val current = playbackState.currentTrack
-        if (current?.id != trackId || current.audioUri != track.audioUri) return@withContext
-        playbackState.coverCache.notifyCoverReady(track.audioUri)
-        playbackState.artworkCache.cacheCurrentCoverAndColor(current)
+    try {
+        withContext(Dispatchers.Main) {
+            // 曲目或来源已换（切歌、换档续试）则丢弃，避免把旧封面挂到新条目上
+            val current = playbackState.currentTrack
+            if (current?.id != trackId || current.audioUri != track.audioUri) return@withContext
+            playbackState.coverCache.notifyCoverReady(track.audioUri)
+            playbackState.artworkCache.cacheCurrentCoverAndColor(current)
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (e: Exception) {
+        // 提前发布失败不影响封面字节透传给缓存内嵌
+        CrashLogManager.logException("OnlineSearchPlayback", "通知在线封面就绪失败: 歌曲=${track.title}", e)
     }
 }
 
@@ -326,8 +336,15 @@ internal suspend fun retryQualityPlayback(playbackState: MusicPlaybackState): Bo
     ) ?: return false
     playbackState.searchPanel.qualityAttempt = attempt.copy(remaining = resolved.remaining)
     playOnlineTrack(playbackState, attempt.target, resolved.url)
-    // 歌词与封面已在首次尝试取得，换档只重下音频
-    startOnlineCaching(playbackState.appContext, playbackState, attempt.target, resolved.url)
+    // 歌词与封面已在首次尝试发起，换档只重下音频，但内嵌仍需沿用那份字节
+    startOnlineCaching(
+        playbackState.appContext,
+        playbackState,
+        attempt.target,
+        resolved.url,
+        playbackState.searchPanel.qualityCoverJob,
+        playbackState.searchPanel.qualityLyricsJob,
+    )
     return true
 }
 
