@@ -198,6 +198,25 @@ class MusicPlaybackState(
     val cacheInProgressIds: MutableSet<Long> =
         java.util.Collections.synchronizedSet(mutableSetOf())
 
+    // 在线缓存入库会把当前曲目迁到新的本地条目，引擎时间线仍持旧 mediaId，
+    // 留旧→新映射供增益参数读取时仍能定位到已写标签的本地文件
+    private val migratedTrackIds = java.util.concurrent.ConcurrentHashMap<Long, Long>()
+
+    /** 记下在线缓存完成后当前曲目由旧 id 迁到本地条目 id */
+    internal fun rememberMigratedTrack(oldId: Long, newId: Long) {
+        if (oldId != newId) migratedTrackIds[oldId] = newId
+    }
+
+    /** 按引擎 mediaId 找曲目；缓存迁移后的旧 id 经映射落到本地条目 */
+    internal fun trackForMediaId(mediaId: String): MusicTrack? {
+        val id = mediaId.toLongOrNull() ?: return null
+        migratedTrackIds[id]?.let { migratedId ->
+            playlist.firstOrNull { it.id == migratedId }?.let { return it }
+            currentTrack?.takeIf { it.id == migratedId }?.let { return it }
+        }
+        return playlist.firstOrNull { it.id == id } ?: currentTrack?.takeIf { it.id == id }
+    }
+
     fun removeTrack(trackId: Long, advanceToNext: Boolean = false) {
         playlistRemoval.remove(trackId, advanceToNext)
     }

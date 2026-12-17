@@ -120,9 +120,7 @@ class MusicPlaybackService : Service() {
         engine = NativePlaybackEngine(
             context = this,
             gainEnabled = { playbackState.volumeGainSwitchOn },
-            trackOf = { mediaId ->
-                playbackState.playlist.firstOrNull { it.id.toString() == mediaId }
-            },
+            trackOf = { mediaId -> playbackState.trackForMediaId(mediaId) },
             exclusiveSession = {
                 if (exclusiveReleasePending) null
                 else if (::usbExclusiveOutput.isInitialized) usbExclusiveOutput.currentSession()

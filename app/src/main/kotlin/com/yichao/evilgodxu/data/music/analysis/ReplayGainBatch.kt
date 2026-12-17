@@ -38,22 +38,25 @@ internal object ReplayGainBatch {
         var failed = 0
         tracks.forEachIndexed { index, track ->
             onProgress(GainBatchProgress(index, tracks.size, track.title))
-            val measurement = ReplayGainAnalyzer.analyze(track)
-            if (measurement == null) {
-                failed++
-                return@forEachIndexed
-            }
-            val fields = TrackTagFields.build {
-                put(TagField.REPLAY_GAIN_TRACK_GAIN, formatReplayGainDb(measurement.gainDb))
-                put(TagField.REPLAY_GAIN_TRACK_PEAK, formatReplayGainPeak(measurement.peak))
-                put(
-                    TagField.REPLAY_GAIN_REFERENCE_LOUDNESS,
-                    formatReplayGainReferenceLoudness(REPLAY_GAIN_REFERENCE_LUFS),
-                )
-            }
-            // 只给这三项，其余标签与封面由写入端按原文件保留
-            if (!TrackMetadataEditor.save(context, track, fields, CoverUpdate.Keep)) failed++
+            if (!computeAndWriteReplayGainTags(context, track)) failed++
         }
         return GainBatchSummary(tracks.size, failed)
     }
+}
+
+/**
+ * 整曲解码算增益并按 ReplayGain 2.0 口径写回增益、峰值与参考响度。
+ * 只给这三项，其余标签与封面由写入端按原文件保留；解码或写回失败返回 false。
+ */
+internal suspend fun computeAndWriteReplayGainTags(context: Context, track: MusicTrack): Boolean {
+    val measurement = ReplayGainAnalyzer.analyze(track) ?: return false
+    val fields = TrackTagFields.build {
+        put(TagField.REPLAY_GAIN_TRACK_GAIN, formatReplayGainDb(measurement.gainDb))
+        put(TagField.REPLAY_GAIN_TRACK_PEAK, formatReplayGainPeak(measurement.peak))
+        put(
+            TagField.REPLAY_GAIN_REFERENCE_LOUDNESS,
+            formatReplayGainReferenceLoudness(REPLAY_GAIN_REFERENCE_LUFS),
+        )
+    }
+    return TrackMetadataEditor.save(context, track, fields, CoverUpdate.Keep)
 }

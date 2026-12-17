@@ -21,9 +21,12 @@ import com.yichao.evilgodxu.data.music.metadata.MusicMetadataWriter
 import com.yichao.evilgodxu.data.music.metadata.TagField
 import com.yichao.evilgodxu.data.music.metadata.TrackTagFields
 import com.yichao.evilgodxu.data.music.metadata.cachedTagFields
+import com.yichao.evilgodxu.data.music.metadata.parseReplayGainDb
 import com.yichao.evilgodxu.data.music.metadata.remapCoverCaches
+import com.yichao.evilgodxu.data.music.metadata.TrackMetadataEditor
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
+import com.yichao.evilgodxu.data.music.analysis.computeAndWriteReplayGainTags
 import com.yichao.evilgodxu.data.music.analysis.isLosslessFormatName
 import com.yichao.evilgodxu.data.music.analysis.TrackAudioInfoReader
 import com.yichao.evilgodxu.data.music.panel.resolvePlayUrlByQuality
@@ -84,6 +87,9 @@ internal suspend fun cacheToDownloads(
             // 旧缓存也要入库刷新，避免从未入库
             val path = registerCachedFileAsLocal(context, playbackState, trackId, existingUri, playlistRefresher)
             if (coverEmbedded) notifyCachedCoverReady(playbackState, trackId, path)
+            applyCachedReplayGain(
+                context, playbackState, trackId, existingUri, path, result, recompute = false,
+            )
             return
         }
 
@@ -145,11 +151,50 @@ internal suspend fun cacheToDownloads(
         metadataEnricher.enrichAndCleanup(context, playbackState)
         val path = registerCachedFileAsLocal(context, playbackState, trackId, audioUri, playlistRefresher)
         if (coverEmbedded) notifyCachedCoverReady(playbackState, trackId, path)
+        applyCachedReplayGain(
+            context, playbackState, trackId, audioUri, path, result, recompute = true,
+        )
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (e: Exception) {
         CrashLogManager.logException("MusicDownloader", "缓存下载文件失败", e)
     }
+}
+
+/**
+ * 缓存落定后自动计算并写入音量增益：新下载强制重算，复用旧缓存只在缺标签时补算。
+ * 开关开启时作废引擎已落定的输出参数，让当前曲目立即按新增益输出；
+ * 开关关闭时只落标签，不触碰播放参数，之后开启开关会全量作废并重读。
+ */
+private suspend fun applyCachedReplayGain(
+    context: Context,
+    playbackState: MusicPlaybackState,
+    trackId: Long,
+    audioUri: String,
+    path: String?,
+    result: NeteaseSongSearchResult,
+    recompute: Boolean,
+) {
+    if (path.isNullOrBlank()) return
+    val track = withContext(Dispatchers.Main) {
+        playbackState.playlist.firstOrNull { it.path == path }
+            ?: MusicTrack(
+                id = trackId,
+                path = path,
+                audioUri = audioUri,
+                title = result.title,
+                artist = result.artist,
+                duration = result.duration,
+                albumId = 0L,
+                isOnlinePlay = true,
+            )
+    }
+    val existingFields = TrackMetadataEditor.read(context, track)?.fields
+    val hasGain = parseReplayGainDb(existingFields?.get(TagField.REPLAY_GAIN_TRACK_GAIN)) != null
+    val written = if (recompute || !hasGain) computeAndWriteReplayGainTags(context, track) else false
+    // 写回失败且原本没有增益标签时，宁可留空也不作废播放参数
+    if (!written && !hasGain) return
+    if (playbackState.volumeGainSwitchOn) playbackState.invalidateReplayGainTags()
 }
 
 // 入库并刷新列表；按真实路径重新定位迁移条目，返回磁盘路径
@@ -177,6 +222,7 @@ private suspend fun registerCachedFileAsLocal(
             }
             // 内容同源，直接替换不做横移，避免接缝
             playbackState.beginTrackSwitch(TrackSwitchKind.SameContent)
+            playbackState.rememberMigratedTrack(trackId, migrated.id)
             playbackState.currentIndex = migratedIndex
             playbackState.currentTrack = migrated
         }
