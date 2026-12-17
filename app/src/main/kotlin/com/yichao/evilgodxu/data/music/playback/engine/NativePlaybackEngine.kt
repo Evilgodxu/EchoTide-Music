@@ -168,12 +168,9 @@ internal class NativePlaybackEngine(
 
             override fun onCurrentEntryChanged(index: Int, entry: TimelineEntry, reason: EntryChangeReason) {
                 postToMain {
-                    if (index in mirrorEntries.indices) {
-                        mirrorIndex = index
-                        currentMediaIdValue = mirrorEntries[index].mediaId
-                    } else {
-                        currentMediaIdValue = entry.mediaId
-                    }
+                    // 当前项以引擎回报的条目为准，镜像只负责对齐下标
+                    if (index in mirrorEntries.indices) mirrorIndex = index
+                    currentMediaIdValue = entry.mediaId
                     listeners.toList().forEach { it.onCurrentEntryChanged(entry.mediaId, reason) }
                     notifySessionChanged()
                 }
@@ -279,12 +276,14 @@ internal class NativePlaybackEngine(
         if (released || items.isEmpty()) return false
         val entries = items.map { it.toTimelineEntry() }
         val index = startIndex.coerceIn(0, items.lastIndex)
-        val loaded = runtime.engine.load(entries, index, repeat)
-        if (!loaded) return false
+        val previous = MirrorSnapshot(mirrorItems, mirrorEntries, mirrorIndex, currentMediaIdValue)
+        // 引擎装载时会即刻回报选中项，镜像须先落位，避免回调按旧队列解析当前项
         mirrorItems = items
         mirrorEntries = entries
         mirrorIndex = index
         currentMediaIdValue = entries[index].mediaId
+        val loaded = runMirrorAction(previous) { runtime.engine.load(entries, index, repeat) }
+        if (!loaded) return false
         if (startPositionMs > 0L) {
             runtime.engine.seekTo(startPositionMs * 1_000L)
         }
@@ -295,12 +294,13 @@ internal class NativePlaybackEngine(
     /** 手动选曲（播放器内切歌） */
     suspend fun select(index: Int): Boolean {
         if (released) return false
-        val selected = runtime.engine.select(index)
-        if (!selected) return false
+        val previous = MirrorSnapshot(mirrorItems, mirrorEntries, mirrorIndex, currentMediaIdValue)
         if (index in mirrorItems.indices) {
             mirrorIndex = index
             currentMediaIdValue = mirrorEntries.getOrNull(index)?.mediaId
         }
+        val selected = runMirrorAction(previous) { runtime.engine.select(index) }
+        if (!selected) return false
         notifySessionChanged()
         return true
     }
@@ -309,23 +309,49 @@ internal class NativePlaybackEngine(
     suspend fun replaceEntries(items: List<PlaybackQueueItem>): Boolean {
         if (released) return false
         val entries = items.map { it.toTimelineEntry() }
-        val previousId = currentMediaIdValue
+        val previous = MirrorSnapshot(mirrorItems, mirrorEntries, mirrorIndex, currentMediaIdValue)
         val previousKey = mirrorEntries.getOrNull(mirrorIndex)?.entryKey
-        val replaced = runtime.engine.replaceEntries(entries)
-        if (!replaced) return false
+        val followedKey = previousKey?.let { key -> entries.indexOfFirst { it.entryKey == key } } ?: -1
+        val followedId = currentMediaIdValue?.let { id -> entries.indexOfFirst { it.mediaId == id } } ?: -1
         mirrorItems = items
         mirrorEntries = entries
-        val followedKey = previousKey?.let { key -> entries.indexOfFirst { it.entryKey == key } } ?: -1
-        val followedId = previousId?.let { id -> entries.indexOfFirst { it.mediaId == id } } ?: -1
         mirrorIndex = when {
             followedKey >= 0 -> followedKey
             followedId >= 0 -> followedId
             else -> mirrorIndex.coerceIn(0, (entries.size - 1).coerceAtLeast(0))
         }
-        currentMediaIdValue = mirrorEntries.getOrNull(mirrorIndex)?.mediaId
+        currentMediaIdValue = entries.getOrNull(mirrorIndex)?.mediaId
+        val replaced = runMirrorAction(previous) { runtime.engine.replaceEntries(entries) }
+        if (!replaced) return false
         notifySessionChanged()
         return true
     }
+
+    // 镜像已先行落位；引擎调用失败时回滚，保证镜像与时间线一致
+    private suspend fun runMirrorAction(previous: MirrorSnapshot, action: suspend () -> Boolean): Boolean {
+        val succeeded = try {
+            action()
+        } catch (failure: Throwable) {
+            restoreMirror(previous)
+            throw failure
+        }
+        if (!succeeded) restoreMirror(previous)
+        return succeeded
+    }
+
+    private fun restoreMirror(snapshot: MirrorSnapshot) {
+        mirrorItems = snapshot.items
+        mirrorEntries = snapshot.entries
+        mirrorIndex = snapshot.index
+        currentMediaIdValue = snapshot.mediaId
+    }
+
+    private data class MirrorSnapshot(
+        val items: List<PlaybackQueueItem>,
+        val entries: List<TimelineEntry>,
+        val index: Int,
+        val mediaId: String?,
+    )
 
     suspend fun seekToMs(positionMs: Long): Boolean {
         if (released) return false
