@@ -36,7 +36,6 @@ import com.yichao.evilgodxu.data.music.playback.TrackSwitchKind
 import com.yichao.evilgodxu.data.music.playback.replaceLoadedTrackSource
 import com.yichao.evilgodxu.data.music.playback.swapCurrentSourceToUri
 import com.yichao.evilgodxu.data.music.proxy.ProxySourceEngine
-import com.yichao.evilgodxu.data.settings.volumeGainEnabledFlow
 import com.yichao.evilgodxu.data.persistence.StoragePaths
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.utils.ignoreFailure
@@ -47,7 +46,6 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -165,9 +163,9 @@ internal suspend fun cacheToDownloads(
 }
 
 /**
- * 缓存落定后自动计算并写入音量增益：仅在均衡响度开启时执行，关闭时直接返回，
- * 不读标签也不跑整曲响度分析；开启后由设置页的批量重算补齐。
- * 写入成功后作废引擎已落定的输出参数，让当前曲目立即按新增益输出。
+ * 缓存落定后自动计算并写入音量增益，不受均衡响度开关影响：新下载强制重算，复用旧缓存只在缺标签时补算。
+ * 开关开启时作废引擎已落定的输出参数，让当前曲目立即按新增益输出；
+ * 开关关闭时只落标签，不触碰播放参数，之后开启开关会全量作废并重读。
  */
 private suspend fun applyCachedReplayGain(
     context: Context,
@@ -179,7 +177,6 @@ private suspend fun applyCachedReplayGain(
     recompute: Boolean,
 ) {
     if (path.isNullOrBlank()) return
-    if (!context.volumeGainEnabledFlow().first()) return
     val track = withContext(Dispatchers.Main) {
         playbackState.playlist.firstOrNull { it.path == path }
             ?: MusicTrack(
