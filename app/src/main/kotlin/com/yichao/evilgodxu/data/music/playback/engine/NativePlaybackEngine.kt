@@ -386,6 +386,17 @@ internal class NativePlaybackEngine(
         return switched
     }
 
+    /** 接管独占设备并在同一趟里改道；[claim] 在引擎线程执行 */
+    suspend fun takeoverExclusive(claim: () -> Unit, reseek: Boolean = true): Boolean {
+        if (released) {
+            claim()
+            return false
+        }
+        val switched = runtime.engine.takeoverExclusive(claim, reseek)
+        if (switched) notifySessionChanged()
+        return switched
+    }
+
     private fun notifySessionChanged() {
         onSessionChanged()
         if (runtime.engine.isPlayWhenReady) {

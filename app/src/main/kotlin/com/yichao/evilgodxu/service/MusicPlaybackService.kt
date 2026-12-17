@@ -261,6 +261,22 @@ class MusicPlaybackService : Service() {
                     serviceScope.launch { engine.refreshOutputRoute(reseek = true) }
                 }
             },
+            // 取设备会解绑内核驱动：先在同一趟里停住平台输出并改道，免得系统把仍在播的共享轨道改道到扬声器
+            beforeClaim = { claim ->
+                val running = if (::engine.isInitialized) engine else null
+                if (running == null) {
+                    claim()
+                } else {
+                    serviceScope.launch {
+                        runCatching { running.takeoverExclusive(claim, reseek = true) }
+                            .onFailure {
+                                CrashLogManager.logException("MusicPlaybackService", "独占接管换路失败", it)
+                                // 换路没走成就至少完成取设备，后续由成色回调按原路径刷新路由
+                                claim()
+                            }
+                    }
+                }
+            },
         )
         // 开关开着不等于接管成功，成色另由路由上报
         serviceScope.launch {

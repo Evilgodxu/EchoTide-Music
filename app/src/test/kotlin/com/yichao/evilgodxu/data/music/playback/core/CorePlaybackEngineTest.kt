@@ -322,6 +322,48 @@ class CorePlaybackEngineTest {
     }
 
     @Test
+    fun `接管独占在同一趟里取设备并换路回原位置`() = runTest {
+        val sink = FakeReroutableSink().apply {
+            blockAfterWrites = 1
+            positionUsValue = 150_000L
+            switchRoute = true
+        }
+        val harness = harness(
+            sink,
+            "a" to TrackModel(
+                packetCount = 3,
+                packetTimesUs = listOf(0L, 100_000L, 200_000L),
+                seekToPacket = { 2 },
+            ),
+        )
+        val engine = harness.engine
+        assertTrue(engine.load(entries("a")))
+        engine.play()
+        advanceTimeBy(5)
+        assertEquals(1, sink.writes.size)
+
+        var claimed = false
+        assertTrue(engine.takeoverExclusive({ claimed = true }, reseek = true))
+        assertTrue(claimed)
+        assertEquals(1, sink.flushCount)
+        assertEquals(CoreEngineState.BUFFERING, harness.events.states.last())
+
+        sink.blockAfterWrites = null
+        advanceTimeBy(5)
+        assertEquals("从落点对应的第 3 包续写", listOf(3, 3, 3, 3), sink.writes.last().bytes.map { it.toInt() })
+    }
+
+    @Test
+    fun `不可换路输出端接管仍取设备并返回 false`() = runTest {
+        val sink = FakeSink()
+        val engine = harness(sink, "a" to TrackModel(packetCount = 1)).engine
+
+        var claimed = false
+        assertFalse(engine.takeoverExclusive({ claimed = true }, reseek = true))
+        assertTrue(claimed)
+    }
+
+    @Test
     fun `换路不要求重定位时不触碰播放位置`() = runTest {
         val sink = FakeReroutableSink().apply {
             blockAfterWrites = 1

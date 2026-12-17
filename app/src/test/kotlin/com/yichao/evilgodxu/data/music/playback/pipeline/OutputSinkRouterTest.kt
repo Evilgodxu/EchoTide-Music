@@ -52,6 +52,7 @@ class OutputSinkRouterTest {
 
         override fun flush() {
             flushCount++
+            onEvent("flush")
         }
 
         override fun positionUs(): Long = positionUsValue
@@ -205,6 +206,55 @@ class OutputSinkRouterTest {
         assertTrue(routes.isEmpty())
         assertTrue(exclusive.configures.isEmpty())
         assertTrue(shared.configures.isEmpty())
+    }
+
+    @Test
+    fun `接管时先停平台输出再取设备最后改走独占`() {
+        val events = mutableListOf<String>()
+        shared.onEvent = { events += "shared.$it" }
+        exclusive.onEvent = { events += "exclusive.$it" }
+        val ordered = OutputSinkRouter(
+            shared = shared,
+            exclusive = exclusive,
+            exclusiveReady = { ready },
+            onRouteChanged = { routes += it },
+            onExclusiveFailed = { failures += it },
+        )
+        ordered.configure(48_000, 2, PcmEncoding.INT16)
+        ordered.play()
+        events.clear()
+
+        val switched = ordered.takeover {
+            events += "claim"
+            ready = true
+        }
+
+        assertTrue(switched)
+        assertEquals(
+            listOf("shared.flush", "claim", "exclusive.configure", "shared.flush", "exclusive.play"),
+            events,
+        )
+        assertEquals(OutputRoute.USB_EXCLUSIVE, ordered.currentRoute)
+        assertEquals(listOf(OutputRoute.USB_EXCLUSIVE), routes)
+    }
+
+    @Test
+    fun `接管未换成独占时留在共享且不触碰独占`() {
+        router.configure(48_000, 2, PcmEncoding.INT16)
+        router.play()
+        shared.flushCount = 0
+
+        var claimed = false
+        val switched = router.takeover {
+            claimed = true
+        }
+
+        assertTrue(claimed)
+        assertFalse(switched)
+        assertEquals("取设备前也先停住平台输出", 1, shared.flushCount)
+        assertEquals(OutputRoute.SHARED, router.currentRoute)
+        assertTrue(exclusive.configures.isEmpty())
+        assertTrue(routes.isEmpty())
     }
 
     @Test

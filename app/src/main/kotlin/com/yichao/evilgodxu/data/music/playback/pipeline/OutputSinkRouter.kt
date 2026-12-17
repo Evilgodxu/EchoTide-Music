@@ -104,6 +104,14 @@ internal class OutputSinkRouter(
         }
     }
 
+    override fun takeover(claim: () -> Unit): Boolean {
+        // 先停平台输出再取设备：取设备会解绑内核驱动，仍在播的 AudioTrack 会被系统改道到扬声器，
+        // 直到换路完成前一直出声
+        if (route == OutputRoute.SHARED) ignoreFailure { shared.flush() }
+        claim()
+        return refreshRoute()
+    }
+
     override fun write(pcm: ByteBuffer, gain: Float): Int {
         if (route != OutputRoute.USB_EXCLUSIVE) return shared.write(pcm, gain)
         return try {

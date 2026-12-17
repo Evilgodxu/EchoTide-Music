@@ -327,12 +327,33 @@ internal class CorePlaybackEngine(
      */
     suspend fun refreshOutputRoute(reseek: Boolean): Boolean = dispatch {
         val switchable = sink as? ReroutableOutputSink ?: return@dispatch false
+        reroute(switchable, reseek) { switchable.refreshRoute() }
+    }
+
+    /**
+     * 接管独占设备并在同一趟里改道：把 [claim] 取设备放进引擎循环执行，与停住平台输出、切换路由串行。
+     * 接管会解绑内核驱动，平台输出必须先停住，否则系统会把仍在播的轨道改道到别的输出继续出声。
+     * 返回是否真的换了路；未接入可换路输出端时仍完成取设备并返回 false。
+     */
+    suspend fun takeoverExclusive(claim: () -> Unit, reseek: Boolean): Boolean = dispatch {
+        val switchable = sink as? ReroutableOutputSink ?: run {
+            claim()
+            return@dispatch false
+        }
+        reroute(switchable, reseek) { switchable.takeover(claim) }
+    }
+
+    private suspend fun reroute(
+        switchable: ReroutableOutputSink,
+        reseek: Boolean,
+        action: () -> Boolean,
+    ): Boolean {
         val positionBefore = positionUs()
         var switched = false
         // 换路全程对外报换路前的位置，拆旧输出与新输出从零计的窗口不被读成 0
         routeSwitchAnchorUs = positionBefore
         try {
-            if (!switchable.refreshRoute()) return@dispatch false
+            if (!action()) return false
             switched = true
             // 新输出端从零计，基准挪到换路前的位置
             positionBaseUs = positionBefore
@@ -342,7 +363,7 @@ internal class CorePlaybackEngine(
                 setState(CoreEngineState.BUFFERING)
             }
             wakeLoop()
-            true
+            return true
         } finally {
             // 定位途中重建条目会把基准归零，换路成功后统一落回换路前位置
             if (switched) positionBaseUs = positionBefore

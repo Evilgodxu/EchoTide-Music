@@ -64,6 +64,16 @@ internal interface PcmOutputSink {
  */
 internal interface ReroutableOutputSink : PcmOutputSink {
     fun refreshRoute(): Boolean
+
+    /**
+     * 接管设备：在同一趟里先停住当前输出、执行 [claim] 取设备，再改走应走的路，返回是否真的换了路。
+     * 当前输出须在取设备前停住：取设备会解绑内核驱动，仍在播的平台轨道会被系统改道到别的输出继续出声。
+     * 默认实现只负责取设备与刷新路由，可换路的实现应覆写停住旧输出的部分。
+     */
+    fun takeover(claim: () -> Unit): Boolean {
+        claim()
+        return refreshRoute()
+    }
 }
 
 /**
