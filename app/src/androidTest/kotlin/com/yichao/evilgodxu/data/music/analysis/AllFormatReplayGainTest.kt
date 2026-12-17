@@ -316,6 +316,9 @@ class AllFormatReplayGainTest {
             Fixture("49-AIFC-ima4.aifc", "stereo48k"),
             Fixture("50-APE-16bit-normal.ape", "stereo48k", lossless = true),
             Fixture("51-APE-24bit-normal.ape", "stereo48k", lossless = true),
+            Fixture("52-APE-16bit-mono.ape", "mono44k", lossless = true),
+            Fixture("53-APE-8bit-mono.ape", "mono44k", lossless = true),
+            Fixture("54-APE-24bit-high.ape", "stereo48k", lossless = true),
         )
     }
 }
