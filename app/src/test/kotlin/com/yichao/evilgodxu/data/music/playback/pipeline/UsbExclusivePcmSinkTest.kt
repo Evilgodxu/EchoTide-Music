@@ -3,6 +3,7 @@ package com.yichao.evilgodxu.data.music.playback.pipeline
 import com.yichao.evilgodxu.data.music.playback.AudioStreamSpec
 import com.yichao.evilgodxu.data.music.playback.PcmConversion
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
+import com.yichao.evilgodxu.data.music.playback.resample.PcmSampleResampler
 import com.yichao.evilgodxu.data.music.playback.usb.UsbAudioOutputFormat
 import com.yichao.evilgodxu.data.music.playback.usb.UsbAudioSyncType
 import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveSession
@@ -33,14 +34,16 @@ class UsbExclusivePcmSinkTest {
         onOutputStreamChanged = { specs += it },
     )
 
-    private inner class FakeSession : UsbExclusiveSession {
+    private inner class FakeSession(
+        private val rates: List<Int> = listOf(44_100, 48_000),
+    ) : UsbExclusiveSession {
         override val formats: List<UsbAudioOutputFormat> = listOf(
             format(subslotBytes = 2, bitResolution = 16),
             format(subslotBytes = 3, bitResolution = 24),
             format(subslotBytes = 4, bitResolution = 32),
         )
         override val fileDescriptor: Int = 7
-        override fun declaredSampleRates(): List<Int> = listOf(44_100, 48_000)
+        override fun declaredSampleRates(): List<Int> = rates
         override fun prepareStream(format: UsbAudioOutputFormat, sampleRate: Int): Boolean {
             prepared += format to sampleRate
             return true
@@ -422,6 +425,72 @@ class UsbExclusivePcmSinkTest {
             byteArrayOf(0x00, 0x00, 0x40, 0x00, 0x00, 0xC0.toByte()),
             streams.single().output(),
         )
+    }
+
+    private class FakeResampler : PcmSampleResampler {
+        var resetCount = 0
+        var closeCount = 0
+
+        override fun process(input: ByteBuffer): ByteBuffer {
+            input.position(input.limit())
+            return ByteBuffer.allocateDirect(0)
+        }
+
+        override fun drain(): ByteBuffer = ByteBuffer.allocateDirect(0)
+
+        override fun reset() {
+            resetCount++
+        }
+
+        override fun close() {
+            closeCount++
+        }
+    }
+
+    @Test
+    fun `同输出档位不同源采样率复用流并正确重置重采样器`() {
+        val created = mutableListOf<FakeResampler>()
+        val localSession = FakeSession(rates = listOf(48_000))
+        val local = UsbExclusivePcmSink(
+            session = { localSession },
+            openStream = { _, _, _ -> FakeStream().also { streams += it } },
+            onOutputStreamChanged = { specs += it },
+            resamplerFactory = { inputRate, outputRate, _, _ ->
+                assertEquals(44_100, inputRate)
+                assertEquals(48_000, outputRate)
+                FakeResampler().also { created += it }
+            },
+        )
+
+        // 44.1k 源落到设备唯一档位 48k，需要重采样
+        local.configure(44_100, 2, PcmEncoding.INT16)
+        val stream = streams.single()
+        val firstResampler = created.single()
+        assertEquals(1, firstResampler.resetCount)
+
+        // 同源采样率重配：流复用，重采样器复用但历史必须清空
+        local.configure(44_100, 2, PcmEncoding.INT16)
+        assertEquals(1, streams.size)
+        assertEquals(1, prepared.size)
+        assertEquals(1, created.size)
+        assertEquals(2, firstResampler.resetCount)
+
+        // 切到 48k 源：设备档位不变，流仍复用，重采样器释放
+        local.configure(48_000, 2, PcmEncoding.INT16)
+        assertEquals(1, streams.size)
+        assertEquals(1, prepared.size)
+        assertEquals(0, stream.closeCount)
+        assertEquals(1, firstResampler.closeCount)
+        assertEquals(2, stream.flushCount)
+
+        // 再切回 44.1k：仍复用同一流，只新建重采样器并重置
+        local.configure(44_100, 2, PcmEncoding.INT16)
+        assertEquals(1, streams.size)
+        assertEquals(1, prepared.size)
+        assertEquals(2, created.size)
+        assertEquals(1, created.last().resetCount)
+        assertEquals(0, stream.closeCount)
+        assertEquals(3, stream.flushCount)
     }
 
     @Test

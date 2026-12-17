@@ -7,6 +7,7 @@ import com.yichao.evilgodxu.data.music.playback.PcmConversion
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
 import com.yichao.evilgodxu.data.music.playback.core.PcmOutputSink
 import com.yichao.evilgodxu.data.music.playback.resample.PcmResampler
+import com.yichao.evilgodxu.data.music.playback.resample.PcmSampleResampler
 import com.yichao.evilgodxu.data.music.playback.usb.MAX_PCM_GAIN
 import com.yichao.evilgodxu.data.music.playback.usb.TpdfDither
 import com.yichao.evilgodxu.data.music.playback.usb.UsbAudioOutputFormat
@@ -44,6 +45,11 @@ internal class UsbExclusivePcmSink(
         { active, format, rate -> UsbIsoOutput.create(active.fileDescriptor, format, rate) },
     /** 选出设备档位后回报实际写出规格，供信息面板展示 */
     private val onOutputStreamChanged: (AudioStreamSpec) -> Unit = {},
+    /** 重采样器构造入口，单测可替换为内存实现 */
+    private val resamplerFactory: (Int, Int, Int, Int) -> PcmSampleResampler =
+        { inputRate, outputRate, channels, encoding ->
+            PcmResampler(inputRate, outputRate, channels, encoding)
+        },
 ) : PcmOutputSink {
 
     /** 源 PCM 的 media 编码，供打包与重采样识别样本格式 */
@@ -64,7 +70,7 @@ internal class UsbExclusivePcmSink(
     private var outputBitDepth = 0
 
     /** 设备接不下源采样率时的搬移器；相同时为空，走整型直送 */
-    private var resampler: PcmResampler? = null
+    private var resampler: PcmSampleResampler? = null
     private var resamplerKey: IntArray? = null
 
     /** 抖动状态随实例跨块延续，相邻块不会重复同一段噪声 */
@@ -187,7 +193,7 @@ internal class UsbExclusivePcmSink(
         if (resampler == null || resamplerKey?.contentEquals(key) != true) {
             // 核在 native 持有内存，换参数时须显式释放
             resampler?.close()
-            resampler = PcmResampler(key[0], key[1], key[2], key[3])
+            resampler = resamplerFactory(key[0], key[1], key[2], key[3])
             resamplerKey = key
         }
         resampler?.reset()

@@ -11,6 +11,13 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+/** 重采样核的最小接口，便于写出端在纯 JVM 单测里替换原生依赖 */
+internal interface PcmSampleResampler : Closeable {
+    fun process(input: ByteBuffer): ByteBuffer
+    fun drain(): ByteBuffer
+    fun reset()
+}
+
 /**
  * 交错 PCM 的有理比重采样，输出小端双精度浮点。
  *
@@ -26,7 +33,7 @@ internal class PcmResampler(
     outputRate: Int,
     private val channels: Int,
     private val inputEncoding: Int,
-) : Closeable {
+) : PcmSampleResampler {
 
     /** 输出一帧对应的源帧前进量，与 [phases] 构成最简整数比 */
     private val sourceStep: Int
@@ -62,7 +69,7 @@ internal class PcmResampler(
      * 重采样一块输入，返回可直接打包送出的小端双精度缓冲。
      * 输入须整帧，末尾不足一帧的字节忽略并消费掉。
      */
-    fun process(input: ByteBuffer): ByteBuffer {
+    override fun process(input: ByteBuffer): ByteBuffer {
         val frames = input.remaining() / (PcmConversion.byteDepth(inputEncoding) * channels)
         val offset = input.position()
         input.position(input.limit())
@@ -79,7 +86,7 @@ internal class PcmResampler(
      * 曲末吐尽滤波器尾部：补零后再推一遍。
      * 只在曲末生效一次，之后返回空。
      */
-    fun drain(): ByteBuffer {
+    override fun drain(): ByteBuffer {
         val maxFrames = (taps.toLong() * phases / sourceStep).toInt() + EXTRA_FRAMES
         ensureOutput(maxFrames)
         val written = NativeResampler.drain(handle, output, maxFrames)
@@ -88,7 +95,7 @@ internal class PcmResampler(
     }
 
     /** 冲刷：丢掉历史与相位，回到刚建立时的状态 */
-    fun reset() {
+    override fun reset() {
         if (!closed) NativeResampler.reset(handle)
     }
 
