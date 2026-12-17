@@ -101,6 +101,7 @@ fun SettingsScreen(
         onMiniPlayerEnabledChange = viewModel::setMiniPlayerEnabled,
         onWordByWordRenderingChange = viewModel::setWordByWordRendering,
         onSwipeToChangeTrackChange = viewModel::setSwipeToChangeTrack,
+        onScanVideosChange = viewModel::setScanVideos,
         onBackgroundFlowChange = viewModel::setBackgroundFlow,
         onUsbExclusiveOutputChange = viewModel::setUsbExclusiveOutput,
         onVolumeGainChange = viewModel::setVolumeGain,

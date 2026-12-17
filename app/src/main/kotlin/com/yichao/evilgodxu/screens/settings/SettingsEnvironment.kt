@@ -2,6 +2,7 @@ package com.yichao.evilgodxu.screens.settings
 
 import android.content.Context
 import android.provider.Settings
+import com.yichao.evilgodxu.App
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.cache.CacheInventory
 import com.yichao.evilgodxu.data.music.analysis.GainBatchState
@@ -15,6 +16,7 @@ import com.yichao.evilgodxu.permission.OverlayGrantMonitor
 import com.yichao.evilgodxu.permission.bringAppToFront
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 
@@ -51,6 +53,9 @@ interface SettingsEnvironment {
     fun startOverlayGrantMonitor()
 
     fun stopOverlayGrantMonitor()
+
+    // 扫描范围变化后重建曲库，任务放应用作用域不随页面销毁取消
+    fun refreshLibrary()
 }
 
 // Android 实现，逐项委托
@@ -123,6 +128,20 @@ class AndroidSettingsEnvironment(
     }
 
     override fun stopOverlayGrantMonitor() = OverlayGrantMonitor.stop()
+
+    override fun refreshLibrary() {
+        val app = context.applicationContext as? App ?: return
+        val container = app.container
+        container.appScope.launch {
+            container.playlistRefresher.refresh(
+                context = app,
+                state = container.playbackState,
+                restoreCurrent = true,
+            ) {
+                container.metadataEnricher.enrichAndCleanup(app, container.playbackState)
+            }
+        }
+    }
 
     private fun fetchText(url: String): String? {
         return try {

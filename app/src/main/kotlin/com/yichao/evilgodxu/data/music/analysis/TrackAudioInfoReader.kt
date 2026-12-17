@@ -19,7 +19,7 @@ internal object TrackAudioInfoReader {
     // 位深与码流名只能从容器头得到
     private val CONTAINER_HEADER_FORMATS = setOf(
         "FLAC", "WAV", "WAVE", "RF64", "AIF", "AIFF", "AIFC",
-        "ALAC", "M4A", "M4B", "MP4",
+        "ALAC", "M4A", "M4B", "MP4", "APE",
     )
 
     // 头部窗口 16KB，够覆盖定长头块
@@ -103,6 +103,7 @@ internal object TrackAudioInfoReader {
         "audio/alac" -> "ALAC"
         "audio/wav", "audio/x-wav" -> "WAV"
         "audio/aiff", "audio/x-aiff", "audio/aifc", "audio/x-aifc" -> "AIFF"
+        "audio/ape", "audio/x-ape" -> "APE"
         "audio/ogg" -> "OGG"
         "audio/mp4", "audio/aac" -> "AAC"
         null -> null
@@ -226,6 +227,7 @@ private val FORMAT_EXTENSION_NAMES = mapOf(
     "OGG" to "OGG",
     "OPUS" to "OPUS",
     "ALAC" to "ALAC",
+    "APE" to "APE",
     "WMA" to "WMA",
     "MID" to "MID",
     "MIDI" to "MIDI",

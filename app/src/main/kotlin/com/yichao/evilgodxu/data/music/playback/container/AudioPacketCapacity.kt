@@ -17,6 +17,7 @@ internal fun packetCapacityOf(format: AudioStreamFormat): Int = when (format) {
     is OpusStreamFormat -> OPUS_MAX_PACKET_BYTES
     is VorbisStreamFormat -> VORBIS_MAX_PACKET_BYTES
     is AmrStreamFormat -> AMR_WB_MAX_FRAME_BYTES
+    is ApeStreamFormat -> format.maxFrameBytes + APE_PACKET_OVERHEAD_BYTES
 }
 
 /** PCM 每包切块上限，与既有 WAV 提取器保持一致 */
@@ -36,6 +37,9 @@ private const val VORBIS_MAX_PACKET_BYTES = 64 * 1024
 
 internal const val AMR_NB_MAX_FRAME_BYTES = 32
 internal const val AMR_WB_MAX_FRAME_BYTES = 61
+
+// 1 字节对齐前缀 + 帧头（4 字节帧长）+ 4 字节解码预读余量
+private const val APE_PACKET_OVERHEAD_BYTES = 12
 
 private const val BITS_PER_BYTE = 8
 private const val MIN_FLAC_BUFFER_BYTES = 8 * 1024

@@ -21,7 +21,7 @@ internal object LosslessContainerTags {
             (bytes.startsWithAscii("AIFF", 8) || bytes.startsWithAscii("AIFC", 8))
 
     // 标签在音频之后、需尾窗的容器
-    fun usesTrailingTag(header: ByteArray): Boolean = matches(header)
+    fun usesTrailingTag(header: ByteArray): Boolean = matches(header) || ApeTags.matches(header)
 
     // 写
 

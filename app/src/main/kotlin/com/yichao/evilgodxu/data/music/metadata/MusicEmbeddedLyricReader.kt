@@ -55,6 +55,7 @@ internal object MusicEmbeddedLyricReader {
             ) ?: return null
             return Id3v2Tag.readUslt(tag, 0)
         }
+        if (ApeTags.matches(prefix)) return readApeLyrics(context, track)
         // M4A 歌词可能在封面之后，按盒子头定点下钻
         if (prefix.startsWith("ftyp", 4)) {
             return readMp4Lyrics(LocalAudioSource.size(context, track.path, track.audioUri)) { offset, count ->
@@ -65,6 +66,15 @@ internal object MusicEmbeddedLyricReader {
         return extractLyrics(header) ?: extractLyricsFromTail(context, track, header)
     }
 
+    // APE 歌词在尾标签里
+    private fun readApeLyrics(context: Context, track: MusicTrack): String? {
+        val (tail, tailOffset) = LocalAudioSource.tail(context, track.path, track.audioUri, TAIL_CAP)
+            ?: return null
+        val tag = ApeTags.readTag(tail, tailOffset) { offset, count ->
+            LocalAudioSource.read(context, track.path, track.audioUri, offset, count)
+        } ?: return null
+        return ApeTags.readLyrics(tag)
+    }
     // 按容器提取歌词，未找到返回 null
     internal fun extractLyrics(bytes: ByteArray): String? = when {
         isMp4(bytes) -> readMp4Lyrics(bytes.size.toLong()) { offset, count -> sliceOf(bytes, offset, count) }

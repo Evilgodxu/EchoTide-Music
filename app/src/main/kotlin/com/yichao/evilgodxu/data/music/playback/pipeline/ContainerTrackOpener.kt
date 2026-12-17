@@ -7,6 +7,7 @@ import com.yichao.evilgodxu.data.music.playback.container.RandomAccessSource
 import com.yichao.evilgodxu.data.music.playback.container.aac.AdtsContainer
 import com.yichao.evilgodxu.data.music.playback.container.aiff.AiffContainer
 import com.yichao.evilgodxu.data.music.playback.container.amr.AmrContainer
+import com.yichao.evilgodxu.data.music.playback.container.ape.ApeContainer
 import com.yichao.evilgodxu.data.music.playback.container.flac.FlacContainer
 import com.yichao.evilgodxu.data.music.playback.container.mkv.MkvContainer
 import com.yichao.evilgodxu.data.music.playback.container.mp3.Mp3Container
@@ -71,6 +72,7 @@ internal class ContainerTrackOpener(
         val DEFAULT_CONTAINERS: List<ContainerOpener> = listOf(
             AdtsContainer,
             AmrContainer,
+            ApeContainer,
             FlacContainer,
             MkvContainer,
             Mp3Container,

@@ -16,6 +16,7 @@ class FakeSettingsEnvironment(
 
     var overlayMonitorStarted = false
     var overlayMonitorStopped = false
+    var libraryRefreshRequested = false
 
     private val sourcesState = MutableStateFlow<List<ProxySourceSpec>>(emptyList())
 
@@ -68,5 +69,9 @@ class FakeSettingsEnvironment(
 
     override fun stopOverlayGrantMonitor() {
         overlayMonitorStopped = true
+    }
+
+    override fun refreshLibrary() {
+        libraryRefreshRequested = true
     }
 }

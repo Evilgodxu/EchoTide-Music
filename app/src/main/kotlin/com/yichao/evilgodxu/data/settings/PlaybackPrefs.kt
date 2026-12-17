@@ -10,6 +10,7 @@ import com.yichao.evilgodxu.data.settings.settingsDataStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
@@ -39,6 +40,9 @@ fun Context.swipeToChangeTrackFlow(): Flow<Boolean> =
 fun Context.backgroundFlowEnabledFlow(): Flow<Boolean> =
     settingsDataStore.data.map { it[backgroundFlowEnabledKey] ?: false }.distinctSetting()
 
+// 默认关闭，开启后扫描时把视频作为音频纳入曲库
+private val scanVideosKey = booleanPreferencesKey("scan_videos")
+
 // 默认关闭，开启后接管 USB 接口写出
 private val usbExclusiveOutputModeKey = booleanPreferencesKey("usb_raw_exclusive_mode")
 
@@ -57,6 +61,9 @@ fun Context.volumeGainEnabledFlow(): Flow<Boolean> =
 fun Context.exclusiveVolumeUnitsFlow(): Flow<Int?> =
     settingsDataStore.data.map { it[exclusiveVolumeUnitsKey] }.distinctSetting()
 
+suspend fun Context.isScanVideosEnabled(): Boolean =
+    runCatching { settingsDataStore.data.first().toPlaybackSettings().scanVideos }.getOrDefault(false)
+
 suspend fun Context.saveExclusiveVolumeUnits(units: Int) = withContext(Dispatchers.IO) {
     settingsDataStore.edit { it[exclusiveVolumeUnitsKey] = units }
 }
@@ -71,6 +78,7 @@ data class PlaybackSettings(
     val wordByWordRendering: Boolean = true,
     val swipeToChangeTrack: Boolean = true,
     val backgroundFlow: Boolean = false,
+    val scanVideos: Boolean = false,
     val usbExclusiveOutput: Boolean = false,
     val volumeGain: Boolean = false,
 )
@@ -81,6 +89,7 @@ internal fun playbackSettingsOf(
     wordByWordRendering: Boolean?,
     swipeToChangeTrack: Boolean?,
     backgroundFlow: Boolean?,
+    scanVideos: Boolean?,
     usbExclusiveOutput: Boolean?,
     volumeGain: Boolean?,
 ): PlaybackSettings = PlaybackSettings(
@@ -88,6 +97,7 @@ internal fun playbackSettingsOf(
     wordByWordRendering = wordByWordRendering ?: true,
     swipeToChangeTrack = swipeToChangeTrack ?: true,
     backgroundFlow = backgroundFlow ?: false,
+    scanVideos = scanVideos ?: false,
     usbExclusiveOutput = usbExclusiveOutput ?: false,
     volumeGain = volumeGain ?: false,
 )
@@ -97,6 +107,7 @@ internal fun Preferences.toPlaybackSettings(): PlaybackSettings = playbackSettin
     wordByWordRendering = this[wordByWordRenderingKey],
     swipeToChangeTrack = this[swipeToChangeTrackKey],
     backgroundFlow = this[backgroundFlowEnabledKey],
+    scanVideos = this[scanVideosKey],
     usbExclusiveOutput = this[usbExclusiveOutputModeKey],
     volumeGain = this[volumeGainEnabledKey],
 )
@@ -108,6 +119,7 @@ internal fun MutablePreferences.applyPlaybackSettings(transform: (PlaybackSettin
     this[wordByWordRenderingKey] = next.wordByWordRendering
     this[swipeToChangeTrackKey] = next.swipeToChangeTrack
     this[backgroundFlowEnabledKey] = next.backgroundFlow
+    this[scanVideosKey] = next.scanVideos
     this[usbExclusiveOutputModeKey] = next.usbExclusiveOutput
     this[volumeGainEnabledKey] = next.volumeGain
 }

@@ -26,7 +26,7 @@ internal object ReplayGainAnalyzer {
         val extractor = MediaExtractor()
         try {
             // 平台没有 AIFF 提取器：直接走自实现容器解码，时长与参数由解码侧报上来
-            if (PcmDecode.isAiffFile(track.path)) {
+            if (PcmDecode.isAiffFile(track.path) || PcmDecode.isApeFile(track.path)) {
                 val sink = DecodingSink(initialSampleRate = 0, channelMask = 0)
                 return@withContext if (PcmDecode.drainStandalone(track.path, sink)) sink.result() else null
             }

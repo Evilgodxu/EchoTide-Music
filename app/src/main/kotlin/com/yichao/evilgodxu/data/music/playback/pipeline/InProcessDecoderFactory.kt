@@ -7,6 +7,7 @@ import com.yichao.evilgodxu.data.music.playback.aiff.AiffCompressedDecoder
 import com.yichao.evilgodxu.data.music.playback.container.AiffCompressedStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.AacStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.AlacStreamFormat
+import com.yichao.evilgodxu.data.music.playback.container.ApeStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.AudioStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.FlacStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.Mp3StreamFormat
@@ -17,6 +18,7 @@ import com.yichao.evilgodxu.data.music.playback.container.PcmStreamFormat
 import com.yichao.evilgodxu.data.music.playback.aac.AacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.alac.AlacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.alac.AlacSpecificConfig
+import com.yichao.evilgodxu.data.music.playback.ape.ApeNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.flac.FlacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.flac.FlacSpecificConfig
 import com.yichao.evilgodxu.data.music.playback.mp3.Mp3NativeDecoder
@@ -95,7 +97,7 @@ internal object InProcessDecoderFactory : ContainerDecoderFactory {
     private fun supportsNative(format: AudioStreamFormat): Boolean = when (format) {
         is PcmStreamFormat -> true
         is AiffCompressedStreamFormat -> true
-        is FlacStreamFormat, is AacStreamFormat, is AlacStreamFormat -> true
+        is FlacStreamFormat, is AacStreamFormat, is AlacStreamFormat, is ApeStreamFormat -> true
         is Mp3StreamFormat -> format.layer == MpegLayer.Layer3
         is OpusStreamFormat -> OpusNativeDecoder.isSupported(format.channelCount, format.toOpusHead())
         else -> false
@@ -106,6 +108,7 @@ internal object InProcessDecoderFactory : ContainerDecoderFactory {
         when (format) {
             is PcmStreamFormat -> PcmPacketDecoder(format)
             is AiffCompressedStreamFormat -> AiffCompressedDecoder(format)
+            is ApeStreamFormat -> ApeNativeDecoder(format)
             is FlacStreamFormat -> FlacNativeDecoder(
                 FlacSpecificConfig(
                     sampleRate = format.sampleRate,
@@ -166,6 +169,7 @@ internal object InProcessDecoderFactory : ContainerDecoderFactory {
         is PcmStreamFormat -> pcmOutputEncoding(format.sampleFormat)
         is AiffCompressedStreamFormat -> PcmEncoding.INT16
         is FlacStreamFormat -> integerOutputEncoding(format.bitsPerSample)
+        is ApeStreamFormat -> integerOutputEncoding(format.bitsPerSample)
         is AacStreamFormat -> PcmEncoding.FLOAT
         is Mp3StreamFormat -> PcmEncoding.FLOAT
         is OpusStreamFormat -> PcmEncoding.FLOAT

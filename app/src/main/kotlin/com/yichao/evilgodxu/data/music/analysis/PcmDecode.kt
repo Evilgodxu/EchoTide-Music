@@ -9,15 +9,18 @@ import com.yichao.evilgodxu.data.music.playback.aac.AacSpecificConfig
 import com.yichao.evilgodxu.data.music.playback.aiff.AiffCompressedDecoder
 import com.yichao.evilgodxu.data.music.playback.alac.AlacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.alac.AlacSpecificConfig
+import com.yichao.evilgodxu.data.music.playback.ape.ApeNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
 import com.yichao.evilgodxu.data.music.playback.container.AiffCompression
 import com.yichao.evilgodxu.data.music.playback.container.AiffCompressedStreamFormat
+import com.yichao.evilgodxu.data.music.playback.container.ApeStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.DemuxRead
 import com.yichao.evilgodxu.data.music.playback.container.PacketBuffer
 import com.yichao.evilgodxu.data.music.playback.container.PcmSampleFormat
 import com.yichao.evilgodxu.data.music.playback.container.PcmStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.aiff.AiffContainer
+import com.yichao.evilgodxu.data.music.playback.container.ape.ApeContainer
 import com.yichao.evilgodxu.data.music.playback.container.packetCapacityOf
 import com.yichao.evilgodxu.data.music.playback.flac.FlacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.flac.FlacSpecificConfig
@@ -94,6 +97,8 @@ internal object PcmDecode {
     private const val OGG_FLAC_PROBE_BYTES = 1024
     // AIFF 容器标识：FORM + 尺寸 + AIFF/AIFC
     private const val AIFF_HEADER_BYTES = 12
+    // APE 头前可能带 ID3v2/垃圾，扫描上限 1 MiB
+    private const val SCAN_LIMIT_BYTES = 1024 * 1024
 
     /**
      * 解整条音轨并交给 [target]。
@@ -568,6 +573,10 @@ internal object PcmDecode {
             drainAiff(path, target)
             return true
         }
+        if (isApeFile(path)) {
+            drainApe(path, target)
+            return true
+        }
         if (!isOggFlac(path)) return false
         OggFlacStream(path).use { stream ->
             val config = stream.config ?: return false
@@ -593,6 +602,102 @@ internal object PcmDecode {
         }
     }.getOrDefault(false)
 
+    /** 文件头是否为 MAC/MACF；平台无 APE 提取器，分析侧直接走自实现容器 */
+    internal fun isApeFile(path: String): Boolean = runCatching {
+        if (path.endsWith(".ape", ignoreCase = true)) {
+            FileInputStream(path).use { input ->
+                val head = ByteArray(SCAN_LIMIT_BYTES)
+                var filled = 0
+                while (filled < head.size) {
+                    val read = input.read(head, filled, head.size - filled)
+                    if (read < 0) break
+                    filled += read
+                }
+                containsApeDescriptor(head, filled)
+            }
+        } else {
+            FileInputStream(path).use { input ->
+                val head = ByteArray(80)
+                var filled = 0
+                while (filled < head.size) {
+                    val read = input.read(head, filled, head.size - filled)
+                    if (read < 0) break
+                    filled += read
+                }
+                filled >= 76 && containsApeDescriptor(head, filled)
+            }
+        }
+    }.getOrDefault(false)
+
+    private fun containsApeDescriptor(bytes: ByteArray, length: Int): Boolean {
+        var position = 0
+        while (position + 76 <= length) {
+            val magic = (bytes[position] == 'M'.code.toByte() && bytes[position + 1] == 'A'.code.toByte() &&
+                bytes[position + 2] == 'C'.code.toByte() &&
+                (bytes[position + 3] == ' '.code.toByte() || bytes[position + 3] == 'F'.code.toByte()))
+            if (!magic) {
+                position++
+                continue
+            }
+            val version = (bytes[position + 4].toInt() and 0xFF) or ((bytes[position + 5].toInt() and 0xFF) shl 8)
+            val descriptor = (bytes[position + 8].toInt() and 0xFF) or
+                ((bytes[position + 9].toInt() and 0xFF) shl 8)
+            val header = (bytes[position + 12].toInt() and 0xFF) or
+                ((bytes[position + 13].toInt() and 0xFF) shl 8)
+            if (version >= 3990 && descriptor >= 52 && header >= 24) return true
+            position++
+        }
+        return false
+    }
+
+    // APE：自实现容器逐帧交付，自研核解成目标位深后交下游
+    private suspend fun drainApe(path: String, target: PcmTarget) {
+        val source = FileRandomAccessSource(File(path))
+        val demuxer = try {
+            ApeContainer.open(source)
+        } catch (failure: Throwable) {
+            ignoreFailure { source.close() }
+            throw failure
+        }
+        if (demuxer == null) {
+            ignoreFailure { source.close() }
+            return
+        }
+        demuxer.use { active ->
+            val format = active.info.format as? ApeStreamFormat ?: return
+            val capacity = packetCapacityOf(format)
+            val outputEncoding = apeOutputEncoding(format.bitsPerSample)
+            val analysisEncoding = analysisEncodingOf(outputEncoding)
+            val packetBuffer = ByteBuffer.allocateDirect(capacity)
+            val packet = PacketBuffer(packetBuffer)
+            val input = ByteArray(capacity)
+            val outCapacity = format.blocksPerFrame * format.channelCount * outputEncoding.bytesPerSample
+            val out = ByteBuffer.allocateDirect(outCapacity).order(ByteOrder.LITTLE_ENDIAN)
+            val decoder = ApeNativeDecoder(format)
+            decoder.use { frameDecoder ->
+                target.onSampleRate(format.sampleRate)
+                while (true) {
+                    coroutineContext.ensureActive()
+                    if (active.read(packet) != DemuxRead.Packet) break
+                    val size = packetBuffer.remaining()
+                    if (size <= 0) continue
+                    packetBuffer.get(input, 0, size)
+                    frameDecoder.decode(input, size)
+                    if (frameDecoder.sampleCount <= 0) continue
+                    out.clear()
+                    val written = frameDecoder.writePcm(out, outputEncoding)
+                    target.accept(out, 0, written, format.channelCount, analysisEncoding)
+                }
+            }
+            target.flush()
+        }
+    }
+
+    private fun apeOutputEncoding(bitsPerSample: Int): PcmEncoding = when {
+        bitsPerSample > 24 -> PcmEncoding.INT32
+        bitsPerSample > 16 -> PcmEncoding.INT24
+        else -> PcmEncoding.INT16
+    }
     // AIFF：自实现容器逐包交付原始字节，再经 PCM 直通解码转成分析侧统一的小端编码
     private suspend fun drainAiff(path: String, target: PcmTarget) {
         val source = FileRandomAccessSource(File(path))

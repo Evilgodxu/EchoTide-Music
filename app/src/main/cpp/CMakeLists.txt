@@ -56,6 +56,7 @@ add_library(echotide_codec SHARED
         echotide_codec/jni_bridge.cpp
         echotide_codec/codec_common/PcmWriter.cpp
         echotide_codec/alac/AlacDecoderCore.cpp
+        echotide_codec/ape/ApeDecoderCore.cpp
         echotide_codec/flac/FlacDecoderCore.cpp
         echotide_codec/mp3/Mp3DecoderCore.cpp
         echotide_codec/mp3/Mp3Tables.cpp

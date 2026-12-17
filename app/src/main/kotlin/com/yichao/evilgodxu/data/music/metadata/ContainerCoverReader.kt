@@ -38,6 +38,7 @@ internal object ContainerCoverReader {
             when {
                 probe.startsWithAscii("ID3") -> readId3(stream)
                 probe.startsWithAscii("fLaC") -> readFlac(stream)
+                probe.startsWithAscii("MAC ") || probe.startsWithAscii("MACF") -> readApe(context, path, audioUri)
                 // MP4 家族：ftyp 在偏移 4
                 probe.startsWithAscii("ftyp", 4) -> readMp4(context, path, audioUri)
                 else -> null
@@ -105,6 +106,14 @@ internal object ContainerCoverReader {
         return block.copyOfRange(p, p + dataLength)
     }
 
+    // APEv2：尾标签里取 Cover Art (Front)
+    private fun readApe(context: Context, path: String, audioUri: String): ByteArray? {
+        val tail = LocalAudioSource.tail(context, path, audioUri, APE_TAIL_CAP) ?: return null
+        val tag = ApeTags.readTag(tail.first, tail.second) { offset, count ->
+            LocalAudioSource.read(context, path, audioUri, offset, count)
+        } ?: return null
+        return ApeTags.readCover(tag)?.takeIf { it.size <= COVER_CAP }
+    }
     private fun readMp4(context: Context, path: String, audioUri: String): ByteArray? {
         val size = LocalAudioSource.size(context, path, audioUri) ?: return null
         return Mp4TagReader.readCover(size) { offset, count ->
@@ -151,5 +160,6 @@ internal object ContainerCoverReader {
     }
 
     private const val ID3_HEADER_BYTES = 10
+    private const val APE_TAIL_CAP = 2 * 1024 * 1024
     private const val BUFFER_BYTES = 64 * 1024
 }

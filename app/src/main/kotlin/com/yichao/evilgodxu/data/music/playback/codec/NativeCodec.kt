@@ -67,6 +67,36 @@ internal object NativeCodec {
 
     external fun destroyFlac(handle: Long)
 
+    /** 建 APE 解码核；配置不受支持时返回 0 */
+    external fun createApe(
+        fileVersion: Int,
+        programVersion: Int,
+        compressionLevel: Int,
+        formatFlags: Int,
+        sampleRate: Int,
+        channelCount: Int,
+        bitsPerSample: Int,
+        maxBlockSize: Int,
+    ): Long
+
+    /**
+     * 解一帧；data 为按 4 字节字对齐的帧数据（从 offset 起 length 字节），
+     * skipBytes 为帧起点在首字内的字节偏移，frameBlocks 为本帧样本数。
+     * 返回本帧每声道样本数，为负即失败码。
+     */
+    external fun decodeApe(
+        handle: Long,
+        data: ByteArray,
+        offset: Int,
+        length: Int,
+        skipBytes: Int,
+        frameBlocks: Int,
+    ): Int
+
+    /** 把刚解出的那一帧写成 PCM，直接写进 out（须为直接缓冲）；返回写入字节数 */
+    external fun writePcmApe(handle: Long, out: ByteBuffer, encoding: Int): Int
+
+    external fun destroyApe(handle: Long)
     /** 建 MP3 解码核；返回句柄 */
     external fun createMp3(sampleRate: Int, channelCount: Int): Long
 

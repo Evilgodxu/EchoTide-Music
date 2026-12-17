@@ -57,7 +57,7 @@ internal object SpectrogramDecoder {
         val extractor = MediaExtractor()
         return try {
             // 平台没有 AIFF 提取器：跳过提取器直接走自实现容器解码
-            if (PcmDecode.isAiffFile(track.path)) return decodeStandalone(track, onProgress)
+            if (PcmDecode.isAiffFile(track.path) || PcmDecode.isApeFile(track.path)) return decodeStandalone(track, onProgress)
             extractor.setDataSource(track.path)
             var trackIndex = -1
             for (i in 0 until extractor.trackCount) {

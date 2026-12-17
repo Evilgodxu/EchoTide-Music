@@ -105,6 +105,15 @@ class SettingsViewModel(
         }
     }
 
+    // 扫描范围随开关变化，落盘后重建曲库
+    fun setScanVideos(enabled: Boolean) {
+        _uiState.update { it.copy(playback = it.playback.copy(scanVideos = enabled)) }
+        viewModelScope.launch {
+            settingsRepository.updatePlaybackSettings { it.copy(scanVideos = enabled) }
+            environment.refreshLibrary()
+        }
+    }
+
     // 只落盘，由播放服务订阅生效
     fun setUsbExclusiveOutput(enabled: Boolean) {
         _uiState.update { state ->

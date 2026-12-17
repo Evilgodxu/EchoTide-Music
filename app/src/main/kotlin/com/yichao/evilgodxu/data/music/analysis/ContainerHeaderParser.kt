@@ -15,7 +15,7 @@ internal data class ContainerFormat(
 )
 
 // 只读文件头元数据，不依赖平台解码器
-// 覆盖 FLAC、WAV/RF64、AIFF/AIFF-C、ALAC
+// 覆盖 FLAC、WAV/RF64、AIFF/AIFF-C、ALAC、APE
 // 先校验魔数与块结构，宁可返回 null
 internal object ContainerHeaderParser {
 
@@ -40,11 +40,61 @@ internal object ContainerHeaderParser {
             buf.matches(0, "fLaC") -> parseFlac(buf, 0)
             buf.matches(0, "RIFF") || buf.matches(0, "RF64") -> parseRiff(buf, 0)
             buf.matches(0, "FORM") -> parseAiff(buf, 0)
+            hasApeSignature(buf) -> parseApe(buf)
             isMp4Like(buf) -> parseMp4(buf, windowStart, fileLength)
             else -> null
         }
     }
 
+    // APE 文件头可能被 ID3v2 顶开，按描述符定位
+    private fun hasApeSignature(buf: ByteArray): Boolean {
+        var p = 0
+        while (p + 8 <= buf.size) {
+            if (buf.matches(p, "MAC ") || buf.matches(p, "MACF")) return true
+            p++
+        }
+        return false
+    }
+
+    // APE 描述符 52 字节 + APE_HEADER 24 字节；只取规格与时长
+    private fun parseApe(buf: ByteArray): ContainerFormat? {
+        var position = 0
+        while (position + 52 + 24 <= buf.size) {
+            if (!buf.matches(position, "MAC ") && !buf.matches(position, "MACF")) {
+                position++
+                continue
+            }
+            val fileVersion = u16le(buf, position + 4)
+            if (fileVersion < 3990) return null
+            val descriptorBytes = u32le(buf, position + 8)
+            val headerBytes = u32le(buf, position + 12)
+            if (descriptorBytes < 52L || headerBytes < 24L) {
+                position++
+                continue
+            }
+            val h = position + 52
+            val compression = u16le(buf, h)
+            val flags = u16le(buf, h + 2)
+            val blocksPerFrame = u32le(buf, h + 4)
+            val finalBlocks = u32le(buf, h + 8)
+            val totalFrames = u32le(buf, h + 12)
+            val bits = u16le(buf, h + 16)
+            val channels = u16le(buf, h + 18)
+            val sampleRate = u32le(buf, h + 20)
+            if (compression !in 1000..5000 || compression % 1000 != 0) return null
+            if ((flags and (1 shl 12)) != 0) return null
+            if (bits !in setOf(8, 16, 24, 32) || channels !in 1..32 || sampleRate <= 0 || sampleRate > 768_000L) {
+                return null
+            }
+            if (blocksPerFrame <= 0 || finalBlocks <= 0 || finalBlocks > blocksPerFrame || totalFrames <= 0) {
+                return null
+            }
+            val totalSamples = (totalFrames - 1) * blocksPerFrame + finalBlocks
+            val durationUs = totalSamples * 1_000_000L / sampleRate
+            return ContainerFormat(sampleRate.toInt(), bits, channels, "APE", durationUs)
+        }
+        return null
+    }
     // ID3v2 总字节数，无标签返回 0
     // FLAC 可能被顶偏，调用方据此重定位
     fun id3v2TagSize(buf: ByteArray): Int {

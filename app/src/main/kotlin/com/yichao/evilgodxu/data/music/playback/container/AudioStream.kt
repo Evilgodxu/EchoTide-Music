@@ -105,6 +105,29 @@ internal data class FlacStreamFormat(
         }
 }
 
+/** APE（Monkey's Audio 3.99+）流规格，来自文件描述符与 APE 头 */
+internal data class ApeStreamFormat(
+    override val sampleRate: Int,
+    override val channelCount: Int,
+    val fileVersion: Int,
+    val programVersion: Int,
+    val compressionLevel: Int,
+    val formatFlags: Int,
+    val bitsPerSample: Int,
+    val blocksPerFrame: Int,
+    val finalFrameBlocks: Int,
+    val totalFrames: Int,
+    val totalSamples: Long,
+    /** 寻址表给出的最大单帧字节数，供包缓冲与写出预分配 */
+    val maxFrameBytes: Int,
+) : AudioStreamFormat {
+    val durationUs: Long
+        get() = if (totalSamples > 0L) {
+            AudioTime.samplesToDurationUs(totalSamples, sampleRate)
+        } else {
+            0L
+        }
+}
 internal enum class MpegVersion(val idBits: Int) {
     Mpeg1(idBits = 3),
     Mpeg2(idBits = 2),

@@ -11,15 +11,20 @@ import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.core.net.toUri
+import com.yichao.evilgodxu.data.music.analysis.ContainerFormat
 import com.yichao.evilgodxu.data.music.analysis.ContainerHeaderParser
 import com.yichao.evilgodxu.data.music.api.stableIdFromString
 import com.yichao.evilgodxu.data.music.metadata.EmbeddedTagBackfill
 import com.yichao.evilgodxu.data.music.metadata.MusicEmbeddedTagReader
 import com.yichao.evilgodxu.data.music.model.MusicTrack
+import com.yichao.evilgodxu.data.settings.isScanVideosEnabled
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.R
 import java.io.File
-import java.io.FileInputStream
+import java.io.RandomAccessFile
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -45,12 +50,8 @@ object MusicScanner {
             }
             val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                 ?.toLongOrNull() ?: 0L
-            // 64 位稳定哈希生成 id，降低碰撞
-            val hash = stableIdFromString(uri.toString())
-            val id = if (hash == Long.MIN_VALUE) Long.MAX_VALUE else -kotlin.math.abs(hash)
-            val trackId = if (id == 0L) -1L else id
             MusicTrack(
-                id = trackId,
+                id = stableFileTrackId(uri.toString()),
                 path = "",
                 audioUri = uri.toString(),
                 title = title,
@@ -70,14 +71,19 @@ object MusicScanner {
         }
     }
 
-    // 从 MediaStore 读基础元数据；不逐曲打开文件
+    // 系统音频直查 MediaStore.Audio；AIFF/APE 等平台不支持的格式走 Files 扩展名快路径；
+    // 视频仅在开关开启时从 MediaStore.Video 读取，三条路径都只依赖媒体库元数据
     suspend fun scan(context: Context): List<MusicTrack> = withContext(Dispatchers.IO) {
-        val tracks = mutableListOf<MusicTrack>()
         val contentResolver = context.contentResolver
-        // 空库可能是缺授权或确无条目，统计剔除量留痕
+        val unknownArtist = context.getString(R.string.music_scanner_unknown_artist)
+        val unknownSong = context.getString(R.string.music_scanner_unknown_song)
+        val tracks = ArrayList<MusicTrack>()
+        val seenPaths = HashSet<String>()
         var rawRows = 0
         var droppedByPath = 0
         var droppedByExtension = 0
+        var unsupportedCount = 0
+        var videoCount = 0
         var queryFailed = false
         try {
             val projection = arrayOf(
@@ -90,16 +96,16 @@ object MusicScanner {
                 MediaStore.Audio.Media.ALBUM,
                 MediaStore.Audio.Media.DATE_MODIFIED,
                 MediaStore.Audio.Media.IS_MUSIC,
+                MediaStore.MediaColumns.MIME_TYPE,
             )
             contentResolver.query(
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                 projection,
-                MUSIC_SELECTION,
+                SYSTEM_AUDIO_SELECTION,
                 null,
                 "${MediaStore.Audio.Media.TITLE} ASC"
             )?.use { cursor ->
                 rawRows = cursor.count
-                val unknownArtist = context.getString(R.string.music_scanner_unknown_artist)
                 val idIdx = cursor.getColumnIndex(MediaStore.Audio.Media._ID)
                 val titleIdx = cursor.getColumnIndex(MediaStore.Audio.Media.TITLE)
                 val artistIdx = cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST)
@@ -108,6 +114,7 @@ object MusicScanner {
                 val albumIdIdx = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ID)
                 val albumNameIdx = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM)
                 val modifiedIdx = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_MODIFIED)
+                val mimeIdx = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
                 if (idIdx < 0 || titleIdx < 0) return@use
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idIdx)
@@ -116,8 +123,9 @@ object MusicScanner {
                         droppedByPath++
                         continue
                     }
-                    // 无法装载即无法播放，直接排除
-                    if (!hasSupportedAudioExtension(path)) {
+                    // 视频容器只接受明确的音频 MIME，避免把视频音轨当系统音频
+                    val mimeType = if (mimeIdx >= 0) cursor.getString(mimeIdx) else null
+                    if (!isSystemAudioFile(path, mimeType)) {
                         droppedByExtension++
                         continue
                     }
@@ -127,41 +135,54 @@ object MusicScanner {
                     )
                     val fileName = path.substringAfterLast('/').substringBeforeLast('.')
                     val title = cursor.getString(titleIdx)?.takeIf { it.isNotBlank() }
-                        ?: fileName.ifBlank { context.getString(R.string.music_scanner_unknown_song) }
+                        ?: fileName.ifBlank { unknownSong }
                     val artist = if (artistIdx >= 0) {
                         cursor.getString(artistIdx)?.takeIf { it.isNotBlank() } ?: unknownArtist
                     } else unknownArtist
                     val duration = if (durationIdx >= 0) cursor.getLong(durationIdx) else 0L
-                    // 平台对 AIFF/AIFC 不解析时长，按容器头 COMM 帧数补算
-                    val resolvedDuration = if (duration > 0L) {
-                        duration
-                    } else if (hasAiffExtension(path)) {
-                        readAiffDurationMs(path)
-                    } else {
-                        0L
-                    }
                     val albumId = if (albumIdIdx >= 0) cursor.getLong(albumIdIdx) else 0L
                     val albumName = if (albumNameIdx >= 0) cursor.getString(albumNameIdx).orEmpty() else ""
                     // DATE_MODIFIED 为秒，转毫秒供排序
                     val modifiedMs = if (modifiedIdx >= 0) cursor.getLong(modifiedIdx) * 1000L else 0L
-                    tracks.add(
-                        MusicTrack(
-                            id = id,
-                            path = path,
-                            audioUri = audioUri.toString(),
-                            title = title,
-                            artist = artist,
-                            duration = resolvedDuration,
-                            albumId = albumId,
-                            albumName = albumName,
-                            fileModifiedMs = modifiedMs,
+                    if (seenPaths.add(path)) {
+                        tracks.add(
+                            MusicTrack(
+                                id = id,
+                                path = path,
+                                audioUri = audioUri.toString(),
+                                title = title,
+                                artist = artist,
+                                duration = duration,
+                                albumId = albumId,
+                                albumName = albumName,
+                                fileModifiedMs = modifiedMs,
+                            )
                         )
-                    )
+                    }
                 }
             }
         } catch (e: Exception) {
             queryFailed = true
             CrashLogManager.logException("MusicScanner", "扫描本地音乐失败", e)
+        }
+        if (!queryFailed) {
+            val unsupportedRows = queryUnsupportedRows(contentResolver)
+            val unsupportedTracks = buildUnsupportedTracks(unsupportedRows, unknownArtist, unknownSong)
+            unsupportedTracks.forEach { track ->
+                if (seenPaths.add(track.path)) {
+                    tracks.add(track)
+                    unsupportedCount++
+                }
+            }
+            if (context.isScanVideosEnabled()) {
+                val videoTracks = queryVideoTracks(contentResolver, unknownArtist, unknownSong)
+                videoTracks.forEach { track ->
+                    if (seenPaths.add(track.path)) {
+                        tracks.add(track)
+                        videoCount++
+                    }
+                }
+            }
         }
         // 仅查询未失败时记录，避免重复
         if (!queryFailed && tracks.isEmpty()) {
@@ -170,77 +191,311 @@ object MusicScanner {
                 "本地曲库扫描结果为空：设备 ${Build.MANUFACTURER} ${Build.MODEL}（API ${Build.VERSION.SDK_INT}）" +
                     "，音乐访问${if (isAudioReadGranted(context)) "已授予" else "未授予"}" +
                     "，库内音频 ${countAudioRows(context)} 首，符合口径 $rawRows 首" +
-                    "，路径剔除 $droppedByPath 首，扩展名剔除 $droppedByExtension 首",
+                    "，路径剔除 $droppedByPath 首，扩展名剔除 $droppedByExtension 首" +
+                    "，未支持格式 $unsupportedCount 首，视频 $videoCount 首",
             )
         }
         tracks
     }
 
     /**
-     * 曲库签名：入库曲目数 + MediaStore 代次
-     * 计数须与 scan 同口径，否则冷启动反复全扫
+     * 曲库签名：系统音频计数 + MediaStore 代次 + 视频扫描开关
+     * 未支持格式增删会推动 MediaStore 代次变化；计数须与 scan 系统音频口径一致
      */
     suspend fun signature(context: Context): String? = withContext(Dispatchers.IO) {
         runCatching {
             val count = context.contentResolver.query(
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DATA),
-                MUSIC_SELECTION,
+                arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DATA, MediaStore.MediaColumns.MIME_TYPE),
+                SYSTEM_AUDIO_SELECTION,
                 null,
                 null,
             )?.use { cursor ->
                 val dataIdx = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
+                val mimeIdx = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
                 var accepted = 0
                 while (cursor.moveToNext()) {
                     val path = if (dataIdx >= 0) cursor.getString(dataIdx).orEmpty() else ""
-                    if (isNonMusicPath(path) || !hasSupportedAudioExtension(path)) continue
-                    accepted++
+                    val mimeType = if (mimeIdx >= 0) cursor.getString(mimeIdx) else null
+                    if (isSystemAudioFile(path, mimeType)) accepted++
                 }
                 accepted
             } ?: return@runCatching null
             // 所有外部卷代次之和，含 SD 卡
             val generation = MediaStore.getExternalVolumeNames(context)
                 .sumOf { volume -> MediaStore.getGeneration(context, volume) }
-            "$count:$generation"
+            val scanVideos = context.isScanVideosEnabled()
+            "$count:$generation:${if (scanVideos) 1 else 0}"
         }.getOrNull()
     }
 }
 
-private val AIFF_EXTENSIONS = setOf("aif", "aiff", "aifc")
+// Android 系统媒体能索引的音频格式；视频容器须结合 MIME 再判定
+private val SYSTEM_AUDIO_EXTENSIONS = setOf(
+    "mp3", "mpeg", "flac", "wav", "wave",
+    "m4a", "m4b", "mp4", "aac", "3gp",
+    "ogg", "oga", "opus", "mka", "webm", "amr",
+)
 
-private val AIFF_EXTENSION_FILTER = AIFF_EXTENSIONS.joinToString(" OR ", "(", ")") {
-    "${MediaStore.Audio.Media.DATA} LIKE '%.$it'"
+// 平台不支持的格式改走 MediaStore.Files 快路径，避免递归遍历共享存储
+private val UNSUPPORTED_AUDIO_EXTENSIONS = setOf("aif", "aiff", "aifc", "alac", "ape")
+
+// 应用容器层能解出音轨的视频容器；开关开启时才纳入
+private val SUPPORTED_VIDEO_EXTENSIONS = setOf("mp4", "m4v", "mov", "3gp", "3g2", "webm", "mkv")
+
+// 与原扫描口径一致；平台不支持的格式不再混入 Audio 查询
+private val SYSTEM_AUDIO_SELECTION =
+    "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= 30000"
+
+private val UNSUPPORTED_AUDIO_SELECTION = UNSUPPORTED_AUDIO_EXTENSIONS.sorted()
+    .joinToString(" OR ", "(", ")") { extension ->
+        "${MediaStore.MediaColumns.DATA} LIKE '%.$extension'"
+    }
+
+internal fun isSystemAudioFile(path: String, mimeType: String?): Boolean {
+    if (isNonMusicPath(path)) return false
+    val extension = extensionOf(path)
+    if (extension !in SYSTEM_AUDIO_EXTENSIONS) return false
+    if (extension in SUPPORTED_VIDEO_EXTENSIONS) {
+        return mimeType?.startsWith("audio/", ignoreCase = true) == true
+    }
+    return true
 }
 
-// 扫描与签名同源，避免反复重扫
-// 平台对 AIFF/AIFC 常标空时长/非音乐，按扩展名单独纳入，随后由应用补算时长
-private val MUSIC_SELECTION =
-    "(${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= 30000)" +
-        " OR ((${MediaStore.Audio.Media.DURATION} IS NULL OR ${MediaStore.Audio.Media.DURATION} <= 0)" +
-        " AND $AIFF_EXTENSION_FILTER)" +
-        " OR (${MediaStore.Audio.Media.IS_MUSIC} IS NULL AND $AIFF_EXTENSION_FILTER)"
+internal fun isUnsupportedAudioFile(path: String): Boolean =
+    !isNonMusicPath(path) && extensionOf(path) in UNSUPPORTED_AUDIO_EXTENSIONS
 
-private fun hasAiffExtension(path: String): Boolean =
-    path.substringAfterLast('/').substringAfterLast('.', "").lowercase() in AIFF_EXTENSIONS
+internal fun isSupportedVideoFile(path: String): Boolean =
+    !isNonMusicPath(path) && extensionOf(path) in SUPPORTED_VIDEO_EXTENSIONS
 
-// 只读文件头 16KB，读不到就保持未知时长
-private fun readAiffDurationMs(path: String): Long = runCatching {
-    val file = File(path)
-    if (!file.isFile) return@runCatching 0L
-    val size = minOf(file.length(), 16 * 1024L).toInt()
-    if (size < 12) return@runCatching 0L
-    val head = ByteArray(size)
-    FileInputStream(file).use { input ->
-        var offset = 0
-        while (offset < size) {
-            val read = input.read(head, offset, size - offset)
-            if (read <= 0) break
-            offset += read
+// 先取路径末段再取扩展名，避免目录名误判
+private fun extensionOf(path: String): String =
+    path.substringAfterLast('/').substringAfterLast('.', "").lowercase()
+
+private data class ScanFileRow(
+    val path: String,
+    val displayName: String,
+    val size: Long,
+    val modifiedMs: Long,
+)
+
+// Files 表只按扩展名取待补时长的行，不触发全盘目录遍历
+private fun queryUnsupportedRows(contentResolver: ContentResolver): List<ScanFileRow> {
+    val rows = ArrayList<ScanFileRow>()
+    val projection = arrayOf(
+        MediaStore.MediaColumns.DATA,
+        MediaStore.MediaColumns.DISPLAY_NAME,
+        MediaStore.MediaColumns.SIZE,
+        MediaStore.MediaColumns.DATE_MODIFIED,
+        MediaStore.MediaColumns.IS_PENDING,
+    )
+    runCatching {
+        contentResolver.query(
+            MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL),
+            projection,
+            UNSUPPORTED_AUDIO_SELECTION,
+            null,
+            null,
+        )
+    }.onFailure {
+        CrashLogManager.logException("MusicScanner", "查询未支持音频失败", it)
+    }.getOrNull()?.use { cursor ->
+        val dataIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
+        if (dataIdx < 0) return@use
+        val nameIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+        val sizeIdx = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE)
+        val modifiedIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
+        val pendingIdx = cursor.getColumnIndex(MediaStore.MediaColumns.IS_PENDING)
+        while (cursor.moveToNext()) {
+            if (pendingIdx >= 0 && cursor.getInt(pendingIdx) != 0) continue
+            val path = cursor.getString(dataIdx).orEmpty()
+            if (path.isBlank() || !isUnsupportedAudioFile(path)) continue
+            val size = if (sizeIdx >= 0) cursor.getLong(sizeIdx) else 0L
+            if (size <= 0L) continue
+            val displayName = (if (nameIdx >= 0) cursor.getString(nameIdx) else null)
+                ?.takeIf { it.isNotBlank() } ?: path.substringAfterLast('/')
+            val modifiedMs = if (modifiedIdx >= 0) cursor.getLong(modifiedIdx) * 1000L else 0L
+            rows.add(ScanFileRow(path, displayName, size, modifiedMs))
         }
     }
-    val format = ContainerHeaderParser.parse(head, 0L, file.length()) ?: return@runCatching 0L
-    (format.durationUs ?: 0L) / 1000L
+    return rows
+}
+
+// 仅按定长文件头补时长，按固定线程池并发读，避免逐首启动 MediaMetadataRetriever
+private fun buildUnsupportedTracks(
+    rows: List<ScanFileRow>,
+    unknownArtist: String,
+    unknownSong: String,
+): List<MusicTrack> {
+    if (rows.isEmpty()) return emptyList()
+    val workers = minOf(HEADER_READ_THREADS, Runtime.getRuntime().availableProcessors().coerceAtLeast(1), rows.size)
+    if (workers <= 1) {
+        return rows.mapNotNull { buildUnsupportedTrack(it, unknownArtist, unknownSong) }
+    }
+    val results = arrayOfNulls<MusicTrack>(rows.size)
+    val nextIndex = AtomicInteger(0)
+    val executor = Executors.newFixedThreadPool(workers) { task ->
+        Thread(task, "music-scan-header").apply { isDaemon = true }
+    }
+    try {
+        val tasks = List(workers) {
+            Callable {
+                while (true) {
+                    val index = nextIndex.getAndIncrement()
+                    if (index >= rows.size) break
+                    results[index] = buildUnsupportedTrack(rows[index], unknownArtist, unknownSong)
+                }
+            }
+        }
+        executor.invokeAll(tasks)
+    } catch (_: InterruptedException) {
+        Thread.currentThread().interrupt()
+    } finally {
+        executor.shutdownNow()
+    }
+    return results.filterNotNull()
+}
+
+private fun buildUnsupportedTrack(
+    row: ScanFileRow,
+    unknownArtist: String,
+    unknownSong: String,
+): MusicTrack? = runCatching {
+    val file = File(row.path)
+    val uri = Uri.fromFile(file).toString()
+    val title = row.displayName.substringBeforeLast('.', "").ifBlank { unknownSong }
+    MusicTrack(
+        id = stableFileTrackId(uri),
+        path = row.path,
+        audioUri = uri,
+        title = title,
+        artist = unknownArtist,
+        duration = readHeaderDurationMs(row.path, row.size),
+        albumId = 0L,
+        fileModifiedMs = row.modifiedMs,
+    )
+}.getOrNull()
+
+// 只读文件头，读不到就保持未知时长
+internal fun readHeaderDurationMs(path: String, fileSize: Long = 0L): Long = runCatching {
+    val size = fileSize.takeIf { it > 0L } ?: File(path).length()
+    if (size < 12L) return@runCatching 0L
+    RandomAccessFile(path, "r").use { file ->
+        val headSize = minOf(size, HEADER_PEEK_BYTES.toLong()).toInt()
+        val head = ByteArray(headSize)
+        val read = readFully(file, head)
+        if (read < 12) return@use 0L
+        val headBytes = if (read == headSize) head else head.copyOf(read)
+        // ID3v2 标签可能把 APE 魔数顶出首窗，按标签长度直接跳到正文
+        val id3Size = ContainerHeaderParser.id3v2TagSize(headBytes)
+        val format = if (id3Size > 0) {
+            readTaggedHeader(file, size, id3Size.toLong())
+        } else {
+            ContainerHeaderParser.parse(headBytes, 0L, size)
+        }
+        (format?.durationUs ?: 0L) / 1000L
+    }
 }.getOrDefault(0L)
+
+private fun readTaggedHeader(file: RandomAccessFile, size: Long, offset: Long): ContainerFormat? {
+    if (offset >= size) return null
+    val bodySize = (size - offset).coerceAtMost(HEADER_PEEK_BYTES.toLong()).toInt()
+    if (bodySize < 12) return null
+    val body = ByteArray(bodySize)
+    file.seek(offset)
+    val read = readFully(file, body)
+    if (read < 12) return null
+    val bytes = if (read == bodySize) body else body.copyOf(read)
+    return ContainerHeaderParser.parse(bytes, offset, size)
+}
+
+private fun readFully(file: RandomAccessFile, buffer: ByteArray): Int {
+    var read = 0
+    while (read < buffer.size) {
+        val step = file.read(buffer, read, buffer.size - read)
+        if (step <= 0) break
+        read += step
+    }
+    return read
+}
+
+// 视频只读 MediaStore.Video 元数据，不逐文件探测音轨
+private fun queryVideoTracks(
+    contentResolver: ContentResolver,
+    unknownArtist: String,
+    unknownSong: String,
+): List<MusicTrack> {
+    val tracks = ArrayList<MusicTrack>()
+    val projection = arrayOf(
+        MediaStore.Video.Media._ID,
+        MediaStore.MediaColumns.TITLE,
+        MediaStore.MediaColumns.DATA,
+        MediaStore.MediaColumns.DURATION,
+        MediaStore.MediaColumns.DATE_MODIFIED,
+        MediaStore.MediaColumns.DISPLAY_NAME,
+        MediaStore.MediaColumns.SIZE,
+        MediaStore.MediaColumns.IS_PENDING,
+    )
+    runCatching {
+        contentResolver.query(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            projection,
+            null,
+            null,
+            null,
+        )
+    }.onFailure {
+        CrashLogManager.logException("MusicScanner", "查询视频音轨失败", it)
+    }.getOrNull()?.use { cursor ->
+        val idIdx = cursor.getColumnIndex(MediaStore.Video.Media._ID)
+        val dataIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
+        if (idIdx < 0 || dataIdx < 0) return@use
+        val titleIdx = cursor.getColumnIndex(MediaStore.MediaColumns.TITLE)
+        val durationIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DURATION)
+        val modifiedIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
+        val nameIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+        val sizeIdx = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE)
+        val pendingIdx = cursor.getColumnIndex(MediaStore.MediaColumns.IS_PENDING)
+        while (cursor.moveToNext()) {
+            if (pendingIdx >= 0 && cursor.getInt(pendingIdx) != 0) continue
+            val path = cursor.getString(dataIdx).orEmpty()
+            if (path.isBlank() || !isSupportedVideoFile(path)) continue
+            val size = if (sizeIdx >= 0) cursor.getLong(sizeIdx) else 0L
+            if (size <= 0L) continue
+            val id = cursor.getLong(idIdx)
+            val displayName = (if (nameIdx >= 0) cursor.getString(nameIdx) else null)
+                ?.takeIf { it.isNotBlank() } ?: path.substringAfterLast('/')
+            val title = (if (titleIdx >= 0) cursor.getString(titleIdx) else null)
+                ?.takeIf { it.isNotBlank() }
+                ?: displayName.substringBeforeLast('.', "").ifBlank { unknownSong }
+            val duration = if (durationIdx >= 0) cursor.getLong(durationIdx) else 0L
+            val modifiedMs = if (modifiedIdx >= 0) cursor.getLong(modifiedIdx) * 1000L else 0L
+            val audioUri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
+            tracks.add(
+                MusicTrack(
+                    id = id,
+                    path = path,
+                    audioUri = audioUri.toString(),
+                    title = title,
+                    artist = unknownArtist,
+                    duration = duration,
+                    albumId = 0L,
+                    fileModifiedMs = modifiedMs,
+                )
+            )
+        }
+    }
+    return tracks
+}
+
+private fun stableFileTrackId(uri: String): Long {
+    val hash = stableIdFromString(uri)
+    val id = if (hash == Long.MIN_VALUE) Long.MAX_VALUE else -kotlin.math.abs(hash)
+    return if (id == 0L) -1L else id
+}
+
+private const val HEADER_PEEK_BYTES = 4096
+private const val HEADER_READ_THREADS = 8
 
 // 命中即视为应用资源或解压包音频
 private val NON_MUSIC_PATH_MARKERS = listOf(
@@ -250,17 +505,6 @@ private val NON_MUSIC_PATH_MARKERS = listOf(
 
 private fun isNonMusicPath(path: String): Boolean =
     path.isNotBlank() && NON_MUSIC_PATH_MARKERS.any { marker -> path.contains(marker, ignoreCase = true) }
-
-// 白名单外的容器无提取器，扫描期即排除
-private val SUPPORTED_AUDIO_EXTENSIONS = setOf(
-    "mp3", "mpeg", "flac", "wav", "wave", "aif", "aiff", "aifc",
-    "m4a", "m4b", "mp4", "aac", "alac", "3gp",
-    "ogg", "oga", "opus", "mka", "webm", "amr",
-)
-
-// 先取路径末段再取扩展名，避免目录名误判
-private fun hasSupportedAudioExtension(path: String): Boolean =
-    path.substringAfterLast('/').substringAfterLast('.', "").lowercase() in SUPPORTED_AUDIO_EXTENSIONS
 
 // 缺授权时返回空游标，需据此区分成因
 private fun isAudioReadGranted(context: Context): Boolean =

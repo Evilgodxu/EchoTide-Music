@@ -8,7 +8,7 @@ import com.yichao.evilgodxu.data.music.model.MusicTrack
 internal object EmbeddedTagBackfill {
 
     /** 平台读不出标签的容器扩展名 */
-    private val CONTAINER_EXTENSIONS = setOf("wav", "aif", "aiff", "aifc")
+    private val CONTAINER_EXTENSIONS = setOf("wav", "aif", "aiff", "aifc", "ape")
 
     // 已确认无标签的文件，进程内记忆，避免反复打开
     private const val MAX_MISSING_ENTRIES = 8_192

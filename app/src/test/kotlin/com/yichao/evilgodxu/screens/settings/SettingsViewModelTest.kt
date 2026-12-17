@@ -109,6 +109,23 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `视频扫描开关落盘并触发曲库重建`() = runTest(dispatcher) {
+        val repository = FakeSettingsRepository()
+        val environment = FakeSettingsEnvironment()
+        val viewModel = viewModel(repository, environment)
+
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.playback.scanVideos)
+
+        viewModel.setScanVideos(true)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.playback.scanVideos)
+        assertTrue(repository.playbackSettings.first().scanVideos)
+        assertTrue(environment.libraryRefreshRequested)
+    }
+
+    @Test
     fun `开启 USB 独占只落盘不触碰系统权限`() = runTest(dispatcher) {
         val environment = FakeSettingsEnvironment()
         val viewModel = viewModel(environment = environment)

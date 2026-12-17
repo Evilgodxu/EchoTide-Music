@@ -186,6 +186,7 @@ internal object MusicMetadataWriter {
             isFlac(head) -> FlacTagPlan.plan(source, fields, cover, removeCover)
             isMp4(head) -> Mp4TagPlan.plan(source, fields, cover, removeCover)
             isOgg(head) -> OggTagPlan.plan(source, fields, cover, removeCover)
+            ApeTags.matches(head) -> ApeTags.plan(source, fields, cover, removeCover)
             LosslessContainerTags.matches(head) -> losslessPlan(source, fields, cover, removeCover)
             else -> null
         }

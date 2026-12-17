@@ -103,6 +103,11 @@ internal object MusicMetadataEditor {
                     LosslessContainerTags.readCover(header, tail, tailOffset, readAt)
                 }
             }
+            ApeTags.matches(prefix) -> withContext(Dispatchers.IO) {
+                readFromWindows(context, track, prefix) { _, tail, tailOffset, readAt ->
+                    ApeTags.readTag(tail, tailOffset, readAt)?.let(ApeTags::readCover)
+                }
+            }
             // FLAC/M4A 等由内嵌封面读取器取回
             else -> EmbeddedCoverReader.readRawBytes(context, track.audioUri, track.path)
         }
@@ -119,6 +124,9 @@ internal object MusicMetadataEditor {
             ?.let { withoutLyrics(Id3v2Tag.readFields(it, 0)) }
         LosslessContainerTags.matches(prefix) -> readFromWindows(context, track, prefix) { header, tail, tailOffset, readAt ->
             LosslessContainerTags.readFields(header, tail, tailOffset, readAt)
+        }?.let { withoutLyrics(it) }
+        ApeTags.matches(prefix) -> readFromWindows(context, track, prefix) { _, tail, tailOffset, readAt ->
+            ApeTags.readTag(tail, tailOffset, readAt)?.let(ApeTags::readFields)
         }?.let { withoutLyrics(it) }
         // FLAC/Ogg 注释在头窗内，M4A 定点下钻
         else -> readHeadTaggedFields(context, track, prefix)
@@ -178,6 +186,9 @@ internal object MusicMetadataEditor {
             ?.takeIf { it.isNotBlank() }
         LosslessContainerTags.matches(prefix) -> readFromWindows(context, track, prefix) { header, tail, tailOffset, readAt ->
             LosslessContainerTags.readLyrics(header, tail, tailOffset, readAt)
+        }
+        ApeTags.matches(prefix) -> readFromWindows(context, track, prefix) { _, tail, tailOffset, readAt ->
+            ApeTags.readTag(tail, tailOffset, readAt)?.let(ApeTags::readLyrics)
         }
         else -> {
             // 先判容器，避免多读头窗

@@ -14,6 +14,7 @@ class PlaybackSettingsTest {
         assertEquals(true, settings.wordByWordRendering)
         assertEquals(true, settings.swipeToChangeTrack)
         assertEquals(false, settings.backgroundFlow)
+        assertEquals(false, settings.scanVideos)
         assertEquals(false, settings.usbExclusiveOutput)
         assertEquals(false, settings.volumeGain)
     }
@@ -25,6 +26,7 @@ class PlaybackSettingsTest {
             wordByWordRendering = null,
             swipeToChangeTrack = null,
             backgroundFlow = null,
+            scanVideos = null,
             usbExclusiveOutput = null,
             volumeGain = null,
         )
@@ -39,6 +41,7 @@ class PlaybackSettingsTest {
             wordByWordRendering = false,
             swipeToChangeTrack = false,
             backgroundFlow = true,
+            scanVideos = true,
             usbExclusiveOutput = false,
             volumeGain = true,
         )
@@ -47,6 +50,7 @@ class PlaybackSettingsTest {
         assertEquals(false, settings.wordByWordRendering)
         assertEquals(false, settings.swipeToChangeTrack)
         assertEquals(true, settings.backgroundFlow)
+        assertEquals(true, settings.scanVideos)
         assertEquals(false, settings.usbExclusiveOutput)
         assertEquals(true, settings.volumeGain)
     }
@@ -58,6 +62,7 @@ class PlaybackSettingsTest {
             wordByWordRendering = null,
             swipeToChangeTrack = null,
             backgroundFlow = null,
+            scanVideos = null,
             usbExclusiveOutput = true,
             volumeGain = null,
         )
@@ -66,6 +71,7 @@ class PlaybackSettingsTest {
         assertEquals(true, settings.wordByWordRendering)
         assertEquals(true, settings.swipeToChangeTrack)
         assertEquals(false, settings.backgroundFlow)
+        assertEquals(false, settings.scanVideos)
         assertEquals(true, settings.usbExclusiveOutput)
         assertEquals(false, settings.volumeGain)
     }

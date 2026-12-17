@@ -23,14 +23,16 @@ class TrackAudioInfoReaderTest {
         assertTrue(TrackAudioInfoReader.isContainerHeaderFormat("/music/a.aif"))
         assertTrue(TrackAudioInfoReader.isContainerHeaderFormat("/music/a.aiff"))
         assertTrue(TrackAudioInfoReader.isContainerHeaderFormat("/music/A.AIFC"))
+        // APE 由自实现容器补头信息与时长
+        assertTrue(TrackAudioInfoReader.isContainerHeaderFormat("/music/a.ape"))
+        assertTrue(TrackAudioInfoReader.isContainerHeaderFormat("/music/A.APE"))
     }
 
     @Test
     fun `平台无解封装器的格式不读取`() {
-        // DSD/APE 无解封装器，不读容器头
+        // DSD 无解封装器，不读容器头
         assertFalse(TrackAudioInfoReader.isContainerHeaderFormat("/music/a.dsf"))
         assertFalse(TrackAudioInfoReader.isContainerHeaderFormat("/music/a.dff"))
-        assertFalse(TrackAudioInfoReader.isContainerHeaderFormat("/music/a.ape"))
     }
 
     @Test

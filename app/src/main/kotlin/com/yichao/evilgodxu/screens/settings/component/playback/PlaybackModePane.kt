@@ -11,17 +11,19 @@ import com.yichao.evilgodxu.screens.settings.component.entry.SettingsActionRow
 import com.yichao.evilgodxu.screens.settings.component.entry.SettingsSwitchRow
 import com.yichao.evilgodxu.ui.component.section.GroupCard
 
-/** 播放模式页：交互与输出两组开关 */
+/** 播放模式页：交互、曲库与输出三组开关 */
 @Composable
 internal fun PlaybackModePane(
     miniPlayerEnabled: Boolean,
     swipeToChangeTrack: Boolean,
+    scanVideos: Boolean,
     usbExclusiveOutput: Boolean,
     volumeGain: Boolean,
     gainBatch: GainBatchState,
     innerPadding: PaddingValues,
     onMiniPlayerEnabledChange: (Boolean) -> Unit,
     onSwipeToChangeTrackChange: (Boolean) -> Unit,
+    onScanVideosChange: (Boolean) -> Unit,
     onUsbExclusiveOutputChange: (Boolean) -> Unit,
     onVolumeGainChange: (Boolean) -> Unit,
     onGainBatchClick: () -> Unit,
@@ -40,6 +42,14 @@ internal fun PlaybackModePane(
                 description = stringResource(R.string.settings_swipe_track_desc),
                 checked = swipeToChangeTrack,
                 onCheckedChange = onSwipeToChangeTrackChange,
+            )
+        }
+        GroupCard(title = stringResource(R.string.settings_section_library)) {
+            SettingsSwitchRow(
+                title = stringResource(R.string.settings_scan_videos_title),
+                description = stringResource(R.string.settings_scan_videos_desc),
+                checked = scanVideos,
+                onCheckedChange = onScanVideosChange,
             )
         }
         GroupCard(title = stringResource(R.string.settings_section_output)) {

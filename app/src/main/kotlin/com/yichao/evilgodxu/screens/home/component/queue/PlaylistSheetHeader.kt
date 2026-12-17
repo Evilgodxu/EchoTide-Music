@@ -93,7 +93,7 @@ internal fun PlaylistSheetHeader(
                     if (!playbackState.isScanning) {
                         scope.launch {
                             playlistRefresher.refresh(
-                                context, playbackState, restoreCurrent = true
+                                context, playbackState, restoreCurrent = true,
                             ) {
                                 // 刷新后后台加载封面与歌词
                                 scope.launch {

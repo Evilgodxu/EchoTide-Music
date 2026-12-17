@@ -430,6 +430,7 @@ internal class NativePlaybackEngine(
         when (format) {
             is com.yichao.evilgodxu.data.music.playback.container.PcmStreamFormat -> "audio/raw"
             is com.yichao.evilgodxu.data.music.playback.container.FlacStreamFormat -> "audio/flac"
+            is com.yichao.evilgodxu.data.music.playback.container.ApeStreamFormat -> "audio/x-ape"
             is com.yichao.evilgodxu.data.music.playback.container.AlacStreamFormat -> "audio/alac"
             is com.yichao.evilgodxu.data.music.playback.container.Mp3StreamFormat -> "audio/mpeg"
             is com.yichao.evilgodxu.data.music.playback.container.AacStreamFormat -> "audio/mp4a-latm"

@@ -16,6 +16,7 @@
 #include "codec_common/PcmWriter.h"
 #include "aac/AacDecoderCore.h"
 #include "alac/AlacDecoderCore.h"
+#include "ape/ApeDecoderCore.h"
 #include "flac/FlacDecoderCore.h"
 #include "mp3/Mp3DecoderCore.h"
 #include "opus/OpusDecoderCore.h"
@@ -235,6 +236,73 @@ Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_destroyFlac(
     (void) env;
     (void) thiz;
     FreeDecoder(fromHandle<echotide::FlacDecoderCore>(handle));
+}
+
+// —— APE ——
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_createApe(
+        JNIEnv* env, jobject thiz, jint fileVersion, jint programVersion,
+        jint compressionLevel, jint formatFlags, jint sampleRate, jint channelCount,
+        jint bitsPerSample, jint maxBlockSize) {
+    (void) env;
+    (void) thiz;
+    echotide::ApeConfig config{};
+    config.fileVersion = fileVersion;
+    config.programVersion = programVersion;
+    config.compressionLevel = compressionLevel;
+    config.formatFlags = formatFlags;
+    config.sampleRate = sampleRate;
+    config.channelCount = channelCount;
+    config.bitsPerSample = bitsPerSample;
+    config.maxBlockSize = maxBlockSize;
+    auto* decoder = AllocDecoder<echotide::ApeDecoderCore>(config);
+    if (decoder == nullptr) return 0;
+    if (!decoder->isValid()) {
+        FreeDecoder(decoder);
+        return 0;
+    }
+    return reinterpret_cast<jlong>(decoder);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_decodeApe(
+        JNIEnv* env, jobject thiz, jlong handle, jbyteArray data, jint offset, jint length,
+        jint skipBytes, jint frameBlocks) {
+    (void) thiz;
+    auto* decoder = fromHandle<echotide::ApeDecoderCore>(handle);
+    if (decoder == nullptr) return echotide::kInvalidHandle;
+    if (length <= 0 || offset < 0) return echotide::kEmptyFrame;
+    const uint8_t* frame = CopyToScratch(env, data, offset, length);
+    if (frame == nullptr) return echotide::kOutputTooSmall;
+    return decoder->decode(frame, length, frameBlocks, skipBytes);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_writePcmApe(
+        JNIEnv* env, jobject thiz, jlong handle, jobject out, jint encoding) {
+    (void) thiz;
+    auto* decoder = fromHandle<echotide::ApeDecoderCore>(handle);
+    if (decoder == nullptr) return echotide::kInvalidHandle;
+    const int32_t samples = decoder->sampleCount();
+    if (samples <= 0) return echotide::kStateMismatch;
+    auto* destination = static_cast<uint8_t*>(env->GetDirectBufferAddress(out));
+    if (destination == nullptr) return echotide::kOutputTooSmall;
+    const auto pcmEncoding = static_cast<echotide::PcmEncoding>(encoding);
+    const int32_t channelCount = decoder->channelCount();
+    const int32_t byteCount = echotide::PcmFrameByteCount(samples, channelCount, pcmEncoding);
+    if (env->GetDirectBufferCapacity(out) < byteCount) return echotide::kOutputTooSmall;
+    echotide::WritePcm(decoder->channels(), samples, channelCount, decoder->bitDepth(),
+                       pcmEncoding, destination);
+    return byteCount;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_destroyApe(
+        JNIEnv* env, jobject thiz, jlong handle) {
+    (void) env;
+    (void) thiz;
+    FreeDecoder(fromHandle<echotide::ApeDecoderCore>(handle));
 }
 
 // —— MP3 ——

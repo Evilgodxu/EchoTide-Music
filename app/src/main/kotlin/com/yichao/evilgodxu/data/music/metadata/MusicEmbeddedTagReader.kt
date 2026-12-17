@@ -16,6 +16,18 @@ internal object MusicEmbeddedTagReader {
     fun read(context: Context, path: String, audioUri: String): LosslessContainerTags.TextTag? {
         // 先读前缀判容器，非自解析容器直接返回
         val prefix = LocalAudioSource.read(context, path, audioUri, 0L, CONTAINER_PROBE_BYTES) ?: return null
+        if (ApeTags.matches(prefix)) {
+            val tail = LocalAudioSource.tail(context, path, audioUri, TAIL_CAP)
+            val tag = ApeTags.readTag(tail?.first, tail?.second ?: 0L) { offset, count ->
+                LocalAudioSource.read(context, path, audioUri, offset, count)
+            } ?: return null
+            val fields = ApeTags.readFields(tag) ?: return null
+            return LosslessContainerTags.TextTag(
+                title = fields.get(TagField.TITLE),
+                artist = fields.get(TagField.ARTIST),
+                album = fields.get(TagField.ALBUM),
+            )
+        }
         if (!LosslessContainerTags.matches(prefix)) return null
         val header = LocalAudioSource.read(context, path, audioUri, 0L, HEADER_CAP) ?: return null
         val tail = LocalAudioSource.tail(context, path, audioUri, TAIL_CAP)
