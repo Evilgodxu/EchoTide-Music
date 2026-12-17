@@ -304,6 +304,18 @@ class AllFormatReplayGainTest {
             Fixture("24-AAC-LC-mono-128k.m4a", "mono"),
             Fixture("30-HE-AACv2-64k.aac", "he"),
             Fixture("31-HE-AACv1-96k.aac", "he"),
+            Fixture("40-AIFF-8bit.aiff", "stereo48k"),
+            Fixture("41-AIFF-16bit.aiff", "stereo48k", lossless = true),
+            Fixture("42-AIFF-24bit.aiff", "stereo48k", lossless = true),
+            Fixture("43-AIFF-32bit.aiff", "stereo48k", lossless = true),
+            Fixture("44-AIFC-sowt16.aifc", "stereo48k", lossless = true),
+            Fixture("45-AIFC-fl32.aifc", "stereo48k", lossless = true),
+            Fixture("46-AIFC-fl64.aifc", "stereo48k", lossless = true),
+            Fixture("47-AIFC-ulaw.aifc", "stereo48k"),
+            Fixture("48-AIFC-alaw.aifc", "stereo48k"),
+            Fixture("49-AIFC-ima4.aifc", "stereo48k"),
+            Fixture("50-APE-16bit-normal.ape", "stereo48k", lossless = true),
+            Fixture("51-APE-24bit-normal.ape", "stereo48k", lossless = true),
         )
     }
 }

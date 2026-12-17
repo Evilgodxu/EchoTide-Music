@@ -9,6 +9,11 @@ import com.yichao.evilgodxu.data.music.metadata.formatReplayGainDb
 import com.yichao.evilgodxu.data.music.metadata.formatReplayGainPeak
 import com.yichao.evilgodxu.data.music.metadata.formatReplayGainReferenceLoudness
 import com.yichao.evilgodxu.data.music.model.MusicTrack
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 
 /** 一首开始处理前上报：done 为已结束曲数，title 为即将处理的曲名 */
 internal data class GainBatchProgress(val done: Int, val total: Int, val title: String)
@@ -29,18 +34,39 @@ internal object ReplayGainBatch {
     fun targets(tracks: List<MusicTrack>): List<MusicTrack> =
         tracks.filter { it.path.isNotBlank() }.distinctBy { it.id }
 
-    /** 逐首解码并写回；单首失败只计数，不中断整批 */
+    // 每首独立解码与写回，多核并行缩短整批耗时；上限留给系统与界面响应
+    private const val MAX_BATCH_WORKERS = 4
+
+    /** 有限并发逐首解码并写回；单首失败只计数，不中断整批 */
     suspend fun run(
         context: Context,
         tracks: List<MusicTrack>,
         onProgress: (GainBatchProgress) -> Unit,
     ): GainBatchSummary {
-        var failed = 0
-        tracks.forEachIndexed { index, track ->
-            onProgress(GainBatchProgress(index, tracks.size, track.title))
-            if (!computeAndWriteReplayGainTags(context, track)) failed++
+        if (tracks.isEmpty()) return GainBatchSummary(0, 0)
+        val workers = (Runtime.getRuntime().availableProcessors() / 2)
+            .coerceIn(1, MAX_BATCH_WORKERS)
+            .coerceAtMost(tracks.size)
+        val next = AtomicInteger(0)
+        val completed = AtomicInteger(0)
+        val failed = AtomicInteger(0)
+        coroutineScope {
+            // 各工作协程按序号领取曲目，进度回调可能来自不同线程；
+            // 状态本身由控制器原子更新，这里只保证计数准确
+            List(workers) {
+                launch(Dispatchers.IO) {
+                    while (true) {
+                        val index = next.getAndIncrement()
+                        if (index >= tracks.size) return@launch
+                        val track = tracks[index]
+                        onProgress(GainBatchProgress(completed.get(), tracks.size, track.title))
+                        if (!computeAndWriteReplayGainTags(context, track)) failed.incrementAndGet()
+                        completed.incrementAndGet()
+                    }
+                }
+            }.joinAll()
         }
-        return GainBatchSummary(tracks.size, failed)
+        return GainBatchSummary(tracks.size, failed.get())
     }
 }
 

@@ -97,6 +97,18 @@ internal object NativeCodec {
     external fun writePcmApe(handle: Long, out: ByteBuffer, encoding: Int): Int
 
     external fun destroyApe(handle: Long)
+
+    /** 建线性 PCM / AIFF-C 解码核；sourceFormat 见 PcmNativeDecoder；失败返回 0 */
+    external fun createPcmCore(sourceFormat: Int, channelCount: Int): Long
+
+    /** 喂一包并解出样本，返回每声道样本数；为负即失败码 */
+    external fun decodePcmCore(handle: Long, data: ByteArray, length: Int): Int
+
+    /** 把刚解出的那一包写成 PCM，直接写进 out（须为直接缓冲）；返回写入字节数 */
+    external fun writePcmCore(handle: Long, out: ByteBuffer, encoding: Int): Int
+
+    external fun destroyPcmCore(handle: Long)
+
     /** 建 MP3 解码核；返回句柄 */
     external fun createMp3(sampleRate: Int, channelCount: Int): Long
 

@@ -15,7 +15,8 @@ import com.yichao.evilgodxu.data.music.playback.container.readFully
  * AIFF-C 压缩块解复用：按编码单元交付原始码流。
  *
  * µ-law / A-law 每声道每帧一字节，可按包缓冲容量整帧切块；
- * IMA4 每声道 34 字节固定解出 64 帧，一次只交付一个完整包。
+ * IMA4 每声道 34 字节固定解出 64 帧，同样按包缓冲容量合批交付多个完整包，
+ * 解码核一次循环吃掉多块，省去逐包文件读与回调。
  */
 internal class AiffCompressedDemuxer(
     private val source: RandomAccessSource,
@@ -52,7 +53,7 @@ internal class AiffCompressedDemuxer(
         if (unitsByCapacity <= 0) {
             require(false) { "包缓冲容量 ${payload.capacity()} 不足一个编码单元（$unitBytes 字节）" }
         }
-        val maxUnits = if (compression.fixedPacket) 1L else unitsByCapacity.toLong()
+        val maxUnits = unitsByCapacity.toLong()
         val units = minOf(remainingUnits, remainingBytes / unitBytes, maxUnits)
         val byteCount = (units * unitBytes).toInt()
         payload.clear()

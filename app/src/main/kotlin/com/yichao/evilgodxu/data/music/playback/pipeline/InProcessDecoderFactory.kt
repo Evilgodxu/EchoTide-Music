@@ -3,7 +3,6 @@ package com.yichao.evilgodxu.data.music.playback.pipeline
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
 import com.yichao.evilgodxu.data.music.playback.core.DecoderAssembly
-import com.yichao.evilgodxu.data.music.playback.aiff.AiffCompressedDecoder
 import com.yichao.evilgodxu.data.music.playback.container.AiffCompressedStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.AacStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.AlacStreamFormat
@@ -22,6 +21,7 @@ import com.yichao.evilgodxu.data.music.playback.ape.ApeNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.flac.FlacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.flac.FlacSpecificConfig
 import com.yichao.evilgodxu.data.music.playback.mp3.Mp3NativeDecoder
+import com.yichao.evilgodxu.data.music.playback.pcm.PcmNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.opus.OpusNativeDecoder
 import com.yichao.evilgodxu.utils.ignoreFailure
 
@@ -53,7 +53,7 @@ internal object InProcessDecoderFactory : ContainerDecoderFactory {
 
     fun create(format: AudioStreamFormat, priority: DecoderPriority): DecoderAssembly {
         if (format is PcmStreamFormat) {
-            return DecoderAssembly(PcmPacketDecoder(format), pcmOutputEncoding(format.sampleFormat))
+            return DecoderAssembly(PcmNativeDecoder.forLinear(format), pcmOutputEncoding(format.sampleFormat))
         }
         return when (priority) {
             DecoderPriority.NATIVE_FIRST -> nativeFirstAssembly(format)
@@ -106,8 +106,8 @@ internal object InProcessDecoderFactory : ContainerDecoderFactory {
     /** 自研核解码器；格式没有自研核或不支持该参数时返回 null */
     private fun createNative(format: AudioStreamFormat): InProcessDecoder? = try {
         when (format) {
-            is PcmStreamFormat -> PcmPacketDecoder(format)
-            is AiffCompressedStreamFormat -> AiffCompressedDecoder(format)
+            is PcmStreamFormat -> PcmNativeDecoder.forLinear(format)
+            is AiffCompressedStreamFormat -> PcmNativeDecoder.forCompressed(format)
             is ApeStreamFormat -> ApeNativeDecoder(format)
             is FlacStreamFormat -> FlacNativeDecoder(
                 FlacSpecificConfig(

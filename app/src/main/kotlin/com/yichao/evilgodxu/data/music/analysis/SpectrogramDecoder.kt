@@ -56,8 +56,11 @@ internal object SpectrogramDecoder {
     ): Spectrogram? {
         val extractor = MediaExtractor()
         return try {
-            // 平台没有 AIFF 提取器：跳过提取器直接走自实现容器解码
-            if (PcmDecode.isAiffFile(track.path) || PcmDecode.isApeFile(track.path)) return decodeStandalone(track, onProgress)
+            // 平台没有 AIFF 提取器：跳过提取器直接走自实现容器解码，探测结果复用给解码侧
+            val standalone = PcmDecode.probeStandalone(track.path)
+            if (standalone != PcmDecode.StandaloneKind.NONE) {
+                return decodeStandalone(track, onProgress, standalone)
+            }
             extractor.setDataSource(track.path)
             var trackIndex = -1
             for (i in 0 until extractor.trackCount) {
@@ -100,9 +103,10 @@ internal object SpectrogramDecoder {
     private suspend fun decodeStandalone(
         track: MusicTrack,
         onProgress: (Float) -> Unit,
+        knownKind: PcmDecode.StandaloneKind? = null,
     ): Spectrogram? = try {
         analyse(0, track.duration * 1000L, onProgress) { sink ->
-            PcmDecode.drainStandalone(track.path, sink)
+            PcmDecode.drainStandalone(track.path, sink, knownKind)
         }
     } catch (e: CancellationException) {
         throw e
@@ -123,8 +127,13 @@ internal object SpectrogramDecoder {
         repeat(WINDOW_POOL_SIZE) { freeWindows.trySend(FloatArray(FFT_SIZE)) }
         val windows = Channel<IndexedWindow>(WINDOW_POOL_SIZE)
         val collector = FrameCollector()
-        val orderer = FrameOrderer(collector::store)
-        val slicer = WindowSlicer(freeWindows)
+        // 行缓冲用完归还池子：每窗 2KB 的 copyOf 会在整曲上留下上万次短命分配
+        val rowPool = RowPool()
+        val orderer = FrameOrderer { frame ->
+            collector.store(frame)
+            rowPool.release(frame)
+        }
+        val slicer = WindowSlicer(freeWindows, nativeDownmix = true)
         // 切片、进度与规格收在投递口
         val sink = PcmSink(
             slicer = slicer,
@@ -135,7 +144,7 @@ internal object SpectrogramDecoder {
         )
 
         val workers = List(analysisWorkerCount) {
-            launch { analyseWindows(windows, orderer, freeWindows) }
+            launch { analyseWindows(windows, orderer, freeWindows, rowPool) }
         }
         launch {
             try {
@@ -199,15 +208,39 @@ internal object SpectrogramDecoder {
         windows: ReceiveChannel<IndexedWindow>,
         orderer: FrameOrderer,
         freeWindows: SendChannel<FloatArray>,
+        rowPool: RowPool,
     ) {
         val worker = AnalysisWorker()
         try {
             for (window in windows) {
-                orderer.submit(window.index, worker.analyse(window.samples))
+                val row = rowPool.acquire()
+                try {
+                    worker.analyse(window.samples, row)
+                    orderer.submit(window.index, row)
+                } catch (failure: Throwable) {
+                    rowPool.release(row)
+                    throw failure
+                }
                 freeWindows.send(window.samples)
             }
         } finally {
             worker.close()
+        }
+    }
+
+    // 输出行缓冲池：重排器定稿一窗即归还，避免逐窗分配 512 个 float
+    internal class RowPool(private val maxSize: Int = 64) {
+        private val lock = Any()
+        private val free = ArrayDeque<FloatArray>()
+
+        fun acquire(): FloatArray = synchronized(lock) {
+            if (free.isEmpty()) FloatArray(FREQ_ROWS) else free.removeLast()
+        }
+
+        fun release(row: FloatArray) {
+            synchronized(lock) {
+                if (free.size < maxSize) free.addLast(row)
+            }
         }
     }
 
@@ -220,6 +253,8 @@ internal object SpectrogramDecoder {
     // 入窗仍按序，模块内可见供单测
     internal class WindowSlicer(
         private val freeWindows: ReceiveChannel<FloatArray>,
+        // 生产链路走原生降混；JVM 单测没有 so，默认保留纯 Kotlin 实现作对照
+        private val nativeDownmix: Boolean = false,
     ) {
 
         private val pending = FloatArray(FFT_SIZE)
@@ -282,7 +317,11 @@ internal object SpectrogramDecoder {
                 return
             }
             if (mono.size < frames) mono = FloatArray(frames)
-            downmix(frames, channels, encoding)
+            if (nativeDownmix) {
+                NativeSpectrum.downmix(staging, stagedBytes, frames, channels, encoding, mono)
+            } else {
+                downmix(frames, channels, encoding)
+            }
             var index = 0
             while (index < frames) {
                 pending[filled++] = mono[index++]
@@ -367,7 +406,12 @@ internal object SpectrogramDecoder {
             check(handle != 0L) { "频谱变换句柄创建失败" }
         }
 
-        // 加窗、变换与分带都在 native，输出就地复用
+        // 加窗、变换与分带都在 native，输出就地写入调用方给的行缓冲
+        fun analyse(samples: FloatArray, out: FloatArray) {
+            NativeSpectrum.analyse(handle, samples, out)
+        }
+
+        // 兼容旧调用：自带一块行缓冲返回
         fun analyse(samples: FloatArray): FloatArray {
             NativeSpectrum.analyse(handle, samples, rowPower)
             return rowPower.copyOf()
@@ -379,14 +423,27 @@ internal object SpectrogramDecoder {
     // 逐列累积与归一化，只由重排器单点调用
     // 模块内可见供基准与单测直接驱动
     internal class FrameCollector(
+        // 归一化放 native：最多 2048 列 × 512 行的查表插值若在 Kotlin 里跑要充分展开；
+        // 单测在 JVM 上没有 so，可注入纯 Kotlin 实现
+        private val normalise: (
+            power: FloatArray,
+            powerOffset: Int,
+            columns: Int,
+            peak: Float,
+            out: ByteArray,
+            outOffset: Int,
+        ) -> Unit = { power, powerOffset, columns, peak, out, outOffset ->
+            NativeSpectrum.normalise(power, powerOffset, columns, peak, out, outOffset)
+        },
         // 累积放 native：512 行循环若在重排锁内跑，解释执行要 150 µs/窗；
         // 单测在 JVM 上没有 so，可注入纯 Kotlin 实现
         private val accumulate: (pending: FloatArray, frame: FloatArray, scale: Float) -> Unit =
             { pending, frame, scale -> NativeSpectrum.accumulate(pending, frame, scale) },
     ) {
 
-        // 已定稿的列，每列覆盖 blockFrames 个整窗
-        private val columns = ArrayList<FloatArray>()
+        // 已定稿的列平铺存放：第 c 列占 [c*FREQ_ROWS, (c+1)*FREQ_ROWS)，每列覆盖 blockFrames 个整窗
+        private var columns = FloatArray(0)
+        private var columnCount = 0
         // 正在累积的列及其已并入的窗数
         private val pending = FloatArray(FREQ_ROWS)
         private var pendingFrames = 0
@@ -399,10 +456,21 @@ internal object SpectrogramDecoder {
             accumulate(pending, frame, 1f / (pendingFrames + 1))
             pendingFrames++
             if (pendingFrames < blockFrames) return
-            columns.add(pending.copyOf())
+            appendPendingColumn()
             pending.fill(0f)
             pendingFrames = 0
-            if (columns.size >= MAX_COLUMNS) compact()
+            if (columnCount >= MAX_COLUMNS) compact()
+        }
+
+        private fun appendPendingColumn() {
+            val needed = (columnCount + 1) * FREQ_ROWS
+            if (columns.size < needed) {
+                var next = if (columns.isEmpty()) FREQ_ROWS * 64 else columns.size * 2
+                if (next < needed) next = needed
+                columns = columns.copyOf(next)
+            }
+            pending.copyInto(columns, columnCount * FREQ_ROWS)
+            columnCount++
         }
 
         // 相邻两列等权归并、跨度翻倍：所有列同步变化，时间轴仍按列等距
@@ -410,30 +478,41 @@ internal object SpectrogramDecoder {
         private fun compact() {
             var write = 0
             var read = 0
-            while (read + 1 < columns.size) {
-                val merged = columns[read]
-                val next = columns[read + 1]
-                for (row in 0 until FREQ_ROWS) merged[row] = (merged[row] + next[row]) * 0.5f
-                columns[write++] = merged
+            while (read + 1 < columnCount) {
+                val dst = write * FREQ_ROWS
+                val a = read * FREQ_ROWS
+                val b = (read + 1) * FREQ_ROWS
+                for (row in 0 until FREQ_ROWS) {
+                    columns[dst + row] = (columns[a + row] + columns[b + row]) * 0.5f
+                }
+                write++
                 read += 2
             }
             // 上限是偶数，正常不会留下单列；真留下也原样保留
-            if (read < columns.size) columns[write++] = columns[read]
-            while (columns.size > write) columns.removeAt(columns.size - 1)
+            if (read < columnCount) {
+                if (write != read) {
+                    columns.copyInto(
+                        columns,
+                        write * FREQ_ROWS,
+                        read * FREQ_ROWS,
+                        (read + 1) * FREQ_ROWS,
+                    )
+                }
+                write++
+            }
+            columnCount = write
             blockFrames *= 2
         }
 
         // 全局峰值为 0dB，映射到 0..255，无帧返回 null
         suspend fun build(sampleRate: Int, parts: Int): Spectrogram? {
             // 末尾不足一列也保留：只影响图的最右端，前面各列仍等距
-            val columnCount = columns.size + if (pendingFrames > 0) 1 else 0
+            if (pendingFrames > 0) appendPendingColumn()
             if (columnCount == 0) return null
             var peak = 0f
-            for (column in columns) {
-                for (power in column) if (power > peak) peak = power
-            }
-            if (pendingFrames > 0) {
-                for (power in pending) if (power > peak) peak = power
+            for (index in 0 until columnCount * FREQ_ROWS) {
+                val power = columns[index]
+                if (power > peak) peak = power
             }
             if (peak <= 0f) return null
             val values = ByteArray(columnCount * FREQ_ROWS)
@@ -443,13 +522,7 @@ internal object SpectrogramDecoder {
                     async {
                         val from = columnCount * part / split
                         val to = columnCount * (part + 1) / split
-                        for (column in from until to) {
-                            val frame = if (column < columns.size) columns[column] else pending
-                            val base = column * FREQ_ROWS
-                            for (row in 0 until FREQ_ROWS) {
-                                values[base + row] = DecibelTable.level(frame[row] / peak).toByte()
-                            }
-                        }
+                        normalise(columns, from * FREQ_ROWS, to - from, peak, values, from * FREQ_ROWS)
                     }
                 }.awaitAll()
             }

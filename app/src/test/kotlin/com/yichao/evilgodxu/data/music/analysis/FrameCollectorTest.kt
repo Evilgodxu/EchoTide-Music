@@ -48,12 +48,21 @@ class FrameCollectorTest {
 
     private fun frame(level: Float) = FloatArray(ROWS) { level }
 
-    // JVM 单测没有 so，用与 native 等价的纯 Kotlin 累积
-    private fun collector() = SpectrogramDecoder.FrameCollector { pending, frame, scale ->
-        for (row in pending.indices) {
-            pending[row] += (frame[row] - pending[row]) * scale
-        }
-    }
+    // JVM 单测没有 so，用与 native 等价的纯 Kotlin 累积与归一化
+    private fun collector() = SpectrogramDecoder.FrameCollector(
+        normalise = { power, powerOffset, columns, peak, out, outOffset ->
+            var src = powerOffset
+            var dst = outOffset
+            repeat(columns * ROWS) {
+                out[dst++] = DecibelTable.level(power[src++] / peak).toByte()
+            }
+        },
+        accumulate = { pending, frame, scale ->
+            for (row in pending.indices) {
+                pending[row] += (frame[row] - pending[row]) * scale
+            }
+        },
+    )
 
     private companion object {
         const val SAMPLE_RATE = 48_000

@@ -183,8 +183,9 @@ val nativeSizeBudget = mapOf(
     // strip 后整库 748 368 字节；同口径的独立 so 为 731 KB，并库只省下约 4 KB 的固定开销。
     "libechotide_codec.so" to 760 * 1024,
     "libechotide_usb_iso.so" to 19 * 1024,
-    // 时频变换核：实数打包 FFT + NEON 蝶形 + 位反转与旋转因子表，实测 46 KB
-    "libechotide_spectrum.so" to 52 * 1024,
+    // 时频变换核：实数打包 FFT + NEON 蝶形 + 位反转与旋转因子表；并入响度计量核（BS.1770 滤波、K 加权与门限统计）后
+    // 实测 60 520 字节，预算由 52 KB 调至 60 KB（+8 192 字节，实测净增 7 272 字节）。
+    "libechotide_spectrum.so" to 60 * 1024,
 )
 
 val checkNativeSize = tasks.register("checkNativeSize") {

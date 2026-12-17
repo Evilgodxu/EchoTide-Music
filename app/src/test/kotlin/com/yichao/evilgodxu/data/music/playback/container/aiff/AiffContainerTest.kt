@@ -188,7 +188,7 @@ class AiffContainerTest {
     }
 
     @Test
-    fun `AIFF-C 的 ima4 按 64 帧整包交付并支持定位到包起点`() {
+    fun `AIFF-C 的 ima4 按整包合批交付并支持定位到包起点`() {
         // 立体声每包 68 字节：声道交错排列，每声道 34 字节
         val packets = ByteArray(68 * 2) { ((it * 11 + 5) and 0xFF).toByte() }
         val bytes = AiffFixtures.aifc(
@@ -198,19 +198,16 @@ class AiffContainerTest {
         val demuxer = checkNotNull(AiffContainer.open(MemorySource(bytes)))
         val format = demuxer.info.format as AiffCompressedStreamFormat
         assertEquals(AiffCompression.Ima4, format.compression)
-        assertEquals(68, packetCapacityOf(format))
+        assertTrue(packetCapacityOf(format) >= 68)
         assertEquals(70L * 1_000_000L / 48_000L, demuxer.info.durationUs)
         assertEquals(128 - 70, demuxer.info.encoderPaddingSamples)
 
+        // 包缓冲足够大时一次交付全部 IMA4 单元，时长按实际有效帧截断
         val packetBuffer = PacketBuffer(ByteBuffer.allocateDirect(packetCapacityOf(format)))
         assertEquals(DemuxRead.Packet, demuxer.read(packetBuffer))
         assertEquals(0L, packetBuffer.timeUs)
-        assertEquals(64L * 1_000_000L / 48_000L, packetBuffer.durationUs)
-        assertArrayEquals(packets.copyOfRange(0, 68), drainPayload(packetBuffer))
-        assertEquals(DemuxRead.Packet, demuxer.read(packetBuffer))
-        assertEquals(64L * 1_000_000L / 48_000L, packetBuffer.timeUs)
-        assertEquals(6L * 1_000_000L / 48_000L, packetBuffer.durationUs)
-        assertArrayEquals(packets.copyOfRange(68, 136), drainPayload(packetBuffer))
+        assertEquals(70L * 1_000_000L / 48_000L, packetBuffer.durationUs)
+        assertArrayEquals(packets, drainPayload(packetBuffer))
         assertEquals(DemuxRead.EndOfStream, demuxer.read(packetBuffer))
 
         val target = demuxer.seek(64L * 1_000_000L / 48_000L)
@@ -218,6 +215,9 @@ class AiffContainerTest {
         assertTrue(target.exact)
         assertEquals(DemuxRead.Packet, demuxer.read(packetBuffer))
         assertEquals(64L * 1_000_000L / 48_000L, packetBuffer.timeUs)
+        assertEquals(6L * 1_000_000L / 48_000L, packetBuffer.durationUs)
+        assertArrayEquals(packets.copyOfRange(68, 136), drainPayload(packetBuffer))
+        assertEquals(DemuxRead.EndOfStream, demuxer.read(packetBuffer))
 
         val end = demuxer.seek(Long.MAX_VALUE)
         assertEquals(demuxer.info.dataStartOffset + 136, end.byteOffset)

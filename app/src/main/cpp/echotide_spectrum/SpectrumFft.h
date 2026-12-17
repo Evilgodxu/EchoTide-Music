@@ -40,4 +40,18 @@ void destroyScratch(SpectrumScratch* scratch);
  */
 void analyseWindow(SpectrumScratch* scratch, const float* samples, float* out, int32_t rows);
 
+/**
+ * 交错 PCM 降混为单声道浮点：mono[i] = (Σ 各声道样本) / channels。
+ * encoding 取 Kotlin 侧 PcmFormat 的编码常量；算式与 Kotlin 侧逐位一致。
+ * 输出长度须不小于 frames，src 长度须覆盖 frames * channels 个样本。
+ */
+void downmixPcm(const uint8_t* src, int32_t frames, int32_t channels, int32_t encoding,
+                float* mono);
+
+/**
+ * 把平铺的功率列（每列 512 行）按整列峰值归一化成 0..255 强度档，
+ * 口径同 Kotlin 侧 DecibelTable.level；power 与 out 均按列连续存放。
+ */
+void normaliseColumns(const float* power, int32_t columnCount, float peak, uint8_t* out);
+
 }  // namespace echotide

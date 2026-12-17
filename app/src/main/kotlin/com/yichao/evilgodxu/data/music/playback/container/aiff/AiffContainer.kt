@@ -163,6 +163,39 @@ internal object AiffContainer : ContainerOpener {
         declaredFrames: Long,
     ): AudioDemuxer {
         val compression = format.compression
+        if (compression == AiffCompression.Ima4) {
+            val channels = format.channelCount
+            val unitBytes = compression.encodedBytesPerUnit(channels)
+            val availablePackets = soundBytes / unitBytes
+            // ffmpeg / Apple 编码器在 IMA4 的 COMM 里记的是 64 帧包数；
+            // 也有工具按解码后帧数写，落在包数范围内时按包数解释，否则按帧数截断
+            val packets: Long
+            val frameCount: Long
+            if (declaredFrames in 1..availablePackets) {
+                packets = declaredFrames
+                frameCount = packets * compression.framesPerUnit
+            } else {
+                val availableFrames = availablePackets * compression.framesPerUnit
+                frameCount = clampFrameCount(declaredFrames, availableFrames)
+                packets = (frameCount + compression.framesPerUnit - 1) / compression.framesPerUnit
+            }
+            val decodedFrames = packets * compression.framesPerUnit
+            val streamInfo = AudioStreamInfo(
+                format = format,
+                dataStartOffset = soundStart,
+                dataLengthBytes = packets * unitBytes,
+                durationUs = AudioTime.samplesToDurationUs(frameCount, format.sampleRate),
+                encoderPaddingSamples = (decodedFrames - frameCount).toInt(),
+            )
+            val seekIndex = AiffCompressedSeekIndex(
+                dataStartOffset = soundStart,
+                unitBytes = unitBytes,
+                unitFrames = compression.framesPerUnit,
+                sampleRate = format.sampleRate,
+                frameCount = frameCount,
+            )
+            return AiffCompressedDemuxer(source, streamInfo, format, seekIndex, frameCount)
+        }
         val availableFrames = compression.availableFrames(soundBytes, format.channelCount)
         val frameCount = clampFrameCount(declaredFrames, availableFrames)
         val dataBytes = compression.encodedBytesForFrames(frameCount, format.channelCount)

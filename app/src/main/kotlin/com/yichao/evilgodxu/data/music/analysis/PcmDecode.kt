@@ -6,18 +6,16 @@ import android.media.MediaFormat
 import com.yichao.evilgodxu.data.music.playback.InProcessAudioDecoders
 import com.yichao.evilgodxu.data.music.playback.aac.AacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.aac.AacSpecificConfig
-import com.yichao.evilgodxu.data.music.playback.aiff.AiffCompressedDecoder
 import com.yichao.evilgodxu.data.music.playback.alac.AlacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.alac.AlacSpecificConfig
 import com.yichao.evilgodxu.data.music.playback.ape.ApeNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
-import com.yichao.evilgodxu.data.music.playback.container.AiffCompression
 import com.yichao.evilgodxu.data.music.playback.container.AiffCompressedStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.ApeStreamFormat
+import com.yichao.evilgodxu.data.music.playback.container.AudioDemuxer
 import com.yichao.evilgodxu.data.music.playback.container.DemuxRead
 import com.yichao.evilgodxu.data.music.playback.container.PacketBuffer
-import com.yichao.evilgodxu.data.music.playback.container.PcmSampleFormat
 import com.yichao.evilgodxu.data.music.playback.container.PcmStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.aiff.AiffContainer
 import com.yichao.evilgodxu.data.music.playback.container.ape.ApeContainer
@@ -27,8 +25,8 @@ import com.yichao.evilgodxu.data.music.playback.flac.FlacSpecificConfig
 import com.yichao.evilgodxu.data.music.playback.mp3.Mp3NativeDecoder
 import com.yichao.evilgodxu.data.music.playback.opus.OpusNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.opus.OpusSpecificConfig
+import com.yichao.evilgodxu.data.music.playback.pcm.PcmNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.pipeline.FileRandomAccessSource
-import com.yichao.evilgodxu.data.music.playback.pipeline.PcmPacketDecoder
 import com.yichao.evilgodxu.utils.ignoreFailure
 import java.io.File
 import java.io.FileInputStream
@@ -85,18 +83,20 @@ internal object PcmDecode {
     private const val INITIAL_PACKET_BYTES = 8 * 1024
     // 裸 PCM 的读缓冲起始容量，按容器单次给出的块自动扩容
     private const val INITIAL_PCM_BYTES = 256 * 1024
-    // ALAC 并行解码的线程上限，与频谱变换线程同档
-    private const val ALAC_PARALLEL_PARTS = 8
+    // 并行解码的线程上限，ALAC 与 APE 同档
+    private const val DECODE_PARALLEL_PARTS = 8
     // 待解帧队列深度，兼作取帧协程最多领先多少帧
-    private const val ALAC_JOB_QUEUE = 8
+    private const val DECODE_JOB_QUEUE = 8
     // 单帧 PCM 输出起始容量，高采样率或多声道按实际长度就地扩
-    private const val ALAC_OUTPUT_BYTES = 64 * 1024
+    private const val DECODE_OUTPUT_BYTES = 64 * 1024
     // 核报「位流在解出预期内容之前结束」：帧跨在窗口外，该续读而不是跳帧
     private const val STREAM_TRUNCATED = -2
     // 探测 Ogg FLAC 映射头要看的字节数，足够跨过首页页头与段表
     private const val OGG_FLAC_PROBE_BYTES = 1024
     // AIFF 容器标识：FORM + 尺寸 + AIFF/AIFC
     private const val AIFF_HEADER_BYTES = 12
+    // APE 描述符通常就在文件头，先读一小窗；仅 ID3v2 顶头时才放大到扫描上限
+    private const val APE_PROBE_BYTES = 4 * 1024
     // APE 头前可能带 ID3v2/垃圾，扫描上限 1 MiB
     private const val SCAN_LIMIT_BYTES = 1024 * 1024
 
@@ -472,7 +472,7 @@ internal object PcmDecode {
         template: AlacNativeDecoder,
         target: PcmTarget,
     ) {
-        val parts = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, ALAC_PARALLEL_PARTS)
+        val parts = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, DECODE_PARALLEL_PARTS)
         if (parts <= 1) {
             drainInProcess(extractor, template, target)
             return
@@ -481,14 +481,14 @@ internal object PcmDecode {
             coroutineScope {
                 val channels = template.channelCount
                 target.onSampleRate(template.sampleRate)
-                val jobs = Channel<AlacJob>(ALAC_JOB_QUEUE)
+                val jobs = Channel<AlacJob>(DECODE_JOB_QUEUE)
                 val decodedFrames = Channel<AlacFrame>(parts)
 
                 val workers = List(parts) {
                     launch(Dispatchers.Default) {
                         val decoder = AlacNativeDecoder(template.config)
                         // 本 worker 独占的输出缓冲，只在交出与收回之间周转
-                        var output = ByteBuffer.allocateDirect(ALAC_OUTPUT_BYTES)
+                        var output = ByteBuffer.allocateDirect(DECODE_OUTPUT_BYTES)
                             .order(ByteOrder.LITTLE_ENDIAN)
                         try {
                             for (job in jobs) {
@@ -568,14 +568,21 @@ internal object PcmDecode {
      * 容器取不到音轨时的兜底入口：AIFF 与 Ogg 封装的 FLAC 需要自己解容器或解页。
      * 认不出这种封装返回 false，调用方按「无有效音频」处理。
      */
-    suspend fun drainStandalone(path: String, target: PcmTarget): Boolean {
-        if (isAiffFile(path)) {
-            drainAiff(path, target)
-            return true
-        }
-        if (isApeFile(path)) {
-            drainApe(path, target)
-            return true
+    suspend fun drainStandalone(
+        path: String,
+        target: PcmTarget,
+        knownKind: StandaloneKind? = null,
+    ): Boolean {
+        when (knownKind ?: probeStandalone(path)) {
+            StandaloneKind.AIFF -> {
+                drainAiff(path, target)
+                return true
+            }
+            StandaloneKind.APE -> {
+                drainApe(path, target)
+                return true
+            }
+            StandaloneKind.NONE -> {}
         }
         if (!isOggFlac(path)) return false
         OggFlacStream(path).use { stream ->
@@ -586,6 +593,15 @@ internal object PcmDecode {
         }
         target.flush()
         return true
+    }
+
+    /** 平台无提取器的自实现容器类型；调用方探测一次后传入解码，避免重复读文件头 */
+    internal enum class StandaloneKind { NONE, AIFF, APE }
+
+    internal fun probeStandalone(path: String): StandaloneKind = when {
+        isAiffFile(path) -> StandaloneKind.AIFF
+        isApeFile(path) -> StandaloneKind.APE
+        else -> StandaloneKind.NONE
     }
 
     /** 文件头是否为 FORM/AIFF 或 FORM/AIFC；平台没有 AIFF 提取器，分析侧直接走自实现容器 */
@@ -604,28 +620,28 @@ internal object PcmDecode {
 
     /** 文件头是否为 MAC/MACF；平台无 APE 提取器，分析侧直接走自实现容器 */
     internal fun isApeFile(path: String): Boolean = runCatching {
-        if (path.endsWith(".ape", ignoreCase = true)) {
-            FileInputStream(path).use { input ->
-                val head = ByteArray(SCAN_LIMIT_BYTES)
-                var filled = 0
-                while (filled < head.size) {
-                    val read = input.read(head, filled, head.size - filled)
-                    if (read < 0) break
-                    filled += read
-                }
-                containsApeDescriptor(head, filled)
+        FileInputStream(path).use { input ->
+            // 先读一小窗，绝大多数 APE 的 MAC 头就在文件开头，不必扫满 1 MiB
+            val probe = ByteArray(APE_PROBE_BYTES)
+            var filled = 0
+            while (filled < probe.size) {
+                val read = input.read(probe, filled, probe.size - filled)
+                if (read < 0) break
+                filled += read
             }
-        } else {
-            FileInputStream(path).use { input ->
-                val head = ByteArray(80)
-                var filled = 0
-                while (filled < head.size) {
-                    val read = input.read(head, filled, head.size - filled)
-                    if (read < 0) break
-                    filled += read
-                }
-                filled >= 76 && containsApeDescriptor(head, filled)
+            if (containsApeDescriptor(probe, filled)) return@use true
+            // 只有 ID3v2 顶头的文件才可能把 MAC 头挤到后面，按需扩读到扫描上限
+            val id3 = filled >= 3 && probe[0] == 'I'.code.toByte() && probe[1] == 'D'.code.toByte() &&
+                probe[2] == '3'.code.toByte()
+            if (!id3) return@use false
+            val head = ByteArray(SCAN_LIMIT_BYTES)
+            probe.copyInto(head, 0, 0, filled)
+            while (filled < head.size) {
+                val read = input.read(head, filled, head.size - filled)
+                if (read < 0) break
+                filled += read
             }
+            containsApeDescriptor(head, filled)
         }
     }.getOrDefault(false)
 
@@ -650,7 +666,18 @@ internal object PcmDecode {
         return false
     }
 
-    // APE：自实现容器逐帧交付，自研核解成目标位深后交下游
+    // APE 待解的一帧：帧序号、压缩数据与长度
+    private class ApeJob(val index: Long, val data: ByteArray, val size: Int)
+
+    // APE 解完的一帧：缓冲归解码它的 worker 所有，接受完凭 handed 还回去
+    private class ApeFrame(
+        val index: Long,
+        val buffer: ByteBuffer,
+        val bytes: Int,
+        val handed: CompletableDeferred<Unit>,
+    )
+
+    // APE：自实现容器逐帧交付，自研核直出 FLOAT，帧间无状态可并行解码
     private suspend fun drainApe(path: String, target: PcmTarget) {
         val source = FileRandomAccessSource(File(path))
         val demuxer = try {
@@ -665,40 +692,122 @@ internal object PcmDecode {
         }
         demuxer.use { active ->
             val format = active.info.format as? ApeStreamFormat ?: return
-            val capacity = packetCapacityOf(format)
-            val outputEncoding = apeOutputEncoding(format.bitsPerSample)
-            val analysisEncoding = analysisEncodingOf(outputEncoding)
-            val packetBuffer = ByteBuffer.allocateDirect(capacity)
-            val packet = PacketBuffer(packetBuffer)
-            val input = ByteArray(capacity)
-            val outCapacity = format.blocksPerFrame * format.channelCount * outputEncoding.bytesPerSample
-            val out = ByteBuffer.allocateDirect(outCapacity).order(ByteOrder.LITTLE_ENDIAN)
-            val decoder = ApeNativeDecoder(format)
-            decoder.use { frameDecoder ->
-                target.onSampleRate(format.sampleRate)
-                while (true) {
-                    coroutineContext.ensureActive()
-                    if (active.read(packet) != DemuxRead.Packet) break
-                    val size = packetBuffer.remaining()
-                    if (size <= 0) continue
-                    packetBuffer.get(input, 0, size)
-                    frameDecoder.decode(input, size)
-                    if (frameDecoder.sampleCount <= 0) continue
-                    out.clear()
-                    val written = frameDecoder.writePcm(out, outputEncoding)
-                    target.accept(out, 0, written, format.channelCount, analysisEncoding)
-                }
+            val parts = (Runtime.getRuntime().availableProcessors() - 1)
+                .coerceIn(1, DECODE_PARALLEL_PARTS)
+            if (parts <= 1) {
+                drainApeSerial(active, format, target)
+            } else {
+                drainApeParallel(active, format, target, parts)
             }
-            target.flush()
+        }
+        target.flush()
+    }
+
+    private suspend fun drainApeSerial(active: AudioDemuxer, format: ApeStreamFormat, target: PcmTarget) {
+        val capacity = packetCapacityOf(format)
+        val packetBuffer = ByteBuffer.allocateDirect(capacity)
+        val packet = PacketBuffer(packetBuffer)
+        val input = ByteArray(capacity)
+        val outCapacity = format.blocksPerFrame * format.channelCount * PcmEncoding.FLOAT.bytesPerSample
+        val out = ByteBuffer.allocateDirect(outCapacity).order(ByteOrder.LITTLE_ENDIAN)
+        ApeNativeDecoder(format).use { frameDecoder ->
+            target.onSampleRate(format.sampleRate)
+            while (true) {
+                coroutineContext.ensureActive()
+                if (active.read(packet) != DemuxRead.Packet) break
+                val size = packetBuffer.remaining()
+                if (size <= 0) continue
+                packetBuffer.get(input, 0, size)
+                frameDecoder.decode(input, size)
+                if (frameDecoder.sampleCount <= 0) continue
+                out.clear()
+                val written = frameDecoder.writePcm(out, PcmEncoding.FLOAT)
+                target.accept(out, 0, written, format.channelCount, PcmFormat.ENCODING_FLOAT)
+            }
         }
     }
 
-    private fun apeOutputEncoding(bitsPerSample: Int): PcmEncoding = when {
-        bitsPerSample > 24 -> PcmEncoding.INT32
-        bitsPerSample > 16 -> PcmEncoding.INT24
-        else -> PcmEncoding.INT16
+    private suspend fun drainApeParallel(
+        active: AudioDemuxer,
+        format: ApeStreamFormat,
+        target: PcmTarget,
+        parts: Int,
+    ) {
+        val channels = format.channelCount
+        val capacity = packetCapacityOf(format)
+        val packetBuffer = ByteBuffer.allocateDirect(capacity)
+        val packet = PacketBuffer(packetBuffer)
+        val outCapacity = format.blocksPerFrame * channels * PcmEncoding.FLOAT.bytesPerSample
+        // 先在调用线程验证配置受支持，避免把构造失败丢进 worker
+        ApeNativeDecoder(format).close()
+        coroutineScope {
+            target.onSampleRate(format.sampleRate)
+            val jobs = Channel<ApeJob>(DECODE_JOB_QUEUE)
+            val decodedFrames = Channel<ApeFrame>(parts)
+
+            val workers = List(parts) {
+                launch(Dispatchers.Default) {
+                    val decoder = ApeNativeDecoder(format)
+                    var output = ByteBuffer.allocateDirect(outCapacity).order(ByteOrder.LITTLE_ENDIAN)
+                    try {
+                        for (job in jobs) {
+                            decoder.decode(job.data, job.size)
+                            val bytes = if (decoder.sampleCount > 0) {
+                                decoder.frameByteCount(PcmEncoding.FLOAT)
+                            } else {
+                                0
+                            }
+                            if (bytes > output.capacity()) {
+                                output = ByteBuffer.allocateDirect(bytes).order(ByteOrder.LITTLE_ENDIAN)
+                            }
+                            output.clear()
+                            val written = if (bytes > 0) decoder.writePcm(output, PcmEncoding.FLOAT) else 0
+                            val handed = CompletableDeferred<Unit>()
+                            decodedFrames.send(ApeFrame(job.index, output, written, handed))
+                            handed.await()
+                        }
+                    } finally {
+                        decoder.close()
+                    }
+                }
+            }
+            launch(Dispatchers.Default) {
+                try {
+                    var index = 0L
+                    while (true) {
+                        coroutineContext.ensureActive()
+                        if (active.read(packet) != DemuxRead.Packet) break
+                        val size = packetBuffer.remaining()
+                        if (size <= 0) continue
+                        val data = ByteArray(size)
+                        packetBuffer.get(data, 0, size)
+                        jobs.send(ApeJob(index++, data, size))
+                    }
+                } finally {
+                    jobs.close()
+                }
+            }
+            launch {
+                workers.joinAll()
+                decodedFrames.close()
+            }
+
+            val awaiting = HashMap<Long, ApeFrame>()
+            var next = 0L
+            for (frame in decodedFrames) {
+                awaiting[frame.index] = frame
+                while (true) {
+                    val ready = awaiting.remove(next) ?: break
+                    if (ready.bytes > 0) {
+                        target.accept(ready.buffer, 0, ready.bytes, channels, PcmFormat.ENCODING_FLOAT)
+                    }
+                    ready.handed.complete(Unit)
+                    next++
+                }
+            }
+        }
     }
-    // AIFF：自实现容器逐包交付原始字节，再经 PCM 直通解码转成分析侧统一的小端编码
+    // AIFF/AIFF-C：自实现容器逐包交付，原生核直接转成分析侧统一的小端 FLOAT
     private suspend fun drainAiff(path: String, target: PcmTarget) {
         val source = FileRandomAccessSource(File(path))
         val demuxer = try {
@@ -714,67 +823,49 @@ internal object PcmDecode {
         demuxer.use { active ->
             val format = active.info.format
             val capacity = packetCapacityOf(format)
-            val decoder: InProcessDecoder
-            val outputEncoding: PcmEncoding
+            val decoder: PcmNativeDecoder
             val channels: Int
             val sampleRate: Int
             val maxSamplesPerPacket: Int
             when (format) {
                 is PcmStreamFormat -> {
-                    decoder = PcmPacketDecoder(format)
-                    outputEncoding = aiffOutputEncoding(format.sampleFormat)
+                    decoder = PcmNativeDecoder.forLinear(format)
                     channels = format.channelCount
                     sampleRate = format.sampleRate
                     maxSamplesPerPacket = capacity / format.frameSize
                 }
                 is AiffCompressedStreamFormat -> {
-                    decoder = AiffCompressedDecoder(format)
-                    outputEncoding = PcmEncoding.INT16
+                    decoder = PcmNativeDecoder.forCompressed(format)
                     channels = format.channelCount
                     sampleRate = format.sampleRate
-                    maxSamplesPerPacket = if (format.compression == AiffCompression.Ima4) {
-                        AiffCompression.Ima4.framesPerUnit
-                    } else {
-                        capacity / format.channelCount
-                    }
+                    // 一包可合批多个编码单元，输出上限按整批帧数估
+                    val unitBytes = format.compression.encodedBytesPerUnit(channels)
+                    maxSamplesPerPacket = capacity / unitBytes * format.compression.framesPerUnit
                 }
                 else -> return
             }
-            val analysisEncoding = analysisEncodingOf(outputEncoding)
-            val packetBuffer = ByteBuffer.allocateDirect(capacity)
-            val packet = PacketBuffer(packetBuffer)
-            val input = ByteArray(capacity)
-            val outCapacity = maxSamplesPerPacket * channels * outputEncoding.bytesPerSample
-            val out = ByteBuffer.allocateDirect(outCapacity).order(ByteOrder.LITTLE_ENDIAN)
-            target.onSampleRate(sampleRate)
-            while (true) {
-                coroutineContext.ensureActive()
-                if (active.read(packet) != DemuxRead.Packet) break
-                val size = packetBuffer.remaining()
-                if (size <= 0) continue
-                packetBuffer.get(input, 0, size)
-                decoder.decode(input, size)
-                if (decoder.sampleCount <= 0) continue
-                out.clear()
-                val written = decoder.writePcm(out, outputEncoding)
-                target.accept(out, 0, written, channels, analysisEncoding)
+            decoder.use {
+                val packetBuffer = ByteBuffer.allocateDirect(capacity)
+                val packet = PacketBuffer(packetBuffer)
+                val input = ByteArray(capacity)
+                val outCapacity = maxSamplesPerPacket * channels * PcmEncoding.FLOAT.bytesPerSample
+                val out = ByteBuffer.allocateDirect(outCapacity).order(ByteOrder.LITTLE_ENDIAN)
+                target.onSampleRate(sampleRate)
+                while (true) {
+                    coroutineContext.ensureActive()
+                    if (active.read(packet) != DemuxRead.Packet) break
+                    val size = packetBuffer.remaining()
+                    if (size <= 0) continue
+                    packetBuffer.get(input, 0, size)
+                    decoder.decode(input, size)
+                    if (decoder.sampleCount <= 0) continue
+                    out.clear()
+                    val written = decoder.writePcm(out, PcmEncoding.FLOAT)
+                    target.accept(out, 0, written, channels, PcmFormat.ENCODING_FLOAT)
+                }
             }
             target.flush()
         }
-    }
-
-    private fun aiffOutputEncoding(sampleFormat: PcmSampleFormat): PcmEncoding = when (sampleFormat) {
-        PcmSampleFormat.Unsigned8, PcmSampleFormat.Signed8, PcmSampleFormat.Signed16 -> PcmEncoding.INT16
-        PcmSampleFormat.Signed24 -> PcmEncoding.INT24
-        PcmSampleFormat.Signed32 -> PcmEncoding.INT32
-        PcmSampleFormat.Float32, PcmSampleFormat.Float64 -> PcmEncoding.FLOAT
-    }
-
-    private fun analysisEncodingOf(encoding: PcmEncoding): Int = when (encoding) {
-        PcmEncoding.INT16 -> PcmFormat.ENCODING_16BIT
-        PcmEncoding.INT24 -> PcmFormat.ENCODING_24BIT_PACKED
-        PcmEncoding.INT32 -> PcmFormat.ENCODING_32BIT
-        PcmEncoding.FLOAT -> PcmFormat.ENCODING_FLOAT
     }
 
     // 拆解复用：裸 FLAC 是自描述帧流，不需要容器逐帧前进

@@ -21,6 +21,7 @@
 #include "mp3/Mp3DecoderCore.h"
 #include "opus/OpusDecoderCore.h"
 #include "opus/OpusPacket.h"
+#include "pcm/PcmDecoderCore.h"
 #include "resample/ResamplerCore.h"
 
 namespace {
@@ -604,6 +605,66 @@ Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_destroyAac(
     (void) env;
     (void) thiz;
     FreeDecoder(fromHandle<echotide::AacDecoderCore>(handle));
+}
+
+// —— 线性 PCM 与 AIFF-C ——
+//
+// 线性 PCM 由核直接把 Java 数组按整帧拷进内部输入缓冲，写出时按目标编码一次遍历完成；
+// G.711/IMA4 走 CopyToScratch（位流含定长块，但保留该约定便于统一）。
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_createPcmCore(
+        JNIEnv* env, jobject thiz, jint sourceFormat, jint channelCount) {
+    (void) env;
+    (void) thiz;
+    return reinterpret_cast<jlong>(echotide::PcmDecoderCore::create(sourceFormat, channelCount));
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_decodePcmCore(
+        JNIEnv* env, jobject thiz, jlong handle, jbyteArray data, jint length) {
+    (void) thiz;
+    auto* decoder = fromHandle<echotide::PcmDecoderCore>(handle);
+    if (decoder == nullptr) return echotide::kInvalidHandle;
+    if (length <= 0) return decoder->clear();
+    if (data == nullptr || env->GetArrayLength(data) < length) return echotide::kHeaderOutOfRange;
+    if (decoder->isLinear()) {
+        const int32_t usable = decoder->usableInputBytes(length);
+        if (usable <= 0) return decoder->clear();
+        uint8_t* input = decoder->writableInput(usable);
+        if (input == nullptr) return echotide::kOutputTooSmall;
+        env->GetByteArrayRegion(data, 0, usable, reinterpret_cast<jbyte*>(input));
+        return decoder->decodeInput(usable);
+    }
+    const uint8_t* packed = CopyToScratch(env, data, 0, length);
+    if (packed == nullptr) return echotide::kOutputTooSmall;
+    return decoder->decodeCompressed(packed, length);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_writePcmCore(
+        JNIEnv* env, jobject thiz, jlong handle, jobject out, jint encoding) {
+    (void) thiz;
+    auto* decoder = fromHandle<echotide::PcmDecoderCore>(handle);
+    if (decoder == nullptr) return echotide::kInvalidHandle;
+    const int32_t samples = decoder->sampleCount();
+    if (samples <= 0) return 0;
+    auto* destination = static_cast<uint8_t*>(env->GetDirectBufferAddress(out));
+    if (destination == nullptr) return echotide::kOutputTooSmall;
+    const auto pcmEncoding = static_cast<echotide::PcmEncoding>(encoding);
+    const int32_t byteCount = echotide::PcmFrameByteCount(samples, decoder->channelCount(),
+                                                          pcmEncoding);
+    if (env->GetDirectBufferCapacity(out) < byteCount) return echotide::kOutputTooSmall;
+    decoder->writePcm(pcmEncoding, destination);
+    return byteCount;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_destroyPcmCore(
+        JNIEnv* env, jobject thiz, jlong handle) {
+    (void) env;
+    (void) thiz;
+    FreeDecoder(fromHandle<echotide::PcmDecoderCore>(handle));
 }
 
 extern "C" JNIEXPORT jlong JNICALL

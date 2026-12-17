@@ -69,6 +69,7 @@ add_library(echotide_codec SHARED
         echotide_codec/opus/OpusSilk.cpp
         echotide_codec/opus/OpusTables.cpp
         echotide_codec/opus/SilkTables.cpp
+        echotide_codec/pcm/PcmDecoderCore.cpp
         echotide_codec/resample/ResamplerCore.cpp
         echotide_codec/aac/AacDecoderCore.cpp)
 
@@ -128,6 +129,8 @@ set_source_files_properties(${FDK_SOURCES} PROPERTIES
 # 这颗核是纯浮点热循环，按 -O3 编，体积远小于解码库，无需按文件细分优化档位。
 add_library(echotide_spectrum SHARED
         echotide_spectrum/SpectrumFft.cpp
+        echotide_spectrum/SpectrumPcm.cpp
+        echotide_spectrum/LoudnessCore.cpp
         echotide_spectrum/jni_bridge.cpp)
 
 # 与解码库同一套精简策略：没有异常路径，也不保留栈回溯表
@@ -149,8 +152,10 @@ set_source_files_properties(echotide_codec/resample/ResamplerCore.cpp
 # 只放确实吃满热循环的文件；PcmWriter 同样开 -O2 实测零收益、反增 2.5KB，保持 -Os。
 # Opus 的增益几乎全在 OpusMdct.cpp：只给它开就能拿到 CELT 的全部提升，其余文件开 -O2
 # 只多 3% 却多 26KB。ALAC 改走 64 位窗口取码后 -O2 只再多 0.6%，故不含在内。
+# APE 的逐符号范围解码含整数除法，高阶 NN 滤波是密集点积，同样按 -O2 编。
 set_source_files_properties(
         echotide_codec/flac/FlacDecoderCore.cpp
         echotide_codec/mp3/Mp3DecoderCore.cpp
         echotide_codec/opus/OpusMdct.cpp
+        echotide_codec/ape/ApeDecoderCore.cpp
         PROPERTIES COMPILE_OPTIONS "-O2")
