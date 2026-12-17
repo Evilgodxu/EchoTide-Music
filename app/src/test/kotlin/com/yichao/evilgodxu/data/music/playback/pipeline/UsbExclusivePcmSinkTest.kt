@@ -67,7 +67,9 @@ class UsbExclusivePcmSinkTest {
         var flushCount = 0
         var stopCount = 0
         var closeCount = 0
-        var fadeWaits = 0
+        var fadeSettles = 0
+        var settleSilenceMs = -1
+        val events = mutableListOf<String>()
         var pausedTransitions = mutableListOf<Boolean>()
         val bytes = ByteArray(0).toMutableList()
 
@@ -88,27 +90,33 @@ class UsbExclusivePcmSinkTest {
 
         override fun flushRing() {
             flushCount++
+            events += "flush"
             // 与原生实现一致：作废环内余量并清零已送出帧计数
             framesPlayed = 0L
         }
 
         override fun setPaused(paused: Boolean) {
             this.lastPaused = paused
+            events += if (paused) "pause" else "resume"
             pausedTransitions += paused
         }
 
         override fun stop() {
             stopCount++
+            events += "stop"
         }
 
-        override fun waitFadeSubmitted(timeoutMs: Int) {
-            fadeWaits++
+        override fun fadeOutAndSettle(silenceMs: Int, timeoutMs: Int) {
+            fadeSettles++
+            settleSilenceMs = silenceMs
+            events += "fadeSettle"
         }
 
         override fun stats(): UsbIsoOutput.Stats = UsbIsoOutput.Stats(framesPlayed, 0)
 
         override fun close() {
             closeCount++
+            events += "close"
         }
 
         fun output(): ByteArray = bytes.toByteArray()
@@ -276,6 +284,18 @@ class UsbExclusivePcmSinkTest {
     }
 
     @Test
+    fun `冲刷先压出淡出尾巴再清环并恢复送流`() {
+        configureInt16()
+        val stream = streams.single()
+        sink.write(int16Pcm(16384 to 16384), 1f)
+        stream.events.clear()
+
+        sink.flush()
+
+        assertEquals(listOf("pause", "flush", "resume"), stream.events)
+    }
+
+    @Test
     fun `暂停保留待播量恢复后继续送流`() {
         configureInt16()
         val stream = streams.single()
@@ -336,7 +356,9 @@ class UsbExclusivePcmSinkTest {
         assertEquals(2, prepared.size)
         assertEquals(1, first.stopCount)
         assertEquals(1, first.closeCount)
-        assertEquals(1, first.fadeWaits)
+        assertEquals(1, first.fadeSettles)
+        assertTrue(first.settleSilenceMs > 0)
+        assertEquals(listOf("fadeSettle", "stop", "close"), first.events.takeLast(3))
     }
 
     @Test

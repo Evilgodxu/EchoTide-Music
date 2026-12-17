@@ -81,11 +81,11 @@ Java_com_yichao_evilgodxu_data_music_playback_usb_UsbIsoNative_setPaused(
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_yichao_evilgodxu_data_music_playback_usb_UsbIsoNative_waitFadeSubmitted(
-        JNIEnv* env, jclass clazz, jlong handle, jint timeoutMs) {
+Java_com_yichao_evilgodxu_data_music_playback_usb_UsbIsoNative_fadeOutAndSettle(
+        JNIEnv* env, jclass clazz, jlong handle, jint silenceMs, jint timeoutMs) {
     (void) env;
     (void) clazz;
-    if (UsbIsoStream* stream = fromHandle(handle)) stream->waitFadeSubmitted(timeoutMs);
+    if (UsbIsoStream* stream = fromHandle(handle)) stream->fadeOutAndSettle(silenceMs, timeoutMs);
 }
 
 extern "C" JNIEXPORT void JNICALL

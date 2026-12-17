@@ -33,8 +33,11 @@ constexpr int kReapWaitMs = 5;
 /** 停机后等待在飞 URB 回收的上限：超时即放弃释放其内存（见析构），不再无限等下去 */
 constexpr int kDrainTimeoutMs = 200;
 
-/** 暂停/恢复的淡化时长（毫秒） */
-constexpr int kPauseFadeMs = 20;
+/** 暂停/停流前的淡化时长（毫秒） */
+constexpr int kPauseFadeMs = 32;
+
+/** 新流起播的淡入时长（毫秒）：覆盖设备重新锁钟与上电稳定的瞬态 */
+constexpr int kStreamStartFadeMs = 180;
 
 /** 淡化尾巴的缓冲字节数：48k/24bit 立体声下远超 20ms 所需 */
 constexpr int kFadeBufferBytes = 32 * 1024;
@@ -358,7 +361,9 @@ bool UsbIsoStream::start(const Config& config) {
     fadePublished_.store(0);
     fadeConsumed_.store(0);
     // 新建的流从静音起：头几帧淡入，别让设备在任意幅度上突然起振
-    fadeInRemaining_.store(fadeFrames(), std::memory_order_release);
+    const int32_t startFade = fadeFramesForMs(kStreamStartFadeMs);
+    fadeInTotal_ = startFade;
+    fadeInRemaining_.store(startFade, std::memory_order_release);
     ringWrite_.store(0);
     ringRead_.store(0);
     lastReadSeen_ = 0;
@@ -526,7 +531,8 @@ void UsbIsoStream::setPaused(bool paused) {
         beginPauseFade();
     } else {
         // 恢复后前若干帧淡入，接上被斜坡打断的波形
-        fadeInRemaining_.store(fadeFrames(), std::memory_order_release);
+        fadeInTotal_ = fadeFrames();
+        fadeInRemaining_.store(fadeInTotal_, std::memory_order_release);
     }
     const bool resumed = !paused && wasPaused;
     paused_.store(paused);
@@ -536,15 +542,27 @@ void UsbIsoStream::setPaused(bool paused) {
     if (resumed) pthread_cond_broadcast(&ringCv_);
 }
 
-void UsbIsoStream::waitFadeSubmitted(int32_t timeoutMs) {
-    const int64_t deadline = NowMs() + timeoutMs;
-    while (NowMs() < deadline) {
+void UsbIsoStream::fadeOutAndSettle(int32_t silenceMs, int32_t timeoutMs) {
+    if (!running_.load()) return;
+    const int64_t deadline = NowMs() + int64_t(std::max(1, timeoutMs));
+    // 进入暂停态：先把环头一段复制成斜坡尾巴，后续包在淡出段送完后全部补零
+    if (!paused_.load()) setPaused(true);
+    // 斜坡只覆盖最先要送出的短段，环内剩余旧数据不再播出，设备随后收到的是连续零电平
+    flushRing();
+    // 等淡出尾巴全部装进 URB；此后在它前面只剩最多一段在飞 URB 的满幅音频
+    while (running_.load() && NowMs() < deadline) {
         if (fadeConsumed_.load(std::memory_order_acquire) >=
             fadePublished_.load(std::memory_order_acquire)) {
-            return;
+            break;
         }
         usleep(1000);
     }
+    // 等这段在飞音频与淡出尾巴依次播完，再让连续零电平在设备上保持 silenceMs。
+    // 只等淡出装进 URB 就切钟，URB 里排着的旧音频仍会以满幅撞上时钟切换，正是那声"啵"
+    const int64_t tailMs = int64_t(std::max(0, config_.inFlightTargetMs)) +
+        kPauseFadeMs + int64_t(std::max(0, silenceMs)) + 12;
+    const int64_t quietUntil = std::min(deadline, NowMs() + tailMs);
+    while (running_.load() && NowMs() < quietUntil) usleep(1000);
 }
 
 void UsbIsoStream::stop() {
@@ -869,9 +887,13 @@ size_t UsbIsoStream::ringUsed() const {
     return write > read ? write - read : 0;
 }
 
-int32_t UsbIsoStream::fadeFrames() const {
-    const int32_t frames = int32_t(int64_t(config_.sampleRate) * kPauseFadeMs / 1000);
+int32_t UsbIsoStream::fadeFramesForMs(int ms) const {
+    const int32_t frames = int32_t(int64_t(config_.sampleRate) * ms / 1000);
     return frames > 0 ? frames : 1;
+}
+
+int32_t UsbIsoStream::fadeFrames() const {
+    return fadeFramesForMs(kPauseFadeMs);
 }
 
 void UsbIsoStream::beginPauseFade() {
@@ -928,10 +950,11 @@ void UsbIsoStream::applyFadeIn(uint8_t* data, size_t bytes) {
     const int32_t subslot = config_.subslotBytes;
     if (frameBytes == 0 || subslot == 0) return;
     const int32_t channels = config_.frameBytes / subslot;
-    const int32_t total = fadeFrames();
+    const int32_t total = std::max(1, fadeInTotal_);
     const size_t frames = bytes / frameBytes;
     for (size_t frame = 0; frame < frames && remaining > 0; ++frame) {
-        const int32_t gainQ15 = 32767 - int32_t(int64_t(32767) * int64_t(remaining) / total);
+        int32_t gainQ15 = 32767 - int32_t(int64_t(32767) * int64_t(remaining) / total);
+        if (gainQ15 < 0) gainQ15 = 0;
         uint8_t* base = data + frame * frameBytes;
         for (int32_t channel = 0; channel < channels; ++channel) {
             scaleFadeSample(base + size_t(channel) * size_t(subslot), gainQ15);

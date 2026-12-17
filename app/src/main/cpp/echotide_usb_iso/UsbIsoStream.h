@@ -111,8 +111,13 @@ public:
     /** 停止送流；可重复调用 */
     void stop();
 
-    /** 等暂停淡出的尾巴全部取进 URB；[timeoutMs] 到点即返回，不无限等 */
-    void waitFadeSubmitted(int32_t timeoutMs);
+    /**
+     * 淡出并把零电平送到设备上稳定 [silenceMs] 后返回，供停流、退零带宽或改采样率前使用。
+     *
+     * 仅把淡出尾巴装进 URB 并不等于设备已经播出：在飞 URB 里仍可能排着数十毫秒的满幅 PCM。
+     * 须等这些段连同淡出尾巴都回收完，并再送出一段连续全零包，设备的模拟端才真正落在零电平。
+     */
+    void fadeOutAndSettle(int32_t silenceMs, int32_t timeoutMs);
 
     Stats stats() const;
 
@@ -144,6 +149,7 @@ private:
     /** 恢复后对前若干帧施加淡入 */
     void applyFadeIn(uint8_t* data, size_t bytes);
     void scaleFadeSample(uint8_t* sample, int32_t gainQ15) const;
+    int32_t fadeFramesForMs(int ms) const;
     int32_t fadeFrames() const;
     /**
      * 把读位置推进到 [target]，只增不减。
@@ -243,6 +249,8 @@ private:
     std::atomic<size_t> fadeConsumed_{0};
     /** 恢复后还要淡入的帧数 */
     std::atomic<int32_t> fadeInRemaining_{0};
+    /** 本次淡入的总帧数：新流用长淡入，暂停恢复用短淡入；随暂停态一起发布 */
+    int32_t fadeInTotal_ = 0;
 
     /**
      * 等环空间的等待设施：**只有播放线程会在它上面等**（环满时在此等回收线程腾出空间）。

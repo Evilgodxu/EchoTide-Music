@@ -20,8 +20,11 @@ import com.yichao.evilgodxu.data.music.playback.usb.planUsbOutput
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-// 停机前等淡出尾巴取进 URB 的上限，与旧独占写出端同口径
-private const val FADE_SUBMIT_TIMEOUT_MS = 100
+// 停流淡出后，连续零电平在设备上保持的时长：覆盖在飞 URB、DAC 内部缓冲与切钟瞬态
+private const val STOP_SILENCE_MS = 140
+
+// 停流排空的上限；正常几十毫秒内完成，超时仅作设备失联兜底
+private const val STOP_SETTLE_TIMEOUT_MS = 1500
 
 // 原生进度快照复用间隔，避免每轮渲染反复取 JNI 统计
 private const val SNAPSHOT_INTERVAL_MS = 5L
@@ -358,9 +361,14 @@ internal class UsbExclusivePcmSink(
      * 在飞 URB 撤不回，记账须同时清零；重采样与增益状态也是断点，一并重置。
      */
     override fun flush() {
-        output?.flushRing()
+        val stream = output
+        if (stream != null && !paused && !silentHold) {
+            // 先压出淡出尾巴再清环；fadeBuffer 不随环作废，恢复后先播完尾巴再接新数据
+            stream.setPaused(true)
+        }
+        stream?.flushRing()
         silentHold = false
-        output?.setPaused(paused)
+        stream?.setPaused(paused)
         pendingOutput = null
         pendingSourceBytes = 0
         writtenFrames = 0L
@@ -501,10 +509,9 @@ internal class UsbExclusivePcmSink(
      */
     private fun dropStream() {
         val current = output ?: return
-        // 换档前先把淡出尾巴送进 URB：直接停机就把它连根丢掉，阶跃照旧
-        if (!paused) current.setPaused(true)
-        current.waitFadeSubmitted(FADE_SUBMIT_TIMEOUT_MS)
-        current.flushRing()
+        // 先淡出并把连续零电平送到设备稳定，再停流；只把淡出装进 URB 就停机时，在飞段仍会
+        // 以满幅 PCM 撞上切钟，正是异采样切换时那一声"啵"
+        current.fadeOutAndSettle(STOP_SILENCE_MS, STOP_SETTLE_TIMEOUT_MS)
         current.stop()
         current.close()
         output = null

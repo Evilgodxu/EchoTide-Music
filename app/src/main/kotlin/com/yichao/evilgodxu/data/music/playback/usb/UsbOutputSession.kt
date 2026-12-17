@@ -44,7 +44,8 @@ internal interface UsbIsoStream {
 
     fun stop()
 
-    fun waitFadeSubmitted(timeoutMs: Int)
+    /** 淡出并把连续零电平送到设备上稳定 [silenceMs] 后再返回 */
+    fun fadeOutAndSettle(silenceMs: Int, timeoutMs: Int)
 
     fun stats(): UsbIsoOutput.Stats
 

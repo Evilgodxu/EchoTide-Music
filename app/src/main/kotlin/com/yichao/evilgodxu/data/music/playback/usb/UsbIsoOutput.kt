@@ -49,8 +49,8 @@ internal object UsbIsoNative {
 
     external fun stop(handle: Long)
 
-    /** 等暂停淡出的尾巴取进 URB；只在停机路径用 */
-    external fun waitFadeSubmitted(handle: Long, timeoutMs: Int)
+    /** 淡出并把连续零电平送到设备上稳定 silenceMs 后再返回；停流或改采样率前用 */
+    external fun fadeOutAndSettle(handle: Long, silenceMs: Int, timeoutMs: Int)
 
     external fun close(handle: Long)
 
@@ -137,9 +137,8 @@ internal class UsbIsoOutput private constructor(
         if (!closed) UsbIsoNative.stop(handle)
     }
 
-    /** 等暂停淡出的尾巴取进 URB；只在停机路径用，播放线程可接受这段等待 */
-    override fun waitFadeSubmitted(timeoutMs: Int) {
-        if (!closed) UsbIsoNative.waitFadeSubmitted(handle, timeoutMs)
+    override fun fadeOutAndSettle(silenceMs: Int, timeoutMs: Int) {
+        if (!closed) UsbIsoNative.fadeOutAndSettle(handle, silenceMs, timeoutMs)
     }
 
     override fun stats(): Stats {
