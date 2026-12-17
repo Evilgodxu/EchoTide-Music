@@ -155,8 +155,8 @@ class MainActivity : ComponentActivity() {
             else -> null
         } ?: return
         if (isAudioUri(uri, intent.type)) {
-            miniPlayerController.playExternalInBackground(uri)
-            moveTaskToBack(true)
+            // 外部音频留在应用内正常播放，不再切后台并显示悬浮播放条
+            miniPlayerController.playExternal(uri)
         } else {
             importProxySource(uri)
         }

@@ -33,7 +33,7 @@ class MiniPlayerController(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     // 退出专用作用域：清理与结束进程须走完
     private val exitScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    // 外部音频后台播放：装载与会话监听在此
+    // 外部音频播放：装载与会话监听在此
     private val externalPlaybackLoader = ExternalPlaybackLoader(
         context = context,
         playbackState = playbackState,
@@ -45,7 +45,6 @@ class MiniPlayerController(
     private var miniPlayerEnabled = true
     private var appInForeground = true
     private var prefsJob: Job? = null
-    private var externalBackgroundPlaying = false
 
     init {
         // 悬浮播放开关关闭时移除迷你播放器
@@ -59,13 +58,9 @@ class MiniPlayerController(
         playbackState.onSleepTimerFinished = { exitApplication() }
     }
 
-    // 外部音频后台播放：不建界面，经迷你播放器播放
-    fun playExternalInBackground(uri: Uri) {
+    // 外部音频直接播放：留在应用内，不建悬浮播放条
+    fun playExternal(uri: Uri) {
         externalPlaybackLoader.play(uri)
-        if (miniPlayerEnabled) {
-            externalBackgroundPlaying = true
-            showMiniPlayer()
-        }
     }
 
     fun showMiniPlayer() {
@@ -94,7 +89,6 @@ class MiniPlayerController(
     // 进后台时播放中则显示迷你播放器
     fun onAppBackgrounded() {
         appInForeground = false
-        externalBackgroundPlaying = false
         maybeShowMiniPlayer()
     }
 
@@ -103,12 +97,7 @@ class MiniPlayerController(
         appInForeground = true
         // 重置滑动隐藏状态，下次后台可再唤起
         miniPlayerTemporarilyHidden = false
-        // 冷启动外部播放时先保留迷你播放器
-        if (externalBackgroundPlaying) {
-            externalBackgroundPlaying = false
-        } else {
-            dismissMiniPlayer()
-        }
+        dismissMiniPlayer()
         // 回前台校正音频信息与当前曲目一致
         playbackState.reconcileTrackFormatInfo(context)
     }

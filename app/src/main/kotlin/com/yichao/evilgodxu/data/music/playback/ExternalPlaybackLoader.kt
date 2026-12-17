@@ -28,8 +28,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * 外部音频的后台装载：先补齐会话，再并入歌单并起播。
- * 不建界面；曲库变更监听在此登记。
+ * 外部音频装载：先补齐会话，再并入歌单并起播。
+ * 曲库变更监听在此登记。
  */
 class ExternalPlaybackLoader(
     private val context: Context,
