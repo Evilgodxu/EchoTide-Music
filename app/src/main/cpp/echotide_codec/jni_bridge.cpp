@@ -3,6 +3,9 @@
 // 句柄即解码器对象的指针，由 Kotlin 侧持有；destroy 之后句柄立即失效，
 // 调用方必须在同一处保证不会再使用它。
 // 多格式扩展方式：新增一个解码器类，加一组入口或按格式分派，Kotlin 侧共用同一份状态码表。
+//
+// 有损核（MP3 / Opus / AAC）受 ECHOTIDE_LOSSY_CODECS 控制：关闭时这一组入口整块不编，
+// 平台 MediaCodec 顶上；Kotlin 侧先问 lossyCodecsBuilt 再决定要不要走自研核。
 #include <jni.h>
 
 #include <cmath>
@@ -14,15 +17,17 @@
 #include "codec_common/CodecStatus.h"
 #include "codec_common/MsbBitReader.h"
 #include "codec_common/PcmWriter.h"
-#include "aac/AacDecoderCore.h"
 #include "alac/AlacDecoderCore.h"
 #include "ape/ApeDecoderCore.h"
 #include "flac/FlacDecoderCore.h"
+#include "pcm/PcmDecoderCore.h"
+#include "resample/ResamplerCore.h"
+#if defined(ECHOTIDE_LOSSY_CODECS)
+#include "aac/AacDecoderCore.h"
 #include "mp3/Mp3DecoderCore.h"
 #include "opus/OpusDecoderCore.h"
 #include "opus/OpusPacket.h"
-#include "pcm/PcmDecoderCore.h"
-#include "resample/ResamplerCore.h"
+#endif
 
 namespace {
 
@@ -31,6 +36,7 @@ T* fromHandle(jlong handle) {
     return reinterpret_cast<T*>(handle);
 }
 
+#if defined(ECHOTIDE_LOSSY_CODECS)
 /**
  * Opus 解码句柄：解码核输出交错浮点，另存增益、预跳过与上一帧结果。
  * 预跳过在这里扣掉，Kotlin 侧拿到的就是可直接播放的 PCM。
@@ -43,6 +49,7 @@ struct OpusHandle {
     int32_t samples = 0;
     float pcm[2 * echotide::OpusDecoderCore::kMaxFrameSamples];
 };
+#endif
 
 /**
  * 在 malloc 的存储上就地构造。
@@ -306,6 +313,20 @@ Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_destroyApe(
     FreeDecoder(fromHandle<echotide::ApeDecoderCore>(handle));
 }
 
+// 有损核是否编进了本库：Kotlin 侧据此决定走自研核还是平台解码器，两边只认这一位
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_lossyCodecsBuiltNative(
+        JNIEnv* env, jobject thiz) {
+    (void) env;
+    (void) thiz;
+#if defined(ECHOTIDE_LOSSY_CODECS)
+    return JNI_TRUE;
+#else
+    return JNI_FALSE;
+#endif
+}
+
+#if defined(ECHOTIDE_LOSSY_CODECS)
 // —— MP3 ——
 
 extern "C" JNIEXPORT jlong JNICALL
@@ -606,6 +627,8 @@ Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_destroyAac(
     (void) thiz;
     FreeDecoder(fromHandle<echotide::AacDecoderCore>(handle));
 }
+
+#endif  // ECHOTIDE_LOSSY_CODECS
 
 // —— 线性 PCM 与 AIFF-C ——
 //

@@ -15,6 +15,12 @@ if (localPropertiesFile.exists()) {
     localProperties.load(FileInputStream(localPropertiesFile))
 }
 
+// 有损解码核（MP3 / Opus / AAC）默认不入库，播放与分析改走平台 MediaCodec；
+// 需要自研有损核时加 -Pechotide.lossyCodecs=true，或把 gradle.properties 里同名项改成 true。
+val lossyCodecs = providers.gradleProperty("echotide.lossyCodecs")
+    .map { it.trim().toBoolean() }
+    .orElse(false)
+
 android {
     namespace = "com.yichao.evilgodxu"
     // Compose 1.13 需 37.1+，取 37.2
@@ -41,6 +47,8 @@ android {
             cmake {
                 // 静态链接 C++ 运行时，不额外分发库
                 arguments += "-DANDROID_STL=c++_static"
+                // 有损核开关：显式给出取值，换开关时 CMake 配置必然重跑
+                arguments += "-DECHOTIDE_LOSSY_CODECS=${if (lossyCodecs.get()) "ON" else "OFF"}"
             }
         }
     }
@@ -181,21 +189,31 @@ val nativeSizeBudget = mapOf(
     // strip 后实测 21 168 字节，预算由 19 KB 调至 21 KB。
     // MP3 的快速 DCT（IMDCT 的 Lee 蝶形与多相合成 32 点 DCT）另占约 1.5 KB。
     // 解码核 -O2：FLAC 8 KB + MP3 11 KB + Opus 的 OpusMdct 9 KB，另 ALAC 的窗口取码 0.4 KB。
-    // 内置 FDK-AAC 解码子集（LC/HE/LD/ELD/USAC/DRC/SAC，不编编码器）另占 605 KB，
-    // strip 后整库 748 368 字节；同口径的独立 so 为 731 KB，并库只省下约 4 KB 的固定开销。
-    "libechotide_codec.so" to 760 * 1024,
+    // 内置 FDK-AAC 解码子集（LC/HE/LD/ELD/USAC/DRC/SAC，不编编码器）另占 605 KB。
+    // strip 后整库实测 774 816 字节（8.5.1，AAC 浮点输出与 ADTS 同步之后；748 368 是 FDK 刚接入时的数），
+    // 同口径的独立 so 为 731 KB，并库只省下约 4 KB 的固定开销。预算按实测由 760 KB 调至 784 KB。
+    // 这组数只在带有损核的 full 版里出现，标准版按剔核后的实测值另设预算（见下）。
+    "libechotide_codec.so" to 784 * 1024,
     "libechotide_usb_iso.so" to 21 * 1024,
     // 时频变换核：实数打包 FFT + NEON 蝶形 + 位反转与旋转因子表；并入响度计量核（BS.1770 滤波、K 加权与门限统计）后
     // 实测 60 520 字节，预算由 52 KB 调至 60 KB（+8 192 字节，实测净增 7 272 字节）。
     "libechotide_spectrum.so" to 60 * 1024,
 )
 
+/**
+ * 标准版（不含有损核）的解码库预算。
+ * 只留 FLAC / ALAC / APE / PCM 与重采样，strip 后实测 60 832 字节；预算 64 KB 留约 4.7 KB 余量。
+ */
+val nativeSizeBudgetLean = nativeSizeBudget + ("libechotide_codec.so" to 64 * 1024)
+
+val nativeSizeBudgetInUse = if (lossyCodecs.get()) nativeSizeBudget else nativeSizeBudgetLean
+
 val checkNativeSize = tasks.register("checkNativeSize") {
     description = "校验 strip 后的原生库体积未超出预算"
     val strippedLibDir = layout.buildDirectory.dir(
         "intermediates/stripped_native_libs/release/stripReleaseDebugSymbols/out/lib",
     )
-    val budget = nativeSizeBudget
+    val budget = nativeSizeBudgetInUse
     val outputDir = strippedLibDir
     inputs.dir(strippedLibDir)
     doLast {

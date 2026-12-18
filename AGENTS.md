@@ -8,6 +8,7 @@
 - 依赖版本只在 `gradle/libs.versions.toml` 维护，用 `./gradlew refreshVersions` 巡检，不手写版本号。巡检插件从 `~/.m2` 消费，`settings.gradle.kts` 的版本须与 `../refreshVersions/plugins/version.txt` 一致；改动插件源码后先在其 `plugins/` 执行 `publishToMavenLocal`。只接受正式版，不要绕过 `rejectVersionIf` 的连字符过滤。
 - Release 优化走 AGP 9.3+ 的 `optimization { enable = true }`，不再写 `isMinifyEnabled` / `isShrinkResources` / `getDefaultProguardFile`。额外保留规则放 `app/src/main/keepRules/*.keep`，只保留仍被依赖的库所需条目。
 - 原生层：NDK 30.0.16248370、CMake 4.1.2（Gradle 里 `version` 须与 SDK 已装版本一致）、C++23（`cxx_std_23` + `CXX_EXTENSIONS OFF`）。解码器共用一个 `libechotide_codec`，USB 等时层单独一个 so；新增库一律调 `echotide_configure_shared_library()`。
+- 有损解码核（MP3 / Opus / AAC）默认不入库，播放与分析改走平台 MediaCodec；要自研核时用 `-Pechotide.lossyCodecs=true` 或改 `gradle.properties` 同名项重编。开关落到 CMake 的 `ECHOTIDE_LOSSY_CODECS` 与 JNI 入口的编入范围，Kotlin 侧只认 `NativeCodec.lossyCodecsBuilt` 这**一**位。
 - 整条技术栈只取当前最新稳定版，不为旧工具链或旧语言级别写兼容层：不支持就让构建失败。C++ 停在 26 之前——C++26 草案投票被否且无编译器完整实现，见 README 的版本基准一节。
 
 ## 架构与状态
@@ -97,7 +98,7 @@ UI → ViewModel → Repository → DataStore                事件自下而上
 - 提交信息只署名仓库配置的作者，不加 `Co-Authored-By` 等副署行——不署豆包、DeepSeek 或任何 AI / 工具名。
 - 版本号提升单独一笔 `build: 升级版本号至 x.y.z`。
 - 多行消息用 Bash heredoc（`git commit -F - <<'MSG'`）；本机是 Git Bash，不要用 PowerShell here-string。未推送时用 `git commit --amend -F -` 改正，已推送不改写历史。
-- 改动落地并验证后构建 `./gradlew :app:assembleRelease`，把 `app/build/outputs/apk/release/EchoTideMusic-<versionName>-arm64-v8a.apk` 交付前确认产物修改时间晚于最后一次代码改动。
+- 改动落地并验证后跑 `tools/build-release.ps1`：它用 `-Pechotide.lossyCodecs` 连跑两遍 release，标准版落 `app/build/outputs/apk/release/EchoTideMusic-<versionName>-arm64-v8a.apk`（不含自研有损核），full 版落 `app/build/outputs/apk/release-full/EchoTideMusic-<versionName>-full-arm64-v8a.apk`（含 MP3 / Opus / AAC 自研核；变体输出目录会被下一趟构建清理，故另放一处）。两者签名与版本码相同，可互相覆盖安装；交付前确认两个包的修改时间晚于最后一次代码改动，并确认两包的解码库大小确实不同。
 - 用户要求推送时，先推代码，再问一句是否顺带发 GitHub Release。tag 用版本号：先 `git tag -a` 并推 tag 再建 Release（短 SHA 传给 `target_commitish` 会被判为无效 tag），标题 `EchoTideMusic-<versionName>`，附件就是同一份 arm64 APK。
 - Release 正文面向使用者写，不堆提交信息：开头一句概述本次主题，再分「新增 / 改进 / 修复」列要点（没内容的分节就不写），条目讲清改了什么、为什么值得注意；结尾给安装说明（架构、覆盖安装）与 `compare` 完整变更链接。
 

@@ -52,26 +52,39 @@ echotide_configure_shared_library(echotide_usb_iso echotide_usb_iso/export.map
 #   1. 解码实现放 echotide_codec/<format>/，只依赖 codec_common 里的位流、PCM 写出与状态码；
 #   2. 不用 new/delete、异常、RTTI、std 容器与 iostream，内存走 malloc/free；
 #   3. JNI 入口加在 echotide_codec/jni_bridge.cpp，导出范围由 export.map 限定。
+#
+# 有损解码核默认不入库：MP3 / Opus / AAC 在 Android 上都有平台 MediaCodec 可用，
+# 自研核只是可选的音质与位深路径。默认包只带无损核（FLAC / ALAC / APE / PCM / AIFF-C），
+# 想拿到有损自研核，用 -Pechotide.lossyCodecs=true（或把 gradle.properties 里同名项改 true）重编。
+# 关掉时对应 JNI 入口整块不编，Kotlin 侧经 NativeCodec.lossyCodecsBuilt() 询问后改走平台。
+option(ECHOTIDE_LOSSY_CODECS "编入 MP3 / Opus / AAC 三个有损解码核" OFF)
+
 add_library(echotide_codec SHARED
         echotide_codec/jni_bridge.cpp
         echotide_codec/codec_common/PcmWriter.cpp
         echotide_codec/alac/AlacDecoderCore.cpp
         echotide_codec/ape/ApeDecoderCore.cpp
         echotide_codec/flac/FlacDecoderCore.cpp
-        echotide_codec/mp3/Mp3DecoderCore.cpp
-        echotide_codec/mp3/Mp3Tables.cpp
-        echotide_codec/opus/OpusCelt.cpp
-        echotide_codec/opus/OpusDecoderCore.cpp
-        echotide_codec/opus/OpusMdct.cpp
-        echotide_codec/opus/OpusPacket.cpp
-        echotide_codec/opus/OpusPlc.cpp
-        echotide_codec/opus/OpusRangeDecoder.cpp
-        echotide_codec/opus/OpusSilk.cpp
-        echotide_codec/opus/OpusTables.cpp
-        echotide_codec/opus/SilkTables.cpp
         echotide_codec/pcm/PcmDecoderCore.cpp
-        echotide_codec/resample/ResamplerCore.cpp
-        echotide_codec/aac/AacDecoderCore.cpp)
+        echotide_codec/resample/ResamplerCore.cpp)
+
+if(ECHOTIDE_LOSSY_CODECS)
+    target_sources(echotide_codec PRIVATE
+            echotide_codec/mp3/Mp3DecoderCore.cpp
+            echotide_codec/mp3/Mp3Tables.cpp
+            echotide_codec/opus/OpusCelt.cpp
+            echotide_codec/opus/OpusDecoderCore.cpp
+            echotide_codec/opus/OpusMdct.cpp
+            echotide_codec/opus/OpusPacket.cpp
+            echotide_codec/opus/OpusPlc.cpp
+            echotide_codec/opus/OpusRangeDecoder.cpp
+            echotide_codec/opus/OpusSilk.cpp
+            echotide_codec/opus/OpusTables.cpp
+            echotide_codec/opus/SilkTables.cpp
+            echotide_codec/aac/AacDecoderCore.cpp)
+    # JNI 桥与 Kotlin 侧按这一位判断入口是否存在，两边口径必须是同一个开关
+    target_compile_definitions(echotide_codec PRIVATE ECHOTIDE_LOSSY_CODECS=1)
+endif()
 
 # 体积优先：-Os 而不是 -O2；不开异常与 RTTI 即不生成 .eh_frame 与类型信息；
 # JVM 的 Int 溢出即回绕，解码算术要逐位对齐，故显式打开回绕。
@@ -88,40 +101,43 @@ echotide_configure_shared_library(echotide_codec echotide_codec/export.map
 
 # —— AAC：vendored FDK 解码子集 ——
 #
+# 属有损核，随 ECHOTIDE_LOSSY_CODECS 开关进出。
 # 只解不编：库里放的是 libAACdec 与其解码链路依赖（SBR、传输、PCM、工具、SYS、
 # 算术编码、DRC、MPEG Surround），编码器与 xHE 编码器整块不入库。
 # 上游文件保持原样（含 NOTICE），改动能不进上游；本库自己的形状全在 aac/AacDecoderCore。
 # 源码量一百多个文件且随上游版本整块替换，这里按目录整取，不逐个手写列表。
-set(FDK_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/echotide_codec/aac/fdk)
-# 只取各模块 src 目录本层的实现：arm/、mips/、x86/ 等子目录是按目标架构按需 include 的，
-# 单独编译会直接报错（"Do not compile this file separately"）。
-file(GLOB FDK_SOURCES CONFIGURE_DEPENDS
-        ${FDK_ROOT}/libAACdec/src/*.cpp
-        ${FDK_ROOT}/libSBRdec/src/*.cpp
-        ${FDK_ROOT}/libMpegTPDec/src/*.cpp
-        ${FDK_ROOT}/libPCMutils/src/*.cpp
-        ${FDK_ROOT}/libFDK/src/*.cpp
-        ${FDK_ROOT}/libSYS/src/*.cpp
-        ${FDK_ROOT}/libArithCoding/src/*.cpp
-        ${FDK_ROOT}/libDRCdec/src/*.cpp
-        ${FDK_ROOT}/libSACdec/src/*.cpp)
-target_sources(echotide_codec PRIVATE ${FDK_SOURCES})
-target_include_directories(echotide_codec PRIVATE
-        ${FDK_ROOT}
-        ${FDK_ROOT}/libAACdec/include
-        ${FDK_ROOT}/libSBRdec/include
-        ${FDK_ROOT}/libMpegTPDec/include
-        ${FDK_ROOT}/libPCMutils/include
-        ${FDK_ROOT}/libFDK/include
-        ${FDK_ROOT}/libSYS/include
-        ${FDK_ROOT}/libArithCoding/include
-        ${FDK_ROOT}/libDRCdec/include
-        ${FDK_ROOT}/libSACdec/include)
-# 上游代码不按本库的口径写，警示一律关掉；构建日期串是上游的差异检测用，进包即元数据，去掉。
-# 不给 FDK 单独升 -O2：真机（SD778G）实测整曲分析 1087 ms(-Os) 对 1117 ms(-O2)，
-# 差异在抖动范围内，热循环已在 -Os 下被充分展开，不值得为此多背约 100 KB。
-set_source_files_properties(${FDK_SOURCES} PROPERTIES
-        COMPILE_OPTIONS "-w;-DSUPPRESS_BUILD_DATE_INFO")
+if(ECHOTIDE_LOSSY_CODECS)
+    set(FDK_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/echotide_codec/aac/fdk)
+    # 只取各模块 src 目录本层的实现：arm/、mips/、x86/ 等子目录是按目标架构按需 include 的，
+    # 单独编译会直接报错（"Do not compile this file separately"）。
+    file(GLOB FDK_SOURCES CONFIGURE_DEPENDS
+            ${FDK_ROOT}/libAACdec/src/*.cpp
+            ${FDK_ROOT}/libSBRdec/src/*.cpp
+            ${FDK_ROOT}/libMpegTPDec/src/*.cpp
+            ${FDK_ROOT}/libPCMutils/src/*.cpp
+            ${FDK_ROOT}/libFDK/src/*.cpp
+            ${FDK_ROOT}/libSYS/src/*.cpp
+            ${FDK_ROOT}/libArithCoding/src/*.cpp
+            ${FDK_ROOT}/libDRCdec/src/*.cpp
+            ${FDK_ROOT}/libSACdec/src/*.cpp)
+    target_sources(echotide_codec PRIVATE ${FDK_SOURCES})
+    target_include_directories(echotide_codec PRIVATE
+            ${FDK_ROOT}
+            ${FDK_ROOT}/libAACdec/include
+            ${FDK_ROOT}/libSBRdec/include
+            ${FDK_ROOT}/libMpegTPDec/include
+            ${FDK_ROOT}/libPCMutils/include
+            ${FDK_ROOT}/libFDK/include
+            ${FDK_ROOT}/libSYS/include
+            ${FDK_ROOT}/libArithCoding/include
+            ${FDK_ROOT}/libDRCdec/include
+            ${FDK_ROOT}/libSACdec/include)
+    # 上游代码不按本库的口径写，警示一律关掉；构建日期串是上游的差异检测用，进包即元数据，去掉。
+    # 不给 FDK 单独升 -O2：真机（SD778G）实测整曲分析 1087 ms(-Os) 对 1117 ms(-O2)，
+    # 差异在抖动范围内，热循环已在 -Os 下被充分展开，不值得为此多背约 100 KB。
+    set_source_files_properties(${FDK_SOURCES} PROPERTIES
+            COMPILE_OPTIONS "-w;-DSUPPRESS_BUILD_DATE_INFO")
+endif()
 
 # —— 频谱库 ——
 #
@@ -153,9 +169,13 @@ set_source_files_properties(echotide_codec/resample/ResamplerCore.cpp
 # Opus 的增益几乎全在 OpusMdct.cpp：只给它开就能拿到 CELT 的全部提升，其余文件开 -O2
 # 只多 3% 却多 26KB。ALAC 改走 64 位窗口取码后 -O2 只再多 0.6%，故不含在内。
 # APE 的逐符号范围解码含整数除法，高阶 NN 滤波是密集点积，同样按 -O2 编。
-set_source_files_properties(
+# 有损文件只在开关打开时存在，按同一份口径跟着进列表。
+set(ECHOTIDE_HOT_LOOPS
         echotide_codec/flac/FlacDecoderCore.cpp
-        echotide_codec/mp3/Mp3DecoderCore.cpp
-        echotide_codec/opus/OpusMdct.cpp
-        echotide_codec/ape/ApeDecoderCore.cpp
-        PROPERTIES COMPILE_OPTIONS "-O2")
+        echotide_codec/ape/ApeDecoderCore.cpp)
+if(ECHOTIDE_LOSSY_CODECS)
+    list(APPEND ECHOTIDE_HOT_LOOPS
+            echotide_codec/mp3/Mp3DecoderCore.cpp
+            echotide_codec/opus/OpusMdct.cpp)
+endif()
+set_source_files_properties(${ECHOTIDE_HOT_LOOPS} PROPERTIES COMPILE_OPTIONS "-O2")
