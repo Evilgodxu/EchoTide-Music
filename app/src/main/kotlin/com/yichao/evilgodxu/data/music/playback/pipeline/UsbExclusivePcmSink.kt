@@ -11,6 +11,7 @@ import com.yichao.evilgodxu.data.music.playback.resample.PcmSampleResampler
 import com.yichao.evilgodxu.data.music.playback.usb.MAX_PCM_GAIN
 import com.yichao.evilgodxu.data.music.playback.usb.TpdfDither
 import com.yichao.evilgodxu.data.music.playback.usb.UsbAudioOutputFormat
+import com.yichao.evilgodxu.data.music.playback.usb.UsbAudioSyncType
 import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveSession
 import com.yichao.evilgodxu.data.music.playback.usb.UsbIsoOutput
 import com.yichao.evilgodxu.data.music.playback.usb.UsbIsoStream
@@ -25,6 +26,10 @@ private const val STOP_SILENCE_MS = 140
 
 // 停流排空的上限；正常几十毫秒内完成，超时仅作设备失联兜底
 private const val STOP_SETTLE_TIMEOUT_MS = 1500
+
+// 换档后先让新流送纯零再放真实音频：DAC 切钟后需要稳定时间，自适应端点更要等 PLL 锁住
+private const val STREAM_PREROLL_MS = 120
+private const val ADAPTIVE_STREAM_PREROLL_MS = 300
 
 // 原生进度快照复用间隔，避免每轮渲染反复取 JNI 统计
 private const val SNAPSHOT_INTERVAL_MS = 5L
@@ -173,7 +178,22 @@ internal class UsbExclusivePcmSink(
         plan = selected
         // 端点一使能就得有人喂：建流即送静音，避免首批数据到达前输出不可预期的电平
         ensureOutput()
+        prerollSilence(selected.format.syncType)
         publishOutputStreamSpec()
+    }
+
+    /** 新流先跑一段零电平再写入真实 PCM；自适应端点锁相更慢，须等更久 */
+    private fun prerollSilence(syncType: UsbAudioSyncType) {
+        val durationMs = if (syncType == UsbAudioSyncType.ADAPTIVE) {
+            ADAPTIVE_STREAM_PREROLL_MS
+        } else {
+            STREAM_PREROLL_MS
+        }
+        try {
+            Thread.sleep(durationMs.toLong())
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
     }
 
     /**

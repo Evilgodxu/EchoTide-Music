@@ -15,6 +15,9 @@ import java.util.concurrent.locks.ReentrantLock
 // 日志类名：接管与归还仅出错时记录
 private const val LOG_TAG = "UsbExclusiveDac"
 
+// 退回零带宽后留一点时间让设备收尾，再改时钟或重新使能端点
+private const val IDLE_SETTLE_MS = 2L
+
 /**
  * 对一台 USB 解码器的独占接管。
  *
@@ -151,6 +154,7 @@ internal class UsbExclusiveDac private constructor(
             if (supported.isNotEmpty() && !supported.contains(sampleRate)) return false
 
             idleLocked()
+            sleepIdleSettle()
             val deviceRate = control.setClockRate(clockSource, sampleRate)
             if (deviceRate != 0 && deviceRate != sampleRate) return false
             // 回读 0 只是没应答，不足以否掉本次独占
@@ -166,6 +170,7 @@ internal class UsbExclusiveDac private constructor(
 
         if (!format.supportsRate(sampleRate)) return false
         idleLocked()
+        sleepIdleSettle()
         if (!enableStream(format)) return false
         // 仅多档或可设端点需设速率，单档不必
         val rateSettable = format.rateControlOnEndpoint || format.continuousRates ||
@@ -197,6 +202,14 @@ internal class UsbExclusiveDac private constructor(
         if (streamInterface == 0) return
         activeStreamInterface = 0
         selectAlternateSetting(streamInterface, 0)
+    }
+
+    private fun sleepIdleSettle() {
+        try {
+            Thread.sleep(IDLE_SETTLE_MS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
     }
 
     /** 选定备用设置：等时端点只在非零档存在 */
