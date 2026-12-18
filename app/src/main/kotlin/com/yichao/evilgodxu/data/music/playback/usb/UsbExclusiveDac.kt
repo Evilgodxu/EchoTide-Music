@@ -15,8 +15,9 @@ import java.util.concurrent.locks.ReentrantLock
 // 日志类名：接管与归还仅出错时记录
 private const val LOG_TAG = "UsbExclusiveDac"
 
-// 退回零带宽后留一点时间让设备收尾，再改时钟或重新使能端点
-private const val IDLE_SETTLE_MS = 2L
+// 对齐 Flick：alt0 后留 50ms，切到目标 alt 后再留 50ms，均不送流
+private const val IDLE_SETTLE_MS = 50L
+private const val ALT_ENABLE_SETTLE_MS = 50L
 
 /**
  * 对一台 USB 解码器的独占接管。
@@ -132,13 +133,14 @@ internal class UsbExclusiveDac private constructor(
     /**
      * 让设备按格式与采样率就绪，成功即可建流。
      *
-     * 换档一律先退回零带宽再写时钟：端点使能期间写新采样率，设备会在运行中的时间轴上重锁一次。
+     * 换档一律先退回零带宽：端点使能期间停在旧档时，要等切换流程走完。
      *
      * 时钟每次都要写，包括自适应端点。它名义上按包节奏取速率，实际不会跟随主机的包长变化：
      * 不写就停在上一次的采样率上，主机送去的包全被丢掉，表现是整段无声。
      *
-     * 两版的速率设置顺序相反且不可互换：UAC2 在时钟实体上、须在切备用设置**之前**；
-     * UAC1 在流端点上、须在**之后**。设完回读核对，不符即失败，避免时间轴错却无报错。
+     * 换档顺序对齐 Flick：退回 alt0 → 等 50ms → 写 UAC2 时钟并等 20ms 回读校验 →
+     * 切目标 alt → 等 50ms → 做一次切档后时钟复核，异常才重写。UAC1 的速率挂在端点上，
+     * 在切 alt 前后各写一次。所有失败路径都先退回零带宽再返回 false。
      */
     override fun prepareStream(format: UsbAudioOutputFormat, sampleRate: Int): Boolean =
         withDevice(false) { prepareStreamLocked(format, sampleRate) }
@@ -156,7 +158,10 @@ internal class UsbExclusiveDac private constructor(
             idleLocked()
             sleepIdleSettle()
             val deviceRate = control.setClockRate(clockSource, sampleRate)
-            if (deviceRate != 0 && deviceRate != sampleRate) return false
+            if (deviceRate != 0 && deviceRate != sampleRate) {
+                idleLocked()
+                return false
+            }
             // 回读 0 只是没应答，不足以否掉本次独占
             if (deviceRate == 0) {
                 CrashLogManager.logException(
@@ -165,16 +170,29 @@ internal class UsbExclusiveDac private constructor(
                     null,
                 )
             }
-            return enableStream(format)
+            if (!enableStream(format)) return false
+            sleepAltEnableSettle()
+            // 切 alt 后复核时钟；部分设备会被复位，漂移时重写一次
+            val postAltRate = control.readClockRate(clockSource)
+            if (postAltRate != 0 && postAltRate != sampleRate) {
+                val retry = control.setClockRate(clockSource, sampleRate)
+                if (retry != 0 && retry != sampleRate) {
+                    idleLocked()
+                    return false
+                }
+            }
+            return true
         }
 
         if (!format.supportsRate(sampleRate)) return false
         idleLocked()
         sleepIdleSettle()
-        if (!enableStream(format)) return false
-        // 仅多档或可设端点需设速率，单档不必
         val rateSettable = format.rateControlOnEndpoint || format.continuousRates ||
             format.rates.size > 1
+        // 对齐 Flick：切 alt 前先试一次端点速率，失败不拦截，alt 使能后再写并校验
+        if (rateSettable) control.setEndpointRate(format.endpointAddress, sampleRate)
+        if (!enableStream(format)) return false
+        sleepAltEnableSettle()
         val deviceRate =
             if (rateSettable) control.setEndpointRate(format.endpointAddress, sampleRate) else 0
         if (deviceRate != 0 && deviceRate != sampleRate) {
@@ -186,9 +204,9 @@ internal class UsbExclusiveDac private constructor(
 
     /** 按新档使能流接口，并记下它供 [idle] 退回 */
     private fun enableStream(format: UsbAudioOutputFormat): Boolean {
-        if (!selectAlternateSetting(format.interfaceNumber, format.altSetting)) return false
-        activeStreamInterface = format.interfaceNumber
-        return true
+        val ok = selectAlternateSetting(format.interfaceNumber, format.altSetting)
+        if (ok) activeStreamInterface = format.interfaceNumber
+        return ok
     }
 
     /**
@@ -204,9 +222,13 @@ internal class UsbExclusiveDac private constructor(
         selectAlternateSetting(streamInterface, 0)
     }
 
-    private fun sleepIdleSettle() {
+    private fun sleepIdleSettle() = sleepMs(IDLE_SETTLE_MS)
+
+    private fun sleepAltEnableSettle() = sleepMs(ALT_ENABLE_SETTLE_MS)
+
+    private fun sleepMs(ms: Long) {
         try {
-            Thread.sleep(IDLE_SETTLE_MS)
+            Thread.sleep(ms)
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         }

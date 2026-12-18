@@ -11,7 +11,6 @@ import com.yichao.evilgodxu.data.music.playback.resample.PcmSampleResampler
 import com.yichao.evilgodxu.data.music.playback.usb.MAX_PCM_GAIN
 import com.yichao.evilgodxu.data.music.playback.usb.TpdfDither
 import com.yichao.evilgodxu.data.music.playback.usb.UsbAudioOutputFormat
-import com.yichao.evilgodxu.data.music.playback.usb.UsbAudioSyncType
 import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveSession
 import com.yichao.evilgodxu.data.music.playback.usb.UsbIsoOutput
 import com.yichao.evilgodxu.data.music.playback.usb.UsbIsoStream
@@ -27,9 +26,9 @@ private const val STOP_SILENCE_MS = 140
 // 停流排空的上限；正常几十毫秒内完成，超时仅作设备失联兜底
 private const val STOP_SETTLE_TIMEOUT_MS = 1500
 
-// 换档后先让新流送纯零再放真实音频：DAC 切钟后需要稳定时间，自适应端点更要等 PLL 锁住
-private const val STREAM_PREROLL_MS = 120
-private const val ADAPTIVE_STREAM_PREROLL_MS = 300
+// 对齐 Flick：alt 使能后先保持约 100ms 不提交等时 URB（对方等缓冲灌到 100ms 再提交），
+// 让 DAC 在首次 USB 音频包到来前完成切档稳定，而不是立刻送零电平
+private const val PRE_START_QUIET_MS = 100L
 
 // 原生进度快照复用间隔，避免每轮渲染反复取 JNI 统计
 private const val SNAPSHOT_INTERVAL_MS = 5L
@@ -48,6 +47,8 @@ internal class UsbExclusivePcmSink(
     private val session: () -> UsbExclusiveSession?,
     /** 应用自持线性音量 0..1；null 表示硬件已承担音量，软件不再乘 */
     private val appVolume: () -> Float? = { 1f },
+    /** 当前是否由设备硬件音量承担输出；可控时原位深直出，不可控时优先更大位深保余量 */
+    private val hardwareVolumeControlled: () -> Boolean = { false },
     /** 按会话、设备档位与写出采样率建流；单测注入内存假流 */
     private val openStream: (UsbExclusiveSession, UsbAudioOutputFormat, Int) -> UsbIsoStream? =
         { active, format, rate -> UsbIsoOutput.create(active.fileDescriptor, format, rate) },
@@ -133,7 +134,10 @@ internal class UsbExclusivePcmSink(
             sourceBitDepth = bitDepthOf(encoding),
             candidates = active.formats,
             declaredRates = active.declaredSampleRates(),
+            hardwareVolumeControlled = hardwareVolumeControlled(),
         ) ?: throw IllegalStateException("设备未声明匹配的播放格式")
+        val oldPlan = plan
+        val reuse = output != null && dac === active && oldPlan == selected
 
         inputEncoding = audioFormatEncoding(encoding)
         this.channelCount = channelCount
@@ -176,21 +180,16 @@ internal class UsbExclusivePcmSink(
         }
         dac = active
         plan = selected
-        // 端点一使能就得有人喂：建流即送静音，避免首批数据到达前输出不可预期的电平
+        // 先让设备在目标 alt 上静置，再建等时流提交 URB
+        waitBeforeFirstStream()
         ensureOutput()
-        prerollSilence(selected.format.syncType)
         publishOutputStreamSpec()
     }
 
-    /** 新流先跑一段零电平再写入真实 PCM；自适应端点锁相更慢，须等更久 */
-    private fun prerollSilence(syncType: UsbAudioSyncType) {
-        val durationMs = if (syncType == UsbAudioSyncType.ADAPTIVE) {
-            ADAPTIVE_STREAM_PREROLL_MS
-        } else {
-            STREAM_PREROLL_MS
-        }
+    /** 对齐 Flick 的首包前静置；不提交 URB 也算稳定窗口 */
+    private fun waitBeforeFirstStream() {
         try {
-            Thread.sleep(durationMs.toLong())
+            Thread.sleep(PRE_START_QUIET_MS)
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         }
@@ -530,7 +529,7 @@ internal class UsbExclusivePcmSink(
     private fun dropStream() {
         val current = output ?: return
         // 先淡出并把连续零电平送到设备稳定，再停流；只把淡出装进 URB 就停机时，在飞段仍会
-        // 以满幅 PCM 撞上切钟，正是异采样切换时那一声"啵"
+        // 以非零 PCM 撞上备用设置切换
         current.fadeOutAndSettle(STOP_SILENCE_MS, STOP_SETTLE_TIMEOUT_MS)
         current.stop()
         current.close()

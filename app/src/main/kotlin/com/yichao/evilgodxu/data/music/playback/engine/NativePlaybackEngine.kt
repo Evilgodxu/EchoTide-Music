@@ -55,6 +55,8 @@ internal class NativePlaybackEngine(
     private val exclusiveSession: () -> UsbExclusiveSession?,
     /** 应用自持线性音量 0..1；null 表示硬件已承担音量，软件不再乘 */
     private val appVolume: () -> Float?,
+    /** 当前是否由设备硬件音量承担输出；决定独占输出的位深余量策略 */
+    private val hardwareVolumeControlled: () -> Boolean = { false },
     private val frameFade: (NativePlaybackEngine) -> Float = { 1f },
     private val onOutputStreamChanged: (AudioStreamSpec) -> Unit,
     /** 独占试配失败（档位接不下、会话不在），已退回共享 */
@@ -102,6 +104,7 @@ internal class NativePlaybackEngine(
     private val exclusiveSink = UsbExclusivePcmSink(
         session = exclusiveSession,
         appVolume = appVolume,
+        hardwareVolumeControlled = hardwareVolumeControlled,
         onOutputStreamChanged = onOutputStreamChanged,
     )
 

@@ -155,37 +155,46 @@ internal class UsbAudioControl(
 
     /**
      * 在时钟源上设采样率，返回生效值。
-     * 须先于切备用设置；写后等时钟重锁再回读。
+     * 对齐 Flick：无论缓存值是否相同都发 SET_CUR，每次写完等 20ms 再回读校验，
+     * 不符最多重写 3 次；写成功但设备不提供回读时按 SET_CUR 成功接受。
      */
     fun setClockRate(clockSourceId: Int, rate: Int): Int {
         val index = UsbAudioRequests.clockIndex(clockSourceId, controlInterface)
         val value = UsbAudioRequests.clockValue(UsbAudioRequests.CONTROL_SAMPLING_FREQ)
-        val readBack = {
-            val current = ByteArray(4)
-            if (controlIn(UsbAudioRequests.UAC2_CUR, value, index, current, current.size)) {
-                UsbAudioRequests.unsigned16(current, 0) or
-                    (UsbAudioRequests.unsigned16(current, 2) shl 16)
-            } else {
-                0
-            }
-        }
-        val current = readBack()
-        if (current == rate) return current
+        val current = readClockRate(clockSourceId)
         // 不可写且有确定速率：不试写，直接如实回报
         device.clock(clockSourceId)?.takeIf { !it.frequencyWritable && current != 0 }?.let {
             return current
         }
-        if (!controlOut(
+        var lastBack = current
+        var wroteOnce = false
+        repeat(CLOCK_SET_RETRIES) {
+            val sent = controlOut(
                 UsbAudioRequests.UAC2_CUR,
                 value,
                 index,
                 UsbAudioRequests.uac2Rate(rate),
             )
-        ) {
-            return readBack()
+            if (sent) wroteOnce = true
+            Thread.sleep(CLOCK_SETTLE_DELAY_MS)
+            val back = readClockRate(clockSourceId)
+            if (back != 0) lastBack = back
+            if (back == rate) return back
+            if (sent && back == 0) return 0
         }
-        Thread.sleep(CLOCK_RELOCK_WAIT_MS)
-        return readBack()
+        return if (wroteOnce && lastBack == 0) 0 else lastBack
+    }
+
+    /** 读取时钟源当前采样率；读不到返回 0 */
+    fun readClockRate(clockSourceId: Int): Int {
+        val index = UsbAudioRequests.clockIndex(clockSourceId, controlInterface)
+        val value = UsbAudioRequests.clockValue(UsbAudioRequests.CONTROL_SAMPLING_FREQ)
+        val current = ByteArray(4)
+        if (!controlIn(UsbAudioRequests.UAC2_CUR, value, index, current, current.size)) {
+            return 0
+        }
+        return UsbAudioRequests.unsigned16(current, 0) or
+            (UsbAudioRequests.unsigned16(current, 2) shl 16)
     }
 
     /**
@@ -343,8 +352,11 @@ internal class UsbAudioControl(
         /** 主控的声道号 */
         const val MASTER_CHANNEL = 0
 
-        /** 时钟重锁 20ms，不等则回读到旧速率 */
-        const val CLOCK_RELOCK_WAIT_MS = 20L
+        /** 时钟重锁等待，对齐 Flick 默认 20ms；写完等够再回读 */
+        const val CLOCK_SETTLE_DELAY_MS = 20L
+
+        /** 时钟写入与回读校验最多尝试次数 */
+        const val CLOCK_SET_RETRIES = 3
 
         /** 子区间个数上限，防异常应答申请超大缓冲 */
         const val MAX_RANGE_ENTRIES = 8

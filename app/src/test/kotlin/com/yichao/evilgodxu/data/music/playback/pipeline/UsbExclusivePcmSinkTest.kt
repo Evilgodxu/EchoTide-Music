@@ -40,7 +40,6 @@ class UsbExclusivePcmSinkTest {
         override val formats: List<UsbAudioOutputFormat> = listOf(
             format(subslotBytes = 2, bitResolution = 16),
             format(subslotBytes = 3, bitResolution = 24),
-            format(subslotBytes = 4, bitResolution = 32),
         )
         override val fileDescriptor: Int = 7
         override fun declaredSampleRates(): List<Int> = rates
@@ -161,7 +160,7 @@ class UsbExclusivePcmSinkTest {
     }
 
     @Test
-    fun `按源位深选带余量的最窄档位并回报写出规格`() {
+    fun `软件音量衰减时选设备最大位深并回报写出规格`() {
         configureInt16()
         val plan = prepared.single()
         assertEquals(24, plan.first.bitResolution)

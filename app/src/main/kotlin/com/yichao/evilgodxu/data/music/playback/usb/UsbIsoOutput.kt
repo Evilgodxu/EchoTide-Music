@@ -165,14 +165,14 @@ internal class UsbIsoOutput private constructor(
     )
 
     companion object {
-        /** 每个 URB 承载的服务间隔数 */
-        private const val PACKETS_PER_URB = 8
+        /** 每个 URB 承载的服务间隔数；对齐 Flick 的 16ms（1ms 服务间隔下） */
+        private const val PACKETS_PER_URB = 16
 
-        /** 在飞 URB 下限；实际个数由原生层按目标时长抬高 */
+        /** 在飞 URB 数量；对齐 Flick 的 8 个槽位 */
         private const val MIN_URB_COUNT = 8
 
-        /** 在飞段目标 64ms，用于吸收线程调度误期（如息屏解锁） */
-        private const val IN_FLIGHT_TARGET_MS = 64
+        /** 在飞段目标 128ms，对齐 Flick 的 16×8 队列；用于吸收线程调度误期 */
+        private const val IN_FLIGHT_TARGET_MS = 128
 
         /**
          * 单次写入的等待预算。

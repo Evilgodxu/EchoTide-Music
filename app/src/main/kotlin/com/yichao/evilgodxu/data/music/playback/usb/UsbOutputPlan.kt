@@ -18,7 +18,9 @@ internal data class UsbOutputPlan(
  * 为解码输出挑选设备格式与写出采样率，优先逐位一致。
  *
  * 判据：PCM、声道相等、采样率在档；位深不足只能丢低位，一律不选。
- * 源位深不足 24 时取 24 位子槽；24 位及以上优先 32 位，为数字衰减留余量。
+ * 硬件音量可控时输出在设备侧已留有余量，原位深直出即可（16→16、24→24、32→32），
+ * 缺档时才取更高的最窄一档；硬件音量不可控时信号由软件数字音量衰减，优先选更大位深
+ * 保留量化和衰减余量（16/24 位源能升到 32 位就升，否则取设备可用的最大位深）。
  * 源采样率接不下时退回设备声明的档位重采样：取不高于源的最高档，没有则取最低档。
  * [declaredRates] 是设备另行声明的档位（UAC2 的时钟），为空表示只按描述符判。
  */
@@ -28,6 +30,7 @@ internal fun planUsbOutput(
     sourceBitDepth: Int,
     candidates: List<UsbAudioOutputFormat>,
     declaredRates: List<Int> = emptyList(),
+    hardwareVolumeControlled: Boolean = false,
 ): UsbOutputPlan? {
     if (sampleRate <= 0 || channelCount <= 0 || sourceBitDepth <= 0) return null
     val usable = candidates.filter { format ->
@@ -40,7 +43,9 @@ internal fun planUsbOutput(
     val direct = usable.filter { format ->
         rateAvailable(format, sampleRate) && rateDeclaredAs(declaredRates, sampleRate)
     }
-    narrowestAtLeast(direct, sourceBitDepth)?.let { return UsbOutputPlan(it, sampleRate) }
+    chooseBitDepth(direct, sourceBitDepth, hardwareVolumeControlled)?.let {
+        return UsbOutputPlan(it, sampleRate)
+    }
 
     // 连续区间取两端边界：够表达「降到最高档」与「升到最低档」两个方向
     val resampleRates = if (declaredRates.isNotEmpty()) {
@@ -57,7 +62,7 @@ internal fun planUsbOutput(
     val resampled = usable.filter { format ->
         rateAvailable(format, target) && rateDeclaredAs(declaredRates, target)
     }
-    val chosen = narrowestAtLeast(resampled, sourceBitDepth) ?: return null
+    val chosen = chooseBitDepth(resampled, sourceBitDepth, hardwareVolumeControlled) ?: return null
     return UsbOutputPlan(chosen, target)
 }
 
@@ -78,31 +83,27 @@ internal fun UsbExclusiveDeviceInfo.canServe(
     return rateOk && channelOk && depthOk
 }
 
-/** 取不低于源位深、优先留出余量的最窄一档，并列取窄子槽 */
-private fun narrowestAtLeast(
+/**
+ * 位深选择：硬件音量可控时原位深直出，缺档才向上取最窄档；
+ * 软件音量衰减时优先最大位深保留余量，同位深仍取窄子槽。
+ */
+private fun chooseBitDepth(
     candidates: List<UsbAudioOutputFormat>,
     sourceBitDepth: Int,
+    hardwareVolumeControlled: Boolean,
 ): UsbAudioOutputFormat? {
     if (candidates.isEmpty()) return null
-    val headroom = if (sourceBitDepth >= HEADROOM_BIT_DEPTH) WIDE_HEADROOM_BIT_DEPTH else HEADROOM_BIT_DEPTH
-    return candidates.filter { it.bitResolution >= maxOf(sourceBitDepth, headroom) }.narrowest()
-        ?: candidates.filter { it.bitResolution >= sourceBitDepth }.narrowest()
+    if (hardwareVolumeControlled) {
+        return candidates.filter { it.bitResolution == sourceBitDepth }.narrowest()
+            ?: candidates.filter { it.bitResolution >= sourceBitDepth }.narrowest()
+    }
+    return candidates.maxWithOrNull(
+        compareBy<UsbAudioOutputFormat> { it.bitResolution }.thenByDescending { it.subslotBytes },
+    )
 }
 
 private fun List<UsbAudioOutputFormat>.narrowest(): UsbAudioOutputFormat? =
     minWithOrNull(compareBy<UsbAudioOutputFormat> { it.bitResolution }.thenBy { it.subslotBytes })
-
-/**
- * 常规留出的位深 24。
- * 24 位 LSB 已很低，再宽白占带宽。
- */
-private const val HEADROOM_BIT_DEPTH = 24
-
-/**
- * 源自身已占满 24 位时的留出位深 32。
- * 此时 24 位子槽没有余量，任何数字衰减都要丢最低位，故有 32 位档就选它。
- */
-private const val WIDE_HEADROOM_BIT_DEPTH = 32
 
 /**
  * 采样率是否可用，未声明档位时视为可用。

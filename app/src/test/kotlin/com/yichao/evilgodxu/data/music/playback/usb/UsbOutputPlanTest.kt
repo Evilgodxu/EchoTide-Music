@@ -12,31 +12,60 @@ import org.junit.Test
 class UsbOutputPlanTest {
 
     @Test
-    fun `24 位源优先选择留出余量的 32 位`() {
+    fun `硬件音量可控时 24 位源优先原样选择 24 位`() {
         val plan = planUsbOutput(
             sampleRate = 44100,
             channelCount = 2,
             sourceBitDepth = 24,
             candidates = listOf(
-                format(altSetting = 2, subslotBytes = 4, bitResolution = 32),
-                format(altSetting = 1, subslotBytes = 3, bitResolution = 24),
+                format(altSetting = 3, subslotBytes = 4, bitResolution = 32),
+                format(altSetting = 2, subslotBytes = 3, bitResolution = 24),
             ),
+            hardwareVolumeControlled = true,
         )
 
-        // 24 位子槽对 24 位源没有余量，数字衰减必丢低位
         assertEquals(2, plan?.format?.altSetting)
     }
 
     @Test
-    fun `没有 32 位档位时 24 位源退回 24 位`() {
+    fun `软件音量衰减时 24 位源优先 32 位保留余量`() {
         val plan = planUsbOutput(
             sampleRate = 44100,
             channelCount = 2,
             sourceBitDepth = 24,
-            candidates = listOf(format(altSetting = 1, subslotBytes = 3, bitResolution = 24)),
+            candidates = listOf(
+                format(altSetting = 3, subslotBytes = 4, bitResolution = 32),
+                format(altSetting = 2, subslotBytes = 3, bitResolution = 24),
+            ),
+            hardwareVolumeControlled = false,
         )
 
-        assertEquals(1, plan?.format?.altSetting)
+        assertEquals(3, plan?.format?.altSetting)
+    }
+
+    @Test
+    fun `软件音量衰减时 24 位源没有 32 位仍保持 24 位`() {
+        val plan = planUsbOutput(
+            sampleRate = 44100,
+            channelCount = 2,
+            sourceBitDepth = 24,
+            candidates = listOf(format(altSetting = 2, subslotBytes = 3, bitResolution = 24)),
+            hardwareVolumeControlled = false,
+        )
+
+        assertEquals(2, plan?.format?.altSetting)
+    }
+
+    @Test
+    fun `没有 24 位档位时 24 位源退回 32 位`() {
+        val plan = planUsbOutput(
+            sampleRate = 44100,
+            channelCount = 2,
+            sourceBitDepth = 24,
+            candidates = listOf(format(altSetting = 3, subslotBytes = 4, bitResolution = 32)),
+        )
+
+        assertEquals(3, plan?.format?.altSetting)
     }
 
     // 同有效位深取更窄子槽
@@ -71,9 +100,9 @@ class UsbOutputPlanTest {
         assertNull(plan)
     }
 
-    // 16 位源优先进 24 位槽，留衰减余量
+    // 硬件音量可控时 16 位源原位深直出，不强行升到 24 位换档
     @Test
-    fun `16 位源优先留出余量的 24 位模式`() {
+    fun `硬件音量可控时 16 位源优先原样选择 16 位模式`() {
         val plan = planUsbOutput(
             sampleRate = 48000,
             channelCount = 2,
@@ -83,22 +112,60 @@ class UsbOutputPlanTest {
                 format(altSetting = 2, subslotBytes = 3, bitResolution = 24),
                 format(altSetting = 3, subslotBytes = 4, bitResolution = 32),
             ),
+            hardwareVolumeControlled = true,
+        )
+
+        assertEquals(1, plan?.format?.altSetting)
+    }
+
+    @Test
+    fun `软件音量衰减时 16 位源优先最大位深保留余量`() {
+        val plan = planUsbOutput(
+            sampleRate = 48000,
+            channelCount = 2,
+            sourceBitDepth = 16,
+            candidates = listOf(
+                format(altSetting = 1, subslotBytes = 2, bitResolution = 16),
+                format(altSetting = 2, subslotBytes = 3, bitResolution = 24),
+                format(altSetting = 3, subslotBytes = 4, bitResolution = 32),
+            ),
+            hardwareVolumeControlled = false,
+        )
+
+        assertEquals(3, plan?.format?.altSetting)
+    }
+
+    @Test
+    fun `软件音量衰减时 16 位源只有 24 位档就选 24 位`() {
+        val plan = planUsbOutput(
+            sampleRate = 48000,
+            channelCount = 2,
+            sourceBitDepth = 16,
+            candidates = listOf(
+                format(altSetting = 1, subslotBytes = 2, bitResolution = 16),
+                format(altSetting = 2, subslotBytes = 3, bitResolution = 24),
+            ),
+            hardwareVolumeControlled = false,
         )
 
         assertEquals(2, plan?.format?.altSetting)
     }
 
-    // 只声明 16 位时退回够装即可
+    // 硬件音量可控时设备没有 16 位档才向上取最窄档
     @Test
-    fun `没有更宽档位时退回 16 位模式`() {
+    fun `硬件音量可控时没有 16 位档位退回 24 位`() {
         val plan = planUsbOutput(
             sampleRate = 48000,
             channelCount = 2,
             sourceBitDepth = 16,
-            candidates = listOf(format(altSetting = 1, subslotBytes = 2, bitResolution = 16)),
+            candidates = listOf(
+                format(altSetting = 2, subslotBytes = 3, bitResolution = 24),
+                format(altSetting = 3, subslotBytes = 4, bitResolution = 32),
+            ),
+            hardwareVolumeControlled = true,
         )
 
-        assertEquals(1, plan?.format?.altSetting)
+        assertEquals(2, plan?.format?.altSetting)
     }
 
     // 声道不匹配不映射，只送原样
