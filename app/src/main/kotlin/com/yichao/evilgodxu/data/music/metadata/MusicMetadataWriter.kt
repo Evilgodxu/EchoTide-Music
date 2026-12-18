@@ -32,7 +32,7 @@ internal object MusicMetadataWriter {
     private const val METADATA_TEMP_PREFIX = "metadata"
 
     suspend fun writeCover(context: Context, track: MusicTrack, coverBytes: ByteArray): Boolean =
-        writeToTrack(context, track) { source -> plan(source, TrackTagFields.EMPTY, coverBytes, removeCover = false) }
+        writeToTrack(context, track, TrackTagFields.EMPTY, coverBytes, removeCover = false)
 
     /** 一次写入整批字段与封面；缺项保留原值，封面三态 */
     suspend fun writeFields(
@@ -40,43 +40,63 @@ internal object MusicMetadataWriter {
         track: MusicTrack,
         fields: TrackTagFields,
         cover: CoverUpdate,
-    ): Boolean = writeToTrack(context, track) { source ->
-        when (cover) {
-            CoverUpdate.Keep -> plan(source, fields, null, removeCover = false)
-            is CoverUpdate.Set -> plan(source, fields, cover.bytes, removeCover = false)
-            CoverUpdate.Remove -> plan(source, fields, null, removeCover = true)
-        }
+    ): Boolean = when (cover) {
+        CoverUpdate.Keep -> writeToTrack(context, track, fields, null, removeCover = false)
+        is CoverUpdate.Set -> writeToTrack(context, track, fields, cover.bytes, removeCover = false)
+        CoverUpdate.Remove -> writeToTrack(context, track, fields, null, removeCover = true)
     }
 
     /** 歌词内嵌：本地写文件，在线走 URI，纯流跳过 */
     suspend fun writeLyricsToSource(context: Context, track: MusicTrack, lyrics: String): Boolean =
-        writeToTrack(context, track) { source ->
-            plan(source, TrackTagFields.build { put(TagField.LYRICS, lyrics) }, null)
-        }
+        writeToTrack(
+            context,
+            track,
+            TrackTagFields.build { put(TagField.LYRICS, lyrics) },
+            cover = null,
+            removeCover = false,
+        )
 
     // 有本地路径写文件，否则回写 content URI
     private suspend fun writeToTrack(
         context: Context,
         track: MusicTrack,
-        plan: (TagSource) -> RewritePlan?,
+        fields: TrackTagFields,
+        cover: ByteArray?,
+        removeCover: Boolean,
     ): Boolean = withContext(Dispatchers.IO) {
         writeMutex.withLock {
-            if (track.path.isNotBlank()) write(context, track.path, plan)
-            else rewriteByUri(context, track.audioUri, plan)
+            if (track.path.isNotBlank()) {
+                write(context, track.path, fields, cover, removeCover)
+            } else {
+                rewriteByUri(context, track.audioUri, fields, cover, removeCover)
+            }
         }
     }
 
-    // 写本地文件：同目录中转 + 原子替换
-    private fun write(context: Context, path: String, plan: (TagSource) -> RewritePlan?): Boolean {
+    // 写本地文件：MP4 优先原位改 moov，其余容器同目录中转 + 原子替换
+    private fun write(
+        context: Context,
+        path: String,
+        fields: TrackTagFields,
+        cover: ByteArray?,
+        removeCover: Boolean,
+    ): Boolean {
         if (path.isBlank()) return false
         return try {
             val file = File(path)
             val source = FileTagSource(file)
-            val rewrite = plan(source) ?: run {
+            val head = source.readAt(0, SNIFF_WINDOW_BYTES)
+            if (head != null && isMp4(head) &&
+                Mp4TagPlan.rewriteInPlace(file, source, fields, cover, removeCover)
+            ) {
+                MediaScannerConnection.scanFile(context, arrayOf(path), null, null)
+                return true
+            }
+            val rewrite = plan(source, fields, cover, removeCover) ?: run {
                 CrashLogManager.logException(
                     "MusicMetadataWriter",
                     "写入音频文件元数据失败: 文件为空/损坏、格式无法识别或超出解析上限," +
-                        " 路径=$path, 大小=${source.size}, 头部=${hexPrefix(source.readAt(0, 16) ?: ByteArray(0))}",
+                        " 路径=$path, 大小=${source.size}, 头部=${hexPrefix(head ?: ByteArray(0))}",
                 )
                 return false
             }
@@ -98,13 +118,19 @@ internal object MusicMetadataWriter {
     }
 
     // 原地重写 URI：先写私有中转再回写
-    private fun rewriteByUri(context: Context, uriString: String, plan: (TagSource) -> RewritePlan?): Boolean {
+    private fun rewriteByUri(
+        context: Context,
+        uriString: String,
+        fields: TrackTagFields,
+        cover: ByteArray?,
+        removeCover: Boolean,
+    ): Boolean {
         if (uriString.isBlank()) return false
         val uri = uriString.toUri()
         if (uri.scheme != "content") return false
         return try {
             val source = ContentUriTagSource(context, uri)
-            val rewrite = plan(source) ?: run {
+            val rewrite = plan(source, fields, cover, removeCover) ?: run {
                 CrashLogManager.logException(
                     "MusicMetadataWriter",
                     "经 content URI 写入元数据失败: 文件为空/损坏、格式无法识别或超出解析上限," +
@@ -160,18 +186,26 @@ internal object MusicMetadataWriter {
         track: MusicTrack,
         title: String,
         artist: String,
-    ): Boolean = writeToTrack(context, track) { source ->
-        plan(source, TrackTagFields.build { put(TagField.TITLE, title); put(TagField.ARTIST, artist) }, null)
-    }
+    ): Boolean = writeToTrack(
+        context,
+        track,
+        TrackTagFields.build { put(TagField.TITLE, title); put(TagField.ARTIST, artist) },
+        cover = null,
+        removeCover = false,
+    )
 
     // 写回专辑名，保留标题/艺术家/封面
     suspend fun writeAlbum(
         context: Context,
         track: MusicTrack,
         album: String,
-    ): Boolean = writeToTrack(context, track) { source ->
-        plan(source, TrackTagFields.build { put(TagField.ALBUM, album) }, null)
-    }
+    ): Boolean = writeToTrack(
+        context,
+        track,
+        TrackTagFields.build { put(TagField.ALBUM, album) },
+        cover = null,
+        removeCover = false,
+    )
 
     /** 按魔数分派容器，不认扩展名；识别不出不重写 */
     private fun plan(
@@ -257,6 +291,18 @@ internal object MusicMetadataWriter {
         val out = ByteArrayOutputStream()
         writeRewrite(rewrite, source, out)
         return out.toByteArray()
+    }
+
+    /** 本地 MP4 原位标签写入（测试入口）；非 MP4 或失败返回 false */
+    internal fun rewriteFileInPlace(
+        file: File,
+        fields: TrackTagFields,
+        cover: ByteArray? = null,
+        removeCover: Boolean = false,
+    ): Boolean {
+        val source = FileTagSource(file)
+        val head = source.readAt(0, SNIFF_WINDOW_BYTES) ?: return false
+        return isMp4(head) && Mp4TagPlan.rewriteInPlace(file, source, fields, cover, removeCover)
     }
 
     // 快捷重载：散字段转 TrackTagFields

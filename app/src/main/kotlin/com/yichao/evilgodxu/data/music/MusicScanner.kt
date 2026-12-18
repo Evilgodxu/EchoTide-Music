@@ -17,6 +17,7 @@ import com.yichao.evilgodxu.data.music.api.stableIdFromString
 import com.yichao.evilgodxu.data.music.metadata.EmbeddedTagBackfill
 import com.yichao.evilgodxu.data.music.metadata.MusicEmbeddedTagReader
 import com.yichao.evilgodxu.data.music.model.MusicTrack
+import com.yichao.evilgodxu.data.music.playback.pipeline.hasPlayableAudioTrack
 import com.yichao.evilgodxu.data.settings.isScanVideosEnabled
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.R
@@ -175,7 +176,7 @@ object MusicScanner {
                 }
             }
             if (context.isScanVideosEnabled()) {
-                val videoTracks = queryVideoTracks(contentResolver, unknownArtist, unknownSong)
+                val videoTracks = queryVideoTracks(context, unknownArtist, unknownSong)
                 videoTracks.forEach { track ->
                     if (seenPaths.add(track.path)) {
                         tracks.add(track)
@@ -225,7 +226,8 @@ object MusicScanner {
             val generation = MediaStore.getExternalVolumeNames(context)
                 .sumOf { volume -> MediaStore.getGeneration(context, volume) }
             val scanVideos = context.isScanVideosEnabled()
-            "$count:$generation:${if (scanVideos) 1 else 0}"
+            // 末尾口径版本随扫描筛选规则调整递增，促使旧缓存补扫清理
+            "$count:$generation:${if (scanVideos) 1 else 0}:2"
         }.getOrNull()
     }
 }
@@ -419,12 +421,13 @@ private fun readFully(file: RandomAccessFile, buffer: ByteArray): Int {
     return read
 }
 
-// 视频只读 MediaStore.Video 元数据，不逐文件探测音轨
+// 视频读 MediaStore.Video 元数据，入库前探测容器确认存在可播音轨，避免无音轨视频混入曲库
 private fun queryVideoTracks(
-    contentResolver: ContentResolver,
+    context: Context,
     unknownArtist: String,
     unknownSong: String,
 ): List<MusicTrack> {
+    val contentResolver = context.contentResolver
     val tracks = ArrayList<MusicTrack>()
     val projection = arrayOf(
         MediaStore.Video.Media._ID,
@@ -465,21 +468,28 @@ private fun queryVideoTracks(
             val id = cursor.getLong(idIdx)
             val displayName = (if (nameIdx >= 0) cursor.getString(nameIdx) else null)
                 ?.takeIf { it.isNotBlank() } ?: path.substringAfterLast('/')
-            val title = (if (titleIdx >= 0) cursor.getString(titleIdx) else null)
+            val mediaStoreTitle = (if (titleIdx >= 0) cursor.getString(titleIdx) else null)
                 ?.takeIf { it.isNotBlank() }
                 ?: displayName.substringBeforeLast('.', "").ifBlank { unknownSong }
             val duration = if (durationIdx >= 0) cursor.getLong(durationIdx) else 0L
             val modifiedMs = if (modifiedIdx >= 0) cursor.getLong(modifiedIdx) * 1000L else 0L
             val audioUri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
+            val uriString = audioUri.toString()
+            if (!hasPlayableAudioTrack(context, uriString)) continue
+            // 视频优先用文件内嵌 MP4 标签，元数据编辑器写入后可稳定回读
+            val embedded = MusicEmbeddedTagReader.read(context, path, uriString)
+            val title = embedded?.title?.takeIf { it.isNotBlank() } ?: mediaStoreTitle
+            val artist = embedded?.artist?.takeIf { it.isNotBlank() } ?: unknownArtist
             tracks.add(
                 MusicTrack(
                     id = id,
                     path = path,
-                    audioUri = audioUri.toString(),
+                    audioUri = uriString,
                     title = title,
-                    artist = unknownArtist,
+                    artist = artist,
                     duration = duration,
                     albumId = 0L,
+                    albumName = embedded?.album.orEmpty(),
                     fileModifiedMs = modifiedMs,
                 )
             )

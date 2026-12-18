@@ -3,7 +3,10 @@ package com.yichao.evilgodxu.data.music.metadata
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.yichao.evilgodxu.log.CrashLogManager
+import com.yichao.evilgodxu.utils.ignoreFailure
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.RandomAccessFile
 import java.nio.charset.StandardCharsets
 
 // MP4 顶层盒子头：长度 4 + 标识 4
@@ -69,13 +72,82 @@ internal object Mp4TagPlan {
         while (offset < source.size) {
             val header = source.readAt(offset, MP4_BOX_HEADER_BYTES) ?: return null
             if (header.size < MP4_BOX_HEADER_BYTES) return null
-            val size = int32(header, 0).toLong() and 0xffffffffL
-            // 长度 1(64 位) 或 0(到末尾) 不解析
+            var size = int32(header, 0).toLong() and 0xffffffffL
+            if (size == 1L) {
+                val large = source.readAt(offset, 16) ?: return null
+                if (large.size < 16) return null
+                size = long64(large, 8)
+            } else if (size == 0L) {
+                size = source.size - offset
+            }
             if (size < MP4_BOX_HEADER_BYTES) return null
             boxes += Mp4TopBox(String(header, 4, 4, StandardCharsets.ISO_8859_1), offset, size)
             offset += size
         }
         return boxes.takeIf { it.isNotEmpty() && offset == source.size }
+    }
+
+    /**
+     * 本地 MP4 原位写标签：只改写 moov，不搬运 mdat。
+     *
+     * moov 已在文件末尾时直接替换（增长或截断尾部）；否则先追加新 moov，
+     * 再把旧 moov 同尺寸标记为 free，mdat 位移不变，因此无需平移 chunk 偏移。
+     */
+    fun rewriteInPlace(
+        file: File,
+        source: TagSource,
+        fields: TrackTagFields,
+        cover: ByteArray?,
+        removeCover: Boolean,
+    ): Boolean = try {
+        val boxes = readMp4TopBoxes(source) ?: return false
+        val moov = boxes.singleOrNull { it.type == "moov" } ?: return false
+        val moovBytes = readParseWindow(source, moov.offset, moov.size) ?: return false
+        val parsed = Mp4Atom.parseAll(moovBytes)?.singleOrNull()?.takeIf { it.type == "moov" } ?: return false
+        parsed.replaceMetadata(fields, cover, removeCover)
+        val rebuilt = parsed.build()
+        if (rebuilt.size.toLong() > 0xffffffffL) return false
+        RandomAccessFile(file, "rw").use { raf ->
+            val originalSize = source.size
+            val moovAtEnd = moov.offset + moov.size == originalSize
+            if (moovAtEnd) {
+                try {
+                    raf.seek(moov.offset)
+                    raf.write(rebuilt)
+                    raf.setLength(moov.offset + rebuilt.size)
+                    raf.fd.sync()
+                } catch (e: Exception) {
+                    // 失败恢复旧 moov，避免留下半截容器
+                    ignoreFailure {
+                        raf.seek(moov.offset)
+                        raf.write(moovBytes)
+                        raf.setLength(originalSize)
+                        raf.fd.sync()
+                    }
+                    throw e
+                }
+            } else {
+                try {
+                    raf.seek(originalSize)
+                    raf.write(rebuilt)
+                    raf.fd.sync()
+                    raf.seek(moov.offset + 4)
+                    raf.write("free".toByteArray(StandardCharsets.ISO_8859_1))
+                    raf.fd.sync()
+                } catch (e: Exception) {
+                    ignoreFailure {
+                        raf.seek(moov.offset + 4)
+                        raf.write("moov".toByteArray(StandardCharsets.ISO_8859_1))
+                        raf.setLength(originalSize)
+                        raf.fd.sync()
+                    }
+                    throw e
+                }
+            }
+        }
+        true
+    } catch (_: Exception) {
+        false
     }
 
     private data class Mp4Atom(

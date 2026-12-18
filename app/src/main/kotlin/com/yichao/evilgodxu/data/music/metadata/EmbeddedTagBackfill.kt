@@ -4,11 +4,14 @@ import android.content.Context
 import android.provider.MediaStore
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 
-/** 用文件内嵌标签补齐 WAV、AIFF 等平台读不到的标签 */
+/** 用文件内嵌标签补齐 WAV、AIFF、APE 与 MP4 视频等平台读不到的标签 */
 internal object EmbeddedTagBackfill {
 
-    /** 平台读不出标签的容器扩展名 */
-    private val CONTAINER_EXTENSIONS = setOf("wav", "aif", "aiff", "aifc", "ape")
+    /** 平台读不出或扫描侧不读标签的容器扩展名 */
+    private val CONTAINER_EXTENSIONS = setOf(
+        "wav", "aif", "aiff", "aifc", "ape",
+        "mp4", "m4v", "mov", "3gp", "3g2",
+    )
 
     // 已确认无标签的文件，进程内记忆，避免反复打开
     private const val MAX_MISSING_ENTRIES = 8_192

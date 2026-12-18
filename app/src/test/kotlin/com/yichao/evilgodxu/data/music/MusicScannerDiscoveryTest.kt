@@ -1,5 +1,6 @@
 package com.yichao.evilgodxu.data.music
 
+import com.yichao.evilgodxu.data.music.metadata.EmbeddedTagBackfill
 import com.yichao.evilgodxu.data.music.playback.container.AiffFixtures
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -45,6 +46,15 @@ class MusicScannerDiscoveryTest {
         assertFalse(isSupportedVideoFile("/Movies/clip.avi"))
         assertFalse(isSupportedVideoFile("/Music/song.mp3"))
         assertFalse(isSupportedVideoFile("/resource_packs/clip.mp4"))
+    }
+
+    @Test
+    fun `视频 MP4 家族纳入内嵌标签回填容器`() {
+        assertTrue(EmbeddedTagBackfill.isContainerPath("/Movies/clip.mp4"))
+        assertTrue(EmbeddedTagBackfill.isContainerPath("/Movies/clip.MOV"))
+        assertTrue(EmbeddedTagBackfill.isContainerPath("/Movies/clip.m4v"))
+        assertTrue(EmbeddedTagBackfill.isContainerPath("/Movies/clip.3gp"))
+        assertFalse(EmbeddedTagBackfill.isContainerPath("/Movies/clip.mkv"))
     }
 
     @Test

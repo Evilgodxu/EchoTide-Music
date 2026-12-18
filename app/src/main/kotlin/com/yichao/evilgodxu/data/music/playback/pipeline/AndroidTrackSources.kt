@@ -3,6 +3,7 @@ package com.yichao.evilgodxu.data.music.playback.pipeline
 import android.content.Context
 import android.os.ParcelFileDescriptor
 import androidx.core.net.toUri
+import com.yichao.evilgodxu.data.music.playback.container.AudioDemuxer
 import com.yichao.evilgodxu.data.music.playback.container.RandomAccessSource
 import com.yichao.evilgodxu.data.music.playback.core.TimelineEntry
 import com.yichao.evilgodxu.utils.ignoreFailure
@@ -21,6 +22,39 @@ internal fun androidTrackSourceOpener(context: Context): (TimelineEntry) -> Rand
             LocalTrackSources.isOnline(entry.sourceKey) -> HttpRandomAccessSource.open(entry.sourceKey)
             else -> LocalTrackSources.open(entry.sourceKey) { uri -> openContentSource(appContext, uri) }
         }
+    }
+}
+
+/**
+ * 探测来源是否存在容器层可解出的音轨：只打开并立即关闭容器，不装配解码器。
+ * 无音轨或无法识别的视频返回 false，供扫描期剔除只能入列却无法播放的条目。
+ */
+internal fun hasPlayableAudioTrack(context: Context, sourceKey: String): Boolean {
+    val appContext = context.applicationContext
+    val source = try {
+        if (LocalTrackSources.isOnline(sourceKey)) return false
+        LocalTrackSources.open(sourceKey) { uri -> openContentSource(appContext, uri) }
+    } catch (_: Exception) {
+        return false
+    }
+    return probeAudioTrack(source)
+}
+
+/** 容器层探测：打开即关闭，判定来源是否存在可解音轨 */
+internal fun probeAudioTrack(source: RandomAccessSource): Boolean {
+    var demuxer: AudioDemuxer? = null
+    return try {
+        for (container in ContainerTrackOpener.DEFAULT_CONTAINERS) {
+            val opened = container.open(source) ?: continue
+            demuxer = opened
+            break
+        }
+        demuxer != null
+    } catch (_: Exception) {
+        false
+    } finally {
+        val opened = demuxer
+        if (opened != null) ignoreFailure { opened.close() } else ignoreFailure { source.close() }
     }
 }
 
