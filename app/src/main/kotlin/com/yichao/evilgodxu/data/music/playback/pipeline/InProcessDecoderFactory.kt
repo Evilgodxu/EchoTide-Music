@@ -1,6 +1,7 @@
 package com.yichao.evilgodxu.data.music.playback.pipeline
 
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
+import com.yichao.evilgodxu.data.music.playback.codec.NativeCodec
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
 import com.yichao.evilgodxu.data.music.playback.core.DecoderAssembly
 import com.yichao.evilgodxu.data.music.playback.container.AiffCompressedStreamFormat
@@ -43,7 +44,8 @@ internal enum class DecoderPriority {
  * - [DecoderPriority.PLATFORM_FIRST]：所有压缩格式先走平台解码器，平台不支持或解码失败时切回自研核；
  * - 线性 PCM 由进程内直通解码，不经 MediaCodec。
  *
- * 写出编码按首选解码器选取：有损格式（AAC/MP3/Opus）自研核交浮点，平台解码器交 16 位整型；
+ * 写出编码按首选解码器选取：有损格式（AAC/MP3/Opus）自研核交浮点；平台解码器同样按浮点要，
+ * 平台肯给就给 float，不肯给由 [MediaCodecInProcessDecoder] 就地升采样到 float，链路上不落 16 位。
  * 整数无损与 PCM 保留源位深。回退解码器的写出端统一按装配时的编码转码。
  */
 internal object InProcessDecoderFactory : ContainerDecoderFactory {
@@ -73,7 +75,7 @@ internal object InProcessDecoderFactory : ContainerDecoderFactory {
             return DecoderAssembly(decoder, nativeOutputEncoding(format))
         }
         val fallback = platform() ?: unsupported(format)
-        return DecoderAssembly(fallback, PcmEncoding.INT16)
+        return DecoderAssembly(fallback, PcmEncoding.FLOAT)
     }
 
     private fun platformFirstAssembly(format: AudioStreamFormat): DecoderAssembly {
@@ -85,7 +87,7 @@ internal object InProcessDecoderFactory : ContainerDecoderFactory {
             } else {
                 platform
             }
-            return DecoderAssembly(decoder, PcmEncoding.INT16)
+            return DecoderAssembly(decoder, PcmEncoding.FLOAT)
         }
         val fallback = native() ?: unsupported(format)
         return DecoderAssembly(fallback, nativeOutputEncoding(format))
@@ -97,13 +99,16 @@ internal object InProcessDecoderFactory : ContainerDecoderFactory {
     private fun supportsNative(format: AudioStreamFormat): Boolean = when (format) {
         is PcmStreamFormat -> true
         is AiffCompressedStreamFormat -> true
-        is FlacStreamFormat, is AacStreamFormat, is AlacStreamFormat, is ApeStreamFormat -> true
-        is Mp3StreamFormat -> format.layer == MpegLayer.Layer3
-        is OpusStreamFormat -> OpusNativeDecoder.isSupported(format.channelCount, format.toOpusHead())
+        is FlacStreamFormat, is AlacStreamFormat, is ApeStreamFormat -> true
+        // 有损核只在开关打开时才在 so 里，默认包一律按「没有自研核」处理
+        is AacStreamFormat -> NativeCodec.lossyCodecsBuilt
+        is Mp3StreamFormat -> NativeCodec.lossyCodecsBuilt && format.layer == MpegLayer.Layer3
+        is OpusStreamFormat -> NativeCodec.lossyCodecsBuilt &&
+            OpusNativeDecoder.isSupported(format.channelCount, format.toOpusHead())
         else -> false
     }
 
-    /** 自研核解码器；格式没有自研核或不支持该参数时返回 null */
+    /** 自研核解码器；格式没有自研核、未编进本包或不支持该参数时返回 null */
     private fun createNative(format: AudioStreamFormat): InProcessDecoder? = try {
         when (format) {
             is PcmStreamFormat -> PcmNativeDecoder.forLinear(format)
@@ -119,19 +124,23 @@ internal object InProcessDecoderFactory : ContainerDecoderFactory {
                     totalSamples = format.totalSamples,
                 )
             )
-            is AacStreamFormat -> AacNativeDecoder(
-                csd = format.audioSpecificConfig,
-                sampleRate = format.sampleRate,
-                declaredChannels = format.channelCount,
-            )
-            is Mp3StreamFormat -> if (format.layer == MpegLayer.Layer3) {
+            is AacStreamFormat -> if (NativeCodec.lossyCodecsBuilt) {
+                AacNativeDecoder(
+                    csd = format.audioSpecificConfig,
+                    sampleRate = format.sampleRate,
+                    declaredChannels = format.channelCount,
+                )
+            } else {
+                null
+            }
+            is Mp3StreamFormat -> if (format.layer == MpegLayer.Layer3 && NativeCodec.lossyCodecsBuilt) {
                 Mp3NativeDecoder(format.sampleRate, format.channelCount)
             } else {
                 null
             }
             is OpusStreamFormat -> {
                 val head = format.toOpusHead()
-                if (OpusNativeDecoder.isSupported(format.channelCount, head)) {
+                if (NativeCodec.lossyCodecsBuilt && OpusNativeDecoder.isSupported(format.channelCount, head)) {
                     OpusNativeDecoder(streamChannels = format.channelCount, csd = head)
                 } else {
                     null

@@ -1,5 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.pipeline
 
+import com.yichao.evilgodxu.data.music.playback.PcmConversion
 import com.yichao.evilgodxu.data.music.playback.PcmSampleEncoding
 import android.media.AudioFormat
 import android.media.MediaCodec
@@ -14,9 +15,10 @@ import java.nio.ByteBuffer
 /**
  * 系统解码器回退：把 MediaCodec 同步模式包装成 [InProcessDecoder]。
  *
- * 仅在格式没有自研解码核时使用（Vorbis、AMR、MPEG Layer I/II）。
- * 输入给一整帧、输出请求 16 位整型 PCM；一次 [decode] 尽量把当前可取的输出全部收进内部缓冲，
- * 按请求的写出编码原样交出或经 [packIntPcm] 转码。解码器不支持该 MIME 时构造失败，由工厂返回 null。
+ * 仅在格式没有自研解码核时使用（Vorbis、AMR、MPEG Layer I/II，以及未编入有损核时的 MP3/AAC/Opus）。
+ * 输入给一整帧、输出向解码器要浮点 PCM：解出来的样本按解码器实际回报的编码收进内部缓冲，
+ * 一次 [decode] 尽量把当前可取的输出全部收进，再按调用方请求的编码原样交出或经 [packIntPcm] 转码。
+ * 解码器不支持该 MIME 或配置失败时构造失败，由工厂返回 null。
  *
  * 单线程调用；[close] 之后不可再用。
  */
@@ -24,10 +26,13 @@ internal class MediaCodecInProcessDecoder(
     spec: SystemDecoderSpec,
 ) : InProcessDecoder {
 
-    private val codec: MediaCodec = MediaCodec.createDecoderByType(spec.mime)
+    private val codec: MediaCodec = openCodec(spec)
     override val decoderName: String = runCatching { codec.name }.getOrNull() ?: spec.mime
     private val bufferInfo = MediaCodec.BufferInfo()
     private val outputBytes = GrowableBytes()
+
+    /** 解码器实际交出的样本编码：请求浮点不等于一定拿到，以输出格式回报的为准 */
+    private var sourceEncoding: Int = PcmSampleEncoding.PCM_16BIT
 
     override var channelCount: Int = spec.channelCount
         private set
@@ -39,25 +44,14 @@ internal class MediaCodecInProcessDecoder(
     override val outputSampleRate: Int get() = decodedSampleRate
 
     override val sampleCount: Int
-        get() = if (channelCount > 0) outputBytes.size / (channelCount * PCM16_BYTES_PER_SAMPLE) else 0
+        get() = if (channelCount > 0) {
+            outputBytes.size / PcmConversion.frameSize(sourceEncoding, channelCount)
+        } else {
+            0
+        }
 
     private var presentationTimeUs = 0L
     private var closed = false
-
-    init {
-        try {
-            val format = MediaFormat.createAudioFormat(spec.mime, spec.sampleRate, spec.channelCount)
-            spec.codecSpecificData.forEachIndexed { index, data ->
-                format.setByteBuffer("csd-$index", ByteBuffer.wrap(data))
-            }
-            format.setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
-            codec.configure(format, null, null, 0)
-            codec.start()
-        } catch (failure: Throwable) {
-            ignoreFailure { codec.release() }
-            throw failure
-        }
-    }
 
     override fun decode(data: ByteArray, length: Int) {
         check(!closed) { "系统解码器已关闭" }
@@ -144,6 +138,15 @@ internal class MediaCodecInProcessDecoder(
                 sampleRate = rate
             }
         }
+        // 请求的浮点未必被采纳：回报缺席时按 16 位算，回报了认不出的编码也退回 16 位
+        if (format.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+            val reported = format.getInteger(MediaFormat.KEY_PCM_ENCODING)
+            sourceEncoding = if (runCatching { PcmConversion.byteDepth(reported) }.isSuccess) {
+                reported
+            } else {
+                PcmSampleEncoding.PCM_16BIT
+            }
+        }
     }
 
     override fun frameByteCount(encoding: PcmEncoding): Int =
@@ -151,7 +154,8 @@ internal class MediaCodecInProcessDecoder(
 
     override fun writePcm(out: ByteBuffer, encoding: PcmEncoding): Int {
         if (outputBytes.size <= 0) return 0
-        if (encoding == PcmEncoding.INT16) {
+        val target = encoding.pcmEncoding()
+        if (target == sourceEncoding) {
             out.put(outputBytes.array, 0, outputBytes.size)
             return outputBytes.size
         }
@@ -159,8 +163,8 @@ internal class MediaCodecInProcessDecoder(
         packIntPcm(
             ByteBuffer.wrap(outputBytes.array, 0, outputBytes.size),
             out,
-            PcmSampleEncoding.PCM_16BIT,
-            encoding.pcmEncoding(),
+            sourceEncoding,
+            target,
         )
         return out.position() - before
     }
@@ -202,7 +206,6 @@ internal class MediaCodecInProcessDecoder(
     }
 
     private companion object {
-        const val PCM16_BYTES_PER_SAMPLE = 2
         const val INPUT_POLL_TIMEOUT_US = 5_000L
         const val INPUT_POLL_ATTEMPTS = 4
         const val OUTPUT_POLL_TIMEOUT_US = 10_000L
@@ -210,5 +213,30 @@ internal class MediaCodecInProcessDecoder(
 
         /** 系统解码器同步模式下不使用时间戳做定位，只保持单调递增 */
         const val FRAME_PRESENTATION_TIME_US = 20_000L
+
+        /**
+         * 建解码器并要浮点输出：有损核内部就是浮点，拿到 float 就少一次 16 位量化。
+         * 这个键只是请求，个别核不认会直接 configure 失败，那就换一个新的实例退回 16 位再配一次。
+         */
+        fun openCodec(spec: SystemDecoderSpec): MediaCodec {
+            var lastFailure: Throwable? = null
+            for (pcmEncoding in intArrayOf(AudioFormat.ENCODING_PCM_FLOAT, AudioFormat.ENCODING_PCM_16BIT)) {
+                val codec = MediaCodec.createDecoderByType(spec.mime)
+                try {
+                    val format = MediaFormat.createAudioFormat(spec.mime, spec.sampleRate, spec.channelCount)
+                    spec.codecSpecificData.forEachIndexed { index, data ->
+                        format.setByteBuffer("csd-$index", ByteBuffer.wrap(data))
+                    }
+                    format.setInteger(MediaFormat.KEY_PCM_ENCODING, pcmEncoding)
+                    codec.configure(format, null, null, 0)
+                    codec.start()
+                    return codec
+                } catch (failure: Throwable) {
+                    lastFailure = failure
+                    ignoreFailure { codec.release() }
+                }
+            }
+            throw lastFailure ?: IllegalStateException("系统解码器建立失败：${spec.mime}")
+        }
     }
 }

@@ -10,6 +10,7 @@ import com.yichao.evilgodxu.data.music.playback.alac.AlacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.alac.AlacSpecificConfig
 import com.yichao.evilgodxu.data.music.playback.ape.ApeNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
+import com.yichao.evilgodxu.data.music.playback.codec.NativeCodec
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
 import com.yichao.evilgodxu.data.music.playback.container.AiffCompressedStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.ApeStreamFormat
@@ -145,21 +146,34 @@ internal object PcmDecode {
 
     // 回退路径：只有 alac 允许"解不了"收场，其余创建失败即算错误
     private fun openPlatformDecoder(format: MediaFormat, mime: String): MediaCodec? {
+        // 先按浮点要一次：有损核内部就是浮点，平台肯给就少一次 16 位量化
+        tryOpenPlatformDecoder(format, mime, PcmFormat.ENCODING_FLOAT, fatal = false)?.let { return it }
+        // 浮点被拒（部分核不认这个键）退回 16 位；这一次的失败才算真的缺解码器
+        return tryOpenPlatformDecoder(format, mime, PcmFormat.ENCODING_16BIT, fatal = true)
+    }
+
+    private fun tryOpenPlatformDecoder(
+        format: MediaFormat,
+        mime: String,
+        pcmEncoding: Int,
+        fatal: Boolean,
+    ): MediaCodec? {
         val codec = try {
             InProcessAudioDecoders.create(mime)
         } catch (e: Exception) {
             if (mime == MIME_ALAC) return null else throw e
         }
         return try {
-            // 平台解码器输出位深由解码器自己定（Vorbis 这类只给 16bit），
-            // 要浮点得另开一条路，这里维持容器给的格式
-            codec.configure(format, null, null, 0)
+            // 输出编码只是请求，实际以 INFO_OUTPUT_FORMAT_CHANGED 回报的为准（见 drainCodec）
+            val requested = MediaFormat(format)
+            requested.setInteger(MediaFormat.KEY_PCM_ENCODING, pcmEncoding)
+            codec.configure(requested, null, null, 0)
             codec.start()
             codec
         } catch (e: Exception) {
-            // 配置或启动失败，先释放再按缺失处理
+            // 配置或启动失败，先释放；浮点那一轮失败只当不支持，最后一轮才向上抛
             ignoreFailure { codec.release() }
-            if (mime == MIME_ALAC) null else throw e
+            if (fatal && mime != MIME_ALAC) throw e else null
         }
     }
 
@@ -198,6 +212,7 @@ internal object PcmDecode {
     /**
      * 按容器参数选解码核；不认识的格式返回 null，由上层放弃接管。
      * MP3 没有 csd，参数就在 Format 里；其余格式从 csd-0 解析。
+     * 有损核默认不编进包，MP3 / AAC / Opus 在那种构建里一律返回 null，分析改走平台解码器。
      */
     private fun inProcessDecoder(
         format: MediaFormat,
@@ -205,6 +220,7 @@ internal object PcmDecode {
         path: String,
         mono: Boolean,
     ): InProcessDecoder? {
+        if (isLossyMime(mime) && !NativeCodec.lossyCodecsBuilt) return null
         if (MediaFormat.MIMETYPE_AUDIO_MPEG.equals(mime, ignoreCase = true)) {
             val sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE, 0)
             val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT, 0)
@@ -243,6 +259,12 @@ internal object PcmDecode {
         FlacSpecificConfig.parse(csd)?.let { return FlacNativeDecoder(it) }
         return null
     }
+
+    /** 有自研核的三种有损格式 */
+    private fun isLossyMime(mime: String): Boolean =
+        MediaFormat.MIMETYPE_AUDIO_MPEG.equals(mime, ignoreCase = true) ||
+            MediaFormat.MIMETYPE_AUDIO_AAC.equals(mime, ignoreCase = true) ||
+            MediaFormat.MIMETYPE_AUDIO_OPUS.equals(mime, ignoreCase = true)
 
     // 主循环独占推进解码器并交出 PCM，不承担下游处理，两者可并行
     private suspend fun drainCodec(
