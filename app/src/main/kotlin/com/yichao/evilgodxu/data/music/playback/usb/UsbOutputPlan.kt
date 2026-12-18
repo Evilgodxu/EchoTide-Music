@@ -19,8 +19,8 @@ internal data class UsbOutputPlan(
  *
  * 判据：PCM、声道相等、采样率在档；位深不足只能丢低位，一律不选。
  * 硬件音量可控时输出在设备侧已留有余量，原位深直出即可（16→16、24→24、32→32），
- * 缺档时才取更高的最窄一档；硬件音量不可控时信号由软件数字音量衰减，优先选更大位深
- * 保留量化和衰减余量（16/24 位源能升到 32 位就升，否则取设备可用的最大位深）。
+ * 缺档时才取更高的最窄一档；硬件音量不可控时信号由软件数字音量衰减，优先选比源位深大的
+ * 最小档位保留量化与衰减余量，不跳到设备最大位深做无意义的抬升，没有更大档位才落回原位深。
  * 源采样率接不下时退回设备声明的档位重采样：取不高于源的最高档，没有则取最低档。
  * [declaredRates] 是设备另行声明的档位（UAC2 的时钟），为空表示只按描述符判。
  */
@@ -84,8 +84,10 @@ internal fun UsbExclusiveDeviceInfo.canServe(
 }
 
 /**
- * 位深选择：硬件音量可控时原位深直出，缺档才向上取最窄档；
- * 软件音量衰减时优先最大位深保留余量，同位深仍取窄子槽。
+ * 位深选择：原位深优先；需要向上时取比源位深大的最小档位，不取设备最大位深。
+ * 硬件音量可控时原位深直出，缺档才向上取最窄档；
+ * 软件音量衰减时先取大于源位深的最窄档保留余量，没有更大档位才回到原位深。
+ * 同位深取窄子槽。
  */
 private fun chooseBitDepth(
     candidates: List<UsbAudioOutputFormat>,
@@ -93,13 +95,9 @@ private fun chooseBitDepth(
     hardwareVolumeControlled: Boolean,
 ): UsbAudioOutputFormat? {
     if (candidates.isEmpty()) return null
-    if (hardwareVolumeControlled) {
-        return candidates.filter { it.bitResolution == sourceBitDepth }.narrowest()
-            ?: candidates.filter { it.bitResolution >= sourceBitDepth }.narrowest()
-    }
-    return candidates.maxWithOrNull(
-        compareBy<UsbAudioOutputFormat> { it.bitResolution }.thenByDescending { it.subslotBytes },
-    )
+    val same = candidates.filter { it.bitResolution == sourceBitDepth }.narrowest()
+    val higher = candidates.filter { it.bitResolution > sourceBitDepth }.narrowest()
+    return if (hardwareVolumeControlled) same ?: higher else higher ?: same
 }
 
 private fun List<UsbAudioOutputFormat>.narrowest(): UsbAudioOutputFormat? =

@@ -8,13 +8,18 @@ import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
 import com.yichao.evilgodxu.data.music.playback.core.PcmOutputSink
 import com.yichao.evilgodxu.data.music.playback.resample.PcmResampler
 import com.yichao.evilgodxu.data.music.playback.resample.PcmSampleResampler
+import com.yichao.evilgodxu.data.music.playback.usb.BitPerfectStatus
+import com.yichao.evilgodxu.data.music.playback.usb.ClockVerification
 import com.yichao.evilgodxu.data.music.playback.usb.MAX_PCM_GAIN
+import com.yichao.evilgodxu.data.music.playback.usb.PayloadAudit
 import com.yichao.evilgodxu.data.music.playback.usb.TpdfDither
+import com.yichao.evilgodxu.data.music.playback.usb.TransportLoss
 import com.yichao.evilgodxu.data.music.playback.usb.UsbAudioOutputFormat
 import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveSession
 import com.yichao.evilgodxu.data.music.playback.usb.UsbIsoOutput
 import com.yichao.evilgodxu.data.music.playback.usb.UsbIsoStream
 import com.yichao.evilgodxu.data.music.playback.usb.UsbOutputPlan
+import com.yichao.evilgodxu.data.music.playback.usb.evaluateBitPerfect
 import com.yichao.evilgodxu.data.music.playback.usb.packToSubslot
 import com.yichao.evilgodxu.data.music.playback.usb.planUsbOutput
 import java.nio.ByteBuffer
@@ -47,13 +52,15 @@ internal class UsbExclusivePcmSink(
     private val session: () -> UsbExclusiveSession?,
     /** 应用自持线性音量 0..1；null 表示硬件已承担音量，软件不再乘 */
     private val appVolume: () -> Float? = { 1f },
-    /** 当前是否由设备硬件音量承担输出；可控时原位深直出，不可控时优先更大位深保余量 */
+    /** 当前是否由设备硬件音量承担输出；可控时原位深直出，不可控时取比源位深大的最小档位保余量 */
     private val hardwareVolumeControlled: () -> Boolean = { false },
     /** 按会话、设备档位与写出采样率建流；单测注入内存假流 */
     private val openStream: (UsbExclusiveSession, UsbAudioOutputFormat, Int) -> UsbIsoStream? =
         { active, format, rate -> UsbIsoOutput.create(active.fileDescriptor, format, rate) },
     /** 选出设备档位后回报实际写出规格，供信息面板展示 */
     private val onOutputStreamChanged: (AudioStreamSpec) -> Unit = {},
+    /** 位完美核验结论变化时回调；只在结论或证据字段变化时发出 */
+    private val onBitPerfectStatusChanged: (BitPerfectStatus) -> Unit = {},
     /** 重采样器构造入口，单测可替换为内存实现 */
     private val resamplerFactory: (Int, Int, Int, Int) -> PcmSampleResampler =
         { inputRate, outputRate, channels, encoding ->
@@ -125,6 +132,15 @@ internal class UsbExclusivePcmSink(
     var outputSpec: AudioStreamSpec? = null
         private set
 
+    /** 当前流内是否写入过非满幅增益或增益斜坡：改写过样本，位完美不再成立 */
+    private var gainApplied = false
+
+    /** 当前流内是否由软件数字音量做过衰减或静音 */
+    private var softwareVolumeApplied = false
+
+    /** 最近一次发出的核验结论，相同则不重复回调 */
+    private var lastBitPerfectStatus: BitPerfectStatus? = null
+
     override fun configure(sampleRate: Int, channelCount: Int, encoding: PcmEncoding) {
         val active = session()
             ?: throw IllegalStateException("独占会话不在（设备未接入或未授权）")
@@ -154,6 +170,9 @@ internal class UsbExclusivePcmSink(
         silentHold = false
         pendingOutput = null
         pendingSourceBytes = 0
+        // 新的一段流重新计数：此前的增益、软件音量与瞬时丢失不再影响本次核验
+        gainApplied = false
+        softwareVolumeApplied = false
         prepareResampler(selected, sampleRate, channelCount, inputEncoding)
 
         if (canReuseStream(active, selected)) {
@@ -168,6 +187,7 @@ internal class UsbExclusivePcmSink(
             appliedGain = null
             output?.setPaused(paused)
             publishOutputStreamSpec()
+            refreshBitPerfectStatus()
             return
         }
 
@@ -184,6 +204,7 @@ internal class UsbExclusivePcmSink(
         waitBeforeFirstStream()
         ensureOutput()
         publishOutputStreamSpec()
+        refreshBitPerfectStatus()
     }
 
     /** 对齐 Flick 的首包前静置；不提交 URB 也算稳定窗口 */
@@ -247,6 +268,7 @@ internal class UsbExclusivePcmSink(
     override fun write(pcm: ByteBuffer, gain: Float): Int {
         val stream = ensureOutput()
         val softwareVolume = appVolume()
+        if (softwareVolume != null && softwareVolume != 1f) softwareVolumeApplied = true
         // 跳过的是应用音量这一项 ×1；曲目增益与淡入淡出仍在 gain 内，格式转换更不参与旁路。
         val target = (if (softwareVolume == null) gain else gain * softwareVolume).coerceIn(0f, MAX_PCM_GAIN)
         var acceptedSourceBytes = 0
@@ -258,14 +280,21 @@ internal class UsbExclusivePcmSink(
                 val advanced = advanceSource(pcm, pending, accepted)
                 acceptedSourceBytes += advanced
             }
-            if (pending.hasRemaining()) return acceptedSourceBytes
+            if (pending.hasRemaining()) {
+                refreshBitPerfectStatus()
+                return acceptedSourceBytes
+            }
             pendingOutput = null
-            if (!pcm.hasRemaining()) return acceptedSourceBytes
+            if (!pcm.hasRemaining()) {
+                refreshBitPerfectStatus()
+                return acceptedSourceBytes
+            }
         }
         val frames = pcm.remaining() / sourceFrameBytes
         if (frames <= 0) {
             // 不足一帧的零头丢弃
             pcm.position(pcm.limit())
+            refreshBitPerfectStatus()
             return acceptedSourceBytes
         }
         val usableSourceBytes = frames * sourceFrameBytes
@@ -273,6 +302,7 @@ internal class UsbExclusivePcmSink(
         val packedFrames = packed.remaining() / outputFrameBytes
         if (packedFrames <= 0) {
             pcm.position(pcm.position() + usableSourceBytes)
+            refreshBitPerfectStatus()
             return acceptedSourceBytes
         }
         // 环按整帧接纳，末尾不足一帧的零头丢掉
@@ -285,6 +315,7 @@ internal class UsbExclusivePcmSink(
             acceptedSourceBytes += advanceSource(pcm, packed, accepted)
         }
         if (!packed.hasRemaining()) pendingOutput = null
+        refreshBitPerfectStatus()
         return acceptedSourceBytes
     }
 
@@ -325,6 +356,7 @@ internal class UsbExclusivePcmSink(
     private fun convert(source: ByteBuffer, usableBytes: Int, target: Float): ByteBuffer {
         val from = appliedGain ?: target
         appliedGain = target
+        if (from != 1f || target != 1f) gainApplied = true
         val view = source.duplicate()
         view.position(source.position())
         view.limit(source.position() + usableBytes)
@@ -397,6 +429,9 @@ internal class UsbExclusivePcmSink(
         tailBuilt = false
         resampler?.reset()
         appliedGain = null
+        gainApplied = false
+        softwareVolumeApplied = false
+        refreshBitPerfectStatus()
     }
 
     override fun positionUs(): Long {
@@ -411,6 +446,7 @@ internal class UsbExclusivePcmSink(
         val stream = output ?: run {
             handledEndOfStream = true
             drained = true
+            refreshBitPerfectStatus()
             return
         }
         val remaining = pendingOutput?.takeIf { it.hasRemaining() } ?: buildEndOfStreamTail()
@@ -431,6 +467,7 @@ internal class UsbExclusivePcmSink(
         stream.setPaused(true)
         handledEndOfStream = true
         drained = true
+        refreshBitPerfectStatus()
     }
 
     /** 曲末重采样器还压着滤波器尾部，补零吐尽后转成设备排布 */
@@ -482,6 +519,9 @@ internal class UsbExclusivePcmSink(
         pendingOutput = null
         pendingSourceBytes = 0
         appliedGain = null
+        gainApplied = false
+        softwareVolumeApplied = false
+        refreshBitPerfectStatus()
     }
 
     /** 读一次原生进度，留下快照供 5ms 内复用 */
@@ -538,7 +578,42 @@ internal class UsbExclusivePcmSink(
     }
 
     /** 拆流并交还零带宽 */
-    private fun releaseOutput() = dropStream()
+    private fun releaseOutput() {
+        dropStream()
+        refreshBitPerfectStatus()
+    }
+
+    /**
+     * 汇总当前链路证据并对外发布位完美核验结论。
+     * 只在结论或证据变化时回调，不按渲染节奏重复通知界面。
+     */
+    private fun refreshBitPerfectStatus() {
+        val stream = output
+        // 直接取原生快照，不碰给播放位置用的 5ms 缓存
+        val stats = stream?.stats()
+        val status = evaluateBitPerfect(
+            streamActive = stream != null,
+            clock = dac?.clockVerification ?: ClockVerification.NONE,
+            resampled = resampler != null,
+            softwareVolumeApplied = softwareVolumeApplied,
+            gainApplied = gainApplied,
+            transportUnverified = stats?.transportUnverified == true,
+            transportLoss = TransportLoss(
+                lostFrames = stats?.lostFrames ?: 0L,
+                shortPackets = stats?.shortPackets ?: 0L,
+                zeroPackets = stats?.zeroPackets ?: 0L,
+                failedUrbs = stats?.failedUrbs ?: 0L,
+            ),
+            payloadAudit = PayloadAudit(
+                verified = stats?.payloadVerified == true,
+                constantSeconds = (stats?.payloadConstantMs ?: 0L) / 1000L,
+            ),
+        )
+        if (status != lastBitPerfectStatus) {
+            lastBitPerfectStatus = status
+            onBitPerfectStatusChanged(status)
+        }
+    }
 
     private fun scratchBuffer(size: Int): ByteBuffer {
         val current = scratch

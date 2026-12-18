@@ -54,8 +54,15 @@ internal class UsbExclusiveDac private constructor(
     /** 读到区间后留用的播放链特征单元与区间，只在锁内读写 */
     private var volumeUnit: UsbAudioFeatureUnit? = null
     private var volumeRange: HardwareVolumeRange? = null
-    /** 是否写过硬件音量；写过才在归还时恢复到中立位置 */
+    /** 当前是否写过硬件音量；写过才在归还时恢复到中立位置 */
     private var hardwareVolumeWritten = false
+
+    /** 最近一次流就绪时的采样率核验结果，供位完美核验读取 */
+    @Volatile
+    private var lastClockVerification = ClockVerification.NONE
+
+    override val clockVerification: ClockVerification
+        get() = lastClockVerification
 
     /**
      * 读一次硬件音量区间并记住承载单元。
@@ -147,60 +154,142 @@ internal class UsbExclusiveDac private constructor(
 
     private fun prepareStreamLocked(format: UsbAudioOutputFormat, sampleRate: Int): Boolean {
         if (descriptors.uacVersion == 2) {
-            val clockSource = descriptors.resolveClockSource(format.clockId) {
-                control.selectedClockPin(it)
-            }
-            if (clockSource == 0) return false
-            // UAC2 档位要问时钟，再据实核对
-            val supported = clockRates.getOrPut(clockSource) { control.readClockRates(clockSource) }
-            if (supported.isNotEmpty() && !supported.contains(sampleRate)) return false
+            return prepareUac2StreamLocked(format, sampleRate)
+        }
+        return prepareUac1StreamLocked(format, sampleRate)
+    }
 
+    private fun prepareUac2StreamLocked(format: UsbAudioOutputFormat, sampleRate: Int): Boolean {
+        val clockSource = descriptors.resolveClockSource(format.clockId) {
+            control.selectedClockPin(it)
+        }
+        if (clockSource == 0) {
+            lastClockVerification = ClockVerification(
+                requestedRate = sampleRate,
+                method = ClockVerificationMethod.CONTROL_READBACK,
+            )
+            return false
+        }
+        // UAC2 档位要问时钟，再据实核对
+        val supported = clockRates.getOrPut(clockSource) { control.readClockRates(clockSource) }
+        if (supported.isNotEmpty() && !supported.contains(sampleRate)) {
+            lastClockVerification = ClockVerification(
+                requestedRate = sampleRate,
+                method = ClockVerificationMethod.CONTROL_READBACK,
+            )
+            return false
+        }
+
+        idleLocked()
+        sleepIdleSettle()
+        val deviceRate = control.setClockRate(clockSource, sampleRate)
+        if (deviceRate != 0 && deviceRate != sampleRate) {
+            lastClockVerification = readbackClock(sampleRate, deviceRate, verified = false)
             idleLocked()
-            sleepIdleSettle()
-            val deviceRate = control.setClockRate(clockSource, sampleRate)
-            if (deviceRate != 0 && deviceRate != sampleRate) {
+            return false
+        }
+        // 回读 0 只是没应答，不足以否掉本次独占
+        if (deviceRate == 0) {
+            CrashLogManager.logException(
+                LOG_TAG,
+                "时钟源 #$clockSource 采样率读写均无应答（请求 $sampleRate），本次独占未经速率核验",
+                null,
+            )
+        }
+        if (!enableStream(format)) {
+            lastClockVerification = readbackClock(sampleRate, deviceRate, verified = deviceRate == sampleRate)
+            return false
+        }
+        sleepAltEnableSettle()
+        // 切 alt 后复核时钟；部分设备会被复位，漂移时重写一次
+        val postAltRate = control.readClockRate(clockSource)
+        var reported = when {
+            postAltRate != 0 -> postAltRate
+            deviceRate != 0 -> deviceRate
+            else -> 0
+        }
+        if (postAltRate != 0 && postAltRate != sampleRate) {
+            val retry = control.setClockRate(clockSource, sampleRate)
+            if (retry != 0 && retry != sampleRate) {
+                lastClockVerification = readbackClock(sampleRate, retry, verified = false)
                 idleLocked()
                 return false
             }
-            // 回读 0 只是没应答，不足以否掉本次独占
-            if (deviceRate == 0) {
-                CrashLogManager.logException(
-                    LOG_TAG,
-                    "时钟源 #$clockSource 采样率读写均无应答（请求 $sampleRate），本次独占未经速率核验",
-                    null,
-                )
-            }
-            if (!enableStream(format)) return false
-            sleepAltEnableSettle()
-            // 切 alt 后复核时钟；部分设备会被复位，漂移时重写一次
-            val postAltRate = control.readClockRate(clockSource)
-            if (postAltRate != 0 && postAltRate != sampleRate) {
-                val retry = control.setClockRate(clockSource, sampleRate)
-                if (retry != 0 && retry != sampleRate) {
-                    idleLocked()
-                    return false
-                }
-            }
-            return true
+            if (retry == sampleRate) reported = retry
         }
+        val acknowledged = deviceRate != 0 || postAltRate != 0
+        lastClockVerification = ClockVerification(
+            attempted = true,
+            writeAcknowledged = acknowledged,
+            verified = reported == sampleRate,
+            requestedRate = sampleRate,
+            reportedRate = reported.takeIf { it != 0 },
+            method = ClockVerificationMethod.CONTROL_READBACK,
+        )
+        return true
+    }
 
-        if (!format.supportsRate(sampleRate)) return false
+    private fun prepareUac1StreamLocked(format: UsbAudioOutputFormat, sampleRate: Int): Boolean {
+        if (!format.supportsRate(sampleRate)) {
+            lastClockVerification = ClockVerification(requestedRate = sampleRate)
+            return false
+        }
+        // 先清掉上一档的核验结论，后续按实际协商结果覆盖
+        lastClockVerification = ClockVerification(requestedRate = sampleRate)
         idleLocked()
         sleepIdleSettle()
         val rateSettable = format.rateControlOnEndpoint || format.continuousRates ||
             format.rates.size > 1
         // 对齐 Flick：切 alt 前先试一次端点速率，失败不拦截，alt 使能后再写并校验
         if (rateSettable) control.setEndpointRate(format.endpointAddress, sampleRate)
-        if (!enableStream(format)) return false
+        val fixedDeclaredRate = !rateSettable && format.rates.size == 1
+        if (fixedDeclaredRate) {
+            lastClockVerification = ClockVerification(
+                verified = true,
+                requestedRate = sampleRate,
+                reportedRate = sampleRate,
+                method = ClockVerificationMethod.FIXED_RATE,
+            )
+        }
+        if (!enableStream(format)) {
+            if (rateSettable || !fixedDeclaredRate) {
+                lastClockVerification = ClockVerification(
+                    requestedRate = sampleRate,
+                    method = if (rateSettable) ClockVerificationMethod.CONTROL_READBACK else ClockVerificationMethod.NONE,
+                )
+            }
+            return false
+        }
         sleepAltEnableSettle()
         val deviceRate =
             if (rateSettable) control.setEndpointRate(format.endpointAddress, sampleRate) else 0
         if (deviceRate != 0 && deviceRate != sampleRate) {
+            lastClockVerification = readbackClock(sampleRate, deviceRate, verified = false)
             idleLocked()
             return false
         }
+        if (rateSettable) {
+            lastClockVerification = ClockVerification(
+                attempted = true,
+                writeAcknowledged = deviceRate != 0,
+                verified = deviceRate == sampleRate,
+                requestedRate = sampleRate,
+                reportedRate = deviceRate.takeIf { it != 0 },
+                method = ClockVerificationMethod.CONTROL_READBACK,
+            )
+        }
         return true
     }
+
+    private fun readbackClock(sampleRate: Int, deviceRate: Int, verified: Boolean): ClockVerification =
+        ClockVerification(
+            attempted = true,
+            writeAcknowledged = deviceRate != 0,
+            verified = verified,
+            requestedRate = sampleRate,
+            reportedRate = deviceRate.takeIf { it != 0 },
+            method = ClockVerificationMethod.CONTROL_READBACK,
+        )
 
     /** 按新档使能流接口，并记下它供 [idle] 退回 */
     private fun enableStream(format: UsbAudioOutputFormat): Boolean {

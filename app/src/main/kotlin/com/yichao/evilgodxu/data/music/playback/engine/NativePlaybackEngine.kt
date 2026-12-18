@@ -29,6 +29,7 @@ import com.yichao.evilgodxu.data.music.playback.pipeline.OutputSinkRouter
 import com.yichao.evilgodxu.data.music.playback.pipeline.PlaybackCoreRuntime
 import com.yichao.evilgodxu.data.music.playback.pipeline.UsbExclusivePcmSink
 import com.yichao.evilgodxu.data.music.playback.pipeline.androidTrackSourceOpener
+import com.yichao.evilgodxu.data.music.playback.usb.BitPerfectStatus
 import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveSession
 import com.yichao.evilgodxu.utils.ignoreFailure
 import kotlinx.coroutines.CoroutineScope
@@ -59,6 +60,8 @@ internal class NativePlaybackEngine(
     private val hardwareVolumeControlled: () -> Boolean = { false },
     private val frameFade: (NativePlaybackEngine) -> Float = { 1f },
     private val onOutputStreamChanged: (AudioStreamSpec) -> Unit,
+    /** 独占直通的位完美核验结论变化 */
+    private val onBitPerfectStatusChanged: (BitPerfectStatus) -> Unit = {},
     /** 独占试配失败（档位接不下、会话不在），已退回共享 */
     private val onExclusiveUnsupported: (Throwable) -> Unit,
     /** 独占写出途中失败，已退回共享 */
@@ -106,6 +109,7 @@ internal class NativePlaybackEngine(
         appVolume = appVolume,
         hardwareVolumeControlled = hardwareVolumeControlled,
         onOutputStreamChanged = onOutputStreamChanged,
+        onBitPerfectStatusChanged = onBitPerfectStatusChanged,
     )
 
     private val router = OutputSinkRouter(

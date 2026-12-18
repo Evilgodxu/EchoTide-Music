@@ -95,6 +95,9 @@ constexpr int kReapThreadRtPriority = 2;
 /** 线程调度策略：SCHED_FIFO，0x00000001（与 AOSP libcutils 的 SetSchedFifo 同源） */
 constexpr int kSchedFifo = 0x00000001;
 
+/** 负载审计连续失败多久才撤销已验证结论：吸收淡入淡出与瞬时静音段 */
+constexpr int64_t kPayloadAuditGraceMs = 1500;
+
 int64_t NowMs() {
     timespec now{};
     clock_gettime(CLOCK_MONOTONIC, &now);
@@ -586,6 +589,13 @@ UsbIsoStream::Stats UsbIsoStream::stats() const {
     Stats result;
     result.framesPlayed = framesPlayed_.load();
     result.underruns = underruns_.load();
+    result.lostFrames = lostFrames_.load(std::memory_order_relaxed);
+    result.shortPackets = shortPackets_.load(std::memory_order_relaxed);
+    result.zeroPackets = zeroPackets_.load(std::memory_order_relaxed);
+    result.failedUrbs = failedUrbs_.load(std::memory_order_relaxed);
+    result.transportUnverified = transportUnverified_.load(std::memory_order_acquire);
+    result.payloadVerified = payloadAuditVerified_.load(std::memory_order_acquire);
+    result.payloadConstantMs = payloadConstantMs_.load(std::memory_order_relaxed);
     return result;
 }
 
@@ -666,6 +676,9 @@ void UsbIsoStream::reapLoop() {
         slot->inFlight = false;
         inFlightCount_.fetch_sub(1);
 
+        // 先结算这一批的传输丢失与负载审计，再决定是否继续投递或停机
+        accountCompletion(slot, completed);
+
         if (completed->status != 0 && completed->status != kStatusPartial) {
             if (completed->status == -ENODEV || completed->status == -ESHUTDOWN) {
                 // 设备已不可用：不再投递，但**继续回收**——剩下的那些仍在内核手里，
@@ -694,6 +707,106 @@ void UsbIsoStream::reapLoop() {
     if (inFlightCount_.load() > 0) abandoned_ = true;
 }
 
+void UsbIsoStream::accountCompletion(Urb* slot, usbdevfs_urb* completed) {
+    if (slot == nullptr || completed == nullptr) return;
+    const size_t frameBytes = size_t(config_.frameBytes);
+    if (frameBytes == 0) return;
+
+    const unsigned packets = completed->number_of_packets;
+    uint64_t lostFrames = 0;
+    uint64_t shortPackets = 0;
+    uint64_t zeroPackets = 0;
+    uint64_t failedUrbs = 0;
+    size_t requestedTotal = 0;
+    bool lossy = false;
+
+    const bool urbOk = completed->status == 0 || completed->status == kStatusPartial;
+    if (!urbOk) {
+        // 整条 URB 未正常完成：这一批已提交的音频全部没有送达
+        ++failedUrbs;
+        lossy = true;
+        for (unsigned i = 0; i < packets; ++i) {
+            const unsigned requested = completed->iso_frame_desc[i].length;
+            requestedTotal += requested;
+            lostFrames += requested / frameBytes;
+        }
+    } else {
+        for (unsigned i = 0; i < packets; ++i) {
+            const unsigned requested = completed->iso_frame_desc[i].length;
+            const unsigned actual = completed->iso_frame_desc[i].actual_length;
+            const int status = completed->iso_frame_desc[i].status;
+            requestedTotal += requested;
+            if (requested == 0) continue;
+            if (status == 0 && actual >= requested) continue;
+            lossy = true;
+            if (actual == 0) {
+                ++zeroPackets;
+            } else if (actual < requested) {
+                ++shortPackets;
+            }
+            const unsigned credited = std::min(actual, requested);
+            const unsigned missing = status != 0 && credited >= requested ? requested : requested - credited;
+            lostFrames += missing / frameBytes;
+        }
+    }
+
+    if (lossy) {
+        transportUnverified_.store(true, std::memory_order_release);
+        if (lostFrames != 0) lostFrames_.fetch_add(lostFrames, std::memory_order_relaxed);
+        if (shortPackets != 0) shortPackets_.fetch_add(shortPackets, std::memory_order_relaxed);
+        if (zeroPackets != 0) zeroPackets_.fetch_add(zeroPackets, std::memory_order_relaxed);
+        if (failedUrbs != 0) failedUrbs_.fetch_add(failedUrbs, std::memory_order_relaxed);
+    }
+
+    // 负载审计仅看完整、真实、未淡化的成功批次；暂停与静音不动已验证状态
+    if (slot->auditEligible && completed->status == 0 && !lossy && requestedTotal > 0) {
+        observePayloadAudit(auditPcmPayload(slot->buffer, requestedTotal), NowMs());
+    }
+}
+
+bool UsbIsoStream::auditPcmPayload(const uint8_t* buffer, size_t bytes) const {
+    const size_t subslot = size_t(config_.subslotBytes);
+    const size_t frameBytes = size_t(config_.frameBytes);
+    if (buffer == nullptr || subslot == 0 || frameBytes < subslot) return false;
+    const size_t frames = bytes / frameBytes;
+    if (frames < 2) return false;
+    const size_t channels = std::max<size_t>(1, frameBytes / subslot);
+    const size_t limit = std::min<size_t>(frames, 1024);
+    bool seen = false;
+    uint32_t first = 0;
+    for (size_t i = 0; i < limit; ++i) {
+        for (size_t ch = 0; ch < channels; ++ch) {
+            const uint8_t* sample = buffer + i * frameBytes + ch * subslot;
+            uint32_t value = 0;
+            for (size_t b = 0; b < subslot; ++b) {
+                value |= uint32_t(sample[b]) << (8 * b);
+            }
+            if (!seen) {
+                first = value;
+                seen = true;
+            } else if (value != first) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void UsbIsoStream::observePayloadAudit(bool ok, int64_t nowMs) {
+    if (ok) {
+        payloadConstantSinceMs_ = 0;
+        payloadConstantMs_.store(0, std::memory_order_relaxed);
+        payloadAuditVerified_.store(true, std::memory_order_release);
+        return;
+    }
+    if (payloadConstantSinceMs_ == 0) payloadConstantSinceMs_ = nowMs;
+    const int64_t constantMs = std::max<int64_t>(0, nowMs - payloadConstantSinceMs_);
+    payloadConstantMs_.store(uint64_t(constantMs), std::memory_order_relaxed);
+    if (payloadAuditVerified_.load(std::memory_order_relaxed) && constantMs >= kPayloadAuditGraceMs) {
+        payloadAuditVerified_.store(false, std::memory_order_release);
+    }
+}
+
 UsbIsoStream::Urb* UsbIsoStream::findSlot(usbdevfs_urb* urb) {
     // 回收返回的就是提交时那个指针
     for (int i = 0; i < urbCount_; ++i) {
@@ -713,11 +826,13 @@ void UsbIsoStream::fillAndSubmit(usbdevfs_urb* urb) {
     // 例外是暂停淡出的尾巴：它已经复制出来，必须照常送完，设备才是在零电平上停下的
     const bool fadePending = fadeConsumed_.load(std::memory_order_acquire) <
             fadePublished_.load(std::memory_order_acquire);
+    const int32_t fadeInBefore = fadeInRemaining_.load(std::memory_order_acquire);
     const bool consuming = !paused || fadePending;
     uint8_t* buffer = slot->buffer;
     size_t offset = 0;
     size_t realBytes = 0;
     bool famished = false;
+    bool allPacketsFull = true;
     for (int i = 0; i < config_.packetsPerUrb; ++i) {
         const size_t want = size_t(nextPacketFrames()) * size_t(config_.frameBytes);
         size_t got = 0;
@@ -733,6 +848,7 @@ void UsbIsoStream::fillAndSubmit(usbdevfs_urb* urb) {
         if (got < want) {
             // 补零而非缩短包长：等时端点上短包会让设备的时间轴出现缺口并产生可闻的断续
             std::fill(buffer + offset + got, buffer + offset + want, uint8_t(0));
+            allPacketsFull = false;
             // 暂停不是欠载：此刻本来就不该有数据送出
             if (!paused && primed_.load()) famished = true;
         }
@@ -745,6 +861,10 @@ void UsbIsoStream::fillAndSubmit(usbdevfs_urb* urb) {
     // 按批记一次：一个 URB 里连续几包补零是同一次断粮，逐包计数会让监听方读到放大的次数
     if (famished) ++underruns_;
     slot->realBytes = realBytes;
+    // 只有完整真实、未经暂停或淡入淡出改写的音频批才参加负载审计；
+    // 静音与补零是预期内容，不能拿它们判死链路
+    slot->auditEligible = !paused && !famished && !fadePending && fadeInBefore == 0 &&
+            allPacketsFull && realBytes > 0;
 
     urb->type = USBDEVFS_URB_TYPE_ISO;
     urb->endpoint = config_.outEndpoint;

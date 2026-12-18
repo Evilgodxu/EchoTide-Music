@@ -146,6 +146,9 @@ class MusicPlaybackService : Service() {
             hardwareVolumeControlled = { exclusiveVolume.isHardwareControlled },
             frameFade = { if (::usbExclusiveOutput.isInitialized && playbackState.audioOutputSpec == null) 1f else playbackState.applyClipFade(it) },
             onOutputStreamChanged = { spec -> playbackState.recordOutputSpec(spec) },
+            onBitPerfectStatusChanged = { status ->
+                serviceScope.launch { playbackState.recordBitPerfectStatus(status) }
+            },
             // 独占接不下本曲就交还设备，让共享输出能重新找到它
             onExclusiveUnsupported = {
                 serviceScope.launch {

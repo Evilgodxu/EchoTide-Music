@@ -11,6 +11,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.yichao.evilgodxu.data.music.analysis.TrackAudioInfoReader
 import com.yichao.evilgodxu.data.music.model.MusicTrack
+import com.yichao.evilgodxu.data.music.playback.usb.BitPerfectStatus
+import com.yichao.evilgodxu.data.music.playback.usb.forRoute
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -60,6 +62,17 @@ internal class AudioSignalPathState(
 
     /** 独占是否已接管设备；音量归属以此为准，不等路由成立 */
     var usbExclusiveClaimed by mutableStateOf(false)
+
+    /** 独占写出端最近上报的位完美核验快照；未接独占时由 [bitPerfectStatus] 统一改报共享输出 */
+    private var usbBitPerfectStatus by mutableStateOf(BitPerfectStatus.INACTIVE)
+
+    fun recordBitPerfectStatus(status: BitPerfectStatus) {
+        usbBitPerfectStatus = status
+    }
+
+    /** 对外一致的位完美结论：路由不在独占时一律为未成立，原因是共享输出 */
+    val bitPerfectStatus: BitPerfectStatus
+        get() = usbBitPerfectStatus.forRoute(usbExclusiveRoute)
 
     /**
      * 输出规格：编码、位宽、声道取写出侧，采样率在共享模式下换成平台混音输出速率。

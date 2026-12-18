@@ -109,14 +109,22 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_yichao_evilgodxu_data_music_playback_usb_UsbIsoNative_stats(
         JNIEnv* env, jclass clazz, jlong handle, jlongArray out) {
     (void) clazz;
-    // 顺序与 Kotlin 侧 Stats 的构造一一对应：送出帧数、欠载次数
-    constexpr int kValueCount = 2;
+    // 顺序与 Kotlin 侧 Stats 的构造一一对应：送出帧数、欠载次数、丢帧、短包、零包、错误 URB、
+// 传输未核验、负载审计通过、负载恒定毫秒
+    constexpr int kValueCount = 9;
     if (out == nullptr || env->GetArrayLength(out) < kValueCount) return;
-    jlong values[kValueCount] = {0, 0};
+    jlong values[kValueCount] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
     if (UsbIsoStream* stream = fromHandle(handle)) {
         const UsbIsoStream::Stats stats = stream->stats();
         values[0] = jlong(stats.framesPlayed);
         values[1] = jlong(stats.underruns);
+        values[2] = jlong(stats.lostFrames);
+        values[3] = jlong(stats.shortPackets);
+        values[4] = jlong(stats.zeroPackets);
+        values[5] = jlong(stats.failedUrbs);
+        values[6] = stats.transportUnverified ? 1 : 0;
+        values[7] = stats.payloadVerified ? 1 : 0;
+        values[8] = jlong(stats.payloadConstantMs);
     }
     // 由调用方复用同一数组：这个方法按渲染时序每轮被问几次，每次新建再回填等于把 JNI 变成热点
     env->SetLongArrayRegion(out, 0, kValueCount, values);

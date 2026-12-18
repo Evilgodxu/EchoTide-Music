@@ -4,6 +4,10 @@ import com.yichao.evilgodxu.data.music.playback.AudioStreamSpec
 import com.yichao.evilgodxu.data.music.playback.PcmConversion
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
 import com.yichao.evilgodxu.data.music.playback.resample.PcmSampleResampler
+import com.yichao.evilgodxu.data.music.playback.usb.BitPerfectReason
+import com.yichao.evilgodxu.data.music.playback.usb.BitPerfectStatus
+import com.yichao.evilgodxu.data.music.playback.usb.ClockVerification
+import com.yichao.evilgodxu.data.music.playback.usb.ClockVerificationMethod
 import com.yichao.evilgodxu.data.music.playback.usb.UsbAudioOutputFormat
 import com.yichao.evilgodxu.data.music.playback.usb.UsbAudioSyncType
 import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveSession
@@ -42,6 +46,9 @@ class UsbExclusivePcmSinkTest {
             format(subslotBytes = 3, bitResolution = 24),
         )
         override val fileDescriptor: Int = 7
+        var clock: ClockVerification = ClockVerification.NONE
+        override val clockVerification: ClockVerification
+            get() = clock
         override fun declaredSampleRates(): List<Int> = rates
         override fun prepareStream(format: UsbAudioOutputFormat, sampleRate: Int): Boolean {
             prepared += format to sampleRate
@@ -61,6 +68,13 @@ class UsbExclusivePcmSinkTest {
         var maxFramesPerWrite = Int.MAX_VALUE
         var terminateOnWrite = false
         var framesPlayed = 0L
+        var lostFrames = 0L
+        var shortPackets = 0L
+        var zeroPackets = 0L
+        var failedUrbs = 0L
+        var transportUnverified = false
+        var payloadVerified = true
+        var payloadConstantMs = 0L
         var lastPaused = false
         var drainCount = 0
         var flushCount = 0
@@ -111,7 +125,17 @@ class UsbExclusivePcmSinkTest {
             events += "fadeSettle"
         }
 
-        override fun stats(): UsbIsoOutput.Stats = UsbIsoOutput.Stats(framesPlayed, 0)
+        override fun stats(): UsbIsoOutput.Stats = UsbIsoOutput.Stats(
+            framesPlayed = framesPlayed,
+            underruns = 0,
+            lostFrames = lostFrames,
+            shortPackets = shortPackets,
+            zeroPackets = zeroPackets,
+            failedUrbs = failedUrbs,
+            transportUnverified = transportUnverified,
+            payloadVerified = payloadVerified,
+            payloadConstantMs = payloadConstantMs,
+        )
 
         override fun close() {
             closeCount++
@@ -160,7 +184,7 @@ class UsbExclusivePcmSinkTest {
     }
 
     @Test
-    fun `软件音量衰减时选设备最大位深并回报写出规格`() {
+    fun `软件音量衰减时选比源位深大的最小位深并回报写出规格`() {
         configureInt16()
         val plan = prepared.single()
         assertEquals(24, plan.first.bitResolution)
@@ -529,5 +553,126 @@ class UsbExclusivePcmSinkTest {
             byteArrayOf(0x00, 0x00, 0x20, 0x00, 0x00, 0xE0.toByte()),
             streams.single().output(),
         )
+    }
+
+    private fun verifiedClock(sampleRate: Int = 48_000) = ClockVerification(
+        attempted = true,
+        writeAcknowledged = true,
+        verified = true,
+        requestedRate = sampleRate,
+        reportedRate = sampleRate,
+        method = ClockVerificationMethod.CONTROL_READBACK,
+    )
+
+    private fun statusSink(
+        appVolume: () -> Float? = { 1f },
+        connect: (FakeSession, FakeStream) -> Unit = { _, _ -> },
+    ): Pair<UsbExclusivePcmSink, MutableList<BitPerfectStatus>> {
+        val statuses = mutableListOf<BitPerfectStatus>()
+        val fakeSession = FakeSession()
+        val fakeStream = FakeStream()
+        connect(fakeSession, fakeStream)
+        val statusSink = UsbExclusivePcmSink(
+            session = { fakeSession },
+            appVolume = appVolume,
+            openStream = { _, _, _ -> fakeStream },
+            onBitPerfectStatusChanged = { statuses += it },
+        )
+        return statusSink to statuses
+    }
+
+    @Test
+    fun `时钟与负载核验通过且无处理时位完美成立`() {
+        val (statusSink, statuses) = statusSink(connect = { session, _ ->
+            session.clock = verifiedClock()
+        })
+
+        statusSink.configure(48_000, 2, PcmEncoding.INT16)
+
+        val status = statuses.last()
+        assertTrue(status.verified)
+        assertEquals(BitPerfectReason.NONE, status.reason)
+        assertEquals(verifiedClock(), status.clock)
+        assertTrue(status.payloadAudit.verified)
+        assertTrue(status.transportLoss.lossless)
+    }
+
+    @Test
+    fun `时钟未核验时位完美不成立`() {
+        val (statusSink, statuses) = statusSink()
+
+        statusSink.configure(48_000, 2, PcmEncoding.INT16)
+
+        val status = statuses.last()
+        assertFalse(status.verified)
+        assertEquals(BitPerfectReason.CLOCK_UNVERIFIED, status.reason)
+    }
+
+    @Test
+    fun `响度均衡或转场增益写入后位完美转为增益阻断`() {
+        val (statusSink, statuses) = statusSink(connect = { session, _ ->
+            session.clock = verifiedClock()
+        })
+        statusSink.configure(48_000, 2, PcmEncoding.INT16)
+
+        statusSink.write(int16Pcm(16384 to -16384), 0.5f)
+
+        val status = statuses.last()
+        assertFalse(status.verified)
+        assertEquals(BitPerfectReason.GAIN_APPLIED, status.reason)
+    }
+
+    @Test
+    fun `软件数字音量生效时位完美转报软件音量阻断`() {
+        val (statusSink, statuses) = statusSink(
+            appVolume = { 0.5f },
+            connect = { session, _ -> session.clock = verifiedClock() },
+        )
+        statusSink.configure(48_000, 2, PcmEncoding.INT16)
+
+        statusSink.write(int16Pcm(16384 to -16384), 1f)
+
+        val status = statuses.last()
+        assertFalse(status.verified)
+        assertEquals(BitPerfectReason.SOFTWARE_VOLUME, status.reason)
+    }
+
+    @Test
+    fun `传输丢失后位完美不成立并透出丢失统计`() {
+        val (statusSink, statuses) = statusSink(connect = { session, stream ->
+            session.clock = verifiedClock()
+            stream.lostFrames = 12
+            stream.shortPackets = 1
+            stream.zeroPackets = 2
+            stream.failedUrbs = 1
+            stream.transportUnverified = true
+        })
+
+        statusSink.configure(48_000, 2, PcmEncoding.INT16)
+
+        val status = statuses.last()
+        assertFalse(status.verified)
+        assertEquals(BitPerfectReason.TRANSPORT_LOSS, status.reason)
+        assertEquals(12L, status.transportLoss.lostFrames)
+        assertEquals(1L, status.transportLoss.shortPackets)
+        assertEquals(2L, status.transportLoss.zeroPackets)
+        assertEquals(1L, status.transportLoss.failedUrbs)
+    }
+
+    @Test
+    fun `负载审计未通过时位完美不成立并记录恒定秒数`() {
+        val (statusSink, statuses) = statusSink(connect = { session, stream ->
+            session.clock = verifiedClock()
+            stream.payloadVerified = false
+            stream.payloadConstantMs = 2_500
+        })
+
+        statusSink.configure(48_000, 2, PcmEncoding.INT16)
+
+        val status = statuses.last()
+        assertFalse(status.verified)
+        assertEquals(BitPerfectReason.PAYLOAD_AUDIT, status.reason)
+        assertFalse(status.payloadAudit.verified)
+        assertEquals(2L, status.payloadAudit.constantSeconds)
     }
 }

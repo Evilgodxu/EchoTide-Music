@@ -14,6 +14,7 @@ import com.yichao.evilgodxu.data.music.playback.engine.EngineListener
 import com.yichao.evilgodxu.data.music.playback.engine.EnginePlaybackState
 import com.yichao.evilgodxu.data.music.playback.engine.NativePlaybackEngine
 import com.yichao.evilgodxu.data.music.playback.engine.PlayWhenReadyChangeReason
+import com.yichao.evilgodxu.data.music.playback.usb.BitPerfectStatus
 import com.yichao.evilgodxu.data.music.highlight.HighlightStore
 import com.yichao.evilgodxu.data.music.metadata.CurrentCoverCache
 import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
@@ -250,6 +251,13 @@ class MusicPlaybackState(
 
     /** 转交输出侧上报的原始规格，校正留给读取侧 */
     fun recordOutputSpec(spec: AudioStreamSpec) = audioSignal.recordOutputSpec(spec)
+
+    /** 位完美核验结论与证据：原因、时钟核验、负载审计、传输丢失统计 */
+    val bitPerfectStatus: BitPerfectStatus
+        get() = audioSignal.bitPerfectStatus
+
+    fun recordBitPerfectStatus(status: BitPerfectStatus) =
+        audioSignal.recordBitPerfectStatus(status)
 
     var audioFault by audioSignal::audioFault
 

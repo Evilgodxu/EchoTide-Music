@@ -40,6 +40,11 @@ import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.music.playback.AudioFault
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
+import com.yichao.evilgodxu.data.music.playback.usb.BitPerfectReason
+import com.yichao.evilgodxu.data.music.playback.usb.ClockVerification
+import com.yichao.evilgodxu.data.music.playback.usb.ClockVerificationMethod
+import com.yichao.evilgodxu.data.music.playback.usb.PayloadAudit
+import com.yichao.evilgodxu.data.music.playback.usb.TransportLoss
 import com.yichao.evilgodxu.navigation.LocalIsTopLayer
 import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.theme.AppShape
@@ -131,28 +136,63 @@ private fun AudioInfoRows(playbackState: MusicPlaybackState) {
     val sourceSpec = playbackState.audioSignalPathFormat
         ?.takeIf { playbackState.isAudioSignalPathCurrent }
         ?.toStreamSpec()
-    val rows = listOf(
-        stringResource(R.string.audio_info_decoder) to
-            (playbackState.audioDecoderName ?: missing),
-        stringResource(R.string.audio_info_source) to
-            (sourceSpec?.let(::audioStreamLabel) ?: missing),
-        stringResource(R.string.audio_info_decoded) to
-            (playbackState.audioDecodedSpec?.let(::audioStreamLabel) ?: missing),
-        stringResource(R.string.audio_info_output) to
-            (playbackState.audioOutputSpec?.let(::audioStreamLabel) ?: missing),
-        stringResource(R.string.audio_info_output_mode) to stringResource(
-            if (playbackState.usbExclusiveRoute) R.string.audio_info_mode_exclusive
-            else R.string.audio_info_mode_shared
-        ),
-        stringResource(R.string.audio_info_play_state) to stringResource(playStateRes(playbackState)),
-        stringResource(R.string.audio_info_ready_state) to stringResource(
-            if (playbackState.isPrepared) R.string.audio_info_ready_ready
-            else R.string.audio_info_ready_pending
-        ),
-        stringResource(R.string.audio_info_fault_state) to stringResource(
-            faultRes(playbackState.audioFault)
-        ),
-    )
+    val bitPerfect = playbackState.bitPerfectStatus
+    val rows = buildList {
+        add(
+            stringResource(R.string.audio_info_decoder) to
+                (playbackState.audioDecoderName ?: missing),
+        )
+        add(
+            stringResource(R.string.audio_info_source) to
+                (sourceSpec?.let(::audioStreamLabel) ?: missing),
+        )
+        add(
+            stringResource(R.string.audio_info_decoded) to
+                (playbackState.audioDecodedSpec?.let(::audioStreamLabel) ?: missing),
+        )
+        add(
+            stringResource(R.string.audio_info_output) to
+                (playbackState.audioOutputSpec?.let(::audioStreamLabel) ?: missing),
+        )
+        add(
+            stringResource(R.string.audio_info_output_mode) to stringResource(
+                if (playbackState.usbExclusiveRoute) R.string.audio_info_mode_exclusive
+                else R.string.audio_info_mode_shared
+            ),
+        )
+        add(
+            stringResource(R.string.audio_info_bit_perfect) to stringResource(
+                if (bitPerfect.verified) R.string.audio_info_bit_perfect_verified
+                else R.string.audio_info_bit_perfect_unverified
+            ),
+        )
+        // 核验通过即没有阻断原因，整行不出现
+        reasonRes(bitPerfect.reason)?.let { reason ->
+            add(
+                stringResource(R.string.audio_info_bit_perfect_reason) to
+                    stringResource(reason),
+            )
+        }
+        if (playbackState.usbExclusiveRoute) {
+            add(stringResource(R.string.audio_info_clock_verify) to clockLabel(bitPerfect.clock))
+            add(stringResource(R.string.audio_info_payload_audit) to payloadLabel(bitPerfect.payloadAudit))
+            add(stringResource(R.string.audio_info_transport_loss) to lossLabel(bitPerfect.transportLoss))
+        }
+        add(
+            stringResource(R.string.audio_info_play_state) to stringResource(playStateRes(playbackState)),
+        )
+        add(
+            stringResource(R.string.audio_info_ready_state) to stringResource(
+                if (playbackState.isPrepared) R.string.audio_info_ready_ready
+                else R.string.audio_info_ready_pending
+            ),
+        )
+        add(
+            stringResource(R.string.audio_info_fault_state) to stringResource(
+                faultRes(playbackState.audioFault)
+            ),
+        )
+    }
     Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.Gap)) {
         rows.forEach { (label, value) -> AudioInfoRow(label, value) }
     }
@@ -207,3 +247,56 @@ private fun faultRes(fault: AudioFault): Int = when (fault) {
     AudioFault.OUTPUT -> R.string.audio_info_fault_output
     AudioFault.DEVICE -> R.string.audio_info_fault_device
 }
+
+private fun reasonRes(reason: BitPerfectReason): Int? = when (reason) {
+    BitPerfectReason.NONE -> null
+    BitPerfectReason.SHARED_OUTPUT -> R.string.audio_info_reason_shared
+    BitPerfectReason.STREAM_INACTIVE -> R.string.audio_info_reason_stream_inactive
+    BitPerfectReason.CLOCK_UNVERIFIED -> R.string.audio_info_reason_clock
+    BitPerfectReason.RESAMPLED -> R.string.audio_info_reason_resampled
+    BitPerfectReason.SOFTWARE_VOLUME -> R.string.audio_info_reason_software_volume
+    BitPerfectReason.GAIN_APPLIED -> R.string.audio_info_reason_gain
+    BitPerfectReason.TRANSPORT_LOSS -> R.string.audio_info_reason_transport_loss
+    BitPerfectReason.PAYLOAD_AUDIT -> R.string.audio_info_reason_payload_audit
+}
+
+@Composable
+private fun clockLabel(clock: ClockVerification): String = when (clock.method) {
+    ClockVerificationMethod.FIXED_RATE ->
+        stringResource(R.string.audio_info_clock_fixed, clock.reportedRate ?: clock.requestedRate)
+    ClockVerificationMethod.CONTROL_READBACK -> {
+        val reported = clock.reportedRate
+        when {
+            clock.verified ->
+                stringResource(R.string.audio_info_clock_verified, reported ?: clock.requestedRate)
+            reported != null && reported != clock.requestedRate ->
+                stringResource(R.string.audio_info_clock_mismatch, clock.requestedRate, reported)
+            clock.attempted ->
+                stringResource(R.string.audio_info_clock_unanswered, clock.requestedRate)
+            else -> stringResource(R.string.audio_info_clock_not_attempted)
+        }
+    }
+    ClockVerificationMethod.NONE -> stringResource(R.string.audio_info_clock_not_attempted)
+}
+
+@Composable
+private fun payloadLabel(audit: PayloadAudit): String = when {
+    audit.verified -> stringResource(R.string.audio_info_payload_verified)
+    audit.constantSeconds > 0 ->
+        stringResource(R.string.audio_info_payload_constant, audit.constantSeconds)
+    else -> stringResource(R.string.audio_info_payload_pending)
+}
+
+@Composable
+private fun lossLabel(loss: TransportLoss): String =
+    if (loss.lossless) {
+        stringResource(R.string.audio_info_transport_loss_none)
+    } else {
+        stringResource(
+            R.string.audio_info_transport_loss_some,
+            loss.lostFrames,
+            loss.shortPackets,
+            loss.zeroPackets,
+            loss.failedUrbs,
+        )
+    }

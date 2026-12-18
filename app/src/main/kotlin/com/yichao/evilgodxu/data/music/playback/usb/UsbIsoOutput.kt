@@ -54,7 +54,7 @@ internal object UsbIsoNative {
 
     external fun close(handle: Long)
 
-    /** 填入复用数组：已送出帧数、欠载次数 */
+    /** 填入复用数组：已送出帧数、欠载次数、传输丢失统计与负载审计状态 */
     external fun stats(handle: Long, out: LongArray)
 }
 
@@ -148,6 +148,13 @@ internal class UsbIsoOutput private constructor(
         return Stats(
             framesPlayed = values[0],
             underruns = values[1],
+            lostFrames = values[2],
+            shortPackets = values[3],
+            zeroPackets = values[4],
+            failedUrbs = values[5],
+            transportUnverified = values[6] != 0L,
+            payloadVerified = values[7] != 0L,
+            payloadConstantMs = values[8],
         )
     }
 
@@ -162,6 +169,17 @@ internal class UsbIsoOutput private constructor(
         /** 已由主机侧送出的帧数，播放位置与欠载判定都取它 */
         val framesPlayed: Long,
         val underruns: Long,
+        /** 未被设备如实收走的帧数：短包、零包与整条错误 URB 合计 */
+        val lostFrames: Long = 0,
+        val shortPackets: Long = 0,
+        val zeroPackets: Long = 0,
+        val failedUrbs: Long = 0,
+        /** 本条流出现过任何传输丢失；新建流才清零 */
+        val transportUnverified: Boolean = false,
+        /** 线上负载审计已通过（真实音频非恒定） */
+        val payloadVerified: Boolean = false,
+        /** 负载审计连续失败时长，毫秒；0 表示当前通过或尚无判断 */
+        val payloadConstantMs: Long = 0,
     )
 
     companion object {
@@ -182,7 +200,7 @@ internal class UsbIsoOutput private constructor(
         const val WRITE_BUDGET_MS = 8
 
         /** 原生统计回填的字段数 */
-        private const val STATS_VALUE_COUNT = 2
+        private const val STATS_VALUE_COUNT = 9
 
         /**
          * 按格式与采样率建流，失败返回 null。

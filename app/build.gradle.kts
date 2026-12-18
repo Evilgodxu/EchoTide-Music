@@ -177,12 +177,14 @@ val nativeSizeBudget = mapOf(
     // FLAC 热路径优化（LPC 1~12 阶展开、Rice 批量解码、PCM 按位深特化）另占约 4 KB。
     // 独占链路的双精度多相重采样核（Kaiser sinc 卷积 + JNI 入口，按 -O3 编）另占约 2.5 KB。
     // 等时层的暂停/恢复淡化（斜坡尾巴缓冲 + 采样域缩放）另占约 3 KB。
+    // 传输丢失统计与线上负载审计（URB 完成结算、样本解码审计与宽限锁存）另占约 1.7 KB，
+    // strip 后实测 21 168 字节，预算由 19 KB 调至 21 KB。
     // MP3 的快速 DCT（IMDCT 的 Lee 蝶形与多相合成 32 点 DCT）另占约 1.5 KB。
     // 解码核 -O2：FLAC 8 KB + MP3 11 KB + Opus 的 OpusMdct 9 KB，另 ALAC 的窗口取码 0.4 KB。
     // 内置 FDK-AAC 解码子集（LC/HE/LD/ELD/USAC/DRC/SAC，不编编码器）另占 605 KB，
     // strip 后整库 748 368 字节；同口径的独立 so 为 731 KB，并库只省下约 4 KB 的固定开销。
     "libechotide_codec.so" to 760 * 1024,
-    "libechotide_usb_iso.so" to 19 * 1024,
+    "libechotide_usb_iso.so" to 21 * 1024,
     // 时频变换核：实数打包 FFT + NEON 蝶形 + 位反转与旋转因子表；并入响度计量核（BS.1770 滤波、K 加权与门限统计）后
     // 实测 60 520 字节，预算由 52 KB 调至 60 KB（+8 192 字节，实测净增 7 272 字节）。
     "libechotide_spectrum.so" to 60 * 1024,

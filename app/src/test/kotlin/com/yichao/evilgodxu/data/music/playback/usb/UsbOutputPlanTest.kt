@@ -28,7 +28,7 @@ class UsbOutputPlanTest {
     }
 
     @Test
-    fun `软件音量衰减时 24 位源优先 32 位保留余量`() {
+    fun `软件音量衰减时 24 位源取比源位深大的最小档 32 位`() {
         val plan = planUsbOutput(
             sampleRate = 44100,
             channelCount = 2,
@@ -119,7 +119,7 @@ class UsbOutputPlanTest {
     }
 
     @Test
-    fun `软件音量衰减时 16 位源优先最大位深保留余量`() {
+    fun `软件音量衰减时 16 位源取比源位深大的最小档位不跳到 32 位`() {
         val plan = planUsbOutput(
             sampleRate = 48000,
             channelCount = 2,
@@ -132,7 +132,37 @@ class UsbOutputPlanTest {
             hardwareVolumeControlled = false,
         )
 
-        assertEquals(3, plan?.format?.altSetting)
+        assertEquals(2, plan?.format?.altSetting)
+    }
+
+    @Test
+    fun `软件音量衰减时 16 位源没有更大档位就留在 16 位`() {
+        val plan = planUsbOutput(
+            sampleRate = 48000,
+            channelCount = 2,
+            sourceBitDepth = 16,
+            candidates = listOf(format(altSetting = 1, subslotBytes = 2, bitResolution = 16)),
+            hardwareVolumeControlled = false,
+        )
+
+        assertEquals(1, plan?.format?.altSetting)
+    }
+
+    @Test
+    fun `软件音量衰减时向上取档在多位深候选中仍取窄子槽`() {
+        val plan = planUsbOutput(
+            sampleRate = 48000,
+            channelCount = 2,
+            sourceBitDepth = 16,
+            candidates = listOf(
+                format(altSetting = 3, subslotBytes = 4, bitResolution = 24),
+                format(altSetting = 2, subslotBytes = 3, bitResolution = 24),
+                format(altSetting = 4, subslotBytes = 4, bitResolution = 32),
+            ),
+            hardwareVolumeControlled = false,
+        )
+
+        assertEquals(2, plan?.format?.altSetting)
     }
 
     @Test

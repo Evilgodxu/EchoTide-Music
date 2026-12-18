@@ -57,6 +57,17 @@ public:
          */
         uint64_t framesPlayed = 0;
         uint64_t underruns = 0;
+        /** 未被设备如实收走的帧数：短包、零包与整条错误 URB 合计 */
+        uint64_t lostFrames = 0;
+        uint64_t shortPackets = 0;
+        uint64_t zeroPackets = 0;
+        uint64_t failedUrbs = 0;
+        /** 本条流出现过任何传输丢失；只有新建流才清零 */
+        bool transportUnverified = false;
+        /** 线上负载审计已通过（真实音频非恒定，已吸收瞬时淡入淡出） */
+        bool payloadVerified = false;
+        /** 负载审计连续失败时长（毫秒）；0 表示当前通过或尚无判断 */
+        uint64_t payloadConstantMs = 0;
     };
 
     /**
@@ -135,6 +146,12 @@ private:
     void reapLoop();
     Urb* findSlot(usbdevfs_urb* urb);
     void fillAndSubmit(usbdevfs_urb* urb);
+    /** 结算一次数据 URB 的完成结果：传输丢失统计与线上负载审计 */
+    void accountCompletion(Urb* slot, usbdevfs_urb* completed);
+    /** 检查 PCM 线上负载不是恒定值：解出各帧声道 0 样本，至少出现两个不同值才算真实音频 */
+    bool auditPcmPayload(const uint8_t* buffer, size_t bytes) const;
+    /** 记录一次负载审计结果；瞬时失败在宽限期内不清除已验证状态 */
+    void observePayloadAudit(bool ok, int64_t nowMs);
     /** 只提交已填好的槽；失败时按非致命/致命分路，非致命保留待补交 */
     bool submitUrb(Urb* slot);
     /** 回收线程每轮先补交上一次提交失败的槽，不重新从环形缓冲取数据 */
@@ -175,6 +192,8 @@ private:
         size_t realBytes = 0;
         /** 已填好但提交失败，等待回收线程补交；补交不得再取环形缓冲，否则会丢掉已取出的数据 */
         std::atomic<bool> pendingSubmit{false};
+        /** 本批内容是否适合做负载审计：完整真实音频，未处于暂停、淡入淡出或补零状态 */
+        bool auditEligible = false;
         /** 连续非致命提交失败次数：达到上限即按设备不可用终止，避免写侧无限等待 */
         int submitAttempts = 0;
     };
@@ -290,4 +309,14 @@ private:
     std::atomic<bool> abandoned_{false};
     std::atomic<uint64_t> framesPlayed_{0};
     std::atomic<uint64_t> underruns_{0};
+    std::atomic<uint64_t> lostFrames_{0};
+    std::atomic<uint64_t> shortPackets_{0};
+    std::atomic<uint64_t> zeroPackets_{0};
+    std::atomic<uint64_t> failedUrbs_{0};
+    std::atomic<bool> transportUnverified_{false};
+    /** 负载审计状态：回收线程写、统计读取，均按原子量发布 */
+    std::atomic<bool> payloadAuditVerified_{false};
+    std::atomic<uint64_t> payloadConstantMs_{0};
+    /** 连续审计失败的起点（单调毫秒），0 表示未失败；只在回收线程读写 */
+    int64_t payloadConstantSinceMs_ = 0;
 };

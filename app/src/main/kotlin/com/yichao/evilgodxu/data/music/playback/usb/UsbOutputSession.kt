@@ -15,6 +15,10 @@ internal interface UsbExclusiveSession {
     /** 设备声明的采样率档位（描述符并上 UAC2 时钟） */
     fun declaredSampleRates(): List<Int>
 
+    /** 最近一次流就绪时的采样率核验结果；未配置或假会话可为空 */
+    val clockVerification: ClockVerification
+        get() = ClockVerification.NONE
+
     /** 让设备按档位与采样率就绪 */
     fun prepareStream(format: UsbAudioOutputFormat, sampleRate: Int): Boolean
 
