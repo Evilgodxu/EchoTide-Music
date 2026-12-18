@@ -108,6 +108,7 @@ internal class NativePlaybackEngine(
         session = exclusiveSession,
         appVolume = appVolume,
         hardwareVolumeControlled = hardwareVolumeControlled,
+        softwareGainActive = gainEnabled,
         onOutputStreamChanged = onOutputStreamChanged,
         onBitPerfectStatusChanged = onBitPerfectStatusChanged,
     )

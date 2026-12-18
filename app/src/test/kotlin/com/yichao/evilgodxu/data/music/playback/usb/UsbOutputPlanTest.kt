@@ -198,6 +198,38 @@ class UsbOutputPlanTest {
         assertEquals(2, plan?.format?.altSetting)
     }
 
+    @Test
+    fun `硬件音量可控但启用响度均衡时抬一档位深保留增益余量`() {
+        val plan = planUsbOutput(
+            sampleRate = 44100,
+            channelCount = 2,
+            sourceBitDepth = 16,
+            candidates = listOf(
+                format(altSetting = 1, subslotBytes = 2, bitResolution = 16),
+                format(altSetting = 2, subslotBytes = 3, bitResolution = 24),
+                format(altSetting = 3, subslotBytes = 4, bitResolution = 32),
+            ),
+            hardwareVolumeControlled = true,
+            softwareGainActive = true,
+        )
+
+        assertEquals(2, plan?.format?.altSetting)
+    }
+
+    @Test
+    fun `启用响度均衡但设备没有更大档位时留在原位深`() {
+        val plan = planUsbOutput(
+            sampleRate = 48000,
+            channelCount = 2,
+            sourceBitDepth = 16,
+            candidates = listOf(format(altSetting = 1, subslotBytes = 2, bitResolution = 16)),
+            hardwareVolumeControlled = true,
+            softwareGainActive = true,
+        )
+
+        assertEquals(1, plan?.format?.altSetting)
+    }
+
     // 声道不匹配不映射，只送原样
     @Test
     fun `声道数不匹配被拒绝`() {

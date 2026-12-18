@@ -472,6 +472,21 @@ class UsbExclusivePcmSinkTest {
         )
     }
 
+    @Test
+    fun `硬件接管音量但启用响度均衡时抬一档位深`() {
+        val native = UsbExclusivePcmSink(
+            session = { FakeSession() },
+            appVolume = { null },
+            hardwareVolumeControlled = { true },
+            softwareGainActive = { true },
+            openStream = { _, _, _ -> FakeStream().also { streams += it } },
+        )
+
+        native.configure(48_000, 2, PcmEncoding.INT16)
+
+        assertEquals(24, prepared.single().first.bitResolution)
+    }
+
     private class FakeResampler : PcmSampleResampler {
         var resetCount = 0
         var closeCount = 0

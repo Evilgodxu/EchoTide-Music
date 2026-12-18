@@ -18,9 +18,10 @@ internal data class UsbOutputPlan(
  * 为解码输出挑选设备格式与写出采样率，优先逐位一致。
  *
  * 判据：PCM、声道相等、采样率在档；位深不足只能丢低位，一律不选。
- * 硬件音量可控时输出在设备侧已留有余量，原位深直出即可（16→16、24→24、32→32），
- * 缺档时才取更高的最窄一档；硬件音量不可控时信号由软件数字音量衰减，优先选比源位深大的
- * 最小档位保留量化与衰减余量，不跳到设备最大位深做无意义的抬升，没有更大档位才落回原位深。
+ * 无需软件缩放样本时（硬件音量可控且未启用响度均衡等软件增益），原位深直出即可
+ * （16→16、24→24、32→32），缺档时才取更高的最窄一档；需要软件数字音量或软件增益改写样本时，
+ * 优先选比源位深大的最小档位保留量化与衰减余量，不跳到设备最大位深做无意义的抬升，
+ * 没有更大档位才落回原位深。
  * 源采样率接不下时退回设备声明的档位重采样：取不高于源的最高档，没有则取最低档。
  * [declaredRates] 是设备另行声明的档位（UAC2 的时钟），为空表示只按描述符判。
  */
@@ -31,6 +32,7 @@ internal fun planUsbOutput(
     candidates: List<UsbAudioOutputFormat>,
     declaredRates: List<Int> = emptyList(),
     hardwareVolumeControlled: Boolean = false,
+    softwareGainActive: Boolean = false,
 ): UsbOutputPlan? {
     if (sampleRate <= 0 || channelCount <= 0 || sourceBitDepth <= 0) return null
     val usable = candidates.filter { format ->
@@ -43,7 +45,7 @@ internal fun planUsbOutput(
     val direct = usable.filter { format ->
         rateAvailable(format, sampleRate) && rateDeclaredAs(declaredRates, sampleRate)
     }
-    chooseBitDepth(direct, sourceBitDepth, hardwareVolumeControlled)?.let {
+    chooseBitDepth(direct, sourceBitDepth, !hardwareVolumeControlled || softwareGainActive)?.let {
         return UsbOutputPlan(it, sampleRate)
     }
 
@@ -62,7 +64,11 @@ internal fun planUsbOutput(
     val resampled = usable.filter { format ->
         rateAvailable(format, target) && rateDeclaredAs(declaredRates, target)
     }
-    val chosen = chooseBitDepth(resampled, sourceBitDepth, hardwareVolumeControlled) ?: return null
+    val chosen = chooseBitDepth(
+        resampled,
+        sourceBitDepth,
+        !hardwareVolumeControlled || softwareGainActive,
+    ) ?: return null
     return UsbOutputPlan(chosen, target)
 }
 
@@ -85,19 +91,19 @@ internal fun UsbExclusiveDeviceInfo.canServe(
 
 /**
  * 位深选择：原位深优先；需要向上时取比源位深大的最小档位，不取设备最大位深。
- * 硬件音量可控时原位深直出，缺档才向上取最窄档；
- * 软件音量衰减时先取大于源位深的最窄档保留余量，没有更大档位才回到原位深。
- * 同位深取窄子槽。
+ * [preserveHeadroom] 为 false（硬件音量可控且没有软件增益）时原位深直出，缺档才向上取最窄档；
+ * 为 true（软件数字音量或响度均衡等软件增益会缩放样本）时先取大于源位深的最窄档保留余量，
+ * 没有更大档位才回到原位深。同位深取窄子槽。
  */
 private fun chooseBitDepth(
     candidates: List<UsbAudioOutputFormat>,
     sourceBitDepth: Int,
-    hardwareVolumeControlled: Boolean,
+    preserveHeadroom: Boolean,
 ): UsbAudioOutputFormat? {
     if (candidates.isEmpty()) return null
     val same = candidates.filter { it.bitResolution == sourceBitDepth }.narrowest()
     val higher = candidates.filter { it.bitResolution > sourceBitDepth }.narrowest()
-    return if (hardwareVolumeControlled) same ?: higher else higher ?: same
+    return if (preserveHeadroom) higher ?: same else same ?: higher
 }
 
 private fun List<UsbAudioOutputFormat>.narrowest(): UsbAudioOutputFormat? =

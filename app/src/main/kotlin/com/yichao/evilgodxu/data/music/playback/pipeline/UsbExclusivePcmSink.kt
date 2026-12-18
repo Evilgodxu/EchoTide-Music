@@ -52,8 +52,10 @@ internal class UsbExclusivePcmSink(
     private val session: () -> UsbExclusiveSession?,
     /** 应用自持线性音量 0..1；null 表示硬件已承担音量，软件不再乘 */
     private val appVolume: () -> Float? = { 1f },
-    /** 当前是否由设备硬件音量承担输出；可控时原位深直出，不可控时取比源位深大的最小档位保余量 */
+    /** 当前是否由设备硬件音量承担输出；可控且无软件增益时原位深直出 */
     private val hardwareVolumeControlled: () -> Boolean = { false },
+    /** 响度均衡等软件增益是否可能启用；启用时需要向上取一档位深给增益留量化余量 */
+    private val softwareGainActive: () -> Boolean = { false },
     /** 按会话、设备档位与写出采样率建流；单测注入内存假流 */
     private val openStream: (UsbExclusiveSession, UsbAudioOutputFormat, Int) -> UsbIsoStream? =
         { active, format, rate -> UsbIsoOutput.create(active.fileDescriptor, format, rate) },
@@ -151,6 +153,7 @@ internal class UsbExclusivePcmSink(
             candidates = active.formats,
             declaredRates = active.declaredSampleRates(),
             hardwareVolumeControlled = hardwareVolumeControlled(),
+            softwareGainActive = softwareGainActive(),
         ) ?: throw IllegalStateException("设备未声明匹配的播放格式")
         val oldPlan = plan
         val reuse = output != null && dac === active && oldPlan == selected
