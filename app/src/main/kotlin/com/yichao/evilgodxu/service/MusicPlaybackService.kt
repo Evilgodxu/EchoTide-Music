@@ -84,10 +84,14 @@ class MusicPlaybackService : Service() {
     private var focusLossActive = false
     /** 当前这轮暂停由失焦发起：暂停回调据此区分用户暂停 */
     private var pausingForFocusLoss = false
+    /** 独占模式开关：开启后彻底退出焦点体系，播放不受任何外部打断 */
+    private var exclusiveModeActive = false
     private val audioFocusHandler = Handler(Looper.getMainLooper())
 
     /** 抢占焦点时暂停，恢复后按需续播 */
     private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        // 独占模式不持焦点：切换瞬间残留的回调不得触发暂停或归还设备
+        if (exclusiveModeActive) return@OnAudioFocusChangeListener
         when (focusChange) {
             AudioManager.AUDIOFOCUS_GAIN -> {
                 focusLossActive = false
@@ -194,6 +198,9 @@ class MusicPlaybackService : Service() {
                         // 失焦期间不起播：此刻重新申请会顶掉临时占着焦点的应用（通话中则被系统拒绝）
                         pausingForFocusLoss = true
                         engine.pause()
+                    } else if (exclusiveModeActive) {
+                        // 独占模式不占焦点：起播只负责收回设备，来电等打断一律不认
+                        reclaimExclusiveDevice()
                     } else if (requestAudioFocus()) {
                         // 重新申请焦点无 GAIN 回调，回收设备须挂在此处
                         reclaimExclusiveDevice()
@@ -299,6 +306,7 @@ class MusicPlaybackService : Service() {
         // 开关开着不等于接管成功，成色另由路由上报
         serviceScope.launch {
             usbExclusiveOutputModeFlow().collect { enabled ->
+                setExclusiveMode(enabled)
                 if (enabled) {
                     usbExclusiveOutput.setEnabled(true)
                 } else {
@@ -583,6 +591,22 @@ class MusicPlaybackService : Service() {
                         switchKind = TrackSwitchKind.Next,
                     )
                 }
+            }
+        }
+    }
+
+    /** 独占模式切换：独占下彻底退出焦点体系，播放不受来电等任何外部因素打断 */
+    private fun setExclusiveMode(enabled: Boolean) {
+        if (exclusiveModeActive == enabled) return
+        exclusiveModeActive = enabled
+        if (enabled) {
+            // 主动放掉焦点：其他应用抢焦点不再打断独占播放
+            abandonAudioFocus()
+        } else if (engine.isPlaying || engine.playWhenReady) {
+            // 回到常规策略：按当前播放意图补占焦点
+            if (!requestAudioFocus()) {
+                pausingForFocusLoss = true
+                engine.pause()
             }
         }
     }
