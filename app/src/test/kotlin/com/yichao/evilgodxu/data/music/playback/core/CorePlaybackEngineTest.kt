@@ -180,8 +180,9 @@ class CorePlaybackEngineTest {
         assertEquals(1, sink.writes.size)
         assertEquals(listOf(1, 1, 1, 1), sink.writes.single().bytes.map { it.toInt() })
 
+        val flushesBeforeSeek = sink.flushCount
         assertTrue(engine.seekTo(150_000L))
-        assertEquals(1, sink.flushCount)
+        assertEquals("定位再冲刷一次", flushesBeforeSeek + 1, sink.flushCount)
         assertEquals(CoreEngineState.BUFFERING, harness.events.states.last())
         sink.blockAfterWrites = null
         advanceTimeBy(5)
@@ -236,6 +237,31 @@ class CorePlaybackEngineTest {
         assertEquals(listOf(0.5f, 2f), sink.writes.map { it.gain })
         assertEquals("换项重新配置写出端", 2, sink.configures.size)
         assertEquals(listOf(0, 1), harness.events.entries.map { it.first })
+    }
+
+    @Test
+    fun `暂停后手动切歌冲刷旧输出并只写出新曲`() = runTest {
+        val sink = FakeSink().apply { blockAfterWrites = 1 }
+        val harness = harness(sink, "a" to TrackModel(packetCount = 2, gain = 0.5f), "b" to TrackModel(gain = 2f))
+        val engine = harness.engine
+        assertTrue(engine.load(entries("a", "b")))
+        engine.play()
+        advanceTimeBy(5)
+        assertEquals(listOf(0.5f), sink.writes.map { it.gain })
+
+        engine.pause()
+        assertEquals(1, sink.pauseCount)
+        val flushesBeforeSelect = sink.flushCount
+        assertTrue(engine.select(1))
+        assertEquals("切歌即冲掉旧缓冲，恢复播放不得带出上一曲尾音", flushesBeforeSelect + 1, sink.flushCount)
+        assertEquals("暂停态切歌不发起播放", 1, sink.playCount)
+
+        sink.blockAfterWrites = null
+        engine.play()
+        advanceTimeBy(10)
+        assertEquals(listOf(0.5f, 2f), sink.writes.map { it.gain })
+        assertEquals("新条目重新配置写出端", 2, sink.configures.size)
+        assertEquals(CoreEngineState.ENDED, harness.events.states.last())
     }
 
     @Test
@@ -312,8 +338,9 @@ class CorePlaybackEngineTest {
         advanceTimeBy(5)
         assertEquals(1, sink.writes.size)
 
+        val flushesBeforeRoute = sink.flushCount
         assertTrue(engine.refreshOutputRoute(reseek = true))
-        assertEquals(1, sink.flushCount)
+        assertEquals("换路后重定位冲刷写出端", flushesBeforeRoute + 1, sink.flushCount)
         assertEquals(CoreEngineState.BUFFERING, harness.events.states.last())
 
         sink.blockAfterWrites = null
@@ -343,9 +370,10 @@ class CorePlaybackEngineTest {
         assertEquals(1, sink.writes.size)
 
         var claimed = false
+        val flushesBeforeTakeover = sink.flushCount
         assertTrue(engine.takeoverExclusive({ claimed = true }, reseek = true))
         assertTrue(claimed)
-        assertEquals(1, sink.flushCount)
+        assertEquals("接管后重定位冲刷写出端", flushesBeforeTakeover + 1, sink.flushCount)
         assertEquals(CoreEngineState.BUFFERING, harness.events.states.last())
 
         sink.blockAfterWrites = null
@@ -376,8 +404,9 @@ class CorePlaybackEngineTest {
         engine.play()
         advanceTimeBy(5)
 
+        val flushesBeforeRoute = sink.flushCount
         assertTrue(engine.refreshOutputRoute(reseek = false))
-        assertEquals("不重定位就不冲刷不 seek", 0, sink.flushCount)
+        assertEquals("不重定位就不冲刷不 seek", flushesBeforeRoute, sink.flushCount)
     }
 
     @Test

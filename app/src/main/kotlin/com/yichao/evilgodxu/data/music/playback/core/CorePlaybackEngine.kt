@@ -542,6 +542,9 @@ internal class CorePlaybackEngine(
         draining = false
         drainCause = null
         positionBaseUs = 0L
+        // 换项先冲掉旧输出缓冲：暂停态旧轨仍留着未播数据，直接 play 会把上一曲尾音放出来，
+        // 等泵打开新条目重配写出端才停
+        sink.flush()
         emitEntryChanged(reason)
         if (playWhenReady) sink.play()
         setState(CoreEngineState.BUFFERING)
