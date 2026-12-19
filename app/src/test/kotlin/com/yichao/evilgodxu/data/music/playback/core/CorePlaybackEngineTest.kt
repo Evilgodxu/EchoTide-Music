@@ -282,6 +282,33 @@ class CorePlaybackEngineTest {
     }
 
     @Test
+    fun `定位时重开条目失败回报错误且不向调用方抛出`() = runTest {
+        val failure = java.io.FileNotFoundException("No item at content://media/external/downloads/1")
+        val opener = TrackOpener { entry ->
+            if (entry.mediaId == "bad") throw failure
+            val model = TrackModel()
+            OpenedTrack(
+                demuxer = FakeDemuxer(model),
+                decoder = FakeDecoder(model.pcmSize),
+                outputEncoding = PcmEncoding.INT16,
+                packetCapacity = 64,
+                decoderFactory = { DecoderAssembly(FakeDecoder(model.pcmSize), PcmEncoding.INT16) },
+            )
+        }
+        val core = PlaybackCore(plannerWith("ok" to 1f, "bad" to 1f))
+        val events = EventLog()
+        val engine = CorePlaybackEngine(core, opener, FakeSink(), backgroundScope)
+        engine.addListener(events)
+
+        assertTrue(engine.load(entries("ok", "bad")))
+        assertTrue(engine.select(1))
+        assertFalse(engine.seekTo(0L))
+        assertEquals(listOf(failure), events.errors)
+        assertEquals(CoreEngineState.IDLE, events.states.last())
+        assertFalse(engine.isPlayWhenReady)
+    }
+
+    @Test
     fun `替换队列当前项未变时继续播放不重新配置`() = runTest {
         val sink = FakeSink().apply { blockAfterWrites = 1 }
         val harness = harness(sink, "a" to TrackModel(packetCount = 3, gain = 0.5f), "x" to TrackModel(gain = 0.25f))

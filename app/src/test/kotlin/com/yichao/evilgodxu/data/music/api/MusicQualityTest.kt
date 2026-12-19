@@ -78,6 +78,13 @@ class MusicQualityTest {
     }
 
     @Test
+    fun `平台序列化出的字面量 null 不算合法直链`() {
+        assertFalse("null".isHttpUrl())
+        assertFalse("".isHttpUrl())
+        assertTrue("https://example.com/a.flac".isHttpUrl())
+    }
+
+    @Test
     fun `全部档位无可用直链时解析为空`() = runTest {
         assertNull(
             listOf(MusicQuality.LOSSLESS, MusicQuality.HIGH).firstPlayableUrl { null },

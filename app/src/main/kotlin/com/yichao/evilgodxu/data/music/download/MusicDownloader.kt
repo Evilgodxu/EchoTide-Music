@@ -9,6 +9,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.net.toUri
 import com.yichao.evilgodxu.data.music.api.LOSSLESS_TIERS
+import com.yichao.evilgodxu.data.music.api.isHttpUrl
 import com.yichao.evilgodxu.data.music.api.MusicHttpClient
 import com.yichao.evilgodxu.data.music.api.NeteaseMusicApi
 import com.yichao.evilgodxu.data.music.api.enrichTrackDetail
@@ -68,6 +69,7 @@ internal suspend fun cacheToDownloads(
 ) {
     // 切歌后缓存仍继续，完成后把索引指向本地文件
     try {
+        if (!url.isHttpUrl()) return
         // 按 URL 后缀推断格式，避免误存为 mp3
         val extension = url.substringBefore('?')
             .substringAfterLast('.', "")
@@ -648,6 +650,7 @@ private suspend fun downloadLosslessToDownloads(
     url: String,
 ): String? = withContext(Dispatchers.IO) {
     try {
+        if (!url.isHttpUrl()) return@withContext null
         // 按 URL 后缀推断格式，默认 flac
         val extension = url.substringBefore('?')
             .substringAfterLast('.', "")

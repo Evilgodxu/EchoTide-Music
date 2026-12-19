@@ -164,9 +164,9 @@ internal object NeteaseMusicApi : OnlineMusicSource {
             try {
                 val root = requestEapi("song/enhance/player/url/v1", eapiSongUrlPayload(songId, level))
                 val data = root.optJSONArray("data")?.optJSONObject(0) ?: return@withContext null
-                val url = data.optString("url", "")
-                if (url.isBlank()) return@withContext null
-                ensureHttps(url)
+                // 无版权时接口返回 url:null，optString 会把它变成字面量 "null"
+                val url = (data.opt("url") as? String)?.takeIf { it.isNotBlank() } ?: return@withContext null
+                ensureHttps(url).takeIf { it.isHttpUrl() }
             } catch (e: Exception) {
                 CrashLogManager.logException("NeteaseMusicApi", "获取歌曲播放地址失败", e)
                 null

@@ -299,7 +299,7 @@ internal class CorePlaybackEngine(
         terminal = false
         val holding = holdingAtEnd
         holdingAtEnd = false
-        val seeked = pump.seekTo(positionUs)
+        val seeked = trySeek(positionUs)
         if (!seeked) {
             // 暂停在曲末时定位：条目已关闭，重新走一次进入再定位
             holdingAtEnd = holding
@@ -357,7 +357,7 @@ internal class CorePlaybackEngine(
             switched = true
             // 新输出端从零计，基准挪到换路前的位置
             positionBaseUs = positionBefore
-            if (reseek && positionBefore > 0L && pump.seekTo(positionBefore)) {
+            if (reseek && positionBefore > 0L && trySeek(positionBefore)) {
                 positionBaseUs = positionBefore
                 if (playWhenReady) sink.play()
                 setState(CoreEngineState.BUFFERING)
@@ -428,6 +428,21 @@ internal class CorePlaybackEngine(
         }
         wakeLoop()
         return result.await()
+    }
+
+    /**
+     * 命令路径上的定位同样可能重开条目（暂停后切项再定位、换路回到原位置），
+     * 打开失败必须走 [fail] 回报 [CoreEngineListener.onError]，不能让异常逃出命令循环。
+     */
+    private suspend fun trySeek(positionUs: Long): Boolean {
+        return try {
+            pump.seekTo(positionUs)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (failure: Throwable) {
+            fail(failure)
+            false
+        }
     }
 
     private suspend fun runLoop() {

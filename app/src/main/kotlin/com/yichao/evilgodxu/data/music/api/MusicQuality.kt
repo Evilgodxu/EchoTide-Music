@@ -39,5 +39,6 @@ internal suspend fun List<MusicQuality>.firstPlayableUrl(
     return null
 }
 
-private fun String.isHttpUrl(): Boolean =
+// 合法播放直链只接受 http/https，平台缺口字段或被序列化成字符串的 null 都按不可用处理
+internal fun String.isHttpUrl(): Boolean =
     startsWith("http://", ignoreCase = true) || startsWith("https://", ignoreCase = true)

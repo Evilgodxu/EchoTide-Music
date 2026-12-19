@@ -80,6 +80,12 @@ class MusicPlaybackState(
         override fun onCurrentEntryChanged(mediaId: String?, reason: EntryChangeReason) {
             handleCurrentEntryChanged(this@MusicPlaybackState, mediaId, reason)
         }
+
+        // 解码/打开条目/输出失败统一落到失败收尾，界面据此显示错误并停表
+        override fun onError(errorCodeName: String, message: String?, cause: Throwable?) {
+            val error = cause ?: IllegalStateException("$errorCodeName：${message.orEmpty()}")
+            handlePlayerError(this@MusicPlaybackState, error)
+        }
     }
 
     /** 服务建好引擎后接入：挂事件监听、落定播放模式并唤醒等待方 */

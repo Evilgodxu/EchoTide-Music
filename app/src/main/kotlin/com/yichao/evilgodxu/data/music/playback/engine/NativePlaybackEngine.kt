@@ -32,6 +32,7 @@ import com.yichao.evilgodxu.data.music.playback.pipeline.androidTrackSourceOpene
 import com.yichao.evilgodxu.data.music.playback.usb.BitPerfectStatus
 import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveSession
 import com.yichao.evilgodxu.utils.ignoreFailure
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -296,7 +297,15 @@ internal class NativePlaybackEngine(
         val loaded = runMirrorAction(previous) { runtime.engine.load(entries, index, repeat) }
         if (!loaded) return false
         if (startPositionMs > 0L) {
-            runtime.engine.seekTo(startPositionMs * 1_000L)
+            val seeked = try {
+                runtime.engine.seekTo(startPositionMs * 1_000L)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (failure: Throwable) {
+                onEngineActionFailed(failure)
+                false
+            }
+            if (!seeked) return false
         }
         notifySessionChanged()
         return true
@@ -338,13 +347,17 @@ internal class NativePlaybackEngine(
         return true
     }
 
-    // 镜像已先行落位；引擎调用失败时回滚，保证镜像与时间线一致
+    // 镜像已先行落位；引擎调用失败时回滚并回报监听者，不让异常冒到调用方协程
     private suspend fun runMirrorAction(previous: MirrorSnapshot, action: suspend () -> Boolean): Boolean {
         val succeeded = try {
             action()
+        } catch (cancellation: CancellationException) {
+            restoreMirror(previous)
+            throw cancellation
         } catch (failure: Throwable) {
             restoreMirror(previous)
-            throw failure
+            onEngineActionFailed(failure)
+            return false
         }
         if (!succeeded) restoreMirror(previous)
         return succeeded
@@ -366,7 +379,14 @@ internal class NativePlaybackEngine(
 
     suspend fun seekToMs(positionMs: Long): Boolean {
         if (released) return false
-        val seeked = runtime.engine.seekTo(positionMs.coerceAtLeast(0L) * 1_000L)
+        val seeked = try {
+            runtime.engine.seekTo(positionMs.coerceAtLeast(0L) * 1_000L)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (failure: Throwable) {
+            onEngineActionFailed(failure)
+            return false
+        }
         if (seeked) notifySessionChanged()
         return seeked
     }
@@ -389,7 +409,14 @@ internal class NativePlaybackEngine(
     /** 重新评估输出选路；发生换路返回 true，[reseek] 为真时回到换路前位置 */
     suspend fun refreshOutputRoute(reseek: Boolean): Boolean {
         if (released) return false
-        val switched = runtime.engine.refreshOutputRoute(reseek)
+        val switched = try {
+            runtime.engine.refreshOutputRoute(reseek)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (failure: Throwable) {
+            onEngineActionFailed(failure)
+            return false
+        }
         if (switched) notifySessionChanged()
         return switched
     }

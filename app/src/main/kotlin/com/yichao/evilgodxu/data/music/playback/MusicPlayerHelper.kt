@@ -137,17 +137,21 @@ internal suspend fun playTrackAt(
             state.pendingQueueStartIndex = null
             state.errorMsg = null
             applyPlaybackMode(activeEngine, state.playMode)
+            var playable = true
             if (reorderInPlace) {
                 activeEngine.replaceEntries(items)
             } else if (!sameQueue) {
-                activeEngine.load(items, startTimelineIndex, resumePosition, repeatModeFor(state.playMode))
+                playable = activeEngine.load(items, startTimelineIndex, resumePosition, repeatModeFor(state.playMode))
             } else if (!sameTrack) {
                 activeEngine.select(startTimelineIndex)
                 if (resumePosition > 0L) activeEngine.seekToMs(resumePosition)
             } else if (resumePosition > 0L && activeEngine.currentPositionMs() == 0L) {
                 activeEngine.seekToMs(resumePosition)
             }
-            if (autoPlay) {
+            // 装载/起播位置定位失败已由引擎回报错误，不再重复起播
+            if (!playable) {
+                activeEngine.pause()
+            } else if (autoPlay) {
                 activeEngine.setPlayWhenReady(true)
             } else {
                 activeEngine.pause()
@@ -230,13 +234,16 @@ internal fun applyHighlightModeChange(context: Context, state: MusicPlaybackStat
             state.resumeAnchorPosition = -1L
             state.resumeAnchorTrackId = -1L
             applyPlaybackMode(engine, state.playMode)
-            // 队列未变则不重载，只摆正位置
-            if (queueItemsMatch(engine, items)) {
+            // 队列未变则不重载，只摆正位置；定位失败由引擎回报错误，不再起播
+            val ready = if (queueItemsMatch(engine, items)) {
                 if (engine.currentPositionMs() != target) engine.seekToMs(target)
+                true
             } else {
                 engine.load(items, index, target, repeatModeFor(state.playMode))
             }
-            if (wasPlaying) engine.setPlayWhenReady(true) else engine.pause()
+            if (ready) {
+                if (wasPlaying) engine.setPlayWhenReady(true) else engine.pause()
+            }
         }
         state.persistState()
     }

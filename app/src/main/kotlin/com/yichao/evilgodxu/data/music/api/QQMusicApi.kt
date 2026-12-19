@@ -246,9 +246,9 @@ internal object QQMusicApi : OnlineMusicSource {
                 body.put("music.vkey.GetVkey.UrlGetVkey", vkey)
 
                 val root = post(body)
-                val purl = root.optJSONObject("music.vkey.GetVkey.UrlGetVkey")
+                val purl = (root.optJSONObject("music.vkey.GetVkey.UrlGetVkey")
                     ?.optJSONObject("data")?.optJSONArray("midurlinfo")?.optJSONObject(0)
-                    ?.optString("purl")?.ifBlank { null }
+                    ?.opt("purl") as? String)?.takeIf { it.isNotBlank() }
                     ?: continue
                 return@withContext MUSIC_DOMAIN + purl
             }

@@ -183,8 +183,9 @@ internal object KugouMusicApi : OnlineMusicSource {
     // url 可能是字符串或数组，取第一个非空值
     private fun optStringOrFirst(obj: JSONObject, key: String): String? {
         val value = obj.opt(key) ?: return null
+        if (value == JSONObject.NULL) return null
         return when (value) {
-            is JSONArray -> value.optString(0).takeIf { it.isNotBlank() }
+            is JSONArray -> value.opt(0)?.takeIf { it != JSONObject.NULL }?.toString()?.takeIf { it.isNotBlank() }
             else -> value.toString().takeIf { it.isNotBlank() }
         }
     }

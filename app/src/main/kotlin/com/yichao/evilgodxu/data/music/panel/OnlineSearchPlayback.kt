@@ -11,6 +11,7 @@ import com.yichao.evilgodxu.data.music.api.ResolvedQualityPlayUrl
 import com.yichao.evilgodxu.data.music.api.adaptiveCandidates
 import com.yichao.evilgodxu.data.music.api.fetchPlatformLyrics
 import com.yichao.evilgodxu.data.music.api.firstPlayableUrl
+import com.yichao.evilgodxu.data.music.api.isHttpUrl
 import com.yichao.evilgodxu.data.music.download.cacheToDownloads
 import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
 import com.yichao.evilgodxu.data.music.metadata.MusicCoverLoader
@@ -287,19 +288,20 @@ internal suspend fun tryPlayLocalMatch(
     return true
 }
 
-// 代理优先，null 表示该音质不可用
+// 代理优先，null 表示该音质不可用；非 http/https（含平台序列化出的 "null"）一律视为不可用
 internal suspend fun resolvePlayUrlByQuality(
     sourceStore: com.yichao.evilgodxu.data.music.proxy.ProxySourceStore,
     target: NeteaseSongSearchResult,
     quality: MusicQuality,
 ): String? = withContext(Dispatchers.IO) {
-    ProxySourceEngine.resolveUrl(sourceStore, target, quality) ?: when (target.source) {
+    val url = ProxySourceEngine.resolveUrl(sourceStore, target, quality) ?: when (target.source) {
         MusicSearchSource.NETEASE -> NeteaseMusicApi.songUrl(target.id, quality)
         MusicSearchSource.QQ -> QQMusicApi.songUrl(target.sourceId.orEmpty(), quality)
         MusicSearchSource.KUGOU -> KugouMusicApi.songUrl(target.sourceId.orEmpty())
         MusicSearchSource.KUWO -> KuwoMusicApi.songUrl(target.sourceId.orEmpty(), quality)
         else -> null
     }
+    url?.takeIf { it.isHttpUrl() }
 }
 
 // 自适应解析：选定档→更高档→更低档，逐档取首个可用直链，全无则 null
