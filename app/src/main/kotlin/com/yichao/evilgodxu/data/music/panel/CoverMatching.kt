@@ -20,11 +20,14 @@ internal suspend fun searchCoverCandidates(
     playbackState.isCoverSearching = true
     playbackState.coverCandidates = emptyList()
     try {
-        playbackState.coverCandidates = searchSingleSourceCandidates(
-            playbackState.proxySourceStore, source, track.title, track.artist,
-        )
-            .filter { matchesTrackTitle(track.title, it) && !it.coverUrl.isNullOrBlank() }
-            .take(30)
+        playbackState.coverCandidates = rankTrackCandidates(
+            track.title,
+            track.artist,
+            searchSingleSourceCandidates(
+                playbackState.proxySourceStore, source, track.title, track.artist,
+            ).filter { !it.coverUrl.isNullOrBlank() || !it.coverId.isNullOrBlank() },
+            track.duration,
+        ).take(30)
     } catch (e: Exception) {
         CrashLogManager.logException("CoverMatching", "搜索封面候选失败: 歌曲=${track.title}", e)
         playbackState.coverCandidates = emptyList()

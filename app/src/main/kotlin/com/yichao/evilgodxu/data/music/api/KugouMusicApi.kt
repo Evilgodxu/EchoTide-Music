@@ -140,9 +140,7 @@ internal object KugouMusicApi : OnlineMusicSource {
         }
     }
 
-    private fun List<LyricLine>.hasAnyReading(): Boolean =
-        any { !it.reading.isNullOrBlank() || it.readings.isNotEmpty() }
-
+    
     // null 时由调用方决定是否回退格式
     private fun downloadLyrics(id: String, accesskey: String, format: String): List<LyricLine>? = try {
         val url = "https://lyrics.kugou.com/download?ver=1&client=pc&id=$id&accesskey=$accesskey&fmt=$format&charset=utf8"

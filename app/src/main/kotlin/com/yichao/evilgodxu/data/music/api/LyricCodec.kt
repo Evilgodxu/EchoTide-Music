@@ -54,6 +54,33 @@ private const val TRANSLATION_MATCH_WINDOW_MS = 500L
 // 是否已有任意一行译文；平台候选/代理结果比较时用来优先保留译文
 internal fun List<LyricLine>.hasAnyTranslation(): Boolean = any { !it.translation.isNullOrBlank() }
 
+// 是否已有任意一行注音（整行读音或词块读音）
+internal fun List<LyricLine>.hasAnyReading(): Boolean =
+    any { !it.reading.isNullOrBlank() || it.readings.isNotEmpty() }
+
+// 只给缺注音的行补齐注音，已有注音不覆盖；按时间戳精确匹配优先、容差内取最近
+internal fun inheritReadings(lines: List<LyricLine>, source: List<LyricLine>): List<LyricLine> {
+    if (lines.isEmpty() || source.isEmpty()) return lines
+    val readingLines = source.filter { !it.reading.isNullOrBlank() || it.readings.isNotEmpty() }
+    if (readingLines.isEmpty()) return lines
+    val byTime = readingLines.associateBy { it.timeMs }
+    val sorted = readingLines.sortedBy { it.timeMs }
+    return lines.map { line ->
+        if (!line.reading.isNullOrBlank() || line.readings.isNotEmpty()) return@map line
+        val matched = byTime[line.timeMs]
+            ?: sorted.minByOrNull { kotlin.math.abs(it.timeMs - line.timeMs) }
+                ?.takeIf { kotlin.math.abs(it.timeMs - line.timeMs) <= TRANSLATION_MATCH_WINDOW_MS }
+            ?: return@map line
+        line.copyReadingFrom(matched)
+    }
+}
+
+private fun LyricLine.copyReadingFrom(source: LyricLine): LyricLine {
+    if (source.readings.isNotEmpty()) return copy(reading = null, readings = source.readings)
+    val whole = source.reading?.trim()?.takeIf { it.isNotEmpty() && it != text } ?: return this
+    return copy(reading = whole, readings = emptyList())
+}
+
 // 只给正文中缺译文的行补齐译文，已有译文不覆盖
 internal fun inheritTranslations(lines: List<LyricLine>, source: List<LyricLine>): List<LyricLine> {
     if (lines.isEmpty() || source.isEmpty()) return lines

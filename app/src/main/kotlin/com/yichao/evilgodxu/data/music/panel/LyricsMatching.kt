@@ -2,8 +2,7 @@ package com.yichao.evilgodxu.data.music.panel
 
 import android.content.Context
 import android.net.Uri
-import com.yichao.evilgodxu.data.music.api.fetchPlatformLyrics
-import com.yichao.evilgodxu.data.music.api.hasAnyTranslation
+import com.yichao.evilgodxu.data.music.api.inheritReadings
 import com.yichao.evilgodxu.data.music.api.inheritTranslations
 import com.yichao.evilgodxu.data.music.metadata.MusicMetadataCache
 import com.yichao.evilgodxu.data.music.metadata.MusicMetadataWriter
@@ -11,7 +10,6 @@ import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
-import com.yichao.evilgodxu.data.music.proxy.ProxySourceEngine
 import com.yichao.evilgodxu.log.CrashLogManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,15 +19,29 @@ internal suspend fun searchLyricsCandidates(
     track: MusicTrack,
     source: MusicSearchSource,
 ) {
+    val probeToken = playbackState.lyricsCandidateProbeToken + 1
+    playbackState.lyricsCandidateProbeToken = probeToken
+    playbackState.lyricsCandidateFeatures = emptyMap()
     playbackState.isLyricsSearching = true
     playbackState.lyricsCandidates = emptyList()
     playbackState.lyricsRefreshError = null
     try {
-        playbackState.lyricsCandidates = searchSingleSourceCandidates(
-            playbackState.proxySourceStore, source, track.title, track.artist,
-        )
-            .filter { matchesTrackTitle(track.title, it) }
-            .take(30)
+        val candidates = rankTrackCandidates(
+            track.title,
+            track.artist,
+            searchSingleSourceCandidates(
+                playbackState.proxySourceStore, source, track.title, track.artist,
+            ),
+            track.duration,
+        ).take(30)
+        playbackState.lyricsCandidates = candidates
+        // 候选先展示，歌词能力标签在后台逐项探测补齐
+        playbackState.isLyricsSearching = false
+        if (candidates.isNotEmpty()) {
+            probeLyricsCandidates(playbackState, candidates, probeToken)
+        }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (e: Exception) {
         CrashLogManager.logException("LyricsMatching", "搜索歌词候选失败: 歌曲=${track.title}", e)
         playbackState.lyricsCandidates = emptyList()
@@ -55,22 +67,13 @@ internal suspend fun applyLyricsCandidate(
     playbackState.lyricsRefreshError = null
     return try {
         val updated = withContext(Dispatchers.IO) {
-            // 代理与平台结果取长补短：任一方缺译文都从另一方补齐，代理为空直接走平台
-            val proxyLines = ProxySourceEngine.lyricLines(playbackState.proxySourceStore, candidate)
-                ?.takeIf { it.isNotEmpty() }
-            val platformLines = if (proxyLines == null || !proxyLines.hasAnyTranslation()) {
-                fetchPlatformLyrics(candidate).takeIf { it.isNotEmpty() }
-            } else {
-                null
-            }
-            val fetched = when {
-                proxyLines == null -> platformLines
-                platformLines == null -> proxyLines
-                else -> inheritTranslations(proxyLines, platformLines)
-            }
-            if (fetched.isNullOrEmpty()) return@withContext null
-            // 刷新整曲歌词时，新结果缺译文则沿用旧歌词译文
-            val lines = inheritTranslations(fetched, track.lyricLines)
+            // 代理与平台结果取长补短：缺译文或注音时互相补齐
+            val selected = fetchCandidateLyrics(playbackState, candidate)?.takeIf { it.isNotEmpty() }
+                ?: return@withContext null
+            // 智能补全：按候选相关度顺序从同曲且歌手部分一致的候选提取
+            val completed = completeLyricsFromCandidates(playbackState, candidate, selected)
+            // 刷新整曲歌词时，新结果缺译文或注音则沿用旧歌词
+            val lines = inheritReadings(inheritTranslations(completed, track.lyricLines), track.lyricLines)
             val path = MusicMetadataCache.saveLyrics(context, track.title, track.artist, lines).orEmpty()
             if (path.isBlank()) return@withContext null
             embedLyricsText(context, track, MusicMetadataCache.encodeLyrics(lines))

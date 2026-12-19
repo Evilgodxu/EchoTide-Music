@@ -23,9 +23,12 @@ internal suspend fun searchLosslessUpgradeCandidates(
         val candidates = if (proxyResults.isNullOrEmpty()) {
             searchSingleSourceCandidates(playbackState.proxySourceStore, source, track.title, track.artist)
         } else proxyResults
-        playbackState.losslessUpgradeCandidates = candidates
-            .filter { matchesTrackTitle(track.title, it) }
-            .take(30)
+        playbackState.losslessUpgradeCandidates = rankTrackCandidates(
+            track.title,
+            track.artist,
+            candidates,
+            track.duration,
+        ).take(30)
     } catch (e: Exception) {
         CrashLogManager.logException("LosslessUpgradeSearch", "搜索无损升级候选失败: 歌曲=${track.title}", e)
         playbackState.losslessUpgradeCandidates = emptyList()

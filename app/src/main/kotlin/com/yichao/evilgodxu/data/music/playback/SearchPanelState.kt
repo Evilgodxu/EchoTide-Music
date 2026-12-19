@@ -8,6 +8,7 @@ import com.yichao.evilgodxu.data.music.api.MusicQuality
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.data.music.model.RecentCover
+import com.yichao.evilgodxu.data.music.panel.LyricsCandidateFeatures
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 
@@ -68,6 +69,10 @@ internal class SearchPanelState {
     var isCoverSearching by mutableStateOf(false)
     var localCoverCandidates by mutableStateOf<List<RecentCover>>(emptyList())
     var lyricsCandidates by mutableStateOf<List<NeteaseSongSearchResult>>(emptyList())
+    // 候选歌词能力标签，按「来源:id」索引；探测完成一项写入一项
+    var lyricsCandidateFeatures by mutableStateOf<Map<String, LyricsCandidateFeatures>>(emptyMap())
+    // 探测令牌：新的搜索或清空候选都会递增，过期探测结果直接丢弃
+    var lyricsCandidateProbeToken by mutableIntStateOf(0)
     var isLyricsSearching by mutableStateOf(false)
     var isLyricsRefreshing by mutableStateOf(false)
     var lyricsRefreshError by mutableStateOf<String?>(null)

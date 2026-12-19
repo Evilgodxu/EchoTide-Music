@@ -180,6 +180,8 @@ class MusicPlaybackState(
     var isCoverSearching by searchPanel::isCoverSearching
     var localCoverCandidates by searchPanel::localCoverCandidates
     var lyricsCandidates by searchPanel::lyricsCandidates
+    var lyricsCandidateFeatures by searchPanel::lyricsCandidateFeatures
+    var lyricsCandidateProbeToken by searchPanel::lyricsCandidateProbeToken
     var isLyricsSearching by searchPanel::isLyricsSearching
     var isLyricsRefreshing by searchPanel::isLyricsRefreshing
     var lyricsRefreshError by searchPanel::lyricsRefreshError
@@ -948,7 +950,13 @@ class MusicPlaybackState(
     @JvmName("updateCoverCandidates")
     fun setCoverCandidates(candidates: List<NeteaseSongSearchResult>) { coverCandidates = candidates }
     @JvmName("updateLyricsCandidates")
-    fun setLyricsCandidates(candidates: List<NeteaseSongSearchResult>) { lyricsCandidates = candidates }
+    fun setLyricsCandidates(candidates: List<NeteaseSongSearchResult>) {
+        lyricsCandidates = candidates
+        if (candidates.isEmpty()) {
+            lyricsCandidateFeatures = emptyMap()
+            lyricsCandidateProbeToken++
+        }
+    }
     @JvmName("updateLyricsRefreshError")
     fun setLyricsRefreshError(error: String?) { lyricsRefreshError = error }
     @JvmName("updateLyricsRefreshSource")

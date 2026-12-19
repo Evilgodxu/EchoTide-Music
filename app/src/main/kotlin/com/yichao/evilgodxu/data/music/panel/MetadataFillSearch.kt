@@ -27,11 +27,14 @@ internal suspend fun metadataFillCandidates(
     track: MusicTrack,
     source: MusicSearchSource,
 ): List<NeteaseSongSearchResult> = try {
-    searchSingleSourceCandidates(
-        playbackState.proxySourceStore, source, track.title, track.artist,
-    )
-        .filter { matchesTrackTitle(track.title, it) }
-        .take(CANDIDATE_LIMIT)
+    rankTrackCandidates(
+        track.title,
+        track.artist,
+        searchSingleSourceCandidates(
+            playbackState.proxySourceStore, source, track.title, track.artist,
+        ),
+        track.duration,
+    ).take(CANDIDATE_LIMIT)
 } catch (e: Exception) {
     CrashLogManager.logException("MetadataFill", "搜索补全候选失败: 歌曲=${track.title}", e)
     emptyList()
