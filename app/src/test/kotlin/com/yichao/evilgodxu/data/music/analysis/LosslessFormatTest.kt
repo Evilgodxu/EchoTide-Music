@@ -21,6 +21,17 @@ class LosslessFormatTest {
         assertFalse(isLosslessFormatName("aac"))
         assertFalse(isLosslessFormatName("ogg"))
         assertFalse(isLosslessFormatName("opus"))
+        assertFalse(isLosslessFormatName("vorbis"))
+        assertFalse(isLosslessFormatName("ulaw"))
+        assertFalse(isLosslessFormatName("alaw"))
+        assertFalse(isLosslessFormatName("ima4"))
+        assertFalse(isLosslessFormatName("adpcm"))
+    }
+
+    @Test
+    fun `容器内无损码流仍算无损`() {
+        assertTrue(isLosslessFormatName("pcm"))
+        assertTrue(isLosslessFormatName("wma_lossless"))
     }
 
     @Test

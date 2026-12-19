@@ -44,13 +44,19 @@ class ContainerHeaderParserTest {
     @Test
     fun `WAV 的 fmt 块可被解析`() {
         val bytes = wav(channels = 2, sampleRate = 48_000, bitDepth = 24)
-        assertEquals(ContainerFormat(48_000, 24, 2), ContainerHeaderParser.parse(bytes, 0, bytes.size.toLong()))
+        assertEquals(
+            ContainerFormat(48_000, 24, 2, codecName = "PCM"),
+            ContainerHeaderParser.parse(bytes, 0, bytes.size.toLong()),
+        )
     }
 
     @Test
     fun `fmt 块不在首位时按块遍历找到`() {
         val bytes = wav(channels = 2, sampleRate = 44_100, bitDepth = 16, leadingChunkId = "JUNK", leadingChunkBytes = 64)
-        assertEquals(ContainerFormat(44_100, 16, 2), ContainerHeaderParser.parse(bytes, 0, bytes.size.toLong()))
+        assertEquals(
+            ContainerFormat(44_100, 16, 2, codecName = "PCM"),
+            ContainerHeaderParser.parse(bytes, 0, bytes.size.toLong()),
+        )
     }
 
     @Test
@@ -62,7 +68,23 @@ class ContainerHeaderParserTest {
             formatTag = 0xFFFE,
             validBitsPerSample = 20,
         )
-        assertEquals(ContainerFormat(96_000, 20, 2), ContainerHeaderParser.parse(bytes, 0, bytes.size.toLong()))
+        assertEquals(
+            ContainerFormat(96_000, 20, 2, codecName = "PCM"),
+            ContainerHeaderParser.parse(bytes, 0, bytes.size.toLong()),
+        )
+    }
+
+    @Test
+    fun `WAV 压缩格式按实际编码识别为有损且不报位深`() {
+        val alaw = wav(channels = 1, sampleRate = 8_000, bitDepth = 8, formatTag = 0x0006)
+        assertEquals(
+            ContainerFormat(8_000, null, 1, codecName = "ALAW"),
+            ContainerHeaderParser.parse(alaw, 0, alaw.size.toLong()),
+        )
+        val mp3 = wav(channels = 2, sampleRate = 44_100, bitDepth = 16, formatTag = 0x0055)
+        val parsed = ContainerHeaderParser.parse(mp3, 0, mp3.size.toLong())
+        assertEquals(ContainerFormat(44_100, null, 2, codecName = "MP3"), parsed)
+        assertEquals(false, isLosslessFormatName(parsed!!.codecName!!))
     }
 
     @Test
@@ -72,7 +94,7 @@ class ContainerHeaderParserTest {
             AiffFixtures.commChunk(channels = 2, sampleFrames = 10, sampleRate = 48_000, bitsPerSample = 24),
         )
         assertEquals(
-            ContainerFormat(48_000, 24, 2, durationUs = 208L),
+            ContainerFormat(48_000, 24, 2, codecName = "PCM", durationUs = 208L),
             ContainerHeaderParser.parse(aiff, 0, aiff.size.toLong()),
         )
         val aifc = AiffFixtures.aifc(
@@ -85,9 +107,96 @@ class ContainerHeaderParserTest {
             ),
         )
         assertEquals(
-            ContainerFormat(96_000, 32, 6, durationUs = 104L),
+            ContainerFormat(96_000, 32, 6, codecName = "PCM", durationUs = 104L),
             ContainerHeaderParser.parse(aifc, 0, aifc.size.toLong()),
         )
+    }
+
+    @Test
+    fun `AIFC 压缩变体按压缩类型识别为有损`() {
+        for ((compression, codecName) in listOf("ulaw" to "ULAW", "alaw" to "ALAW", "ima4" to "IMA4")) {
+            val aifc = AiffFixtures.aifc(
+                AiffFixtures.commChunk(
+                    channels = 2,
+                    sampleFrames = 64,
+                    sampleRate = 44_100,
+                    bitsPerSample = 16,
+                    compression = compression,
+                ),
+            )
+            val parsed = ContainerHeaderParser.parse(aifc, 0, aifc.size.toLong())
+            assertEquals(
+                ContainerFormat(44_100, null, 2, codecName = codecName, durationUs = 1_451L),
+                parsed,
+            )
+            assertEquals(false, isLosslessFormatName(parsed!!.codecName!!))
+        }
+    }
+
+    @Test
+    fun `Ogg 首页映射头可识别 Opus Vorbis 与 FLAC`() {
+        val opusPacket = ByteArray(19).also {
+            "OpusHead".toByteArray(Charsets.US_ASCII).copyInto(it)
+            it[8] = 1
+            it[9] = 2
+        }
+        val opus = oggPage(opusPacket)
+        assertEquals(
+            ContainerFormat(48_000, null, 2, codecName = "OPUS"),
+            ContainerHeaderParser.parse(opus, 0, opus.size.toLong()),
+        )
+        val vorbisPacket = ByteArray(30).also {
+            it[0] = 1
+            "vorbis".toByteArray(Charsets.US_ASCII).copyInto(it, 1)
+            it[11] = 1
+            writeU32le(it, 12, 44_100L)
+        }
+        val vorbis = oggPage(vorbisPacket)
+        assertEquals(
+            ContainerFormat(44_100, null, 1, codecName = "VORBIS"),
+            ContainerHeaderParser.parse(vorbis, 0, vorbis.size.toLong()),
+        )
+        val flacHeader = ByteArray(51).also {
+            it[0] = 0x7F
+            "FLAC".toByteArray(Charsets.US_ASCII).copyInto(it, 1)
+            it[5] = 1
+            "fLaC".toByteArray(Charsets.US_ASCII).copyInto(it, 9)
+            it[13] = 0
+            it[14] = 0; it[15] = 0; it[16] = 34
+            val packed = (44_100L shl 44) or (1L shl 41) or (23L shl 36) or 441_000L
+            for (index in 0 until 8) {
+                it[27 + index] = (packed ushr (56 - index * 8)).toByte()
+            }
+        }
+        val flac = oggPage(flacHeader)
+        val parsedFlac = ContainerHeaderParser.parse(flac, 0, flac.size.toLong())
+        assertEquals(
+            ContainerFormat(44_100, 24, 2, codecName = "FLAC", durationUs = 10_000_000L),
+            parsedFlac,
+        )
+        assertEquals(true, isLosslessFormatName(parsedFlac!!.codecName!!))
+    }
+
+    private fun oggPage(packet: ByteArray): ByteArray {
+        val segments = ArrayList<Int>()
+        var offset = 0
+        while (true) {
+            val chunk = minOf(255, packet.size - offset)
+            segments += chunk
+            offset += chunk
+            if (chunk < 255) break
+        }
+        val out = Builder()
+        out.ascii("OggS").u8(0).u8(2).zeros(8).zeros(4).zeros(4).zeros(4).u8(segments.size)
+        segments.forEach { out.u8(it) }
+        out.splice(packet)
+        return out.toBytes()
+    }
+
+    private fun writeU32le(bytes: ByteArray, at: Int, value: Long) {
+        for (index in 0 until 4) {
+            bytes[at + index] = ((value ushr (index * 8)) and 0xFF).toByte()
+        }
     }
 
     @Test

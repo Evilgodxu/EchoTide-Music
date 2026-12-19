@@ -26,6 +26,10 @@ class TrackAudioInfoReaderTest {
         // APE 由自实现容器补头信息与时长
         assertTrue(TrackAudioInfoReader.isContainerHeaderFormat("/music/a.ape"))
         assertTrue(TrackAudioInfoReader.isContainerHeaderFormat("/music/A.APE"))
+        // Ogg 可能装 FLAC（无损）或 Vorbis / Opus（有损），需读映射头定码流
+        assertTrue(TrackAudioInfoReader.isContainerHeaderFormat("/music/a.ogg"))
+        assertTrue(TrackAudioInfoReader.isContainerHeaderFormat("/music/a.oga"))
+        assertTrue(TrackAudioInfoReader.isContainerHeaderFormat("/music/a.opus"))
     }
 
     @Test
@@ -39,7 +43,6 @@ class TrackAudioInfoReaderTest {
     fun `有损格式不读取`() {
         // 有损格式读头无收益，m4p/m4r 同理
         assertFalse(TrackAudioInfoReader.isContainerHeaderFormat("/music/a.mp3"))
-        assertFalse(TrackAudioInfoReader.isContainerHeaderFormat("/music/a.ogg"))
         assertFalse(TrackAudioInfoReader.isContainerHeaderFormat("/music/a.m4p"))
         assertFalse(TrackAudioInfoReader.isContainerHeaderFormat("/music/a.m4r"))
         assertFalse(TrackAudioInfoReader.isContainerHeaderFormat("/music/a.mka"))

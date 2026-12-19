@@ -26,6 +26,8 @@ import com.yichao.evilgodxu.data.music.metadata.remapCoverCaches
 import com.yichao.evilgodxu.data.music.metadata.TrackMetadataEditor
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
+import com.yichao.evilgodxu.data.music.analysis.ContainerFormat
+import com.yichao.evilgodxu.data.music.analysis.ContainerHeaderParser
 import com.yichao.evilgodxu.data.music.analysis.computeAndWriteReplayGainTags
 import com.yichao.evilgodxu.data.music.analysis.isLosslessFormatName
 import com.yichao.evilgodxu.data.music.analysis.TrackAudioInfoReader
@@ -293,6 +295,8 @@ private val AUDIO_EXTENSIONS = setOf("mp3", "flac", "ogg", "m4a", "wav", "aif", 
 
 // 流式复制缓冲大小
 private const val STREAM_BUFFER_SIZE = 64 * 1024
+// 容器头读取窗口
+private const val HEADER_WINDOW_BYTES = 16 * 1024
 
 // 扫描等待上限，超时由后续刷新兜底
 private const val SCAN_TIMEOUT_MS = 10_000L
@@ -330,8 +334,11 @@ private fun isTrialAudioFile(file: File): Boolean {
     }
 }
 
-// 平台读不到 mime 时按扩展名判定，避免 AIFF 等无平台提取器的格式被误判
+// 平台读不到 mime 时按扩展名判定，避免 AIFF 等无平台提取器的格式被误判；
+// WAV/AIFF-C/OGG 里实际码流可能是压缩有损，容器头能认定时以容器头为准
 private fun isLosslessAudioFile(file: File): Boolean {
+    val container = readContainerFormatOfFile(file)
+    if (container?.codecName != null) return isLosslessFormatName(container.codecName)
     val retriever = MediaMetadataRetriever()
     val mime = try {
         retriever.setDataSource(file.absolutePath)
@@ -343,6 +350,22 @@ private fun isLosslessAudioFile(file: File): Boolean {
     }
     return formatDisplayName(file.absolutePath, mime)?.let(::isLosslessFormatName) == true
 }
+
+private fun readContainerFormatOfFile(file: File): ContainerFormat? = runCatching {
+    val head = file.inputStream().use { input ->
+        val buffer = ByteArray(HEADER_WINDOW_BYTES)
+        var read = 0
+        while (read < buffer.size) {
+            val step = input.read(buffer, read, buffer.size - read)
+            if (step <= 0) break
+            read += step
+        }
+        buffer.copyOf(read)
+    }
+    val id3Size = ContainerHeaderParser.id3v2TagSize(head)
+    val body = if (id3Size > 0) head.copyOfRange(id3Size, head.size) else head
+    ContainerHeaderParser.parse(body, id3Size.toLong(), file.length())
+}.getOrNull()
 
 private fun audioMimeType(extension: String): String = when (extension) {
     "flac" -> "audio/flac"

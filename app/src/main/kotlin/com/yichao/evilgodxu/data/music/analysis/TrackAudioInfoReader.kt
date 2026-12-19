@@ -15,11 +15,11 @@ import java.io.InputStream
 // 读取曲目格式：解码头缺失时直接读文件元数据
 internal object TrackAudioInfoReader {
 
-    // 可解析容器头的扩展名：无损与线性 PCM
+    // 可解析容器头的扩展名：无损、线性 PCM 与容器内可能混装编码的格式
     // 位深与码流名只能从容器头得到
     private val CONTAINER_HEADER_FORMATS = setOf(
         "FLAC", "WAV", "WAVE", "RF64", "AIF", "AIFF", "AIFC",
-        "ALAC", "M4A", "M4B", "MP4", "APE",
+        "ALAC", "M4A", "M4B", "MP4", "APE", "OGG", "OGA", "OPUS",
     )
 
     // 头部窗口 16KB，够覆盖定长头块
@@ -225,6 +225,7 @@ private val FORMAT_EXTENSION_NAMES = mapOf(
     "M4A" to "M4A",
     "MP4" to "M4A",
     "OGG" to "OGG",
+    "OGA" to "OGG",
     "OPUS" to "OPUS",
     "ALAC" to "ALAC",
     "APE" to "APE",

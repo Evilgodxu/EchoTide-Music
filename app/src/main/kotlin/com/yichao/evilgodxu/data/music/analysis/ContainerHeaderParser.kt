@@ -15,16 +15,26 @@ internal data class ContainerFormat(
 )
 
 // 只读文件头元数据，不依赖平台解码器
-// 覆盖 FLAC、WAV/RF64、AIFF/AIFF-C、ALAC、APE
+// 覆盖 FLAC、WAV/RF64、AIFF/AIFF-C、Ogg（FLAC/Vorbis/Opus）、ALAC、APE
 // 先校验魔数与块结构，宁可返回 null
 internal object ContainerHeaderParser {
 
     // 采样率上限：PCM 容器最高到 DXD 量级
     private const val PCM_MAX_SAMPLE_RATE = 768_000
 
+    // 未压缩线性 PCM（含有符号/无符号、整数/浮点）统一报 PCM；浮点同样是无损编码
+    private const val PCM_CODEC_NAME = "PCM"
+
     // MP4 线性 PCM 条目，其 msamplesize 为真
     private val LINEAR_PCM_ENTRY_TYPES = setOf(
-        "lpcm", "sowt", "twos", "in24", "in32", "fl32", "fl64", "raw ", "alaw", "ulaw", "ima4",
+        "lpcm", "sowt", "twos", "in24", "in32", "fl32", "fl64", "raw ",
+    )
+
+    // MP4 里能正面认定的有损压缩条目
+    private val COMPRESSED_ENTRY_CODEC_NAMES = mapOf(
+        "alaw" to "ALAW",
+        "ulaw" to "ULAW",
+        "ima4" to "IMA4",
     )
 
     // alac 幻数盒成立时，采样描述就是 ALAC
@@ -40,6 +50,7 @@ internal object ContainerHeaderParser {
             buf.matches(0, "fLaC") -> parseFlac(buf, 0)
             buf.matches(0, "RIFF") || buf.matches(0, "RF64") -> parseRiff(buf, 0)
             buf.matches(0, "FORM") -> parseAiff(buf, 0)
+            buf.matches(0, "OggS") -> parseOgg(buf, 0)
             hasApeSignature(buf) -> parseApe(buf)
             isMp4Like(buf) -> parseMp4(buf, windowStart, fileLength)
             else -> null
@@ -157,21 +168,57 @@ internal object ContainerHeaderParser {
             if (buf.matches(p, "fmt ")) {
                 // WAVEFORMATEX 有效字段到偏移 16 止
                 if (size < 16) return null
-                val formatTag = u16le(buf, body)
+                val rawTag = u16le(buf, body)
                 val channels = u16le(buf, body + 2)
                 val sampleRate = u32le(buf, body + 4)
                 var bitDepth = u16le(buf, body + 14)
-                // EXTENSIBLE 容器位深可大于有效位深，取后者
-                if (formatTag == WAVE_FORMAT_EXTENSIBLE && size >= 40) {
-                    val validBits = u16le(buf, body + 18)
-                    if (validBits in 1 until bitDepth) bitDepth = validBits
+                // EXTENSIBLE 的真实编码在子格式 GUID 前两字节，容器位深可大于有效位深
+                val codecTag = if (rawTag == WAVE_FORMAT_EXTENSIBLE && size >= 40) {
+                    // 个别工具写出的 EXTENSIBLE 子格式为空，按 PCM 兼容
+                    u16le(buf, body + 24).takeIf { it != 0 } ?: WAVE_FORMAT_PCM
+                } else {
+                    rawTag
                 }
-                return containerFormatOf(sampleRate, bitDepth, channels)
+                val losslessPcm = codecTag == WAVE_FORMAT_PCM || codecTag == WAVE_FORMAT_IEEE_FLOAT
+                if (losslessPcm) {
+                    if (rawTag == WAVE_FORMAT_EXTENSIBLE && size >= 40) {
+                        val validBits = u16le(buf, body + 18)
+                        if (validBits in 1 until bitDepth) bitDepth = validBits
+                    }
+                    return containerFormatOf(sampleRate, bitDepth, channels)
+                        ?.copy(codecName = PCM_CODEC_NAME)
+                }
+                // 压缩变体的位深只是名义值，不能当无损规格
+                return containerFormatOf(sampleRate, null, channels)
+                    ?.copy(codecName = wavCodecName(codecTag))
             }
             // 块按偶数字节对齐
             p = (bodyEnd + (size and 1L)).toInt()
         }
         return null
+    }
+
+    // WAV fmt 格式标签 → 正面码流名；任何非 PCM 标签都不能落回 WAV 容器名而被当成无损
+    private fun wavCodecName(tag: Int): String = when (tag) {
+        WAVE_FORMAT_PCM, WAVE_FORMAT_IEEE_FLOAT -> PCM_CODEC_NAME
+        0x0002, 0x0010 -> "ADPCM"
+        0x0006 -> "ALAW"
+        0x0007 -> "MULAW"
+        0x0011, 0x0017 -> "IMA_ADPCM"
+        0x0020 -> "G726"
+        0x0031 -> "GSM610"
+        0x0040 -> "G721"
+        0x0050 -> "MP2"
+        0x0055 -> "MP3"
+        0x00FF -> "AAC"
+        0x0160, 0x0161 -> "WMA"
+        0x0162 -> "WMA_PRO"
+        0x0163 -> "WMA_LOSSLESS"
+        0x2000 -> "AC3"
+        0x2001 -> "DTS"
+        0x704F -> "OPUS"
+        0xF1AC -> "FLAC"
+        else -> "WAV_0x%04X".format(tag)
     }
 
     // 逐块找 COMM，不假定为首块；AIFF-C 多 4 字节压缩类型
@@ -196,12 +243,90 @@ internal object ContainerHeaderParser {
                 } else {
                     null
                 }
-                return containerFormatOf(sampleRate, sampleSize, channels)?.copy(durationUs = durationUs)
+                val compressionKey = if (isAifc) ascii(buf, body + 18, 4).uppercase() else null
+                val (codecName, bitDepth) = aiffCodecOf(compressionKey, sampleSize)
+                return containerFormatOf(sampleRate, bitDepth, channels)
+                    ?.copy(codecName = codecName, durationUs = durationUs)
             }
             // 块按偶数字节对齐
             p = (bodyEnd + (size and 1L)).toInt()
         }
         return null
+    }
+
+    // AIFF 无压缩类型即 PCM；AIFF-C 按压缩类型分派，压缩变体不报位深
+    private fun aiffCodecOf(compressionKey: String?, sampleSize: Int): Pair<String, Int?> = when (compressionKey) {
+        null, "NONE", "TWOS", "SOWT", "IN24", "IN32", "FL32", "FL64", "RAW " ->
+            PCM_CODEC_NAME to sampleSize
+
+        "ULAW", "ALAW", "IMA4" -> compressionKey to null
+        else -> {
+            val name = compressionKey.trim().takeIf { it.isNotBlank() } ?: "AIFC_UNKNOWN"
+            name to null
+        }
+    }
+
+    // Ogg 首页首个包即编码映射头：OpusHead、Vorbis identification 或 FLAC 映射头
+    private fun parseOgg(buf: ByteArray, from: Int): ContainerFormat? {
+        if (from + OGG_PAGE_HEADER_BYTES > buf.size) return null
+        if (!buf.matches(from, "OggS") || (buf[from + 4].toInt() and 0xFF) != 0) return null
+        val segmentCount = buf[from + 26].toInt() and 0xFF
+        val segmentTable = from + OGG_PAGE_HEADER_BYTES
+        val body = segmentTable + segmentCount
+        if (body > buf.size) return null
+        var packetLength = 0
+        var complete = false
+        for (index in 0 until segmentCount) {
+            val lacing = buf[segmentTable + index].toInt() and 0xFF
+            packetLength += lacing
+            if (lacing < 255) {
+                complete = true
+                break
+            }
+        }
+        if (!complete || packetLength <= 0 || body + packetLength > buf.size) return null
+        val packet = body
+        return when {
+            buf.matches(packet, "OpusHead") && packetLength >= OGG_OPUS_HEAD_MIN_BYTES -> {
+                val channels = buf[packet + 9].toInt() and 0xFF
+                // Opus 解码输出固定 48 kHz
+                containerFormatOf(OGG_OPUS_SAMPLE_RATE.toLong(), null, channels)
+                    ?.copy(codecName = "OPUS")
+            }
+
+            packetLength >= OGG_VORBIS_HEAD_MIN_BYTES &&
+                (buf[packet].toInt() and 0xFF) == OGG_VORBIS_IDENTIFICATION &&
+                buf.matches(packet + 1, "vorbis") -> {
+                val channels = buf[packet + 11].toInt() and 0xFF
+                val sampleRate = u32le(buf, packet + 12)
+                containerFormatOf(sampleRate, null, channels)?.copy(codecName = "VORBIS")
+            }
+
+            packetLength >= OGG_FLAC_MAPPING_MIN_BYTES &&
+                (buf[packet].toInt() and 0xFF) == OGG_FLAC_MAPPING_MARKER &&
+                buf.matches(packet + 1, "FLAC") &&
+                (buf[packet + 5].toInt() and 0xFF) == 1 &&
+                buf.matches(packet + 9, "fLaC") &&
+                (buf[packet + 13].toInt() and 0x7F) == 0 &&
+                u24be(buf, packet + 14) == FLAC_STREAMINFO_BYTES -> {
+                val info = packet + 17
+                val hi = u32be(buf, info + 10)
+                val lo = u32be(buf, info + 14)
+                val sampleRate = ((hi ushr 12) and 0xFFFFFL).toInt()
+                val channels = ((hi ushr 9) and 0x7L).toInt() + 1
+                val bitDepth = ((hi ushr 4) and 0x1FL).toInt() + 1
+                val totalSamples = ((hi and 0xFL) shl 32) or lo
+                val durationUs = if (totalSamples > 0L && sampleRate > 0) {
+                    totalSamples * 1_000_000L / sampleRate
+                } else {
+                    null
+                }
+                containerFormatOf(sampleRate.toLong(), bitDepth, channels)
+                    ?.copy(codecName = "FLAC", durationUs = durationUs)
+            }
+
+            else -> null
+        }
     }
 
     // IEEE 754 80 位扩展精度（大端）：1 位符号 + 15 位指数 + 64 位尾数
@@ -279,9 +404,15 @@ internal object ContainerHeaderParser {
         if (childAt + BOX_HEADER_BYTES <= to && buf.matches(childAt + 4, "alac")) {
             parseAlacCookie(buf, childAt, to)?.let { return it.copy(codecName = ALAC_CODEC_NAME) }
         }
+        COMPRESSED_ENTRY_CODEC_NAMES[entryType]?.let { codecName ->
+            return containerFormatOf(sampleRate, null, channels)?.copy(codecName = codecName)
+        }
         // 仅线性 PCM 的 msamplesize 为真，有损无效
-        val bitDepth = if (entryType in LINEAR_PCM_ENTRY_TYPES) u16be(buf, from + 18) else null
-        return containerFormatOf(sampleRate, bitDepth, channels)
+        if (entryType in LINEAR_PCM_ENTRY_TYPES) {
+            return containerFormatOf(sampleRate, u16be(buf, from + 18), channels)
+                ?.copy(codecName = PCM_CODEC_NAME)
+        }
+        return containerFormatOf(sampleRate, null, channels)
     }
 
     // alac 盒：位深/声道/采样率在 17/21/32
@@ -398,7 +529,16 @@ internal object ContainerHeaderParser {
     private const val ID3V2_HEADER_BYTES = 10
     private const val MAX_ID3V2_BYTES = 32 * 1024 * 1024
     private const val FLAC_STREAMINFO_BYTES = 34
+    private const val WAVE_FORMAT_PCM = 0x0001
+    private const val WAVE_FORMAT_IEEE_FLOAT = 0x0003
     private const val WAVE_FORMAT_EXTENSIBLE = 0xFFFE
+    private const val OGG_PAGE_HEADER_BYTES = 27
+    private const val OGG_OPUS_HEAD_MIN_BYTES = 19
+    private const val OGG_OPUS_SAMPLE_RATE = 48_000
+    private const val OGG_VORBIS_IDENTIFICATION = 0x01
+    private const val OGG_VORBIS_HEAD_MIN_BYTES = 30
+    private const val OGG_FLAC_MAPPING_MARKER = 0x7F
+    private const val OGG_FLAC_MAPPING_MIN_BYTES = 51
     private const val BOX_HEADER_BYTES = 8
     private const val LARGE_BOX_HEADER_BYTES = 16
     // AudioSampleEntry 定长 28

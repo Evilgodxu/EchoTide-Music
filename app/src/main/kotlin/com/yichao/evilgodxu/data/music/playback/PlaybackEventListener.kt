@@ -254,9 +254,11 @@ internal fun handleTracksChanged(
         state.audioDecoderName = null
         state.audioFault = AudioFault.DECODE
     }
-    val fileFormat = format?.let { f ->
-        formatDisplayName(currentTrack?.path, f.mimeType)
-    }
+    // 本地文件优先用容器头给出的实际码流名，AIFF-C/OGG 等扩展名只说得出容器
+    val container = currentTrack?.takeIf { it.isLocalAudioSource }
+        ?.let { TrackAudioInfoReader.readContainerFormat(context, it) }
+    val fileFormat = container?.codecName
+        ?: format?.let { f -> formatDisplayName(currentTrack?.path, f.mimeType) }
     if (format != null) {
         // 采样率/声道取解码实际值，缺失留空
         val decodedSampleRate = format.sampleRate.takeIf { it > 0 }
@@ -266,9 +268,7 @@ internal fun handleTracksChanged(
                 state.audioSignalPathTrackId == currentTrack?.id &&
                     state.audioSignalPathSourceUri == currentTrack?.audioUri
             }
-        val bitDepth = sourceFormat?.bitDepth
-            ?: currentTrack?.takeIf { it.isLocalAudioSource }
-                ?.let { TrackAudioInfoReader.readContainerFormat(context, it)?.bitDepth }
+        val bitDepth = sourceFormat?.bitDepth ?: container?.bitDepth
         state.audioSignalPathFormat = AudioSignalPathFormat(
             format = fileFormat,
             sampleRate = decodedSampleRate,
