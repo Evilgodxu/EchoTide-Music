@@ -63,7 +63,7 @@ private const val LYRIC_RAW_MAX_LINES = 4
 private const val LYRIC_READING_MAX_LINES = 4
 
 // 读音块之间的展示分隔
-private const val READING_CHUNK_DIVIDER = " ｜ "
+private const val READING_CHUNK_SEPARATOR = " "
 
 // 空白翻译行保留点击高度
 private val LYRIC_TRANSLATION_MIN_HEIGHT = 30.dp
@@ -308,7 +308,7 @@ private fun LyricOriginalRow(
     }
 }
 
-// 读音行：小字号，词块读音按分隔符排开，空时提示添加
+// 读音行：小字号，词块读音按空格排开，空时提示添加
 @Composable
 private fun LyricReadingRow(
     line: LyricLine,
@@ -317,7 +317,7 @@ private fun LyricReadingRow(
 ) {
     val readingText = line.readings
         .mapNotNull { it.reading.trim().takeIf(String::isNotEmpty) }
-        .joinToString(READING_CHUNK_DIVIDER)
+        .joinToString(READING_CHUNK_SEPARATOR)
         .ifEmpty { line.reading?.trim().orEmpty() }
     val empty = readingText.isEmpty()
     MetadataRowContainer(
