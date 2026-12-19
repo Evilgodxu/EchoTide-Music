@@ -71,23 +71,6 @@ internal fun trackCandidateScore(
     return score
 }
 
-// 候选与原曲是否同一首：标题匹配且歌手部分一致（本地单个歌手可对上候选的多歌手），任一方缺歌手时按可判定部分处理
-internal fun sameSongIdentity(
-    referenceTitle: String,
-    referenceArtist: String,
-    candidate: NeteaseSongSearchResult,
-): Boolean {
-    if (!titleMatchesTrack(referenceTitle, candidate.title)) return false
-    val referenceTokens = artistTokens(referenceArtist)
-    if (referenceTokens.isEmpty()) return true
-    val candidateTokens = artistTokens(candidate.artist)
-    if (candidateTokens.isEmpty()) return false
-    return artistTokensMatch(referenceTokens, candidateTokens)
-}
-
-internal fun titleMatchesTrack(targetTitle: String, candidateTitle: String): Boolean =
-    titleMatchScore(titleVariants(targetTitle), titleVariants(candidateTitle)) != null
-
 // 标题在去掉括号版本后缀、拆出「歌手 - 歌名」各段后两两比较，取最高分
 private fun titleMatchScore(targets: List<String>, results: List<String>): Int? {
     if (targets.isEmpty() || results.isEmpty()) return null

@@ -87,9 +87,6 @@
     <string name="music_panel_lyrics_badge_line">行级</string>
     <string name="music_panel_lyrics_badge_translation">译文</string>
     <string name="music_panel_lyrics_badge_reading">注音</string>
-    <string name="music_panel_lyrics_autofill_translation">将从其他候选自动补全译文</string>
-    <string name="music_panel_lyrics_autofill_reading">将从其他候选自动补全注音</string>
-    <string name="music_panel_lyrics_autofill_both">将从其他候选自动补全译文与注音</string>
     <string name="music_panel_local_lyrics">本地歌词</string>
     <string name="music_panel_local_lyrics_failed">歌词导入失败，请重试</string>
     <string name="music_panel_edit_mode">编辑模式</string>

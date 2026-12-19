@@ -70,10 +70,8 @@ internal suspend fun applyLyricsCandidate(
             // 代理与平台结果取长补短：缺译文或注音时互相补齐
             val selected = fetchCandidateLyrics(playbackState, candidate)?.takeIf { it.isNotEmpty() }
                 ?: return@withContext null
-            // 智能补全：按候选相关度顺序从同曲且歌手部分一致的候选提取
-            val completed = completeLyricsFromCandidates(playbackState, candidate, selected)
             // 刷新整曲歌词时，新结果缺译文或注音则沿用旧歌词
-            val lines = inheritReadings(inheritTranslations(completed, track.lyricLines), track.lyricLines)
+            val lines = inheritReadings(inheritTranslations(selected, track.lyricLines), track.lyricLines)
             val path = MusicMetadataCache.saveLyrics(context, track.title, track.artist, lines).orEmpty()
             if (path.isBlank()) return@withContext null
             embedLyricsText(context, track, MusicMetadataCache.encodeLyrics(lines))

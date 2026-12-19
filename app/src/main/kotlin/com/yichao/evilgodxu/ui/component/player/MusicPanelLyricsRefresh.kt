@@ -35,7 +35,6 @@ import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.data.music.panel.LyricsCandidateFeatures
 import com.yichao.evilgodxu.data.music.panel.candidateLyricsKey
-import com.yichao.evilgodxu.data.music.panel.supplementSourceOrder
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.proxy.OnlinePlatformRegistry
 import com.yichao.evilgodxu.data.music.proxy.ProxySourceSpec
@@ -87,20 +86,6 @@ internal fun LyricsRefreshDialog(
             )
         },
         footer = {
-            val autofillHint = lyricsAutofillHint(
-                selectedId = selectedId,
-                candidates = candidates,
-                featuresByKey = featuresByKey,
-            )
-            if (autofillHint != null) {
-                Text(
-                    text = stringResource(autofillHint),
-                    color = MaterialTheme.colorScheme.primary,
-                    fontSize = 11.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                )
-            }
             playbackState.lyricsRefreshError?.let { error ->
                 Text(
                     text = error,
@@ -112,26 +97,6 @@ internal fun LyricsRefreshDialog(
             }
         },
     )
-}
-
-// 所选候选缺译文/注音且同曲候选能补时，提示确认后将自动补全
-private fun lyricsAutofillHint(
-    selectedId: Long?,
-    candidates: List<NeteaseSongSearchResult>,
-    featuresByKey: Map<String, LyricsCandidateFeatures>,
-): Int? {
-    val selected = candidates.firstOrNull { it.id == selectedId } ?: return null
-    val selectedFeatures = featuresByKey[candidateLyricsKey(selected)] ?: return null
-    val sourceFeatures = supplementSourceOrder(selected, candidates)
-        .mapNotNull { featuresByKey[candidateLyricsKey(it)] }
-    val canFillTranslation = !selectedFeatures.hasTranslation && sourceFeatures.any { it.hasTranslation }
-    val canFillReading = !selectedFeatures.hasReading && sourceFeatures.any { it.hasReading }
-    return when {
-        canFillTranslation && canFillReading -> R.string.music_panel_lyrics_autofill_both
-        canFillTranslation -> R.string.music_panel_lyrics_autofill_translation
-        canFillReading -> R.string.music_panel_lyrics_autofill_reading
-        else -> null
-    }
 }
 
 // 歌词候选：封面或来源名占位 + 标题 + 歌手，封面右上角标出歌词能力

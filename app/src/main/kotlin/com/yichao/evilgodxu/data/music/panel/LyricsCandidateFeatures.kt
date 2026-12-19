@@ -34,7 +34,7 @@ internal fun List<LyricLine>.candidateLyricsFeatures(): LyricsCandidateFeatures 
         hasReading = hasAnyReading(),
     )
 
-// 候选歌词短时缓存：探测标签与确认写入/智能补全共用一次结果，避免重复请求
+// 候选歌词短时缓存：探测标签与确认写入共用一次结果，避免重复请求
 internal object CandidateLyricsCache {
     private const val TTL_MS = 3 * 60 * 1000L
     private const val MAX_ENTRIES = 64
@@ -68,7 +68,7 @@ internal object CandidateLyricsCache {
     }
 }
 
-// 取候选歌词：代理优先，平台补齐译文/注音；结果进缓存供标签、写入与补全复用
+// 取候选歌词：代理优先，平台补齐译文/注音；结果进缓存供标签与写入复用
 internal suspend fun fetchCandidateLyrics(
     playbackState: MusicPlaybackState,
     candidate: NeteaseSongSearchResult,
@@ -124,43 +124,4 @@ internal suspend fun probeLyricsCandidates(
     }.awaitAll()
 }
 
-// 补全来源：候选列表已按相关度从左到右排好，直接按现有顺序筛选与所选候选同一首歌的条目
-internal fun supplementSourceOrder(
-    selected: NeteaseSongSearchResult,
-    candidates: List<NeteaseSongSearchResult>,
-): List<NeteaseSongSearchResult> {
-    val selectedKey = candidateLyricsKey(selected)
-    return candidates.filter { candidate ->
-        candidateLyricsKey(candidate) != selectedKey &&
-            sameSongIdentity(selected.title, selected.artist, candidate)
-    }
-}
-
-// 智能补全：所选候选照常写入；缺译文/注音时按候选列表相关度顺序从同曲条目提取，其余候选不取
-internal suspend fun completeLyricsFromCandidates(
-    playbackState: MusicPlaybackState,
-    selected: NeteaseSongSearchResult,
-    base: List<LyricLine>,
-): List<LyricLine> {
-    if (base.isEmpty() || (base.hasAnyTranslation() && base.hasAnyReading())) return base
-    val features = playbackState.lyricsCandidateFeatures
-    val ordered = supplementSourceOrder(selected, playbackState.lyricsCandidates)
-    var lines = base
-    var attempts = 0
-    for (candidate in ordered) {
-        if ((lines.hasAnyTranslation() && lines.hasAnyReading()) || attempts >= MAX_SUPPLEMENT_ATTEMPTS) break
-        val known = features[candidateLyricsKey(candidate)]
-        if (known != null) {
-            val canHelp = (!lines.hasAnyTranslation() && known.hasTranslation) ||
-                (!lines.hasAnyReading() && known.hasReading)
-            if (!canHelp) continue
-        }
-        attempts++
-        val supplementary = fetchCandidateLyrics(playbackState, candidate) ?: continue
-        lines = inheritReadings(inheritTranslations(lines, supplementary), supplementary)
-    }
-    return lines
-}
-
 private const val PROBE_CONCURRENCY = 3
-private const val MAX_SUPPLEMENT_ATTEMPTS = 8
