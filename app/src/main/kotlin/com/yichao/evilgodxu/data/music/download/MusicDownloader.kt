@@ -263,10 +263,9 @@ internal fun sanitizeFileName(name: String): String {
         .trim()
 }
 
-// 文件名带平台与曲目 ID，避免同名不同曲复用
-private fun audioFileName(result: NeteaseSongSearchResult, extension: String): String =
-    "${sanitizeFileName(result.title)} - ${sanitizeFileName(result.artist)}" +
-        " [${result.source.key}_${result.id}].$extension"
+// 仅按“歌曲标题 - 艺术家”命名，除扩展名外不附加其他内容
+internal fun audioFileName(result: NeteaseSongSearchResult, extension: String): String =
+    "${sanitizeFileName(result.title)} - ${sanitizeFileName(result.artist)}.$extension"
 
 // 缓存相对路径，与统计端共用同一份事实
 private fun audioCachedRelativePath(): String =
