@@ -207,8 +207,8 @@ internal fun LyricsPanel(
     val density = LocalDensity.current
     // 行距像素，三处共用
     val lineSpacingPx = with(density) { lineSpacing.roundToPx() }
-    // 靠左版式与标题左缘对齐
-    val rowStartInset = if (alignment == LyricAlignment.START) LYRIC_ALIGNED_START_INSET else LYRIC_ROW_INSET
+    // 靠左版式与标题左缘对齐，左右留白同宽
+    val rowInset = if (alignment == LyricAlignment.START) LYRIC_ALIGNED_START_INSET else LYRIC_ROW_INSET
     // 标准行高，与渲染同口径
     val lyricTextStyle = LocalTextStyle.current
     val lyricLineHeightPx = remember(fontSize, density, lyricTextStyle) {
@@ -516,9 +516,9 @@ internal fun LyricsPanel(
                                             .fillMaxWidth()
                                             // 留白在缩放层外，靠左放大只向右
                                             .padding(
-                                                start = rowStartInset,
+                                                start = rowInset,
                                                 top = 2.dp,
-                                                end = LYRIC_ROW_INSET,
+                                                end = rowInset,
                                                 bottom = 2.dp,
                                             )
                                             .graphicsLayer {
@@ -707,10 +707,18 @@ internal fun LyricText(
     val effectivePositionMs =
         if (isCurrent && livePositionMs != null) livePositionMs() else positionMs
     var contentWidthPx by remember { mutableIntStateOf(0) }
-    // 统一按放大预留宽度分行，避免换行跳变
-    val wrapWidthPx = if (contentWidthPx <= 0) 0 else (contentWidthPx / LYRIC_ROW_SCALE_MAX).roundToInt()
-    // 水平缩放余量全行统一
-    val reserveWidthPx = (contentWidthPx * (LYRIC_ROW_SCALE_MAX - 1f) / (2f * LYRIC_ROW_SCALE_MAX)).roundToInt()
+    // 靠左版式按实际可用宽度折行，超出才换行；居中版式为放大预留两侧空间
+    val wrapWidthPx = when {
+        contentWidthPx <= 0 -> 0
+        alignment == LyricAlignment.START -> contentWidthPx
+        else -> (contentWidthPx / LYRIC_ROW_SCALE_MAX).roundToInt()
+    }
+    // 居中版式两侧留白与正文折行同宽；靠左版式不再额外内缩
+    val reserveWidthPx = if (alignment == LyricAlignment.START) {
+        0
+    } else {
+        (contentWidthPx * (LYRIC_ROW_SCALE_MAX - 1f) / (2f * LYRIC_ROW_SCALE_MAX)).roundToInt()
+    }
     val reserveWidth = with(LocalDensity.current) { reserveWidthPx.toDp() }
     // 词块读音（方案 D）优先；词块超宽时退回整行读音
     val readingChunks = remember(line.text, line.readings, showReading) {
@@ -722,8 +730,13 @@ internal fun LyricText(
         textStyle.merge(TextStyle(fontSize = fontSize, fontWeight = LYRIC_WRAP_FONT_WEIGHT))
     }
     val readingWrapStyle = remember(textStyle, fontSize) {
+        val readingSize = (fontSize.value * LYRIC_READING_SIZE_RATIO).sp
         textStyle.merge(
-            TextStyle(fontSize = (fontSize.value * LYRIC_READING_SIZE_RATIO).sp, fontWeight = FontWeight.Normal),
+            TextStyle(
+                fontSize = readingSize,
+                fontWeight = FontWeight.Normal,
+                lineHeight = lyricAuxLineHeight(readingSize),
+            ),
         )
     }
     val useChunkReading = remember(readingChunks, wrapWidthPx, jpWrapStyle, readingWrapStyle) {
@@ -789,10 +802,11 @@ internal fun LyricText(
         }
         if (showTranslation) {
             line.translation?.takeIf { it.isNotBlank() }?.let { translation ->
+                val translationSize = (fontSize.value * LYRIC_TRANSLATION_SIZE_RATIO).sp
                 // 译文小字号静置，当前行同步高亮
                 Text(
                     text = translation,
-                    fontSize = (fontSize.value * 0.68f).sp,
+                    fontSize = translationSize,
                     fontWeight = FontWeight.Normal,
                     color = if (isCurrent) activeColor else pendingColor.copy(alpha = 0.55f),
                     style = if (isCurrent) {
@@ -800,16 +814,15 @@ internal fun LyricText(
                     } else {
                         TextStyle()
                     },
+                    // 与注音同口径：按字号行高 + 统一间距贴住正文
+                    lineHeight = lyricAuxLineHeight(translationSize),
                     textAlign = alignment.lineTextAlign,
                     softWrap = true,
                     modifier = Modifier
                         .fillMaxWidth()
-                        // 居中两侧对称留白，靠左只留行尾
-                        .padding(
-                            start = if (alignment == LyricAlignment.START) 0.dp else reserveWidth,
-                            end = reserveWidth,
-                        )
-                        .padding(top = 1.dp),
+                        // 居中两侧对称留白，靠左零内缩，与正文折行同宽
+                        .padding(horizontal = reserveWidth)
+                        .padding(top = LYRIC_AUX_SPACING),
                 )
             }
         }
@@ -923,11 +936,11 @@ private const val LYRIC_PAUSED_POLL_MS = 200L
 // 可见行数，奇数使当前行居中
 private const val DEFAULT_VISIBLE_LINES = 5
 
+// 靠左版式与标题左缘对齐，左右留白同宽；居中版式两侧等距
+private val LYRIC_ALIGNED_START_INSET = 32.dp
+
 // 居中版式两侧留白
 private val LYRIC_ROW_INSET = 6.dp
-
-// 靠左版式起始留白，与标题对齐
-private val LYRIC_ALIGNED_START_INSET = 32.dp
 
 // 换曲歌词淡入 260ms，短于封面
 private const val LYRIC_SWITCH_FADE_MS = 260

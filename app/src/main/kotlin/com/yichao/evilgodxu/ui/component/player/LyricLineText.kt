@@ -455,6 +455,19 @@ private fun wrapLyricWords(
 // 读音字号相对主歌词的比例：小于译文，放在词上方
 internal const val LYRIC_READING_SIZE_RATIO = 0.54f
 
+// 译文与正文的字号比例
+internal const val LYRIC_TRANSLATION_SIZE_RATIO = 0.68f
+
+// 注音、译文与正文的间距，两侧共用同一值
+internal val LYRIC_AUX_SPACING = 2.dp
+
+// 辅助文字行高相对字号的比例：不继承正文行高，避免行盒留白撑开字面间距
+internal const val LYRIC_AUX_LINE_HEIGHT_RATIO = 1.5f
+
+// 辅助文字行高，按字号比例换算
+internal fun lyricAuxLineHeight(fontSize: TextUnit): TextUnit =
+    (fontSize.value * LYRIC_AUX_LINE_HEIGHT_RATIO).sp
+
 // 词块横向间距
 // 词块之间不另加间距：平台逐字读音按字成块，留白会像给每个字插了空格
 private val READING_CHUNK_GAP = 0.dp
@@ -568,14 +581,18 @@ internal fun LyricFillText(
     pendingColor: Color,
     shadowBlurRadius: Float,
     modifier: Modifier = Modifier,
+    // 未指定时沿用当前文本样式行高
+    lineHeight: TextUnit = TextUnit.Unspecified,
 ) {
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val currentTextStyle = LocalTextStyle.current
-    val layout = remember(text, fontSize, fontWeight, currentTextStyle) {
+    val layout = remember(text, fontSize, fontWeight, currentTextStyle, lineHeight) {
         textMeasurer.measure(
             AnnotatedString(text),
-            currentTextStyle.merge(TextStyle(fontSize = fontSize, fontWeight = fontWeight)),
+            currentTextStyle.merge(
+                TextStyle(fontSize = fontSize, fontWeight = fontWeight, lineHeight = lineHeight),
+            ),
         )
     }
     val glowShadow = Shadow(activeColor.copy(alpha = 0.65f), blurRadius = shadowBlurRadius)
@@ -612,13 +629,20 @@ internal fun ReadingRubyLyricText(
     modifier: Modifier = Modifier,
 ) {
     val readingSize = (fontSize.value * LYRIC_READING_SIZE_RATIO).sp
+    val readingLineHeight = lyricAuxLineHeight(readingSize)
     val textMeasurer = rememberTextMeasurer()
     val currentTextStyle = LocalTextStyle.current
     val jpWrapStyle = remember(currentTextStyle, fontSize) {
         currentTextStyle.merge(TextStyle(fontSize = fontSize, fontWeight = LYRIC_WRAP_FONT_WEIGHT))
     }
-    val readingWrapStyle = remember(currentTextStyle, readingSize) {
-        currentTextStyle.merge(TextStyle(fontSize = readingSize, fontWeight = FontWeight.Normal))
+    val readingWrapStyle = remember(currentTextStyle, readingSize, readingLineHeight) {
+        currentTextStyle.merge(
+            TextStyle(
+                fontSize = readingSize,
+                fontWeight = FontWeight.Normal,
+                lineHeight = readingLineHeight,
+            ),
+        )
     }
     val gapPx = with(LocalDensity.current) { READING_CHUNK_GAP.roundToPx() }
     val rows = remember(chunks, widthPx, gapPx, jpWrapStyle, readingWrapStyle) {
@@ -660,6 +684,9 @@ internal fun ReadingRubyLyricText(
                                 activeColor = activeColor,
                                 pendingColor = pendingColor,
                                 shadowBlurRadius = READING_SHADOW_BLUR,
+                                // 与译文同口径：按字号行高 + 统一间距贴住正文
+                                lineHeight = readingLineHeight,
+                                modifier = Modifier.padding(bottom = LYRIC_AUX_SPACING),
                             )
                         }
                         LyricFillText(
@@ -690,9 +717,10 @@ internal fun ReadingLineLyricText(
     reserveWidth: Dp,
     modifier: Modifier = Modifier,
 ) {
+    val readingSize = (fontSize.value * LYRIC_READING_SIZE_RATIO).sp
     Text(
         text = reading,
-        fontSize = (fontSize.value * LYRIC_READING_SIZE_RATIO).sp,
+        fontSize = readingSize,
         fontWeight = FontWeight.Normal,
         color = if (isCurrent) activeColor else pendingColor,
         style = if (isCurrent) {
@@ -700,14 +728,12 @@ internal fun ReadingLineLyricText(
         } else {
             TextStyle()
         },
+        lineHeight = lyricAuxLineHeight(readingSize),
         textAlign = alignment.lineTextAlign,
         softWrap = true,
         modifier = modifier
             .fillMaxWidth()
-            .padding(
-                start = if (alignment == LyricAlignment.START) 0.dp else reserveWidth,
-                end = reserveWidth,
-            )
-            .padding(bottom = 1.dp),
+            .padding(horizontal = reserveWidth)
+            .padding(bottom = LYRIC_AUX_SPACING),
     )
 }
