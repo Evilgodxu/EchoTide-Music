@@ -41,6 +41,8 @@ internal object NeteaseMusicApi : OnlineMusicSource {
             put("tv", 1)
             put("rv", 1)
             put("yv", 1)
+            put("ytv", 1)
+            put("yrv", 1)
         }
         val root = request("song/lyric/v1", body)
         val lrc = root.optJSONObject("lrc")?.optString("lyric").orEmpty()
@@ -48,7 +50,9 @@ internal object NeteaseMusicApi : OnlineMusicSource {
         parseLrc(
             lrc,
             yrc = root.optJSONObject("yrc")?.optString("lyric").orEmpty(),
-            tlyric = tlyric
+            tlyric = tlyric,
+            romalrc = root.optJSONObject("romalrc")?.optString("lyric").orEmpty(),
+            yromalrc = root.optJSONObject("yromalrc")?.optString("lyric").orEmpty(),
         )
     }
 
@@ -86,8 +90,10 @@ internal object NeteaseMusicApi : OnlineMusicSource {
         val tokens = query.split(Regex("[\\s　]+"))
             .map { normalize(it).replace(Regex("[^\\p{L}\\p{N}]+"), "") }
             .filter { it.isNotEmpty() }
-        return results
-            .filter { result -> tokens.isEmpty() || matchesQuery(result, tokens) }
+        val matched = results.filter { result -> tokens.isEmpty() || matchesQuery(result, tokens) }
+        // 搜索词是番剧、专辑等作品名时，单曲标题与歌手未必含关键词；过滤后为空则保留原结果，避免整页搜不到
+        val kept = matched.ifEmpty { results }
+        return kept
             .sortedBy { result ->
                 val nt = normalize(result.title)
                 var score = if (nq.isNotBlank() && nt.isNotEmpty() && (nq == nt || nq.contains(nt) || nt.contains(nq))) -100 else 0
@@ -257,10 +263,27 @@ internal object NeteaseMusicApi : OnlineMusicSource {
         return """{"ids": [$songId], "level": "$level", "encodeType": "${if (level == "lossless") "flac" else "mp3"}", "header": "$escaped"}"""
     }
 
-    private fun parseLrc(lrc: String, yrc: String, tlyric: String): NeteaseLyricData {
+    private fun parseLrc(
+        lrc: String,
+        yrc: String,
+        tlyric: String,
+        romalrc: String,
+        yromalrc: String,
+    ): NeteaseLyricData {
         val wordLines = parseYrc(yrc)
-        if (wordLines.isNotEmpty()) return NeteaseLyricData(mergeTranslations(wordLines, parseLrcText(tlyric)))
-        return NeteaseLyricData(mergeTranslations(parseLrcText(lrc), parseLrcText(tlyric)))
+        val usingYrc = wordLines.isNotEmpty()
+        val main = if (usingYrc) wordLines else parseLrcText(lrc)
+        val withTranslation = mergeTranslations(main, parseLrcText(tlyric))
+        // 逐字行与译文时间偶尔对不齐，再用整行 LRC 配一次译文补齐缺行
+        val translated = if (usingYrc && tlyric.isNotBlank()) {
+            inheritTranslations(withTranslation, mergeTranslations(parseLrcText(lrc), parseLrcText(tlyric)))
+        } else {
+            withTranslation
+        }
+        // 逐字歌词优先配 yromalrc，整行歌词优先配 romalrc，另一字段兜底
+        val romaSource = if (usingYrc) yromalrc.ifBlank { romalrc } else romalrc.ifBlank { yromalrc }
+        val withReading = mergeReadings(translated, parseLrcText(romaSource))
+        return NeteaseLyricData(withReading)
     }
 
     private fun parseYrc(raw: String): List<LyricLine> {

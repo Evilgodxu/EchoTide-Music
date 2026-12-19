@@ -13,6 +13,9 @@ sealed interface MetadataEditTarget {
     // 翻译行独立编辑，与原文互不干扰
     data class LyricTranslationAt(val index: Int) : MetadataEditTarget
 
+    // 读音行独立编辑，草稿用「原文=读音|...」文本
+    data class LyricReadingAt(val index: Int) : MetadataEditTarget
+
     // 全文编辑：整篇增强 LRC，与逐行互斥
     data object LyricsWhole : MetadataEditTarget
 }

@@ -236,7 +236,7 @@
     <string name="settings_volume_gain_title">响度均衡</string>
     <string name="settings_volume_gain_desc">按增益标签均衡曲目响度</string>
     <string name="settings_gain_batch_title">增益重算</string>
-    <string name="settings_gain_batch_desc">按 ReplayGain 2.0 标准批量重算曲库增益标签</string>
+    <string name="settings_gain_batch_desc">按 ReplayGain 2.0 标准批量重算曲库增益</string>
     <string name="settings_gain_batch_desc_running">正在计算 %1$d/%2$d</string>
     <string name="settings_gain_batch_confirm">曲库共 %1$d 首可计算，将逐首解码并写回增益、峰值与参考响度</string>
     <string name="settings_gain_batch_empty">曲库中没有可计算的本地曲目</string>
@@ -329,6 +329,9 @@
     <string name="metadata_lyrics_empty">暂无歌词</string>
     <string name="metadata_lyrics_invalid">歌词格式无法解析，请检查时间戳格式</string>
     <string name="metadata_lyrics_translation_hint">翻译（留空则清除）</string>
+    <string name="metadata_lyrics_translation_empty">添加译文</string>
+    <string name="metadata_lyrics_reading_hint">读音（原文=读音，| 分块）</string>
+    <string name="metadata_lyrics_reading_empty">添加读音（原文=读音，| 分块）</string>
     <string name="metadata_lyrics_translating">正在补译…</string>
     <string name="metadata_lyrics_translate_done">已补译本行翻译</string>
     <string name="metadata_lyrics_translate_nothing">本行没有可补译的内容</string>
@@ -456,6 +459,12 @@
     <string name="cache_category_residue_media">下载目录残留</string>
 
     <!-- 播放页排版设置 -->
+    <string name="typography_section_content">歌词内容</string>
+    <string name="typography_content_mode">显示内容</string>
+    <string name="typography_content_original">仅原文</string>
+    <string name="typography_content_translation">含译文</string>
+    <string name="typography_content_reading">含读音</string>
+    <string name="typography_content_all">全内容</string>
     <string name="typography_section_home_portrait">首页竖屏</string>
     <string name="typography_section_home_landscape">首页横屏</string>
     <string name="typography_font_size">字号</string>

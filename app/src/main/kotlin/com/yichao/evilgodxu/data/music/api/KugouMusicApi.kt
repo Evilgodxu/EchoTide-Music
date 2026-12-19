@@ -23,6 +23,8 @@ internal object KugouMusicApi : OnlineMusicSource {
     // 歌词格式：krc 逐字，lrc 逐行
     private const val KRC_FORMAT = "krc"
     private const val LRC_FORMAT = "lrc"
+    // 候选过多时多下载开销大，最多试前五条 KRC，优先挑带译文的候选
+    private const val MAX_KRC_CANDIDATES = 5
 
     private val KRC_MAGIC = "krc1".toByteArray(Charsets.US_ASCII)
 
@@ -94,7 +96,7 @@ internal object KugouMusicApi : OnlineMusicSource {
     }
 
     // 获取歌词：先搜候选再按格式下载
-    // krc 带逐字，缺失或解密失败回退 lrc
+    // krc 带逐字与译文/读音；按「译文+读音 > 仅有译文 > 仅有读音 > 无附加」挑最优候选，最后回退 lrc
     suspend fun lyricLines(result: NeteaseSongSearchResult): List<LyricLine>? = withContext(Dispatchers.IO) {
         val hash = result.sourceId ?: return@withContext null
         try {
@@ -102,18 +104,44 @@ internal object KugouMusicApi : OnlineMusicSource {
             val duration = result.duration / 1000L
             val searchUrl = "https://lyrics.kugou.com/search?keyword=${URLEncoder.encode(keyword, "UTF-8")}" +
                     "&duration=$duration&hash=$hash"
-            val candidate = JSONObject(get(searchUrl)).optJSONArray("candidates")
-                ?.optJSONObject(0) ?: return@withContext null
-            val id = candidate.optString("id")
-            val accesskey = candidate.optString("accesskey")
-            if (id.isBlank() || accesskey.isBlank()) return@withContext null
-            downloadLyrics(id, accesskey, KRC_FORMAT)?.let { return@withContext it }
-            downloadLyrics(id, accesskey, LRC_FORMAT)
+            val candidates = JSONObject(get(searchUrl)).optJSONArray("candidates") ?: return@withContext null
+            var bestKrc: List<LyricLine>? = null
+            var bestScore = 0
+            var firstId: String? = null
+            var firstKey: String? = null
+            for (index in 0 until minOf(candidates.length(), MAX_KRC_CANDIDATES)) {
+                val candidate = candidates.optJSONObject(index) ?: continue
+                val id = candidate.optString("id")
+                val accesskey = candidate.optString("accesskey")
+                if (id.isBlank() || accesskey.isBlank()) continue
+                if (firstId == null) {
+                    firstId = id
+                    firstKey = accesskey
+                }
+                val lines = downloadLyrics(id, accesskey, KRC_FORMAT) ?: continue
+                val score = when {
+                    lines.hasAnyTranslation() && lines.hasAnyReading() -> 3
+                    lines.hasAnyTranslation() -> 2
+                    lines.hasAnyReading() -> 1
+                    else -> 0
+                }
+                if (score > bestScore) {
+                    bestScore = score
+                    bestKrc = lines
+                }
+                if (score == 3) break
+            }
+            bestKrc?.let { return@withContext it }
+            if (firstId == null || firstKey == null) return@withContext null
+            downloadLyrics(firstId, firstKey, LRC_FORMAT)
         } catch (e: Exception) {
             CrashLogManager.logException("KugouMusicApi", "获取歌词失败", e)
             null
         }
     }
+
+    private fun List<LyricLine>.hasAnyReading(): Boolean =
+        any { !it.reading.isNullOrBlank() || it.readings.isNotEmpty() }
 
     // null 时由调用方决定是否回退格式
     private fun downloadLyrics(id: String, accesskey: String, format: String): List<LyricLine>? = try {

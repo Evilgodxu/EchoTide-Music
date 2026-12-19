@@ -7,10 +7,13 @@ import com.yichao.evilgodxu.data.settings.homePortraitLyricLayoutFlow
 import com.yichao.evilgodxu.data.settings.landscapeLyricLayoutFlow
 import com.yichao.evilgodxu.data.settings.LandscapeLyricLayoutParams
 import com.yichao.evilgodxu.data.settings.LyricAlignment
+import com.yichao.evilgodxu.data.settings.LyricContentMode
 import com.yichao.evilgodxu.data.settings.LyricLayoutDefaults
 import com.yichao.evilgodxu.data.settings.LyricLayoutParams
+import com.yichao.evilgodxu.data.settings.lyricContentModeFlow
 import com.yichao.evilgodxu.data.settings.saveHomePortraitLyricLayout
 import com.yichao.evilgodxu.data.settings.saveLandscapeLyricLayout
+import com.yichao.evilgodxu.data.settings.saveLyricContentMode
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +39,18 @@ class TypographyViewModel(application: Application) : AndroidViewModel(applicati
             context.landscapeLyricLayoutFlow().collect { layout ->
                 _uiState.update { it.copy(homeLandscape = layout) }
             }
+        }
+        viewModelScope.launch {
+            context.lyricContentModeFlow().collect { mode ->
+                _uiState.update { it.copy(contentMode = mode) }
+            }
+        }
+    }
+
+    fun selectContentMode(mode: LyricContentMode) {
+        _uiState.update { it.copy(contentMode = mode) }
+        viewModelScope.launch {
+            context.saveLyricContentMode(mode)
         }
     }
 

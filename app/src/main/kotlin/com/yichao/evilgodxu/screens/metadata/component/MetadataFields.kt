@@ -41,6 +41,7 @@ import androidx.compose.ui.window.PopupProperties
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.music.model.LyricLine
 import com.yichao.evilgodxu.screens.metadata.MetadataEditTarget
+import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.ui.component.menuEdgePositionProvider
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import kotlin.math.roundToInt
@@ -57,6 +58,12 @@ private val LYRIC_MODE_TOGGLE_ICON_SIZE = 20.dp
 
 // 原文行最多 4 行，便于完整核对
 private const val LYRIC_RAW_MAX_LINES = 4
+
+// 读音行最多 4 行，长句词块可换行
+private const val LYRIC_READING_MAX_LINES = 4
+
+// 读音块之间的展示分隔
+private const val READING_CHUNK_DIVIDER = " ｜ "
 
 // 空白翻译行保留点击高度
 private val LYRIC_TRANSLATION_MIN_HEIGHT = 30.dp
@@ -150,6 +157,23 @@ internal fun LyricsSection(
                         text = line.text,
                         enabled = enabled,
                         onClick = { onStartEdit(MetadataEditTarget.LyricLineAt(index)) },
+                    )
+                }
+                if (editing == MetadataEditTarget.LyricReadingAt(index)) {
+                    EntryTextField(
+                        value = lyricLineDraft.orEmpty(),
+                        singleLine = false,
+                        placeholder = stringResource(R.string.metadata_lyrics_reading_hint),
+                        onValueChange = onRawChange,
+                        onEditDone = onEditDone,
+                        fontSize = LYRIC_TRANSLATION_FONT_SIZE,
+                        maxLines = LYRIC_READING_MAX_LINES,
+                    )
+                } else {
+                    LyricReadingRow(
+                        line = line,
+                        enabled = enabled,
+                        onClick = { onStartEdit(MetadataEditTarget.LyricReadingAt(index)) },
                     )
                 }
                 if (editing == MetadataEditTarget.LyricTranslationAt(index)) {
@@ -284,6 +308,34 @@ private fun LyricOriginalRow(
     }
 }
 
+// 读音行：小字号，词块读音按分隔符排开，空时提示添加
+@Composable
+private fun LyricReadingRow(
+    line: LyricLine,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val readingText = line.readings
+        .mapNotNull { it.reading.trim().takeIf(String::isNotEmpty) }
+        .joinToString(READING_CHUNK_DIVIDER)
+        .ifEmpty { line.reading?.trim().orEmpty() }
+    val empty = readingText.isEmpty()
+    MetadataRowContainer(
+        modifier = Modifier.heightIn(min = LYRIC_TRANSLATION_MIN_HEIGHT),
+        enabled = enabled,
+        onClick = onClick,
+    ) {
+        Text(
+            text = if (empty) stringResource(R.string.metadata_lyrics_reading_empty) else readingText,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (empty) AppAlpha.Secondary else 1f),
+            fontSize = LYRIC_TRANSLATION_FONT_SIZE,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
 // 翻译行：小字号，长按就地补译
 @Composable
 private fun LyricTranslationRow(
@@ -295,6 +347,7 @@ private fun LyricTranslationRow(
     onTranslate: () -> Unit,
 ) {
     var menuVisible by remember { mutableStateOf(false) }
+    val hasTranslation = !translation.isNullOrBlank()
     // Box 收窄菜单锚定范围到本行
     Box {
         MetadataRowContainer(
@@ -304,13 +357,15 @@ private fun LyricTranslationRow(
             onLongClick = if (menuEnabled) ({ menuVisible = true }) else null,
         ) {
             Text(
-                // 补译中显示占位文案
-                text = if (translating) {
-                    stringResource(R.string.metadata_lyrics_translating)
-                } else {
-                    translation.orEmpty()
+                // 补译中显示占位文案；空译文提示添加
+                text = when {
+                    translating -> stringResource(R.string.metadata_lyrics_translating)
+                    hasTranslation -> translation.orEmpty()
+                    else -> stringResource(R.string.metadata_lyrics_translation_empty)
                 },
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                    alpha = if (!translating && !hasTranslation) AppAlpha.Secondary else 1f,
+                ),
                 fontSize = LYRIC_TRANSLATION_FONT_SIZE,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

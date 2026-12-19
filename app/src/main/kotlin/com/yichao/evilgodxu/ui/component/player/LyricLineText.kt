@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -31,8 +33,12 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.data.music.model.LyricLine
+import com.yichao.evilgodxu.data.music.model.LyricReading
 import com.yichao.evilgodxu.data.music.model.LyricWord
 import com.yichao.evilgodxu.data.settings.LyricAlignment
 import kotlin.math.roundToLong
@@ -43,6 +49,10 @@ internal val LyricAlignment.columnAlignment: Alignment.Horizontal
 
 internal val LyricAlignment.rowArrangement: Arrangement.Horizontal
     get() = if (this == LyricAlignment.START) Arrangement.Start else Arrangement.Center
+
+// 带间距排布词块时用的对齐
+internal val LyricAlignment.rowSpacingAlignment: Alignment.Horizontal
+    get() = if (this == LyricAlignment.START) Alignment.Start else Alignment.CenterHorizontally
 
 internal val LyricAlignment.lineTextAlign: TextAlign
     get() = if (this == LyricAlignment.START) TextAlign.Start else TextAlign.Center
@@ -440,4 +450,264 @@ private fun wrapLyricWords(
     }
     if (row.isNotEmpty()) rows.add(row)
     return rows
+}
+
+// 读音字号相对主歌词的比例：小于译文，放在词上方
+internal const val LYRIC_READING_SIZE_RATIO = 0.54f
+
+// 词块横向间距
+// 词块之间不另加间距：平台逐字读音按字成块，留白会像给每个字插了空格
+private val READING_CHUNK_GAP = 0.dp
+
+// 词块读音阴影
+private const val READING_SHADOW_BLUR = 5f
+
+// 词块起止时间：按主歌词逐字时间换算，无逐字时按整行进度平分
+internal data class LyricChunkTiming(val startMs: Long, val endMs: Long)
+
+internal fun lyricReadingChunkTimings(
+    line: LyricLine,
+    chunks: List<LyricReading>,
+    nextTimeMs: Long,
+): List<LyricChunkTiming> {
+    val textLen = line.text.length
+    if (textLen == 0 || chunks.isEmpty()) return emptyList()
+    val starts = LongArray(textLen)
+    val ends = LongArray(textLen)
+    val words = line.words
+    if (words.isNotEmpty() && words.sumOf { it.text.length } == textLen) {
+        val wordEnds = lyricWordEnds(words, nextTimeMs, tailLeadMs = lyricEndLeadMs(line, nextTimeMs))
+        var charIdx = 0
+        words.forEachIndexed { index, word ->
+            val count = word.text.length
+            val start = word.startMs
+            // 细到单字的线性插值，末字收尾至少占 1ms
+            val end = wordEnds[index].coerceAtLeast(start + count)
+            for (charInWord in 0 until count) {
+                starts[charIdx] = start + (end - start) * charInWord / count
+                ends[charIdx] = start + (end - start) * (charInWord + 1) / count
+                charIdx++
+            }
+        }
+    } else {
+        val lineStart = line.timeMs
+        val lineEnd = (nextTimeMs - lyricEndLeadMs(line, nextTimeMs)).coerceAtLeast(lineStart + textLen)
+        for (i in 0 until textLen) {
+            starts[i] = lineStart + (lineEnd - lineStart) * i / textLen
+            ends[i] = lineStart + (lineEnd - lineStart) * (i + 1) / textLen
+        }
+    }
+    var cursor = 0
+    return chunks.map { chunk ->
+        val from = cursor.coerceIn(0, textLen - 1)
+        val to = (cursor + chunk.text.length).coerceIn(from + 1, textLen)
+        cursor += chunk.text.length
+        LyricChunkTiming(
+            startMs = starts[from],
+            endMs = ends[to - 1].coerceAtLeast(starts[from] + 1),
+        )
+    }
+}
+
+// 单词块宽：原文与读音取较宽者
+private fun readingChunkWidth(
+    chunk: LyricReading,
+    textMeasurer: TextMeasurer,
+    jpStyle: TextStyle,
+    readingStyle: TextStyle,
+): Int {
+    val jpWidth = if (chunk.text.isEmpty()) 0 else textMeasurer.measure(AnnotatedString(chunk.text), jpStyle).size.width
+    val readingWidth = if (chunk.reading.isEmpty()) 0 else textMeasurer.measure(AnnotatedString(chunk.reading), readingStyle).size.width
+    return maxOf(jpWidth, readingWidth)
+}
+
+// 词块能否完整放下：超宽的词块退回整行读音布局，避免横向溢出
+internal fun readingChunksFit(
+    chunks: List<LyricReading>,
+    maxWidthPx: Int,
+    textMeasurer: TextMeasurer,
+    jpStyle: TextStyle,
+    readingStyle: TextStyle,
+): Boolean = chunks.all { readingChunkWidth(it, textMeasurer, jpStyle, readingStyle) <= maxWidthPx }
+
+// 按宽度分行，词块整体保持完整
+private fun wrapReadingChunks(
+    chunks: List<LyricReading>,
+    maxWidthPx: Int,
+    gapPx: Int,
+    textMeasurer: TextMeasurer,
+    jpStyle: TextStyle,
+    readingStyle: TextStyle,
+): List<List<LyricReading>> {
+    val rows = mutableListOf<List<LyricReading>>()
+    val row = mutableListOf<LyricReading>()
+    var rowWidth = 0
+    chunks.forEach { chunk ->
+        val chunkWidth = readingChunkWidth(chunk, textMeasurer, jpStyle, readingStyle)
+        if (row.isNotEmpty() && rowWidth + gapPx + chunkWidth > maxWidthPx) {
+            rows += row.toList()
+            row.clear()
+            rowWidth = 0
+        }
+        if (row.isNotEmpty()) rowWidth += gapPx
+        row += chunk
+        rowWidth += chunkWidth
+    }
+    if (row.isNotEmpty()) rows += row
+    return rows
+}
+
+// 整段文字从左到右按比例点亮，读音与词块原文共用
+@Composable
+internal fun LyricFillText(
+    text: String,
+    fillFraction: Float,
+    fontSize: TextUnit,
+    fontWeight: FontWeight,
+    activeColor: Color,
+    pendingColor: Color,
+    shadowBlurRadius: Float,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val currentTextStyle = LocalTextStyle.current
+    val layout = remember(text, fontSize, fontWeight, currentTextStyle) {
+        textMeasurer.measure(
+            AnnotatedString(text),
+            currentTextStyle.merge(TextStyle(fontSize = fontSize, fontWeight = fontWeight)),
+        )
+    }
+    val glowShadow = Shadow(activeColor.copy(alpha = 0.65f), blurRadius = shadowBlurRadius)
+    Box(
+        modifier = modifier
+            .size(
+                width = with(density) { layout.size.width.toDp() },
+                height = with(density) { layout.size.height.toDp() },
+            )
+            .drawWithContent {
+                drawText(layout, color = pendingColor, topLeft = Offset.Zero)
+                clipRect(right = size.width * fillFraction.coerceIn(0f, 1f)) {
+                    drawText(layout, color = activeColor, shadow = glowShadow, topLeft = Offset.Zero)
+                }
+            }
+    )
+}
+
+// 词块式读音（方案 D）：原文在上、读音小字标注在词上方，整块一起点亮
+@Composable
+internal fun ReadingRubyLyricText(
+    line: LyricLine,
+    chunks: List<LyricReading>,
+    nextTimeMs: Long,
+    positionMs: Long,
+    isCurrent: Boolean,
+    wordByWordEnabled: Boolean,
+    fontSize: TextUnit,
+    fontWeight: FontWeight,
+    activeColor: Color,
+    pendingColor: Color,
+    widthPx: Int,
+    alignment: LyricAlignment,
+    modifier: Modifier = Modifier,
+) {
+    val readingSize = (fontSize.value * LYRIC_READING_SIZE_RATIO).sp
+    val textMeasurer = rememberTextMeasurer()
+    val currentTextStyle = LocalTextStyle.current
+    val jpWrapStyle = remember(currentTextStyle, fontSize) {
+        currentTextStyle.merge(TextStyle(fontSize = fontSize, fontWeight = LYRIC_WRAP_FONT_WEIGHT))
+    }
+    val readingWrapStyle = remember(currentTextStyle, readingSize) {
+        currentTextStyle.merge(TextStyle(fontSize = readingSize, fontWeight = FontWeight.Normal))
+    }
+    val gapPx = with(LocalDensity.current) { READING_CHUNK_GAP.roundToPx() }
+    val rows = remember(chunks, widthPx, gapPx, jpWrapStyle, readingWrapStyle) {
+        if (widthPx <= 0) {
+            listOf(chunks)
+        } else {
+            wrapReadingChunks(chunks, widthPx, gapPx, textMeasurer, jpWrapStyle, readingWrapStyle)
+        }
+    }
+    val timings = remember(line, chunks, nextTimeMs) { lyricReadingChunkTimings(line, chunks, nextTimeMs) }
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = alignment.columnAlignment,
+    ) {
+        var globalIdx = 0
+        rows.forEach { rowChunks ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(READING_CHUNK_GAP, alignment.rowSpacingAlignment),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                rowChunks.forEach { chunk ->
+                    val index = globalIdx++
+                    val fillFraction = when {
+                        !isCurrent -> 0f
+                        !wordByWordEnabled -> 1f
+                        else -> timings.getOrNull(index)?.let { timing ->
+                            ((positionMs - timing.startMs).toFloat() /
+                                (timing.endMs - timing.startMs).coerceAtLeast(1L)).coerceIn(0f, 1f)
+                        } ?: 0f
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (chunk.reading.isNotEmpty()) {
+                            LyricFillText(
+                                text = chunk.reading,
+                                fillFraction = fillFraction,
+                                fontSize = readingSize,
+                                fontWeight = FontWeight.Normal,
+                                activeColor = activeColor,
+                                pendingColor = pendingColor,
+                                shadowBlurRadius = READING_SHADOW_BLUR,
+                            )
+                        }
+                        LyricFillText(
+                            text = chunk.text,
+                            fillFraction = fillFraction,
+                            fontSize = fontSize,
+                            fontWeight = fontWeight,
+                            activeColor = activeColor,
+                            pendingColor = pendingColor,
+                            shadowBlurRadius = WORD_CHAR_SHADOW_BLUR,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 整行读音：小字放在主歌词上方，无词块对齐时使用
+@Composable
+internal fun ReadingLineLyricText(
+    reading: String,
+    isCurrent: Boolean,
+    fontSize: TextUnit,
+    activeColor: Color,
+    pendingColor: Color,
+    alignment: LyricAlignment,
+    reserveWidth: Dp,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = reading,
+        fontSize = (fontSize.value * LYRIC_READING_SIZE_RATIO).sp,
+        fontWeight = FontWeight.Normal,
+        color = if (isCurrent) activeColor else pendingColor,
+        style = if (isCurrent) {
+            TextStyle(shadow = Shadow(activeColor.copy(alpha = 0.65f), blurRadius = READING_SHADOW_BLUR))
+        } else {
+            TextStyle()
+        },
+        textAlign = alignment.lineTextAlign,
+        softWrap = true,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                start = if (alignment == LyricAlignment.START) 0.dp else reserveWidth,
+                end = reserveWidth,
+            )
+            .padding(bottom = 1.dp),
+    )
 }

@@ -58,6 +58,19 @@ class NeteaseSearchRankTest {
     }
 
     @Test
+    fun `作品名搜索无命中时保留平台原结果`() {
+        val results = listOf(
+            song(1, "ホロウ", "シユイ"),
+            song(2, "スピラ", "sekai"),
+            song(3, "Demon Lord 2099", "加藤達也"),
+        )
+        assertEquals(
+            listOf(1L, 2L, 3L),
+            NeteaseMusicApi.rankSearchResults(results, "魔王2099").map { it.id },
+        )
+    }
+
+    @Test
     fun `搜索词没有有效关键词时不过滤`() {
         val results = listOf(
             song(1, "晴天", "舟子"),

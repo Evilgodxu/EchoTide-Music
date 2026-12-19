@@ -14,8 +14,17 @@ import kotlinx.coroutines.withContext
 // 对齐方式；START 随布局方向，RTL 下即靠右
 enum class LyricAlignment { CENTER, START }
 
+// 歌词显示内容：译文与读音分别开关，顺序即设置页切换顺序
+enum class LyricContentMode(val showTranslation: Boolean, val showReading: Boolean) {
+    ORIGINAL_ONLY(showTranslation = false, showReading = false),
+    WITH_TRANSLATION(showTranslation = true, showReading = false),
+    WITH_READING(showTranslation = false, showReading = true),
+    ALL(showTranslation = true, showReading = true),
+}
+
 // 歌词排版默认值与可调范围
 object LyricLayoutDefaults {
+    val CONTENT_MODE = LyricContentMode.ALL
     const val HOME_PORTRAIT_FONT_SIZE_SP = 18
     const val LANDSCAPE_FONT_SIZE_SP = 18
     const val HOME_PORTRAIT_VISIBLE_LINES = 7
@@ -101,6 +110,7 @@ private val landscapeLineSpacingKey = intPreferencesKey("lyric_line_spacing_land
 private val landscape3dKey = floatPreferencesKey("lyric_3d_intensity_landscape")
 private val landscapeFadeKey = floatPreferencesKey("lyric_fade_lines_landscape")
 private val landscapeFadeInsetKey = floatPreferencesKey("lyric_fade_inset_lines_landscape")
+private val lyricContentModeKey = stringPreferencesKey("lyric_content_mode")
 
 fun Context.homePortraitLyricLayoutFlow(): Flow<LyricLayoutParams> =
     settingsDataStore.data.map { preferences ->
@@ -141,6 +151,21 @@ fun Context.landscapeLyricLayoutFlow(): Flow<LandscapeLyricLayoutParams> =
             ),
         )
     }
+
+// 显示内容全局共用，竖屏横屏同时生效
+fun Context.lyricContentModeFlow(): Flow<LyricContentMode> =
+    settingsDataStore.data.map { preferences ->
+        preferences[lyricContentModeKey].toLyricContentMode()
+    }
+
+suspend fun Context.saveLyricContentMode(mode: LyricContentMode) = withContext(Dispatchers.IO) {
+    settingsDataStore.edit { preferences ->
+        preferences[lyricContentModeKey] = mode.name
+    }
+}
+
+private fun String?.toLyricContentMode(): LyricContentMode =
+    LyricContentMode.entries.firstOrNull { it.name == this } ?: LyricLayoutDefaults.CONTENT_MODE
 
 suspend fun Context.saveHomePortraitLyricLayout(
     fontSizeSp: Int,

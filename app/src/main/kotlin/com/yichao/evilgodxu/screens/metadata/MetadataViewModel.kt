@@ -7,6 +7,10 @@ import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.music.analysis.REPLAY_GAIN_REFERENCE_LUFS
 import com.yichao.evilgodxu.data.music.analysis.ReplayGainAnalyzer
 import com.yichao.evilgodxu.data.music.api.enrichTrackDetail
+import com.yichao.evilgodxu.data.music.api.normalizedReading
+import com.yichao.evilgodxu.data.music.api.parseReadingBlock
+import com.yichao.evilgodxu.data.music.api.readingEditorDraft
+import com.yichao.evilgodxu.data.music.api.reconcileReading
 import com.yichao.evilgodxu.data.music.metadata.CoverExporter
 import com.yichao.evilgodxu.data.music.metadata.CoverUpdate
 import com.yichao.evilgodxu.data.music.metadata.MusicMetadataCache
@@ -197,10 +201,12 @@ class MetadataViewModel(
         if (_uiState.value.saving || _uiState.value.loading) return
         if (_uiState.value.editing == target) return
         commitLyricDraft()
-        // 预填完整增强 LRC（不含翻译），时间戳可改
+        // 预填完整增强 LRC（原文不含翻译与读音，时间戳可改）；读音行预填可编辑文本
         val draft = when (target) {
             is MetadataEditTarget.LyricLineAt -> _uiState.value.lyricLines.getOrNull(target.index)
-                ?.let { MusicMetadataCache.encodeLyricLine(it, includeTranslation = false) }
+                ?.let { MusicMetadataCache.encodeLyricLine(it, includeTranslation = false, includeReading = false) }
+            is MetadataEditTarget.LyricReadingAt -> _uiState.value.lyricLines.getOrNull(target.index)
+                ?.let(::readingEditorDraft)
             MetadataEditTarget.LyricsWhole -> MusicMetadataCache.encodeLyrics(_uiState.value.lyricLines)
             else -> null
         }
@@ -290,6 +296,17 @@ class MetadataViewModel(
         val draft = _uiState.value.lyricLineDraft ?: return
         val target = _uiState.value.editing ?: return
         val lines = _uiState.value.lyricLines
+        // 读音行按 [rd] 语法解析；结果与原来相同（含未修改、全空）不写回
+        if (target is MetadataEditTarget.LyricReadingAt) {
+            val existing = lines.getOrNull(target.index) ?: return
+            val content = parseReadingBlock(existing.text, draft)
+            val updatedLine = existing.copy(reading = content.reading, readings = content.readings)
+            if (updatedLine == existing) return
+            val updated = lines.toMutableList().also { it[target.index] = updatedLine }
+            _uiState.update { it.copy(lyricLines = updated) }
+            scheduleLyricsSave(updated)
+            return
+        }
         val parsed = MusicMetadataCache.parseLyricsText(draft)
         if (parsed.isEmpty()) {
             _uiState.update {
@@ -300,7 +317,14 @@ class MetadataViewModel(
         val updated: List<LyricLine> = when (target) {
             is MetadataEditTarget.LyricLineAt -> {
                 val existing = lines.getOrNull(target.index) ?: return
-                val replaced = parsed.map { it.copy(translation = existing.translation) }
+                val replaced = parsed.map { line ->
+                    val reconciled = reconcileReading(existing, line.text)
+                    line.copy(
+                        translation = existing.translation,
+                        reading = reconciled.reading,
+                        readings = reconciled.readings,
+                    )
+                }
                 lines.toMutableList().also {
                     it.removeAt(target.index)
                     it.addAll(target.index, replaced)
@@ -613,9 +637,11 @@ class MetadataViewModel(
         scheduleSave()
     }
 
-    /** 歌词待写值：改回原词则清除；落盘前统一去空白 */
+    /** 歌词待写值：改回原词则清除；落盘前统一去空白并丢弃无效读音块 */
     private fun scheduleLyricsSave(lines: List<LyricLine>) {
-        val normalized = lines.map { it.copy(translation = it.translation?.trim()?.takeIf(String::isNotEmpty)) }
+        val normalized = lines.map {
+            it.copy(translation = it.translation?.trim()?.takeIf(String::isNotEmpty)).normalizedReading()
+        }
         val encoded = MusicMetadataCache.encodeLyrics(normalized)
         val newValue = normalized.takeIf { it != snapshotLyrics() }
         if (newValue == null) {

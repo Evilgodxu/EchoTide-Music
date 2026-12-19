@@ -27,6 +27,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.yichao.evilgodxu.LocalApplication
 import com.yichao.evilgodxu.data.settings.LyricAlignment
+import com.yichao.evilgodxu.data.settings.LyricContentMode
 import com.yichao.evilgodxu.data.settings.LyricLayoutDefaults
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.screens.settings.component.SettingsScrollColumn
@@ -60,6 +61,7 @@ internal fun TypographyPane(innerPadding: PaddingValues) {
         onLandscape3DChange = viewModel::adjustLandscape3D,
         onLandscapeFadeChange = viewModel::adjustLandscapeFade,
         onLandscapeFadeInsetChange = viewModel::adjustLandscapeFadeInset,
+        onContentModeChange = viewModel::selectContentMode,
     )
 }
 
@@ -81,9 +83,18 @@ internal fun TypographyGroups(
     onLandscape3DChange: (Int) -> Unit,
     onLandscapeFadeChange: (Int) -> Unit,
     onLandscapeFadeInsetChange: (Int) -> Unit,
+    onContentModeChange: (LyricContentMode) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     SettingsScrollColumn(innerPadding = innerPadding, modifier = modifier) {
+        // 显示内容两场景共用，避免重复调节
+        GroupCard(title = stringResource(R.string.typography_section_content)) {
+            ContentModeRow(
+                title = stringResource(R.string.typography_content_mode),
+                selected = uiState.contentMode,
+                onSelect = onContentModeChange,
+            )
+        }
         // 首页竖屏：独立调节
         GroupCard(title = stringResource(R.string.typography_section_home_portrait)) {
             StepperRow(
@@ -267,6 +278,34 @@ private fun LyricAlignment.labelRes(): Int = when (this) {
     LyricAlignment.CENTER -> R.string.typography_align_center
 }
 
+// 显示内容：按固定顺序切换，首尾箭头置灰
+@Composable
+private fun ContentModeRow(
+    title: String,
+    selected: LyricContentMode,
+    onSelect: (LyricContentMode) -> Unit,
+) {
+    val options = LyricContentMode.entries
+    val index = options.indexOf(selected).coerceAtLeast(0)
+    StepperRow(
+        title = title,
+        valueText = stringResource(selected.labelRes()),
+        decreaseEnabled = index > 0,
+        increaseEnabled = index < options.lastIndex,
+        decreaseIcon = AppIcons.ArrowBack,
+        increaseIcon = AppIcons.ArrowForward,
+        onDecrease = { onSelect(options[index - 1]) },
+        onIncrease = { onSelect(options[index + 1]) },
+    )
+}
+
+private fun LyricContentMode.labelRes(): Int = when (this) {
+    LyricContentMode.ORIGINAL_ONLY -> R.string.typography_content_original
+    LyricContentMode.WITH_TRANSLATION -> R.string.typography_content_translation
+    LyricContentMode.WITH_READING -> R.string.typography_content_reading
+    LyricContentMode.ALL -> R.string.typography_content_all
+}
+
 // 渐隐与留白两行共用组装
 @Composable
 private fun FadeRows(
@@ -316,6 +355,7 @@ private fun TypographyGroupsPreview() {
             onLandscape3DChange = {},
             onLandscapeFadeChange = {},
             onLandscapeFadeInsetChange = {},
+            onContentModeChange = {},
         )
     }
 }

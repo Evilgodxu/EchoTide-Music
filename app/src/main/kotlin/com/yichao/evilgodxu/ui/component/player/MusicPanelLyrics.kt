@@ -73,10 +73,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.TextUnit
+import com.yichao.evilgodxu.data.music.api.readingDisplayChunks
 import com.yichao.evilgodxu.data.music.metadata.MusicMetadataCache
 import com.yichao.evilgodxu.data.music.model.LyricLine
 import com.yichao.evilgodxu.data.settings.LyricAlignment
 import com.yichao.evilgodxu.data.settings.LyricLayoutDefaults
+import com.yichao.evilgodxu.data.settings.lyricContentModeFlow
 import com.yichao.evilgodxu.data.settings.wordByWordRenderingFlow
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
 import com.yichao.evilgodxu.navigation.LocalScreenActive
@@ -118,6 +120,9 @@ internal fun LyricsPanel(
     // 逐字渲染开关，关闭后整行高亮
     val context = LocalContext.current
     val wordByWordEnabled by context.wordByWordRenderingFlow().collectAsState(initial = true)
+    // 译文与读音的显示开关，在排版设置里统一调节
+    val contentMode by context.lyricContentModeFlow()
+        .collectAsState(initial = LyricLayoutDefaults.CONTENT_MODE)
     // 跟随曲目起算，起步取状态层歌词时间轴
     val seedPosition = remember(playbackState.currentTrack?.id) {
         playbackState.seedLyricPosition(playbackState.currentTrack?.id)
@@ -500,6 +505,8 @@ internal fun LyricsPanel(
                                         livePositionMs = livePosition,
                                         isCurrent = isCurrent,
                                         wordByWordEnabled = wordByWordEnabled,
+                                        showTranslation = contentMode.showTranslation,
+                                        showReading = contentMode.showReading,
                                         fontSize = fontSize,
                                         fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
                                         activeColor = activeColor,
@@ -694,6 +701,8 @@ internal fun LyricText(
     // 当前行的逐帧位置；为空时沿用 positionMs
     // 在此读取，状态依赖只落在行内，不外溢到整列歌词
     livePositionMs: (() -> Long)? = null,
+    showTranslation: Boolean = true,
+    showReading: Boolean = true,
 ) {
     val effectivePositionMs =
         if (isCurrent && livePositionMs != null) livePositionMs() else positionMs
@@ -703,27 +712,47 @@ internal fun LyricText(
     // 水平缩放余量全行统一
     val reserveWidthPx = (contentWidthPx * (LYRIC_ROW_SCALE_MAX - 1f) / (2f * LYRIC_ROW_SCALE_MAX)).roundToInt()
     val reserveWidth = with(LocalDensity.current) { reserveWidthPx.toDp() }
+    // 词块读音（方案 D）优先；词块超宽时退回整行读音
+    val readingChunks = remember(line.text, line.readings, showReading) {
+        if (showReading) readingDisplayChunks(line) else emptyList()
+    }
+    val textMeasurer = rememberTextMeasurer()
+    val textStyle = LocalTextStyle.current
+    val jpWrapStyle = remember(textStyle, fontSize) {
+        textStyle.merge(TextStyle(fontSize = fontSize, fontWeight = LYRIC_WRAP_FONT_WEIGHT))
+    }
+    val readingWrapStyle = remember(textStyle, fontSize) {
+        textStyle.merge(
+            TextStyle(fontSize = (fontSize.value * LYRIC_READING_SIZE_RATIO).sp, fontWeight = FontWeight.Normal),
+        )
+    }
+    val useChunkReading = remember(readingChunks, wrapWidthPx, jpWrapStyle, readingWrapStyle) {
+        readingChunks.isNotEmpty() && (
+            wrapWidthPx <= 0 || readingChunksFit(readingChunks, wrapWidthPx, textMeasurer, jpWrapStyle, readingWrapStyle)
+            )
+    }
+    val lineReading = remember(line.text, line.reading, line.readings, showReading) {
+        if (!showReading) {
+            null
+        } else {
+            line.reading?.trim()?.takeIf { it.isNotEmpty() }
+                ?: line.readings.mapNotNull { it.reading.trim().takeIf(String::isNotEmpty) }
+                    .joinToString(" ")
+                    .takeIf { it.isNotEmpty() }
+        }
+    }
     Column(
         modifier = modifier.onSizeChanged { contentWidthPx = it.width },
         horizontalAlignment = alignment.columnAlignment,
     ) {
-        if (!wordByWordEnabled) {
-            WholeLineLyricText(
+        if (useChunkReading) {
+            ReadingRubyLyricText(
                 line = line,
-                isCurrent = isCurrent,
-                fontSize = fontSize,
-                fontWeight = fontWeight,
-                activeColor = activeColor,
-                pendingColor = pendingColor,
-                widthPx = wrapWidthPx,
-                alignment = alignment,
-            )
-        } else if (line.words.isNotEmpty()) {
-            WordSplitLyricText(
-                line = line,
+                chunks = readingChunks,
                 nextTimeMs = nextTimeMs,
                 positionMs = effectivePositionMs,
                 isCurrent = isCurrent,
+                wordByWordEnabled = wordByWordEnabled,
                 fontSize = fontSize,
                 fontWeight = fontWeight,
                 activeColor = activeColor,
@@ -732,11 +761,24 @@ internal fun LyricText(
                 alignment = alignment,
             )
         } else {
-            LineFillLyricText(
+            // 整行读音小字放在原文上方
+            lineReading?.let { reading ->
+                ReadingLineLyricText(
+                    reading = reading,
+                    isCurrent = isCurrent,
+                    fontSize = fontSize,
+                    activeColor = activeColor,
+                    pendingColor = pendingColor,
+                    alignment = alignment,
+                    reserveWidth = reserveWidth,
+                )
+            }
+            StandardLyricBody(
                 line = line,
                 nextTimeMs = nextTimeMs,
                 positionMs = effectivePositionMs,
                 isCurrent = isCurrent,
+                wordByWordEnabled = wordByWordEnabled,
                 fontSize = fontSize,
                 fontWeight = fontWeight,
                 activeColor = activeColor,
@@ -745,30 +787,87 @@ internal fun LyricText(
                 alignment = alignment,
             )
         }
-        line.translation?.takeIf { it.isNotBlank() }?.let { translation ->
-            // 译文小字号静置，当前行同步高亮
-            Text(
-                text = translation,
-                fontSize = (fontSize.value * 0.68f).sp,
-                fontWeight = FontWeight.Normal,
-                color = if (isCurrent) activeColor else pendingColor.copy(alpha = 0.55f),
-                style = if (isCurrent) {
-                    TextStyle(shadow = Shadow(activeColor.copy(alpha = 0.65f), blurRadius = 5f))
-                } else {
-                    TextStyle()
-                },
-                textAlign = alignment.lineTextAlign,
-                softWrap = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    // 居中两侧对称留白，靠左只留行尾
-                    .padding(
-                        start = if (alignment == LyricAlignment.START) 0.dp else reserveWidth,
-                        end = reserveWidth,
-                    )
-                    .padding(top = 1.dp),
-            )
+        if (showTranslation) {
+            line.translation?.takeIf { it.isNotBlank() }?.let { translation ->
+                // 译文小字号静置，当前行同步高亮
+                Text(
+                    text = translation,
+                    fontSize = (fontSize.value * 0.68f).sp,
+                    fontWeight = FontWeight.Normal,
+                    color = if (isCurrent) activeColor else pendingColor.copy(alpha = 0.55f),
+                    style = if (isCurrent) {
+                        TextStyle(shadow = Shadow(activeColor.copy(alpha = 0.65f), blurRadius = 5f))
+                    } else {
+                        TextStyle()
+                    },
+                    textAlign = alignment.lineTextAlign,
+                    softWrap = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        // 居中两侧对称留白，靠左只留行尾
+                        .padding(
+                            start = if (alignment == LyricAlignment.START) 0.dp else reserveWidth,
+                            end = reserveWidth,
+                        )
+                        .padding(top = 1.dp),
+                )
+            }
         }
+    }
+}
+
+// 主歌词三条渲染路径：整行着色 / 逐字 / 按行进度填充
+@Composable
+private fun StandardLyricBody(
+    line: LyricLine,
+    nextTimeMs: Long,
+    positionMs: Long,
+    isCurrent: Boolean,
+    wordByWordEnabled: Boolean,
+    fontSize: TextUnit,
+    fontWeight: FontWeight,
+    activeColor: Color,
+    pendingColor: Color,
+    widthPx: Int,
+    alignment: LyricAlignment,
+) {
+    if (!wordByWordEnabled) {
+        WholeLineLyricText(
+            line = line,
+            isCurrent = isCurrent,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            activeColor = activeColor,
+            pendingColor = pendingColor,
+            widthPx = widthPx,
+            alignment = alignment,
+        )
+    } else if (line.words.isNotEmpty()) {
+        WordSplitLyricText(
+            line = line,
+            nextTimeMs = nextTimeMs,
+            positionMs = positionMs,
+            isCurrent = isCurrent,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            activeColor = activeColor,
+            pendingColor = pendingColor,
+            widthPx = widthPx,
+            alignment = alignment,
+        )
+    } else {
+        LineFillLyricText(
+            line = line,
+            nextTimeMs = nextTimeMs,
+            positionMs = positionMs,
+            isCurrent = isCurrent,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            activeColor = activeColor,
+            pendingColor = pendingColor,
+            widthPx = widthPx,
+            alignment = alignment,
+        )
     }
 }
 

@@ -6,6 +6,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
+import com.yichao.evilgodxu.data.music.api.encodeReadingBlock
 import com.yichao.evilgodxu.data.music.api.parseWordTimedLrcText
 import com.yichao.evilgodxu.data.music.model.LyricLine
 import com.yichao.evilgodxu.data.music.download.sanitizeFileName
@@ -139,18 +140,27 @@ internal object MusicMetadataCache {
     internal fun encodeLyrics(lines: List<LyricLine>): String =
         lines.joinToString("\n") { encodeLyricLine(it) }
 
-    // 单行序列化；不带翻译时避免误改
-    internal fun encodeLyricLine(line: LyricLine, includeTranslation: Boolean = true): String {
+    // 单行序列化；不带翻译/读音时避免编辑原文或整行读音时误改
+    internal fun encodeLyricLine(
+        line: LyricLine,
+        includeTranslation: Boolean = true,
+        includeReading: Boolean = true,
+    ): String {
         val timestamp = lrcTimestamp(line.timeMs)
         val translation = if (includeTranslation) {
             line.translation?.takeIf { it.isNotBlank() }?.let { "[tr]$it[/tr]" }.orEmpty()
         } else {
             ""
         }
-        return if (line.words.isEmpty()) {
-            "[$timestamp]${line.text}$translation"
+        val reading = if (includeReading) {
+            encodeReadingBlock(line)?.let { "[rd]$it[/rd]" }.orEmpty()
         } else {
-            "[$timestamp]" + line.words.joinToString("") { "<${lrcTimestamp(it.startMs)}>${it.text}" } + translation
+            ""
+        }
+        return if (line.words.isEmpty()) {
+            "[$timestamp]${line.text}$translation$reading"
+        } else {
+            "[$timestamp]" + line.words.joinToString("") { "<${lrcTimestamp(it.startMs)}>${it.text}" } + translation + reading
         }
     }
 

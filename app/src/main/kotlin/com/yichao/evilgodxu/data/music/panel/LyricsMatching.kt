@@ -3,6 +3,8 @@ package com.yichao.evilgodxu.data.music.panel
 import android.content.Context
 import android.net.Uri
 import com.yichao.evilgodxu.data.music.api.fetchPlatformLyrics
+import com.yichao.evilgodxu.data.music.api.hasAnyTranslation
+import com.yichao.evilgodxu.data.music.api.inheritTranslations
 import com.yichao.evilgodxu.data.music.metadata.MusicMetadataCache
 import com.yichao.evilgodxu.data.music.metadata.MusicMetadataWriter
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
@@ -53,9 +55,22 @@ internal suspend fun applyLyricsCandidate(
     playbackState.lyricsRefreshError = null
     return try {
         val updated = withContext(Dispatchers.IO) {
-            val lines = ProxySourceEngine.lyricLines(playbackState.proxySourceStore, candidate)
-                ?: fetchPlatformLyrics(candidate)
-            if (lines.isEmpty()) return@withContext null
+            // 代理与平台结果取长补短：任一方缺译文都从另一方补齐，代理为空直接走平台
+            val proxyLines = ProxySourceEngine.lyricLines(playbackState.proxySourceStore, candidate)
+                ?.takeIf { it.isNotEmpty() }
+            val platformLines = if (proxyLines == null || !proxyLines.hasAnyTranslation()) {
+                fetchPlatformLyrics(candidate).takeIf { it.isNotEmpty() }
+            } else {
+                null
+            }
+            val fetched = when {
+                proxyLines == null -> platformLines
+                platformLines == null -> proxyLines
+                else -> inheritTranslations(proxyLines, platformLines)
+            }
+            if (fetched.isNullOrEmpty()) return@withContext null
+            // 刷新整曲歌词时，新结果缺译文则沿用旧歌词译文
+            val lines = inheritTranslations(fetched, track.lyricLines)
             val path = MusicMetadataCache.saveLyrics(context, track.title, track.artist, lines).orEmpty()
             if (path.isBlank()) return@withContext null
             embedLyricsText(context, track, MusicMetadataCache.encodeLyrics(lines))

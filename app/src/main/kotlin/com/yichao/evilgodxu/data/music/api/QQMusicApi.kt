@@ -23,6 +23,8 @@ internal object QQMusicApi : OnlineMusicSource {
     private const val ENDPOINT = "https://u.y.qq.com/cgi-bin/musicu.fcg"
     private const val MUSIC_DOMAIN = "https://isure.stream.qqmusic.qq.com/"
     private const val WEB_SEARCH_ENDPOINT = "https://c.y.qq.com/soso/fcgi-bin/search_for_qq_cp"
+    // 搜索框联想接口，网页搜索失效时兜底；只返回少量精确结果
+    private const val SMARTBOX_ENDPOINT = "https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg"
     // 网页版单曲详情补齐音轨号、碟号、发行日期
     private const val SONG_DETAIL_ENDPOINT = "https://c.y.qq.com/v8/fcg-bin/fcg_play_single_song.fcg"
     // 网页版搜索单页上限 30，超出被截断
@@ -58,19 +60,44 @@ internal object QQMusicApi : OnlineMusicSource {
     }
 
     override suspend fun search(keyword: String, page: Int, pageSize: Int): List<NeteaseSongSearchResult> = withContext(Dispatchers.IO) {
-        // 网页版接口不校验登录票据，作为首选
+        // 网页版接口不校验登录票据，作为首选，但已经常返回 5xx
         val webResults = runCatching { doWebSearch(keyword, page, pageSize) }
             .onFailure { CrashLogManager.logException("QQMusicApi", "搜索歌曲失败", it) }
             .getOrDefault(emptyList())
         if (webResults.isNotEmpty()) return@withContext webResults
-        // 客户端接口未登录返回空，仅作兜底
-        try {
-            delay(300)
+        // 客户端接口无登录态偶发返回空，作第二兜底
+        val mobileResults = runCatching {
+            delay(150)
             doSearch(keyword, page, pageSize)
-        } catch (e: Exception) {
-            CrashLogManager.logException("QQMusicApi", "搜索歌曲失败", e)
-            emptyList()
-        }
+        }.onFailure { CrashLogManager.logException("QQMusicApi", "搜索歌曲失败", it) }
+            .getOrDefault(emptyList())
+        if (mobileResults.isNotEmpty()) return@withContext mobileResults
+        // 联想接口最稳定，前两路都空时至少给出精确命中
+        runCatching { doSmartboxSearch(keyword, page, pageSize) }
+            .onFailure { CrashLogManager.logException("QQMusicApi", "联想搜索失败", it) }
+            .getOrDefault(emptyList())
+    }
+
+    private fun doSmartboxSearch(keyword: String, page: Int, pageSize: Int): List<NeteaseSongSearchResult> {
+        if (page > 1 || keyword.isBlank()) return emptyList()
+        val query = URLEncoder.encode(keyword, Charsets.UTF_8.name())
+        val url = "$SMARTBOX_ENDPOINT?key=$query&format=json"
+        val list = JSONObject(get(url)).optJSONObject("data")
+            ?.optJSONObject("song")?.optJSONArray("itemlist") ?: JSONArray()
+        return List(minOf(list.length(), pageSize)) { index ->
+            val item = list.getJSONObject(index)
+            val mid = item.optString("mid")
+            NeteaseSongSearchResult(
+                id = stableIdFromString(mid),
+                title = item.optString("name"),
+                artist = item.optString("singer"),
+                coverUrl = null,
+                coverThumbUrl = null,
+                duration = 0L,
+                source = MusicSearchSource.QQ,
+                sourceId = mid,
+            )
+        }.filter { !it.sourceId.isNullOrBlank() }
     }
 
     private fun doWebSearch(keyword: String, page: Int, pageSize: Int): List<NeteaseSongSearchResult> {
@@ -111,6 +138,7 @@ internal object QQMusicApi : OnlineMusicSource {
         val singer = item.optJSONArray("singer") ?: JSONArray()
         val artist = List(singer.length()) { singer.getJSONObject(it).optString("name") }
             .filter { it.isNotBlank() }
+            .map { stripHtml(it) }
             .joinToString(" / ")
         val albumObject = item.optJSONObject("album")
         val albumMid = albumObject?.optString("mid").orEmpty().ifBlank { item.optString("albummid") }
@@ -126,8 +154,10 @@ internal object QQMusicApi : OnlineMusicSource {
         return NeteaseSongSearchResult(
             id = stableIdFromString(mid),
             // 字段名因接口而异，逐级回退
-            title = item.optString("title").ifBlank { item.optString("name") }
-                .ifBlank { item.optString("songname") },
+            title = stripHtml(
+                item.optString("title").ifBlank { item.optString("name") }
+                    .ifBlank { item.optString("songname") },
+            ),
             artist = artist,
             coverUrl = cover,
             coverThumbUrl = thumb,
@@ -229,17 +259,34 @@ internal object QQMusicApi : OnlineMusicSource {
         }
     }
 
-    // 获取歌词：逐字优先
-    // qrc 密文解密后解析；无覆盖或解密失败则回退逐行 LRC
+    private fun stripHtml(value: String): String = value.replace(Regex("<[^>]+>"), "").trim()
+
+    // 获取歌词：逐字优先，译文优先保留
+    // qrc 解密后解析；无覆盖或解密失败回退逐行 LRC
     suspend fun lyricLines(result: NeteaseSongSearchResult): List<LyricLine>? = withContext(Dispatchers.IO) {
         val mid = result.sourceId ?: return@withContext null
         try {
-            qrcLyricLines(mid)?.let { return@withContext it }
-            lrcLyricLines(mid)
+            val qrc = retryLyricRequest { qrcLyricLines(mid) }
+            if (qrc != null && qrc.hasAnyTranslation()) return@withContext qrc
+            // QRC 缺译文或失败时取逐行 LRC，用它补齐译文，不让刷新把译文丢掉
+            val lrc = retryLyricRequest { lrcLyricLines(mid) }
+            when {
+                qrc == null -> lrc
+                lrc == null -> qrc
+                else -> inheritTranslations(qrc, lrc).takeIf { it.hasAnyTranslation() }
+                    ?: if (lrc.size >= qrc.size) lrc else qrc
+            }
         } catch (e: Exception) {
             CrashLogManager.logException("QQMusicApi", "获取歌词失败", e)
             null
         }
+    }
+
+    // 接口偶发空包，空结果重试一次
+    private suspend fun retryLyricRequest(block: () -> List<LyricLine>?): List<LyricLine>? {
+        block()?.takeIf { it.isNotEmpty() }?.let { return it }
+        delay(250)
+        return block()?.takeIf { it.isNotEmpty() }
     }
 
     // 逐字歌词：十六进制密文，明文为 XML 封装的 QRC
@@ -252,12 +299,11 @@ internal object QQMusicApi : OnlineMusicSource {
         if (info == null || lyrics == null) {
             null
         } else {
-            // 译文同为 QRC 密文，缺失则静默跳过
-            val translations = info.optString("trans").takeIf { it.isNotBlank() }
-                ?.let { QrcCipher.decrypt(it) }
-                ?.let { parseQrcText(extractQrcContent(it)) }
-                .orEmpty()
-            mergeTranslations(lyrics, translations)
+            // 译文与罗马音可能是 QRC 密文，也可能是 base64 LRC，统一解析
+            val translations = runCatching { parseQqExtraLyric(info.optString("trans")) }.getOrDefault(emptyList())
+            val withTranslation = mergeTranslations(lyrics, translations)
+            val roma = runCatching { parseQqExtraLyric(info.optString("roma")) }.getOrDefault(emptyList())
+            mergeQrcRomanization(withTranslation, roma)
         }
     } catch (e: Exception) {
         CrashLogManager.logException("QQMusicApi", "获取 QRC 歌词失败: songmid=$mid", e)
@@ -276,11 +322,31 @@ internal object QQMusicApi : OnlineMusicSource {
         param.put("lrc_t", 0)
         param.put("qrc", 1)
         param.put("trans", 1)
-        param.put("roma", 0)
+        param.put("roma", 1)
         param.put("type", -1)
         info.put("param", param)
         body.put(LYRIC_MODULE_METHOD, info)
         return post(body).optJSONObject(LYRIC_MODULE_METHOD)?.optJSONObject("data")
+    }
+
+    // PlayLyricInfo 的 trans/roma 字段格式不固定：QRC 为十六进制密文或明文 XML，
+    // 另一些歌曲直接给 base64 编码的 LRC；两种都尝试，解不出返回空
+    internal fun parseQqExtraLyric(raw: String): List<LyricLine> {
+        val text = raw.trim()
+        if (text.isEmpty()) return emptyList()
+        val looksHex = text.length % 2 == 0 &&
+            text.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }
+        if (text.startsWith("<") || looksHex) {
+            val plain = if (text.startsWith("<")) text else QrcCipher.decrypt(text)
+            if (plain != null) {
+                val qrc = parseQrcText(extractQrcContent(plain))
+                if (qrc.isNotEmpty()) return qrc
+            }
+        }
+        val lrc = runCatching {
+            if (text.startsWith("[")) text else String(Base64.getMimeDecoder().decode(text), Charsets.UTF_8)
+        }.getOrNull() ?: return emptyList()
+        return parseWordTimedLrcText(lrc).ifEmpty { parseLrcText(lrc) }
     }
 
     // QRC 明文为 XML，正文在 LyricContent
@@ -315,15 +381,11 @@ internal object QQMusicApi : OnlineMusicSource {
         if (lrc == null) {
             null
         } else {
-            // trans 为 base64 译文，取不到则跳过
-            val trans = runCatching {
-                json.optString("trans").takeIf { it.isNotBlank() }
-                    ?.let { String(Base64.getDecoder().decode(it), Charsets.UTF_8) }
-                    .orEmpty()
-            }.getOrDefault("")
-            // 该接口 LRC 偶带逐字标签，交给增强解析器
-            mergeTranslations(parseWordTimedLrcText(lrc), parseWordTimedLrcText(trans))
-                .takeIf { it.isNotEmpty() }
+            // 译文与罗马音同样是双格式：QRC 密文或 base64 LRC
+            val translations = runCatching { parseQqExtraLyric(json.optString("trans")) }.getOrDefault(emptyList())
+            val roma = runCatching { parseQqExtraLyric(json.optString("roma")) }.getOrDefault(emptyList())
+            val withTranslation = mergeTranslations(parseWordTimedLrcText(lrc), translations)
+            mergeReadings(withTranslation, roma).takeIf { it.isNotEmpty() }
         }
     } catch (e: Exception) {
         CrashLogManager.logException("QQMusicApi", "获取歌词失败: songmid=$mid", e)
