@@ -41,90 +41,122 @@ data class ProxyActionSpec(
     val headers: Map<String, String>,
     val qualities: Map<MusicQuality, String>,
     val result: ProxyResultSpec,
+    // POST JSON 请求体模板（原始 JSON 文本），存在时优先于 params 表单
+    val jsonBody: String? = null,
 ) {
     val isPost: Boolean
         get() = method.equals("POST", ignoreCase = true)
 }
 
-// 结果映射：未配置字段为 null，由调用方回退
+// 结果映射：每个字段可配置多条候选路径，按顺序取首个非空；未配置为空列表，由调用方回退
 data class ProxyResultSpec(
-    val list: String? = null,
-    val id: String? = null,
-    val title: String? = null,
-    val artist: String? = null,
-    val coverUrl: String? = null,
-    val coverId: String? = null,
-    val sourceId: String? = null,
-    val duration: String? = null,
-    val url: String? = null,
-    val lyric: String? = null,
-    val tlyric: String? = null,
+    val list: List<String> = emptyList(),
+    val id: List<String> = emptyList(),
+    val title: List<String> = emptyList(),
+    val artist: List<String> = emptyList(),
+    val coverUrl: List<String> = emptyList(),
+    val coverId: List<String> = emptyList(),
+    val sourceId: List<String> = emptyList(),
+    val duration: List<String> = emptyList(),
+    // url 通用候选路径，适用于所有音质
+    val url: List<String> = emptyList(),
+    // 同一响应带多档直链时按音质分别映射；未声明的音质回退 url 候选，两者都无则不可用
+    val urlByQuality: Map<MusicQuality, List<String>> = emptyMap(),
+    val lyric: List<String> = emptyList(),
+    val tlyric: List<String> = emptyList(),
     // 标签字段仅 search 使用，缺省即缓存落地时为空
-    val album: String? = null,
-    val date: String? = null,
-    val trackNo: String? = null,
-    val discNo: String? = null,
+    val album: List<String> = emptyList(),
+    val date: List<String> = emptyList(),
+    val trackNo: List<String> = emptyList(),
+    val discNo: List<String> = emptyList(),
     // 平台响度，缓存落地写成 ReplayGain
-    val rgTrackGain: String? = null,
-    val rgTrackPeak: String? = null,
+    val rgTrackGain: List<String> = emptyList(),
+    val rgTrackPeak: List<String> = emptyList(),
+    // 搜索项附加字段，提取后作为后续动作的自定义占位符
+    val extras: Map<String, List<String>> = emptyMap(),
 )
 
-// 最小 JSONPath：支持 $、.字段 与 [下标]
+// JSONPath 子集：支持 $、.字段、[下标] 与 ["带点或空格的键"]
 internal object ProxyJsonPath {
+
+    private sealed interface Step {
+        data class Field(val name: String) : Step
+        data class Index(val index: Int) : Step
+    }
+
     fun resolve(root: Any?, rawPath: String?): Any? {
         if (rawPath.isNullOrBlank()) return null
         var current: Any? = root
         val trimmed = rawPath.trim()
-        val path = if (trimmed.startsWith("$")) trimmed.substring(1).let { if (it.startsWith(".")) it.substring(1) else it } else trimmed
-        val tokens = parseTokens(path) ?: return null
-        for (token in tokens) {
-            current = when (current) {
-                is JSONObject -> if (token.startsWith("[")) null else current.opt(token)
-                is JSONArray -> {
-                    val index = (if (token.length > 2) token.substring(1, token.length - 1).toIntOrNull() else null)
-                        ?: return null
-                    if (index in 0 until current.length()) current.get(index) else null
+        val path = if (trimmed.startsWith("$")) trimmed.substring(1) else trimmed
+        val steps = parseSteps(path) ?: return null
+        for (step in steps) {
+            current = when (step) {
+                is Step.Field -> (current as? JSONObject)?.opt(step.name)
+                is Step.Index -> (current as? JSONArray)?.let { array ->
+                    if (step.index in 0 until array.length()) array.get(step.index) else null
                 }
-                else -> null
             }
             if (current == null || current == JSONObject.NULL) return null
         }
         return current?.takeIf { it != JSONObject.NULL }
     }
 
-    private fun parseTokens(path: String): List<String>? {
-        val tokens = mutableListOf<String>()
-        val field = StringBuilder()
+    private fun parseSteps(path: String): List<Step>? {
+        val steps = mutableListOf<Step>()
         var index = 0
         while (index < path.length) {
-            when (val char = path[index]) {
+            when (path[index]) {
+                '.' -> index++
                 '[' -> {
-                    if (field.isNotEmpty()) {
-                        tokens += field.toString()
-                        field.setLength(0)
-                    }
-                    val close = path.indexOf(']', index)
-                    if (close < 0) return null
-                    val raw = path.substring(index + 1, close)
-                    val itemIndex = raw.toIntOrNull() ?: return null
-                    if (itemIndex < 0) return null
-                    tokens += "[$itemIndex]"
-                    index = close + 1
-                }
-                '.' -> {
-                    if (field.isNotEmpty()) {
-                        tokens += field.toString()
-                        field.setLength(0)
-                    }
-                    index++
+                    val parsed = parseBracket(path, index) ?: return null
+                    steps += parsed.step
+                    index = parsed.nextIndex
                 }
                 else -> {
-                    field.append(char)
-                    index++
+                    val start = index
+                    while (index < path.length && path[index] != '.' && path[index] != '[') index++
+                    val field = path.substring(start, index)
+                    if (field.isNotEmpty()) steps += Step.Field(field)
                 }
             }
         }
-        if (field.isNotEmpty()) tokens += field.toString()
-        return tokens
+        return steps
+    }
+
+    private data class BracketResult(val step: Step, val nextIndex: Int)
+
+    private fun parseBracket(path: String, start: Int): BracketResult? {
+        var index = start + 1
+        if (index >= path.length) return null
+        val first = path[index]
+        if (first == '"' || first == '\'') {
+            val quote = first
+            index++
+            val field = StringBuilder()
+            var closed = false
+            while (index < path.length) {
+                val char = path[index]
+                if (char == '\\' && index + 1 < path.length) {
+                    field.append(path[index + 1])
+                    index += 2
+                    continue
+                }
+                if (char == quote) {
+                    closed = true
+                    index++
+                    break
+                }
+                field.append(char)
+                index++
+            }
+            if (!closed || index >= path.length || path[index] != ']') return null
+            return BracketResult(Step.Field(field.toString()), index + 1)
+        }
+        val close = path.indexOf(']', index)
+        if (close < 0) return null
+        val itemIndex = path.substring(index, close).trim().toIntOrNull() ?: return null
+        if (itemIndex < 0) return null
+        return BracketResult(Step.Index(itemIndex), close + 1)
     }
 }

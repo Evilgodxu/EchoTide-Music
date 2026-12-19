@@ -52,6 +52,8 @@ data class NeteaseSongSearchResult(
     // 只收单曲增益与峰值，缺失表示平台未给
     val replayGainTrackGainDb: Double? = null,
     val replayGainTrackPeak: Double? = null,
+    // 代理音源搜索项附加字段，后续动作作占位符使用
+    val proxyExtras: Map<String, String> = emptyMap(),
 )
 
 internal data class NeteaseLyricData(val lines: List<LyricLine>)

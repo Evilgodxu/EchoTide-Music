@@ -2,6 +2,7 @@ package com.yichao.evilgodxu.data.music.proxy
 
 import com.yichao.evilgodxu.data.music.api.MusicQuality
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
+import org.json.JSONArray
 import org.json.JSONObject
 
 // Failure.reason 直接面向用户展示
@@ -13,8 +14,8 @@ sealed interface ProxyParseResult {
 // 解析校验音源：严格校验必填，宽松处理可选动作
 internal object ProxySourceParser {
 
-    // 缺省为 POST：参数走表单体，动态值不进查询串
-    private const val DEFAULT_METHOD = "POST"
+    // 缺省为 GET：参数拼查询串，兼容只读查询参数的接口
+    private const val DEFAULT_METHOD = "GET"
 
     private val QUALITY_KEYS = mapOf(
         "standard" to MusicQuality.STANDARD,
@@ -86,14 +87,18 @@ internal object ProxySourceParser {
         if (actionObj == null) return null
         val url = actionObj.optString("url").trim()
         if (url.isEmpty()) return null
+        val jsonBody = actionObj.optJSONObject("json")?.toString()
+        // 提供 json 请求体且省略 method 时按 POST 处理
+        val defaultMethod = if (jsonBody != null) "POST" else DEFAULT_METHOD
         return ProxyActionSpec(
-            method = actionObj.optString("method", DEFAULT_METHOD).trim().ifEmpty { DEFAULT_METHOD },
+            method = actionObj.optString("method", defaultMethod).trim().ifEmpty { defaultMethod },
             url = url,
             params = parseStringMap(actionObj.optJSONObject("params")),
             query = parseStringMap(actionObj.optJSONObject("query")),
             headers = parseStringMap(actionObj.optJSONObject("headers")),
             qualities = parseQualities(actionObj.optJSONObject("qualities")),
             result = parseResult(actionObj.optJSONObject("result")),
+            jsonBody = jsonBody,
         )
     }
 
@@ -125,24 +130,58 @@ internal object ProxySourceParser {
 
     private fun parseResult(obj: JSONObject?): ProxyResultSpec {
         if (obj == null) return ProxyResultSpec()
+        val (urlPaths, urlByQuality) = parseUrlResult(obj.opt("url"))
         return ProxyResultSpec(
-            list = obj.optString("list", "").takeIf { it.isNotBlank() },
-            id = obj.optString("id", "").takeIf { it.isNotBlank() },
-            title = obj.optString("title", "").takeIf { it.isNotBlank() },
-            artist = obj.optString("artist", "").takeIf { it.isNotBlank() },
-            coverUrl = obj.optString("coverUrl", "").takeIf { it.isNotBlank() },
-            coverId = obj.optString("coverId", "").takeIf { it.isNotBlank() },
-            sourceId = obj.optString("sourceId", "").takeIf { it.isNotBlank() },
-            duration = obj.optString("duration", "").takeIf { it.isNotBlank() },
-            url = obj.optString("url", "").takeIf { it.isNotBlank() },
-            lyric = obj.optString("lyric", "").takeIf { it.isNotBlank() },
-            tlyric = obj.optString("tlyric", "").takeIf { it.isNotBlank() },
-            album = obj.optString("album", "").takeIf { it.isNotBlank() },
-            date = obj.optString("date", "").takeIf { it.isNotBlank() },
-            trackNo = obj.optString("trackNo", "").takeIf { it.isNotBlank() },
-            discNo = obj.optString("discNo", "").takeIf { it.isNotBlank() },
-            rgTrackGain = obj.optString("rgTrackGain", "").takeIf { it.isNotBlank() },
-            rgTrackPeak = obj.optString("rgTrackPeak", "").takeIf { it.isNotBlank() },
+            list = parsePaths(obj.opt("list")),
+            id = parsePaths(obj.opt("id")),
+            title = parsePaths(obj.opt("title")),
+            artist = parsePaths(obj.opt("artist")),
+            coverUrl = parsePaths(obj.opt("coverUrl")),
+            coverId = parsePaths(obj.opt("coverId")),
+            sourceId = parsePaths(obj.opt("sourceId")),
+            duration = parsePaths(obj.opt("duration")),
+            url = urlPaths,
+            urlByQuality = urlByQuality,
+            lyric = parsePaths(obj.opt("lyric")),
+            tlyric = parsePaths(obj.opt("tlyric")),
+            album = parsePaths(obj.opt("album")),
+            date = parsePaths(obj.opt("date")),
+            trackNo = parsePaths(obj.opt("trackNo")),
+            discNo = parsePaths(obj.opt("discNo")),
+            rgTrackGain = parsePaths(obj.opt("rgTrackGain")),
+            rgTrackPeak = parsePaths(obj.opt("rgTrackPeak")),
+            extras = parseExtras(obj.optJSONObject("extras")),
         )
+    }
+
+    // 路径值支持单个字符串或多条候选路径数组
+    private fun parsePaths(value: Any?): List<String> = when (value) {
+        is String -> listOf(value.trim()).filter { it.isNotEmpty() }
+        is JSONArray -> (0 until value.length()).mapNotNull { index ->
+            (value.opt(index) as? String)?.trim()?.takeIf { it.isNotEmpty() }
+        }
+        else -> emptyList()
+    }
+
+    // url 字段可为路径/候选路径，或按音质映射的对象
+    private fun parseUrlResult(value: Any?): Pair<List<String>, Map<MusicQuality, List<String>>> {
+        if (value !is JSONObject) return parsePaths(value) to emptyMap()
+        val map = mutableMapOf<MusicQuality, List<String>>()
+        QUALITY_KEYS.forEach { (key, quality) ->
+            val paths = parsePaths(value.opt(key))
+            if (paths.isNotEmpty()) map[quality] = paths
+        }
+        return emptyList<String>() to map
+    }
+
+    private fun parseExtras(obj: JSONObject?): Map<String, List<String>> {
+        if (obj == null) return emptyMap()
+        val map = mutableMapOf<String, List<String>>()
+        obj.keys().forEach { rawKey ->
+            val key = rawKey.trim()
+            val paths = parsePaths(obj.opt(rawKey))
+            if (key.isNotEmpty() && paths.isNotEmpty()) map[key] = paths
+        }
+        return map
     }
 }
