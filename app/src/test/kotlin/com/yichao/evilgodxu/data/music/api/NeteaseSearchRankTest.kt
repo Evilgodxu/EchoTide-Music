@@ -1,0 +1,68 @@
+package com.yichao.evilgodxu.data.music.api
+
+import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** 网易搜索结果的相关性过滤与重排 */
+class NeteaseSearchRankTest {
+
+    private fun song(id: Long, title: String, artist: String) =
+        NeteaseSongSearchResult(id = id, title = title, artist = artist, coverUrl = null)
+
+    @Test
+    fun `标题与歌手都不沾关键词的热歌被过滤`() {
+        val results = listOf(
+            song(1, "晴天", "舟子"),
+            song(2, "可惜不是你", "梁静茹"),
+            song(3, "遇见", "孙燕姿"),
+            song(4, "晴天 (女声版))", "GYBeat"),
+        )
+        assertEquals(listOf(1L, 4L), NeteaseMusicApi.rankSearchResults(results, "晴天").map { it.id })
+    }
+
+    @Test
+    fun `歌手命中搜索词时保留`() {
+        val results = listOf(
+            song(1, "稻香", "周杰伦"),
+            song(2, "可惜不是你", "梁静茹"),
+        )
+        assertEquals(listOf(1L), NeteaseMusicApi.rankSearchResults(results, "周杰伦").map { it.id })
+    }
+
+    @Test
+    fun `搜索词包含歌名时保留`() {
+        val results = listOf(
+            song(1, "晴天", "Jay"),
+            song(2, "十年", "陈奕迅"),
+        )
+        assertEquals(listOf(1L), NeteaseMusicApi.rankSearchResults(results, "周杰伦晴天").map { it.id })
+    }
+
+    @Test
+    fun `多关键词任一命中即可`() {
+        val results = listOf(
+            song(1, "晴天", "周杰伦"),
+            song(2, "起风了", "买辣椒也用券"),
+        )
+        assertEquals(listOf(1L), NeteaseMusicApi.rankSearchResults(results, "周杰伦 晴天").map { it.id })
+    }
+
+    @Test
+    fun `同名翻唱仍排在同名条目之后`() {
+        val results = listOf(
+            song(1, "晴天 (女声版)", "GYBeat"),
+            song(2, "晴天", "舟子"),
+        )
+        assertEquals(listOf(2L, 1L), NeteaseMusicApi.rankSearchResults(results, "晴天").map { it.id })
+    }
+
+    @Test
+    fun `搜索词没有有效关键词时不过滤`() {
+        val results = listOf(
+            song(1, "晴天", "舟子"),
+            song(2, "可惜不是你", "梁静茹"),
+        )
+        assertEquals(listOf(1L, 2L), NeteaseMusicApi.rankSearchResults(results, "??").map { it.id })
+    }
+}

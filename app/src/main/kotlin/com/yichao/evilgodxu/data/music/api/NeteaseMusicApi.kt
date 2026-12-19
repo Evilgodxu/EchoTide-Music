@@ -16,6 +16,9 @@ import org.json.JSONObject
 
 internal object NeteaseMusicApi : OnlineMusicSource {
 
+    // 网页版接口必带的客户端字段，缺参易触发风控
+    private const val CLIENT_COOKIE = "os=pc; appver=2.9.7"
+
     suspend fun loadCoverBytes(url: String): ByteArray? = withContext(Dispatchers.IO) {
         if (url.isBlank()) return@withContext null
         try {
@@ -50,34 +53,62 @@ internal object NeteaseMusicApi : OnlineMusicSource {
     }
 
     override suspend fun search(keyword: String, page: Int, pageSize: Int): List<NeteaseSongSearchResult> = withContext(Dispatchers.IO) {
-        val body = JSONObject().apply {
-            put("s", keyword)
-            put("type", 1)
-            put("limit", pageSize)
-            put("offset", (page - 1) * pageSize)
-        }
-        val root = request("search/get", body)
+        val root = requestCloudSearch(keyword, page, pageSize)
         val songs = root.optJSONObject("result")?.optJSONArray("songs") ?: JSONArray()
         val results = List(songs.length()) { index -> songResult(songs.getJSONObject(index)) }
         fillMissingCovers(rankSearchResults(results, keyword))
     }
 
-    // 模糊搜索易把翻唱排前，按相关性降权重排
+    // 云搜索明文接口：weapi/search/get 缺登录态时偶发回空包，明文接口响应自带封面且与 musicdl 一致
+    private fun requestCloudSearch(keyword: String, page: Int, pageSize: Int): JSONObject {
+        val form = "s=${URLEncoder.encode(keyword, Charsets.UTF_8.name())}" +
+            "&type=1&limit=$pageSize&offset=${(page - 1) * pageSize}"
+        val request = Request.Builder()
+            .url("https://music.163.com/api/cloudsearch/pc")
+            .post(form.toRequestBody("application/x-www-form-urlencoded".toMediaType()))
+            .header("User-Agent", MusicHttpClient.MUSIC_USER_AGENT)
+            .header("Referer", "https://music.163.com/")
+            .header("Cookie", CLIENT_COOKIE)
+            .build()
+        return MusicHttpClient.client.newCall(request).execute().use { resp ->
+            val response = resp.body.string().orEmpty()
+            if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}: $response")
+            JSONObject(response)
+        }
+    }
+
+    // 模糊搜索易把翻唱排前，且命中不足时会掺入无关热歌；先丢弃标题、歌手都不沾关键词的条目，再按相关性降权重排
     internal fun rankSearchResults(
         results: List<NeteaseSongSearchResult>,
         query: String,
     ): List<NeteaseSongSearchResult> {
         val nq = normalize(query)
-        return results.sortedBy { result ->
-            val nt = normalize(result.title)
-            var score = if (nq.isNotBlank() && nt.isNotEmpty() && (nq == nt || nq.contains(nt) || nt.contains(nq))) -100 else 0
-            if (VERSION_MARKERS.any { result.title.lowercase().contains(it) }) score += 60
-            // 歌名剔除后仍有歌手关键词但未匹配，则降权
-            val normArtist = normalize(result.artist)
-            val residue = nq.replace(nt, "")
-            if (residue.isNotEmpty() && normArtist.isNotEmpty() && !nq.contains(normArtist)) score += 80
-            score
-        }.distinctBy { it.id }
+        val tokens = query.split(Regex("[\\s　]+"))
+            .map { normalize(it).replace(Regex("[^\\p{L}\\p{N}]+"), "") }
+            .filter { it.isNotEmpty() }
+        return results
+            .filter { result -> tokens.isEmpty() || matchesQuery(result, tokens) }
+            .sortedBy { result ->
+                val nt = normalize(result.title)
+                var score = if (nq.isNotBlank() && nt.isNotEmpty() && (nq == nt || nq.contains(nt) || nt.contains(nq))) -100 else 0
+                if (VERSION_MARKERS.any { result.title.lowercase().contains(it) }) score += 60
+                // 歌名剔除后仍有歌手关键词但未匹配，则降权
+                val normArtist = normalize(result.artist)
+                val residue = nq.replace(nt, "")
+                if (residue.isNotEmpty() && normArtist.isNotEmpty() && !nq.contains(normArtist)) score += 80
+                score
+            }.distinctBy { it.id }
+    }
+
+    // 任一关键词出现在标题或歌手即算相关；标题、歌手本身被关键词包含也算（如“周杰伦晴天”）
+    private fun matchesQuery(result: NeteaseSongSearchResult, tokens: List<String>): Boolean {
+        val title = normalize(result.title)
+        val artist = normalize(result.artist)
+        return tokens.any { token ->
+            title.contains(token) || artist.contains(token) ||
+                (title.length >= 2 && token.contains(title)) ||
+                (artist.length >= 2 && token.contains(artist))
+        }
     }
 
     // 翻唱/伴奏等版本标记，命中即降权
@@ -188,6 +219,7 @@ internal object NeteaseMusicApi : OnlineMusicSource {
             .post(form.toRequestBody("application/x-www-form-urlencoded".toMediaType()))
             .header("User-Agent", MusicHttpClient.MUSIC_USER_AGENT)
             .header("Referer", "https://music.163.com")
+            .header("Cookie", CLIENT_COOKIE)
             .header("X-Real-IP", randomChinaIp())
             .header("X-Forwarded-For", randomChinaIp())
             .build()
