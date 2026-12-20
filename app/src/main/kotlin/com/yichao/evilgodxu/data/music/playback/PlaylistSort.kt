@@ -2,6 +2,7 @@ package com.yichao.evilgodxu.data.music.playback
 
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import java.text.Collator
+import java.util.IdentityHashMap
 import java.util.Locale
 
 // 排序字段：默认、收藏、修改时间、标题、歌手等
@@ -54,31 +55,44 @@ internal fun sortTracks(
     return if (descending) ordered.reversed() else ordered
 }
 
-// 首字母自然序：数字开头按数值在前，其余按拼音/字母
+// 首字母自然序：数字开头按首位数字归组在前，其余按拼音/字母；排序键逐项预解析
 // Collator 非线程安全，单次排序内独占使用
 private fun <T> naturalStringComparator(selector: (T) -> String): Comparator<T> {
     val collator = Collator.getInstance(Locale.CHINA)
+    val keyByItem = IdentityHashMap<T, NaturalStringKey>()
     return Comparator { a, b ->
-        val aText = selector(a)
-        val bText = selector(b)
-        val aNumber = leadingNumberValue(aText)
-        val bNumber = leadingNumberValue(bText)
-        val byNumber = when {
-            aNumber != null && bNumber != null -> aNumber.compareTo(bNumber)
-            aNumber != null -> -1
-            bNumber != null -> 1
-            else -> 0
-        }
-        if (byNumber != 0) byNumber else collator.compare(aText, bText)
+        keyByItem.getOrPut(a) { NaturalStringKey(selector(a), collator) }
+            .compareTo(keyByItem.getOrPut(b) { NaturalStringKey(selector(b), collator) })
     }
 }
 
-// 取开头数字值；非数字开头为 null
+// 预解析的文本排序键：首位数值只解析一次，比较阶段不重复截取字符串
+private class NaturalStringKey(
+    private val text: String,
+    private val collator: Collator,
+) : Comparable<NaturalStringKey> {
+    private val leadingNumber = leadingNumberValue(text)
+
+    override fun compareTo(other: NaturalStringKey): Int {
+        val a = leadingNumber
+        val b = other.leadingNumber
+        val byNumber = when {
+            a != null && b != null -> a.compareTo(b)
+            a != null -> -1
+            b != null -> 1
+            else -> 0
+        }
+        return if (byNumber != 0) byNumber else collator.compare(text, other.text)
+    }
+}
+
+// 取排序用的首位数值：只看首字符，阿拉伯数字取该位数字，中文数字查表；其余为 null
+// 不解析两位及以上的数字（"10 年" 归 1 组，"3253212" 归 3 组，不再当作大整数排到个位数之后）
 private fun leadingNumberValue(text: String): Long? {
     val trimmed = text.trimStart()
     if (trimmed.isEmpty()) return null
     val first = trimmed[0]
-    if (first.isDigit()) return trimmed.takeWhile { it.isDigit() }.toLongOrNull()
+    if (first.isDigit()) return first.digitToInt().toLong()
     return CHINESE_NUMERALS[first]
 }
 
@@ -116,19 +130,15 @@ private fun List<MusicTrack>.sortedByDefaultOrder(): List<MusicTrack> {
         }
     }
 
-    // 归属歌手取曲库中曲目最多者，同数取靠前
-    fun ownerOf(track: MusicTrack): String {
+    // 归属歌手取曲库中曲目最多者，同数取靠前；每首曲目只解析一次
+    val ownerByTrack = IdentityHashMap<MusicTrack, String>()
+    fun ownerOf(track: MusicTrack): String = ownerByTrack.getOrPut(track) {
         val artists = parseTrackArtists(track.artist)
         var owner = artists.first()
-        var ownerCount = artistSongCounts[owner] ?: 0
         for (candidate in artists.drop(1)) {
-            val candidateCount = artistSongCounts[candidate] ?: 0
-            if (candidateCount > ownerCount) {
-                owner = candidate
-                ownerCount = candidateCount
-            }
+            if ((artistSongCounts[candidate] ?: 0) > (artistSongCounts[owner] ?: 0)) owner = candidate
         }
-        return owner
+        owner
     }
 
     // 统计锚点下各归属歌手曲目数

@@ -21,10 +21,10 @@ class PlaylistSortTest {
     // 自然序
 
     @Test
-    fun `前导数字按数值排序且优先`() {
-        // 自然序按数值，数字开头者靠前
+    fun `数字开头按首位数字排序且优先`() {
+        // 只看首字符："10 年" 归 1 组排在 "2 年" 前，数字开头者靠前
         val tracks = listOf(track(1, "明天"), track(2, "10 年"), track(3, "2 年"))
-        assertEquals(listOf("2 年", "10 年", "明天"), titles(sortTracks(tracks, PlaylistSortField.TITLE, false)))
+        assertEquals(listOf("10 年", "2 年", "明天"), titles(sortTracks(tracks, PlaylistSortField.TITLE, false)))
     }
 
     @Test
@@ -32,6 +32,38 @@ class PlaylistSortTest {
         val tracks = listOf(track(1, "十年"), track(2, "二字"), track(3, "百年"), track(4, "月光"))
         assertEquals(
             listOf("二字", "十年", "百年", "月光"),
+            titles(sortTracks(tracks, PlaylistSortField.TITLE, false)),
+        )
+    }
+
+    @Test
+    fun `纯数字标题按首位数字归位而不当作大整数`() {
+        // 整串数字是曲名而非序号："3253212" 归 3 组，排 4 前而非 8 后
+        val tracks = listOf(
+            track(1, "8 HOURS"),
+            track(2, "3253212"),
+            track(3, "5:20AM"),
+            track(4, "1% Battery Girl"),
+            track(5, "0.0000%"),
+        )
+        assertEquals(
+            listOf("0.0000%", "1% Battery Girl", "3253212", "5:20AM", "8 HOURS"),
+            titles(sortTracks(tracks, PlaylistSortField.TITLE, false)),
+        )
+    }
+
+    @Test
+    fun `纯数字标题与数字前缀标题都按首位数字归组`() {
+        // "10 年" 归 1 组，"3253212" 归 3 组，都不解析多位数字
+        val tracks = listOf(
+            track(1, "4"),
+            track(2, "3253212"),
+            track(3, "2 年"),
+            track(4, "10 年"),
+            track(5, "明天"),
+        )
+        assertEquals(
+            listOf("10 年", "2 年", "3253212", "4", "明天"),
             titles(sortTracks(tracks, PlaylistSortField.TITLE, false)),
         )
     }
