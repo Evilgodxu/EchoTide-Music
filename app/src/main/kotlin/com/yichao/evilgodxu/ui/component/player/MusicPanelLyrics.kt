@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -753,19 +754,9 @@ internal fun LyricText(
     val effectivePositionMs =
         if (isCurrent && livePositionMs != null) livePositionMs() else positionMs
     var contentWidthPx by remember { mutableIntStateOf(0) }
-    // 靠左版式按实际可用宽度折行，超出才换行；居中版式为放大预留两侧空间
-    val wrapWidthPx = when {
-        contentWidthPx <= 0 -> 0
-        alignment == LyricAlignment.START -> contentWidthPx
-        else -> (contentWidthPx / LYRIC_ROW_SCALE_MAX).roundToInt()
-    }
-    // 居中版式两侧留白与正文折行同宽；靠左版式不再额外内缩
-    val reserveWidthPx = if (alignment == LyricAlignment.START) {
-        0
-    } else {
-        (contentWidthPx * (LYRIC_ROW_SCALE_MAX - 1f) / (2f * LYRIC_ROW_SCALE_MAX)).roundToInt()
-    }
-    val reserveWidth = with(LocalDensity.current) { reserveWidthPx.toDp() }
+    // 折行宽度按当前行放大上限预留，所有行统一折行，高亮放大后仍不越出内容区
+    val wrapWidthPx = lyricWrapWidthPx(contentWidthPx)
+    val wrapWidth = with(LocalDensity.current) { wrapWidthPx.toDp() }
     // 词块读音（方案 D）优先；词块超宽时退回整行读音
     val readingChunks = remember(line.text, line.readings, showReading) {
         if (showReading) readingDisplayChunks(line) else emptyList()
@@ -829,7 +820,7 @@ internal fun LyricText(
                     activeColor = activeColor,
                     pendingColor = pendingColor,
                     alignment = alignment,
-                    reserveWidth = reserveWidth,
+                    widthPx = wrapWidthPx,
                 )
             }
             StandardLyricBody(
@@ -865,9 +856,13 @@ internal fun LyricText(
                     textAlign = alignment.lineTextAlign,
                     softWrap = true,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        // 居中两侧对称留白，靠左零内缩，与正文折行同宽
-                        .padding(horizontal = reserveWidth)
+                        .then(
+                            if (wrapWidthPx > 0) {
+                                Modifier.width(wrapWidth)
+                            } else {
+                                Modifier.fillMaxWidth()
+                            }
+                        )
                         .padding(top = LYRIC_AUX_SPACING),
                 )
             }

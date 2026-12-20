@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,7 +34,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,10 +57,14 @@ internal val LyricAlignment.rowSpacingAlignment: Alignment.Horizontal
 internal val LyricAlignment.lineTextAlign: TextAlign
     get() = if (this == LyricAlignment.START) TextAlign.Start else TextAlign.Center
 
-// 行缩放：基准 0.98，当前行最高 1.35
+// 行缩放：基准 0.98，当前行最高 1.14
 internal const val LYRIC_ROW_SCALE_BASE = 0.98f
 internal const val LYRIC_ROW_SCALE_AMPLITUDE = 0.16f
-internal const val LYRIC_ROW_SCALE_MAX = 1.35f
+internal const val LYRIC_ROW_SCALE_MAX = LYRIC_ROW_SCALE_BASE + LYRIC_ROW_SCALE_AMPLITUDE
+
+// 折行宽度按当前行放大上限预留；所有行同口径折行，放大后仍不越出内容区
+internal fun lyricWrapWidthPx(contentWidthPx: Int): Int =
+    if (contentWidthPx <= 0) 0 else (contentWidthPx / LYRIC_ROW_SCALE_MAX).toInt().coerceAtLeast(1)
 
 // 折行用固定字重，避免高亮时折行点跳变
 internal val LYRIC_WRAP_FONT_WEIGHT = FontWeight.Normal
@@ -714,7 +718,7 @@ internal fun ReadingLineLyricText(
     activeColor: Color,
     pendingColor: Color,
     alignment: LyricAlignment,
-    reserveWidth: Dp,
+    widthPx: Int,
     modifier: Modifier = Modifier,
 ) {
     val readingSize = (fontSize.value * LYRIC_READING_SIZE_RATIO).sp
@@ -732,8 +736,13 @@ internal fun ReadingLineLyricText(
         textAlign = alignment.lineTextAlign,
         softWrap = true,
         modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = reserveWidth)
+            .then(
+                if (widthPx > 0) {
+                    Modifier.width(with(LocalDensity.current) { widthPx.toDp() })
+                } else {
+                    Modifier.fillMaxWidth()
+                }
+            )
             .padding(bottom = LYRIC_AUX_SPACING),
     )
 }
