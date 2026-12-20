@@ -1,5 +1,6 @@
 package com.yichao.evilgodxu.screens.settings.component.dialog
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -15,7 +17,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -24,7 +28,10 @@ import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.music.analysis.GainBatchStage
 import com.yichao.evilgodxu.data.music.analysis.GainBatchState
+import com.yichao.evilgodxu.theme.AppAlpha
+import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.theme.AppSpacing
+import com.yichao.evilgodxu.theme.LocalSuccessColor
 import com.yichao.evilgodxu.ui.component.AppDialog
 
 // 进度圈尺寸：与歌词任务进度一致
@@ -39,11 +46,12 @@ private val PROGRESS_STROKE = 3.dp
 internal fun GainBatchDialog(
     state: GainBatchState,
     onStart: () -> Unit,
+    onToggleSkipComputed: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     if (!state.visible) return
     when (state.stage) {
-        GainBatchStage.CONFIRM -> ConfirmContent(state, onStart, onDismiss)
+        GainBatchStage.CONFIRM -> ConfirmContent(state, onStart, onToggleSkipComputed, onDismiss)
         GainBatchStage.RUNNING -> RunningContent(state, onDismiss)
         GainBatchStage.FINISHED -> FinishedContent(state, onDismiss)
     }
@@ -51,7 +59,12 @@ internal fun GainBatchDialog(
 
 // 开跑前交代范围：整库重写文件不轻，先给出曲目数
 @Composable
-private fun ConfirmContent(state: GainBatchState, onStart: () -> Unit, onDismiss: () -> Unit) {
+private fun ConfirmContent(
+    state: GainBatchState,
+    onStart: () -> Unit,
+    onToggleSkipComputed: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     val empty = state.total <= 0
     AppDialog(
         onDismiss = onDismiss,
@@ -81,7 +94,32 @@ private fun ConfirmContent(state: GainBatchState, onStart: () -> Unit, onDismiss
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
+        Spacer(Modifier.height(AppSpacing.Gap))
+        SkipComputedToggle(
+            skipComputed = state.skipComputed,
+            onToggle = onToggleSkipComputed,
+        )
     }
+}
+
+// 细轮廓表明当前取舍：浅绿跳过已计算曲目，浅红表示全部重算
+@Composable
+private fun SkipComputedToggle(skipComputed: Boolean, onToggle: () -> Unit) {
+    val outlineColor = if (skipComputed) {
+        LocalSuccessColor.current.copy(alpha = AppAlpha.Secondary)
+    } else {
+        MaterialTheme.colorScheme.error.copy(alpha = AppAlpha.Secondary)
+    }
+    Text(
+        text = stringResource(R.string.settings_gain_batch_skip_computed),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontSize = 12.sp,
+        modifier = Modifier
+            .clip(AppShape.Control)
+            .border(1.dp, outlineColor, AppShape.Control)
+            .toggleable(value = skipComputed, role = Role.Switch, onValueChange = { onToggle() })
+            .padding(horizontal = AppSpacing.RowVertical, vertical = AppSpacing.Gap),
+    )
 }
 
 // 处理中：进度圈 + 计数 + 当前曲名
@@ -117,11 +155,15 @@ private fun RunningContent(state: GainBatchState, onBackground: () -> Unit) {
             }
             Spacer(Modifier.height(AppSpacing.Gap))
             Text(
-                text = stringResource(
-                    R.string.settings_gain_batch_progress,
-                    (state.done + 1).coerceAtMost(state.total),
-                    state.total,
-                ),
+                text = if (state.filtering) {
+                    stringResource(R.string.settings_gain_batch_filtering)
+                } else {
+                    stringResource(
+                        R.string.settings_gain_batch_progress,
+                        (state.done + 1).coerceAtMost(state.total),
+                        state.total,
+                    )
+                },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp,
             )

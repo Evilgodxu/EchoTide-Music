@@ -129,6 +129,9 @@ class SettingsViewModel(
 
     fun startGainBatch() = environment.startGainBatch()
 
+    // 确认阶段切换是否跳过已计算曲目
+    fun toggleGainBatchSkipComputed() = environment.toggleGainBatchSkipComputed()
+
     // 处理中只收起对话框，任务继续跑
     fun dismissGainBatch() = environment.dismissGainBatch()
 

@@ -24,12 +24,20 @@ data class GainBatchState(
     // 正在处理的曲名，卡住时用户能看出停在哪首
     val currentTitle: String = "",
     val failed: Int = 0,
+    // 默认跳过已有增益标签的曲目，关闭后全部重算
+    val skipComputed: Boolean = true,
+    // 开跑前筛掉已计算曲目，避免进度把跳过的也算进去
+    val filtering: Boolean = false,
 ) {
     val running: Boolean get() = stage == GainBatchStage.RUNNING
 
-    /** 完成比例；还没开跑或总数未知时按不确定态 */
+    /** 完成比例；还没开跑、筛选或总数未知时按不确定态 */
     val fraction: Float?
-        get() = if (stage == GainBatchStage.RUNNING && total > 0) done.toFloat() / total else null
+        get() = if (stage == GainBatchStage.RUNNING && !filtering && total > 0) {
+            done.toFloat() / total
+        } else {
+            null
+        }
 }
 
 /**
@@ -62,20 +70,49 @@ class ReplayGainBatchController(
         )
     }
 
+    /** 确认阶段切换是否跳过已计算曲目 */
+    fun toggleSkipComputed() {
+        if (_state.value.stage != GainBatchStage.CONFIRM) return
+        _state.update { it.copy(skipComputed = !it.skipComputed) }
+    }
+
     fun start() {
         if (job?.isActive == true) return
-        val tracks = ReplayGainBatch.targets(libraryTracks())
-        if (tracks.isEmpty()) {
+        val candidates = ReplayGainBatch.targets(libraryTracks())
+        if (candidates.isEmpty()) {
             _state.update { it.copy(total = 0) }
             return
         }
+        val skipComputed = _state.value.skipComputed
         _state.value = GainBatchState(
             visible = true,
             stage = GainBatchStage.RUNNING,
-            total = tracks.size,
+            total = candidates.size,
+            skipComputed = skipComputed,
+            filtering = skipComputed,
         )
         job = scope.launch {
             try {
+                val tracks = if (skipComputed) {
+                    ReplayGainBatch.uncomputed(context, candidates).also { remaining ->
+                        _state.update { it.copy(total = remaining.size, filtering = false) }
+                    }
+                } else {
+                    candidates
+                }
+                if (tracks.isEmpty()) {
+                    _state.update {
+                        it.copy(
+                            stage = GainBatchStage.FINISHED,
+                            total = 0,
+                            done = 0,
+                            failed = 0,
+                            currentTitle = "",
+                            filtering = false,
+                        )
+                    }
+                    return@launch
+                }
                 val summary = ReplayGainBatch.run(context, tracks) { progress ->
                     _state.update {
                         it.copy(
@@ -105,6 +142,7 @@ class ReplayGainBatchController(
                         failed = it.failed + (it.total - it.done).coerceAtLeast(0),
                         done = it.total,
                         currentTitle = "",
+                        filtering = false,
                     )
                 }
             } finally {

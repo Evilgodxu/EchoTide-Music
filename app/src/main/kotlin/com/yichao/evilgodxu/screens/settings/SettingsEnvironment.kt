@@ -46,6 +46,8 @@ interface SettingsEnvironment {
 
     fun startGainBatch()
 
+    fun toggleGainBatchSkipComputed()
+
     fun dismissGainBatch()
 
     fun canDrawOverlays(): Boolean
@@ -117,6 +119,8 @@ class AndroidSettingsEnvironment(
     override fun openGainBatch() = gainBatchController.open()
 
     override fun startGainBatch() = gainBatchController.start()
+
+    override fun toggleGainBatchSkipComputed() = gainBatchController.toggleSkipComputed()
 
     override fun dismissGainBatch() = gainBatchController.dismiss()
 

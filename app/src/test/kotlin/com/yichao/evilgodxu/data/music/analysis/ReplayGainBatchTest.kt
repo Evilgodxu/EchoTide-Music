@@ -2,6 +2,8 @@ package com.yichao.evilgodxu.data.music.analysis
 
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 // 批量增益的取材规则：能解码、不重复
@@ -46,5 +48,19 @@ class ReplayGainBatchTest {
     @Test
     fun `空曲库得到空目标`() {
         assertEquals(emptyList<MusicTrack>(), ReplayGainBatch.targets(emptyList()))
+    }
+
+    @Test
+    fun `筛选已计算曲目时进度按不确定态显示`() {
+        val state = GainBatchState(
+            visible = true,
+            stage = GainBatchStage.RUNNING,
+            total = 3,
+            skipComputed = true,
+            filtering = true,
+        )
+
+        assertTrue(state.skipComputed)
+        assertNull(state.fraction)
     }
 }

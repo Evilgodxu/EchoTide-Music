@@ -269,6 +269,23 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `批量增益确认阶段切换跳过已计算曲目`() = runTest(dispatcher) {
+        val environment = FakeSettingsEnvironment()
+        val viewModel = viewModel(environment = environment)
+
+        advanceUntilIdle()
+        viewModel.openGainBatch()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.gainBatch.skipComputed)
+
+        viewModel.toggleGainBatchSkipComputed()
+        advanceUntilIdle()
+
+        assertTrue(environment.gainBatchSkipToggled)
+        assertFalse(viewModel.uiState.value.gainBatch.skipComputed)
+    }
+
+    @Test
     fun `批量增益进度随环境状态回流`() = runTest(dispatcher) {
         val environment = FakeSettingsEnvironment()
         val viewModel = viewModel(environment = environment)

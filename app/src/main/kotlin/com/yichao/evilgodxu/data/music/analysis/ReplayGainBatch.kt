@@ -8,7 +8,9 @@ import com.yichao.evilgodxu.data.music.metadata.TrackTagFields
 import com.yichao.evilgodxu.data.music.metadata.formatReplayGainDb
 import com.yichao.evilgodxu.data.music.metadata.formatReplayGainPeak
 import com.yichao.evilgodxu.data.music.metadata.formatReplayGainReferenceLoudness
+import com.yichao.evilgodxu.data.music.metadata.parseReplayGainDb
 import com.yichao.evilgodxu.data.music.model.MusicTrack
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -37,6 +39,37 @@ internal object ReplayGainBatch {
     // 每首独立解码与写回，多核并行缩短整批耗时；上限留给系统与界面响应
     private const val MAX_BATCH_WORKERS = 4
 
+    private fun workerCount(trackCount: Int): Int =
+        (Runtime.getRuntime().availableProcessors() / 2)
+            .coerceIn(1, MAX_BATCH_WORKERS)
+            .coerceAtMost(trackCount)
+
+    /** 跳过已有增益标签的曲目，只读文本字段，不整曲解码 */
+    suspend fun uncomputed(context: Context, tracks: List<MusicTrack>): List<MusicTrack> {
+        if (tracks.isEmpty()) return emptyList()
+        val workers = workerCount(tracks.size)
+        val next = AtomicInteger(0)
+        val computed = ConcurrentHashMap.newKeySet<Long>()
+        coroutineScope {
+            List(workers) {
+                launch(Dispatchers.IO) {
+                    while (true) {
+                        val index = next.getAndIncrement()
+                        if (index >= tracks.size) return@launch
+                        val track = tracks[index]
+                        val fields = TrackMetadataEditor.readFields(context, track)
+                        if (fields != null &&
+                            parseReplayGainDb(fields.get(TagField.REPLAY_GAIN_TRACK_GAIN)) != null
+                        ) {
+                            computed += track.id
+                        }
+                    }
+                }
+            }.joinAll()
+        }
+        return tracks.filterNot { it.id in computed }
+    }
+
     /** 有限并发逐首解码并写回；单首失败只计数，不中断整批 */
     suspend fun run(
         context: Context,
@@ -44,9 +77,7 @@ internal object ReplayGainBatch {
         onProgress: (GainBatchProgress) -> Unit,
     ): GainBatchSummary {
         if (tracks.isEmpty()) return GainBatchSummary(0, 0)
-        val workers = (Runtime.getRuntime().availableProcessors() / 2)
-            .coerceIn(1, MAX_BATCH_WORKERS)
-            .coerceAtMost(tracks.size)
+        val workers = workerCount(tracks.size)
         val next = AtomicInteger(0)
         val completed = AtomicInteger(0)
         val failed = AtomicInteger(0)

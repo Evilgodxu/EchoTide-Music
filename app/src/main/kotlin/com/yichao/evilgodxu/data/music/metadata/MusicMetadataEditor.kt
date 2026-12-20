@@ -58,6 +58,13 @@ internal object MusicMetadataEditor {
         val lyricsModifiedMs: Long = 0L,
     )
 
+    /** 只读文本字段，不解析歌词；供批量任务判定已有标签 */
+    fun readFields(context: Context, track: MusicTrack): TrackTagFields {
+        val prefix = LocalAudioSource.read(context, track.path, track.audioUri, 0L, CONTAINER_PROBE_BYTES)
+            ?: return TrackTagFields.EMPTY
+        return readTextTags(context, track, prefix) ?: TrackTagFields.EMPTY
+    }
+
     /** 读内嵌标签；不可读或无标签返回空字段，须在 IO 线程 */
     fun read(context: Context, track: MusicTrack): EditableTags {
         val prefix = LocalAudioSource.read(context, track.path, track.audioUri, 0L, CONTAINER_PROBE_BYTES)
@@ -319,6 +326,22 @@ internal object MusicMetadataEditor {
 
 /** 编辑页数据门面：整批一次写回，缺项保留原值 */
 internal object TrackMetadataEditor {
+
+    /** 只读内嵌文本字段；无本地源返回 null，失败按无标签 */
+    suspend fun readFields(context: Context, track: MusicTrack): TrackTagFields? =
+        withContext(Dispatchers.IO) {
+            if (!track.isLocalAudioSource) return@withContext null
+            try {
+                MusicMetadataEditor.readFields(context, track)
+            } catch (e: Exception) {
+                CrashLogManager.logException(
+                    "TrackMetadataEditor",
+                    "读取内嵌标签失败: 歌曲=${track.title} 路径=${track.path}",
+                    e,
+                )
+                null
+            }
+        }
 
     /** 读内嵌标签；无本地源返回 null，失败按无标签 */
     suspend fun read(context: Context, track: MusicTrack): MusicMetadataEditor.EditableTags? =

@@ -29,6 +29,7 @@ class FakeSettingsEnvironment(
 
     var gainBatchOpened = false
     var gainBatchStarted = false
+    var gainBatchSkipToggled = false
     var gainBatchDismissed = false
 
     fun setGainBatch(value: GainBatchState) {
@@ -42,6 +43,13 @@ class FakeSettingsEnvironment(
 
     override fun startGainBatch() {
         gainBatchStarted = true
+    }
+
+    override fun toggleGainBatchSkipComputed() {
+        gainBatchSkipToggled = true
+        gainBatchState.value = gainBatchState.value.copy(
+            skipComputed = !gainBatchState.value.skipComputed,
+        )
     }
 
     override fun dismissGainBatch() {

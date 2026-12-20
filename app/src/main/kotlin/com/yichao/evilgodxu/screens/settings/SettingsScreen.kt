@@ -119,6 +119,7 @@ fun SettingsScreen(
         GainBatchDialog(
             state = uiState.gainBatch,
             onStart = viewModel::startGainBatch,
+            onToggleSkipComputed = viewModel::toggleGainBatchSkipComputed,
             onDismiss = viewModel::dismissGainBatch,
         )
     }
