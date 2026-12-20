@@ -45,6 +45,18 @@ internal interface PcmOutputSink {
 
     fun flush()
 
+    /**
+     * 在正在出声的缓冲上启动淡出，返回需要等待的毫秒数；0 表示当前不能渐变（独占或尚未出声）。
+     * 调用后输出继续出声，等待斜坡走完再由调用方停轨或冲刷。
+     */
+    fun beginFadeOut(durationMs: Int): Int = 0
+
+    /** 在尚未出声的输出上武装一次淡入；正在出声时不打断，无输出时留给建轨后的下一次武装 */
+    fun armFadeIn(durationMs: Int) = Unit
+
+    /** 清掉残余渐变并立即恢复常音量 */
+    fun clearFade() = Unit
+
     /** 已播放到的设备侧位置（微秒） */
     fun positionUs(): Long = 0L
 
@@ -148,6 +160,8 @@ internal class PlaybackPump(
     private val scope: CoroutineScope,
     /** 条目打开/关闭时回报当前解码与流规格，关闭回报 null */
     private val onTrackOpened: (OpenedTrackSnapshot?) -> Unit = {},
+    /** 新曲起播前的淡入时长（毫秒），0 表示关闭 */
+    private val fadeInDurationMs: () -> Int = { 0 },
 ) : AutoCloseable {
 
     private var opened: OpenedTrack? = null
@@ -262,6 +276,9 @@ internal class PlaybackPump(
             val decoder = track.decoder
             val encoding = track.outputEncoding
             sink.configure(decoder.outputSampleRate, decoder.channelCount, encoding)
+            // 新轨建好后先武装淡入，首次真正出声时从静音升起
+            val fadeMs = fadeInDurationMs()
+            if (fadeMs > 0) sink.armFadeIn(fadeMs)
             sinkSpec = sinkSpecOf(track)
             trimmer = trimmerFor(track)
             packetBuffer = PacketBuffer(ByteBuffer.allocate(track.packetCapacity))

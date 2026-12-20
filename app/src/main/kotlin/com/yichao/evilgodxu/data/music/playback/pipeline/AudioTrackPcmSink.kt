@@ -48,6 +48,15 @@ internal interface PcmTrackHandle {
     fun markEndOfStream(writtenFrames: Long)
     fun release()
 
+    /** 从当前音量淡出到静音；返回斜坡是否成功启动 */
+    fun fadeOut(durationMs: Int): Boolean = false
+
+    /** 尚未出声时武装一次淡入 */
+    fun armFadeIn(durationMs: Int) = Unit
+
+    /** 撤掉残余渐变，立即回到常音量 */
+    fun resetFade() = Unit
+
     /** 轨道消费推进、缓冲可能腾空时的回调；不支持的实现留空 */
     fun setWritableCallback(callback: (() -> Unit)?) = Unit
 }
@@ -206,11 +215,28 @@ internal class AudioTrackPcmSink(
         output?.let { track ->
             track.pause()
             track.flush()
+            track.resetFade()
         }
         pendingOutput = null
         writtenBytes = 0L
         dataSinceFlush = false
         started = false
+    }
+
+    override fun beginFadeOut(durationMs: Int): Int {
+        val track = output ?: return 0
+        if (!track.isUsable || !started || !playRequested) return 0
+        return if (track.fadeOut(durationMs)) durationMs else 0
+    }
+
+    override fun armFadeIn(durationMs: Int) {
+        val track = output ?: return
+        if (!track.isUsable) return
+        track.armFadeIn(durationMs)
+    }
+
+    override fun clearFade() {
+        output?.resetFade()
     }
 
     override fun positionUs(): Long = output?.positionUs ?: 0L
@@ -405,5 +431,8 @@ private class AudioTrackHandle(
     override fun flush() = output.flush()
     override fun markEndOfStream(writtenFrames: Long) = output.markEndOfStream(writtenFrames)
     override fun release() = output.release()
+    override fun fadeOut(durationMs: Int): Boolean = output.fadeOut(durationMs)
+    override fun armFadeIn(durationMs: Int) = output.armFadeIn(durationMs)
+    override fun resetFade() = output.clearFade()
     override fun setWritableCallback(callback: (() -> Unit)?) = output.setWritableCallback(callback)
 }

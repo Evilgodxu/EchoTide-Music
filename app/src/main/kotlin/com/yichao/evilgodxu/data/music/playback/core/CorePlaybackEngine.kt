@@ -76,6 +76,8 @@ internal class CorePlaybackEngine(
     private val blockRetryMs: Long = DEFAULT_BLOCK_RETRY_MS,
     /** 引擎线程上条目打开/关闭的规格快照回报 */
     private val trackOpenedListener: (OpenedTrackSnapshot?) -> Unit = {},
+    /** 是否启用切歌/暂停/恢复的淡入淡出；独占路由由写出端自行跳过 */
+    private val fadeEnabled: () -> Boolean = { false },
 ) : AutoCloseable {
 
     private val commands = Channel<suspend () -> Unit>(Channel.UNLIMITED)
@@ -128,6 +130,7 @@ internal class CorePlaybackEngine(
         sink = sink,
         scope = scope,
         onTrackOpened = ::publishTrackOpened,
+        fadeInDurationMs = { if (fadeEnabled()) PlaybackFade.IN_MS else 0 },
     )
 
     private val loopJob: Job = scope.launch { runLoop() }
@@ -268,6 +271,8 @@ internal class CorePlaybackEngine(
         }
         terminal = false
         setPlayWhenReady(true, PlayWhenReadyReason.USER)
+        // 从暂停恢复时缓冲里仍是上一刻的 PCM，由输出端把当前音量从零拉回满幅
+        if (fadeEnabled()) sink.armFadeIn(PlaybackFade.IN_MS) else sink.clearFade()
         sink.play()
         if (state == CoreEngineState.ENDED || state == CoreEngineState.IDLE) {
             setState(CoreEngineState.BUFFERING)
@@ -275,8 +280,9 @@ internal class CorePlaybackEngine(
         wakeLoop()
     }
 
-    /** 暂停：保留条目与已写缓冲，恢复后继续拉取 */
+    /** 暂停：先在出声缓冲上淡出，再保留条目与已写缓冲，恢复后淡入续播 */
     suspend fun pause() = dispatch {
+        fadeOutIfAudible()
         setPlayWhenReady(false, PlayWhenReadyReason.USER)
         sink.pause()
         wakeLoop()
@@ -359,8 +365,9 @@ internal class CorePlaybackEngine(
         }
     }
 
-    /** 停播：关闭当前条目并暂停输出，保留时间线与已提交参数 */
+    /** 停播：先淡出，再关闭当前条目并暂停输出，保留时间线与已提交参数 */
     suspend fun stop() = dispatch {
+        fadeOutIfAudible()
         core.stop()
         pump.close()
         sink.pause()
@@ -538,8 +545,9 @@ internal class CorePlaybackEngine(
         setState(CoreEngineState.IDLE)
     }
 
-    /** 切到新的当前项之后：清掉播完/滞留标记，起播意图成立时继续播放并回到缓冲态 */
-    private fun resetPlaybackPosition(reason: EntryChangeReason) {
+    /** 切到新的当前项之后：先淡出旧曲余音，清掉播完/滞留标记，起播意图成立时继续播放并回到缓冲态 */
+    private suspend fun resetPlaybackPosition(reason: EntryChangeReason) {
+        fadeOutIfAudible()
         terminal = false
         holdingAtEnd = false
         draining = false
@@ -576,6 +584,13 @@ internal class CorePlaybackEngine(
 
     private fun computeDurationUs(snapshot: OpenedTrackSnapshot? = null): Long? =
         (snapshot ?: trackSnapshot)?.info?.durationUs
+
+    /** 在出声缓冲上启动淡出并等斜坡走完；未出声或独占路由时立即返回 */
+    private suspend fun fadeOutIfAudible() {
+        if (!fadeEnabled()) return
+        val waitMs = sink.beginFadeOut(PlaybackFade.OUT_MS)
+        if (waitMs > 0) delay(waitMs.toLong() + PlaybackFade.SETTLE_MS)
+    }
 
     private fun setPlayWhenReady(value: Boolean, reason: PlayWhenReadyReason) {
         if (playWhenReady == value) return

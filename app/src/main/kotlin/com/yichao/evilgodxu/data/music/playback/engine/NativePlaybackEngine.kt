@@ -125,6 +125,8 @@ internal class NativePlaybackEngine(
         opener = ContainerTrackOpener(androidTrackSourceOpener(appContext), decoderFactory),
         sink = router,
         onTrackOpened = ::onCoreTrackOpened,
+        // 共享输出默认启用淡入淡出；USB 独占路由由选路层跳过
+        fadeEnabled = { true },
     ).also { wakeTarget.set(it.wake) }
 
     /** 主线程维护的队列镜像：与引擎时间线一一对应，供应用侧一致性比较与就地替换 */

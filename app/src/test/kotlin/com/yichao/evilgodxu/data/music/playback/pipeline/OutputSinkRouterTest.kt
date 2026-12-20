@@ -24,6 +24,10 @@ class OutputSinkRouterTest {
         var pending = false
         var positionUsValue = 0L
         var onEvent: (String) -> Unit = {}
+        var fadeOutResult = 0
+        var fadeOutCalls = 0
+        val fadeInCalls = mutableListOf<Int>()
+        var clearFadeCalls = 0
 
         override fun configure(sampleRate: Int, channelCount: Int, encoding: PcmEncoding) {
             configureFailure?.let { throw it }
@@ -62,6 +66,19 @@ class OutputSinkRouterTest {
         }
 
         override fun hasPendingData(): Boolean = pending
+
+        override fun beginFadeOut(durationMs: Int): Int {
+            fadeOutCalls++
+            return fadeOutResult
+        }
+
+        override fun armFadeIn(durationMs: Int) {
+            fadeInCalls += durationMs
+        }
+
+        override fun clearFade() {
+            clearFadeCalls++
+        }
 
         override fun close() {
             closeCount++
@@ -277,6 +294,29 @@ class OutputSinkRouterTest {
         val written = shared.writes.single()
         assertEquals(listOf<Byte>(1, 2, 3, 4), written.first.toList())
         assertEquals(0.5f, written.second)
+    }
+
+    @Test
+    fun `共享路承接淡入淡出而独占路跳过渐变`() {
+        router.configure(48_000, 2, PcmEncoding.INT16)
+        shared.fadeOutResult = 150
+        assertEquals(150, router.beginFadeOut(150))
+        router.armFadeIn(220)
+        router.clearFade()
+        assertEquals(1, shared.fadeOutCalls)
+        assertEquals(listOf(220), shared.fadeInCalls)
+        assertEquals(1, shared.clearFadeCalls)
+
+        ready = true
+        assertTrue(router.refreshRoute())
+        assertEquals(OutputRoute.USB_EXCLUSIVE, router.currentRoute)
+        assertEquals("独占端不做淡出", 0, router.beginFadeOut(150))
+        router.armFadeIn(220)
+        router.clearFade()
+        assertEquals("独占端不接渐变", 1, shared.fadeOutCalls)
+        assertEquals(listOf(220), shared.fadeInCalls)
+        assertEquals(1, shared.clearFadeCalls)
+        assertTrue(exclusive.fadeInCalls.isEmpty())
     }
 
     @Test

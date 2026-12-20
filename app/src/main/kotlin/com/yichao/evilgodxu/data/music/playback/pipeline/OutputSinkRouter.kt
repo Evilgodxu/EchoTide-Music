@@ -135,6 +135,18 @@ internal class OutputSinkRouter(
 
     override fun flush() = active.flush()
 
+    // 独占端要求位完美直通，不参与淡入淡出；只有共享端承接渐变
+    override fun beginFadeOut(durationMs: Int): Int =
+        if (route == OutputRoute.USB_EXCLUSIVE) 0 else shared.beginFadeOut(durationMs)
+
+    override fun armFadeIn(durationMs: Int) {
+        if (route != OutputRoute.USB_EXCLUSIVE) shared.armFadeIn(durationMs)
+    }
+
+    override fun clearFade() {
+        if (route != OutputRoute.USB_EXCLUSIVE) shared.clearFade()
+    }
+
     fun dropPendingOutput() {
         if (active is UsbExclusivePcmSink) {
             (active as UsbExclusivePcmSink).flush()

@@ -57,6 +57,9 @@ internal class AudioTrackOutput(
     /** 音量失败只报一次：这条路径按播放进度成百上千次调用 */
     private var volumeErrorReported = false
 
+    /** 播放中的淡入淡出斜坡；只在输出线程碰 */
+    private var fadeShaper: VolumeShaper? = null
+
     /** 轨道是否可用，状态须为 INITIALIZED */
     val isUsable: Boolean
         get() = !released && audioTrack.state == AudioTrack.STATE_INITIALIZED
@@ -168,6 +171,57 @@ internal class AudioTrackOutput(
     }
 
     /**
+     * 武装一次淡入：仅对尚未出声的轨道生效，正在出声时不打断。
+     * 斜坡跟随媒体时钟，暂停中武装会等真正恢复播放才从零升起；失败则清掉残余缩放，避免轨道停在静音。
+     */
+    fun armFadeIn(durationMs: Int) {
+        if (released || !isUsable) return
+        if (audioTrack.playState == AudioTrack.PLAYSTATE_PLAYING) return
+        if (!applyFade(rampConfiguration(durationMs, from = 0f, to = 1f), join = true)) clearFade()
+    }
+
+    /** 从当前音量淡出到静音；返回斜坡是否成功启动 */
+    fun fadeOut(durationMs: Int): Boolean {
+        if (released || !isUsable) return false
+        if (audioTrack.playState != AudioTrack.PLAYSTATE_PLAYING) return false
+        return applyFade(rampConfiguration(durationMs, from = 1f, to = 0f), join = true)
+    }
+
+    /** 撤掉渐变，立即回到常音量 */
+    fun clearFade() {
+        val current = fadeShaper ?: return
+        fadeShaper = null
+        ignoreFailure { current.close() }
+    }
+
+    private fun applyFade(configuration: VolumeShaper.Configuration, join: Boolean): Boolean {
+        val current = fadeShaper
+        if (current != null) {
+            val replaced = runCatching {
+                current.replace(configuration, VolumeShaper.Operation.PLAY, join)
+            }.isSuccess
+            if (replaced) return true
+            // 旧对象已失效：丢掉后按新建立一次
+            clearFade()
+        }
+        val created = runCatching { audioTrack.createVolumeShaper(configuration) }.getOrNull() ?: return false
+        val started = runCatching { created.apply(VolumeShaper.Operation.PLAY) }.isSuccess
+        if (!started) {
+            ignoreFailure { created.close() }
+            return false
+        }
+        fadeShaper = created
+        return true
+    }
+
+    private fun rampConfiguration(durationMs: Int, from: Float, to: Float): VolumeShaper.Configuration =
+        VolumeShaper.Configuration.Builder()
+            .setInterpolatorType(VolumeShaper.Configuration.INTERPOLATOR_TYPE_LINEAR)
+            .setCurve(floatArrayOf(0f, 1f), floatArrayOf(from, to))
+            .setDuration(durationMs.toLong())
+            .build()
+
+    /**
      * 异步释放：先走一段线性淡出，再关轨。
      *
      * 线性增益的阶跃会在任意相位切断波形，混音器来不及收尾就是一声"啪"；
@@ -178,6 +232,8 @@ internal class AudioTrackOutput(
         released = true
         writableCallback = null
         ignoreFailure { audioTrack.setPlaybackPositionUpdateListener(null) }
+        // 释放前轨道已被冲刷或停在静音，先撤掉残余渐变，再交给下面的收尾淡出
+        clearFade()
         val track = audioTrack
         val shaper = runCatching { track.createVolumeShaper(FADE_OUT_CONFIGURATION) }.getOrNull()
         val fading = shaper != null && runCatching { shaper.apply(VolumeShaper.Operation.PLAY) }.isSuccess

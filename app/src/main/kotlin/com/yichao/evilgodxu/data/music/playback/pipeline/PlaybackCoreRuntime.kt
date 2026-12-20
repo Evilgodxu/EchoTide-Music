@@ -32,6 +32,8 @@ internal class PlaybackCoreRuntime(
     enterThread: () -> Unit = ::raiseAudioPriority,
     /** 当前条目打开/关闭时的规格快照回报，在引擎线程触发 */
     onTrackOpened: (OpenedTrackSnapshot?) -> Unit = {},
+    /** 是否启用切歌/暂停/恢复的淡入淡出 */
+    fadeEnabled: () -> Boolean = { false },
 ) : AutoCloseable {
 
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { task ->
@@ -51,6 +53,7 @@ internal class PlaybackCoreRuntime(
         sink = sink,
         scope = scope,
         trackOpenedListener = onTrackOpened,
+        fadeEnabled = fadeEnabled,
     )
 
     /** 写出端缓冲腾空时的唤醒入口，任意线程可调 */

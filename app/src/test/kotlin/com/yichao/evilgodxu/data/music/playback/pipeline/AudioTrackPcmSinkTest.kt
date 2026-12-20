@@ -217,6 +217,24 @@ class AudioTrackPcmSinkTest {
     }
 
     @Test
+    fun `淡出仅在出声后启动且冲刷清掉残余渐变`() {
+        configureInt16()
+        val track = tracks.single()
+        sink.play()
+        assertEquals("首帧出声前无可淡出内容", 0, sink.beginFadeOut(150))
+
+        sink.write(pcm(0x00, 0x40, 0x00, 0xC0), 1f)
+        track.fadeOutResult = true
+        assertEquals(150, sink.beginFadeOut(150))
+        assertEquals(1, track.fadeOutCalls)
+        sink.armFadeIn(220)
+        assertEquals(listOf(220), track.fadeInCalls)
+
+        sink.flush()
+        assertEquals("冲刷后撤掉残余缩放", 1, track.resetFadeCount)
+    }
+
+    @Test
     fun `欠载计数取当前轨道`() {
         configureInt16()
         val track = tracks.single()
@@ -270,6 +288,10 @@ class AudioTrackPcmSinkTest {
         var releaseCount = 0
         var eosWrittenFrames: Long? = null
         var registeredWritable: (() -> Unit)? = null
+        var fadeOutResult = false
+        var fadeOutCalls = 0
+        val fadeInCalls = mutableListOf<Int>()
+        var resetFadeCount = 0
         val writes = mutableListOf<ByteArray>()
 
         override val isUsable: Boolean get() = usable && releaseCount == 0
@@ -309,6 +331,19 @@ class AudioTrackPcmSinkTest {
 
         override fun release() {
             releaseCount++
+        }
+
+        override fun fadeOut(durationMs: Int): Boolean {
+            fadeOutCalls++
+            return fadeOutResult
+        }
+
+        override fun armFadeIn(durationMs: Int) {
+            fadeInCalls += durationMs
+        }
+
+        override fun resetFade() {
+            resetFadeCount++
         }
 
         override fun setWritableCallback(callback: (() -> Unit)?) {

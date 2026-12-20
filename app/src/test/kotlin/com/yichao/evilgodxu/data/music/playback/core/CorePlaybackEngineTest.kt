@@ -12,6 +12,7 @@ import com.yichao.evilgodxu.data.music.playback.container.SeekIndex
 import com.yichao.evilgodxu.data.music.playback.container.SeekTarget
 import com.yichao.evilgodxu.data.music.playback.container.UnseekableIndex
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -46,6 +47,7 @@ class CorePlaybackEngineTest {
     private suspend fun kotlinx.coroutines.test.TestScope.harness(
         sink: FakeSink = FakeSink(),
         vararg tracks: Pair<String, TrackModel>,
+        fadeEnabled: Boolean = false,
     ): Harness {
         val table = tracks.toMap()
         val opens = mutableMapOf<String, Int>()
@@ -62,7 +64,7 @@ class CorePlaybackEngineTest {
             )
         }
         val events = EventLog()
-        val engine = CorePlaybackEngine(core, opener, sink, backgroundScope)
+        val engine = CorePlaybackEngine(core, opener, sink, backgroundScope, fadeEnabled = { fadeEnabled })
         engine.addListener(events)
         return Harness(core, engine, sink, events, opens)
     }
@@ -146,6 +148,73 @@ class CorePlaybackEngineTest {
         assertEquals(3, sink.writes.size)
         assertEquals(CoreEngineState.ENDED, harness.events.states.last())
         assertTrue(sink.playCount >= 2)
+    }
+
+    @Test
+    fun `淡入淡出开启时暂停先等淡出走完恢复时重新武装淡入`() = runTest {
+        val sink = FakeSink().apply { fadeOutMs = 150; blockAfterWrites = 1 }
+        val harness = harness(sink, "a" to TrackModel(packetCount = 3), fadeEnabled = true)
+        val engine = harness.engine
+        assertTrue(engine.load(entries("a")))
+        engine.play()
+        advanceTimeBy(5)
+        assertEquals("新轨起播武装淡入", PlaybackFade.IN_MS, sink.fadeInCalls.first())
+        assertTrue(sink.fadeInCalls.isNotEmpty())
+
+        val pausing = launch { engine.pause() }
+        runCurrent()
+        assertEquals(1, sink.fadeOutCalls)
+        assertEquals("淡出未走完不落暂停", 0, sink.pauseCount)
+        advanceTimeBy(PlaybackFade.OUT_MS + 20L)
+        assertEquals("等斜坡走完才停轨", 1, sink.pauseCount)
+        pausing.join()
+        assertFalse(harness.events.playWhenReady.last().first)
+
+        sink.blockAfterWrites = null
+        val armsBeforeResume = sink.fadeInCalls.size
+        engine.play()
+        assertTrue("恢复起播再武装淡入", sink.fadeInCalls.size > armsBeforeResume)
+        advanceTimeBy(20)
+    }
+
+    @Test
+    fun `淡入淡出开启时手动切歌先淡出再冲刷换项`() = runTest {
+        val sink = FakeSink().apply { fadeOutMs = 150; blockAfterWrites = 1 }
+        val harness = harness(
+            sink,
+            "a" to TrackModel(packetCount = 3),
+            "b" to TrackModel(packetCount = 1),
+            fadeEnabled = true,
+        )
+        val engine = harness.engine
+        assertTrue(engine.load(entries("a", "b")))
+        engine.play()
+        advanceTimeBy(5)
+        val flushesBefore = sink.flushCount
+
+        val skipping = launch { engine.skipNext() }
+        runCurrent()
+        assertEquals(1, sink.fadeOutCalls)
+        assertEquals("淡出未走完不冲刷旧曲", flushesBefore, sink.flushCount)
+        advanceTimeBy(PlaybackFade.OUT_MS + 20L)
+        skipping.join()
+        assertEquals("淡走后冲刷并换项", flushesBefore + 1, sink.flushCount)
+        assertEquals(1, engine.currentIndex)
+    }
+
+    @Test
+    fun `关闭淡入淡出时暂停与切歌立即执行`() = runTest {
+        val sink = FakeSink().apply { fadeOutMs = 150; blockAfterWrites = 1 }
+        val harness = harness(sink, "a" to TrackModel(packetCount = 3), fadeEnabled = false)
+        val engine = harness.engine
+        assertTrue(engine.load(entries("a")))
+        engine.play()
+        advanceTimeBy(5)
+
+        engine.pause()
+        assertEquals("未等待淡出即停", 1, sink.pauseCount)
+        assertEquals(0, sink.fadeOutCalls)
+        assertTrue(sink.fadeInCalls.isEmpty())
     }
 
     @Test
@@ -687,6 +756,11 @@ private open class FakeSink : PcmOutputSink {
         var markFailure: Throwable? = null
         var closed = false
         var positionUsValue = 0L
+        var fadeOutMs = 0
+        var fadeOutCalls = 0
+        val fadeInCalls = mutableListOf<Int>()
+        var clearFadeCalls = 0
+        var audible = false
 
         override fun configure(sampleRate: Int, channelCount: Int, encoding: PcmEncoding) {
             configures += Triple(sampleRate, channelCount, encoding)
@@ -701,6 +775,7 @@ private open class FakeSink : PcmOutputSink {
             val bytes = ByteArray(count)
             pcm.get(bytes)
             writes += Written(bytes, gain)
+            audible = true
             return count
         }
 
@@ -710,10 +785,26 @@ private open class FakeSink : PcmOutputSink {
 
         override fun pause() {
             pauseCount++
+            audible = false
         }
 
         override fun flush() {
             flushCount++
+            audible = false
+        }
+
+        override fun beginFadeOut(durationMs: Int): Int {
+            if (!audible) return 0
+            fadeOutCalls++
+            return fadeOutMs
+        }
+
+        override fun armFadeIn(durationMs: Int) {
+            fadeInCalls += durationMs
+        }
+
+        override fun clearFade() {
+            clearFadeCalls++
         }
 
         override fun markEndOfStream() {
