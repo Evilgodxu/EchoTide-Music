@@ -10,15 +10,12 @@ import kotlinx.coroutines.flow.asStateFlow
 class FakeSettingsEnvironment(
     override val appVersion: String = "6.2.3",
     var overlayGranted: Boolean = true,
-    var notificationListenerGranted: Boolean = true,
     var cacheBytes: Long = 0L,
     var importResult: ProxyImportMessage = ProxyImportMessage(text = null, failed = false),
 ) : SettingsEnvironment {
 
     var overlayMonitorStarted = false
     var overlayMonitorStopped = false
-    var notificationListenerMonitorStarted = false
-    var notificationListenerMonitorStopped = false
     var libraryRefreshRequested = false
 
     private val sourcesState = MutableStateFlow<List<ProxySourceSpec>>(emptyList())
@@ -72,16 +69,6 @@ class FakeSettingsEnvironment(
 
     override fun stopOverlayGrantMonitor() {
         overlayMonitorStopped = true
-    }
-
-    override fun hasNotificationListenerAccess(): Boolean = notificationListenerGranted
-
-    override fun startNotificationListenerMonitor() {
-        notificationListenerMonitorStarted = true
-    }
-
-    override fun stopNotificationListenerMonitor() {
-        notificationListenerMonitorStopped = true
     }
 
     override fun refreshLibrary() {

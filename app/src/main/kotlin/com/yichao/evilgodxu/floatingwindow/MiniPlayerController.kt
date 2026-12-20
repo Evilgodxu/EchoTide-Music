@@ -13,13 +13,10 @@ import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
 import com.yichao.evilgodxu.data.settings.miniPlayerEnabledFlow
 import com.yichao.evilgodxu.permission.bringAppToFront
 import com.yichao.evilgodxu.service.MusicPlaybackService
-import com.yichao.evilgodxu.syncplayback.SyncPlaybackController
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.SupervisorJob
 
@@ -31,7 +28,6 @@ class MiniPlayerController(
     private val playbackState: MusicPlaybackState,
     private val playlistRefresher: PlaylistRefresher,
     private val metadataEnricher: MetadataEnricher,
-    private val syncController: SyncPlaybackController,
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -49,28 +45,14 @@ class MiniPlayerController(
     private var miniPlayerEnabled = true
     private var appInForeground = true
     private var prefsJob: Job? = null
-    private var syncJob: Job? = null
 
     init {
-        // 悬浮播放开关关闭时移除迷你播放器；同步播放开启时仍保留跟随条
+        // 悬浮播放开关关闭时移除迷你播放器
         prefsJob = scope.launch {
             context.miniPlayerEnabledFlow().collect { enabled ->
                 miniPlayerEnabled = enabled
-                if (!enabled && !syncController.uiState.value.enabled) dismissMiniPlayer()
+                if (!enabled) dismissMiniPlayer()
             }
-        }
-        // 同步播放开关开启后后台也要展示跟随条
-        syncJob = scope.launch {
-            syncController.uiState
-                .map { it.enabled }
-                .distinctUntilChanged()
-                .collect { enabled ->
-                    if (enabled) {
-                        maybeShowMiniPlayer()
-                    } else if (miniPlayerManager != null && (!miniPlayerEnabled || !playbackState.isPlaying)) {
-                        dismissMiniPlayer()
-                    }
-                }
         }
         // 定时关闭到点且曲目播毕后结束应用
         playbackState.onSleepTimerFinished = { exitApplication() }
@@ -88,7 +70,6 @@ class MiniPlayerController(
         miniPlayerManager = MiniPlayerViewManager(
             context = context,
             playbackState = playbackState,
-            syncController = syncController,
             onOpenApp = { openApp() },
             onSwipedDismiss = {
                 miniPlayerTemporarilyHidden = true
@@ -123,7 +104,6 @@ class MiniPlayerController(
 
     fun release() {
         prefsJob?.cancel()
-        syncJob?.cancel()
         scope.cancel()
         dismissMiniPlayer()
         externalPlaybackLoader.release()
@@ -141,11 +121,8 @@ class MiniPlayerController(
         if (appInForeground) return
         if (miniPlayerTemporarilyHidden) return
         if (miniPlayerManager != null) return
-        // 同步播放开启时跟随条优先展示，不受悬浮开关与是否在播限制
-        if (!syncController.uiState.value.enabled) {
-            if (!miniPlayerEnabled) return
-            if (!playbackState.isPlaying) return
-        }
+        if (!miniPlayerEnabled) return
+        if (!playbackState.isPlaying) return
         showMiniPlayer()
     }
 }

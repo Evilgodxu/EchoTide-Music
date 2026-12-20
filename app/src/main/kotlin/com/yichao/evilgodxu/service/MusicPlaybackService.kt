@@ -110,7 +110,6 @@ class MusicPlaybackService : Service() {
                 engine.pause()
                 releaseExclusiveDevice()
                 abandonAudioFocus()
-                playbackState.onAudioFocusLost?.invoke()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {

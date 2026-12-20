@@ -33,7 +33,6 @@ import com.yichao.evilgodxu.App
 import com.yichao.evilgodxu.ProvideAppDependencies
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
 import com.yichao.evilgodxu.log.CrashLogManager
-import com.yichao.evilgodxu.syncplayback.SyncPlaybackController
 import com.yichao.evilgodxu.floatingwindow.miniplayer.MINI_BUTTON_COUNT
 import com.yichao.evilgodxu.floatingwindow.miniplayer.MINI_BUTTON_DP
 import com.yichao.evilgodxu.floatingwindow.miniplayer.MINI_COVER_DP
@@ -51,7 +50,6 @@ import kotlin.math.roundToInt
 class MiniPlayerViewManager(
     private val context: Context,
     private val playbackState: MusicPlaybackState,
-    private val syncController: SyncPlaybackController,
     private val onOpenApp: () -> Unit,
     private val onSwipedDismiss: () -> Unit,
 ) {
@@ -137,7 +135,6 @@ class MiniPlayerViewManager(
                 ProvideAppDependencies(app().container) {
                     MiniPlayerOverlay(
                         playbackState = playbackState,
-                        syncController = syncController,
                         barHeightPx = barHeightPx(),
                         barWidthPx = barWidthPx(),
                         playlistExpanded = playlistExpanded.value,

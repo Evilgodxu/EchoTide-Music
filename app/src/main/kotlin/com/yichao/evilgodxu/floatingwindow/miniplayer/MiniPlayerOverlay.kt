@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
 import com.yichao.evilgodxu.data.settings.ThemeMode
-import com.yichao.evilgodxu.syncplayback.SyncPlaybackController
 import com.yichao.evilgodxu.LocalSettingsRepository
 import com.yichao.evilgodxu.theme.DarkColorScheme
 import com.yichao.evilgodxu.theme.LightColorScheme
@@ -34,7 +33,6 @@ import com.yichao.evilgodxu.theme.LightColorScheme
 @Composable
 internal fun MiniPlayerOverlay(
     playbackState: MusicPlaybackState,
-    syncController: SyncPlaybackController,
     barHeightPx: Int,
     barWidthPx: Int,
     playlistExpanded: Boolean,
@@ -45,7 +43,6 @@ internal fun MiniPlayerOverlay(
     val density = LocalDensity.current
     val barHeight = with(density) { barHeightPx.toDp() }
     val barWidth = with(density) { barWidthPx.toDp() }
-    val syncState by syncController.uiState.collectAsStateWithLifecycle()
 
     // 拖动时跟随手指，抬手回弹
     var swipeOffset by remember { mutableFloatStateOf(0f) }
@@ -86,19 +83,14 @@ internal fun MiniPlayerOverlay(
                 playbackState = playbackState,
                 barHeight = barHeight,
                 playlistExpanded = playlistExpanded,
-                syncState = syncState,
                 onTogglePlaylist = onTogglePlaylist,
-                onSyncClick = syncController::onSyncButtonClick,
-                onExternalTogglePlayPause = syncController::toggleExternalPlayPause,
-                onExternalSkipPrevious = syncController::skipExternalPrevious,
-                onExternalSkipNext = syncController::skipExternalNext,
                 onOpenApp = onOpenApp,
                 swipeTrackThreshold = barWidthPx / 2f,
                 onSwipeOffsetChange = { swipeOffset = it },
                 onSwipeCancel = { swipeOffset = 0f },
                 onSwipeDown = onSwipeDismiss,
             )
-            if (playlistExpanded && !syncState.enabled) {
+            if (playlistExpanded) {
                 MiniPlayerPlaylist(
                     playbackState = playbackState,
                     modifier = Modifier

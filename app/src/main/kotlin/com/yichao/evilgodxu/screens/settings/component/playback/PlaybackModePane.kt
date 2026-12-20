@@ -15,7 +15,6 @@ import com.yichao.evilgodxu.ui.component.section.GroupCard
 @Composable
 internal fun PlaybackModePane(
     miniPlayerEnabled: Boolean,
-    syncPlaybackEnabled: Boolean,
     swipeToChangeTrack: Boolean,
     scanVideos: Boolean,
     usbExclusiveOutput: Boolean,
@@ -23,7 +22,6 @@ internal fun PlaybackModePane(
     gainBatch: GainBatchState,
     innerPadding: PaddingValues,
     onMiniPlayerEnabledChange: (Boolean) -> Unit,
-    onSyncPlaybackEnabledChange: (Boolean) -> Unit,
     onSwipeToChangeTrackChange: (Boolean) -> Unit,
     onScanVideosChange: (Boolean) -> Unit,
     onUsbExclusiveOutputChange: (Boolean) -> Unit,
@@ -38,12 +36,6 @@ internal fun PlaybackModePane(
                 description = stringResource(R.string.settings_mini_player_desc),
                 checked = miniPlayerEnabled,
                 onCheckedChange = onMiniPlayerEnabledChange,
-            )
-            SettingsSwitchRow(
-                title = stringResource(R.string.settings_sync_playback_title),
-                description = stringResource(R.string.settings_sync_playback_desc),
-                checked = syncPlaybackEnabled,
-                onCheckedChange = onSyncPlaybackEnabledChange,
             )
             SettingsSwitchRow(
                 title = stringResource(R.string.settings_swipe_track_title),

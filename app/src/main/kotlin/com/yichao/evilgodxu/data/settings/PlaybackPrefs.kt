@@ -21,17 +21,12 @@ import kotlinx.coroutines.withContext
 private fun <T> Flow<T>.distinctSetting(): Flow<T> = distinctUntilChanged()
 
 private val miniPlayerEnabledKey = booleanPreferencesKey("mini_player_enabled")
-// 默认关闭，开启后悬浮播放器跟随其他音乐应用的媒体会话
-private val syncPlaybackEnabledKey = booleanPreferencesKey("sync_playback_enabled")
 private val wordByWordRenderingKey = booleanPreferencesKey("word_by_word_rendering")
 private val swipeToChangeTrackKey = booleanPreferencesKey("swipe_to_change_track")
 private val backgroundFlowEnabledKey = booleanPreferencesKey("background_flow_enabled")
 
 fun Context.miniPlayerEnabledFlow(): Flow<Boolean> =
     settingsDataStore.data.map { it[miniPlayerEnabledKey] ?: false }.distinctSetting()
-
-fun Context.syncPlaybackEnabledFlow(): Flow<Boolean> =
-    settingsDataStore.data.map { it[syncPlaybackEnabledKey] ?: false }.distinctSetting()
 
 // 默认开启，关闭后退化为整行高亮
 fun Context.wordByWordRenderingFlow(): Flow<Boolean> =
@@ -107,7 +102,6 @@ data class PlaybackSettings(
     val scanVideos: Boolean = false,
     val usbExclusiveOutput: Boolean = false,
     val volumeGain: Boolean = false,
-    val syncPlaybackEnabled: Boolean = false,
 )
 
 // 默认值规则集中在此，界面与仓库共用
@@ -119,7 +113,6 @@ internal fun playbackSettingsOf(
     scanVideos: Boolean?,
     usbExclusiveOutput: Boolean?,
     volumeGain: Boolean?,
-    syncPlaybackEnabled: Boolean? = null,
 ): PlaybackSettings = PlaybackSettings(
     miniPlayerEnabled = miniPlayerEnabled ?: false,
     wordByWordRendering = wordByWordRendering ?: true,
@@ -128,7 +121,6 @@ internal fun playbackSettingsOf(
     scanVideos = scanVideos ?: false,
     usbExclusiveOutput = usbExclusiveOutput ?: false,
     volumeGain = volumeGain ?: false,
-    syncPlaybackEnabled = syncPlaybackEnabled ?: false,
 )
 
 internal fun Preferences.toPlaybackSettings(): PlaybackSettings = playbackSettingsOf(
@@ -139,7 +131,6 @@ internal fun Preferences.toPlaybackSettings(): PlaybackSettings = playbackSettin
     scanVideos = this[scanVideosKey],
     usbExclusiveOutput = this[usbExclusiveOutputModeKey],
     volumeGain = this[volumeGainEnabledKey],
-    syncPlaybackEnabled = this[syncPlaybackEnabledKey],
 )
 
 // 整组同次落盘，未改项写回原值
@@ -152,5 +143,4 @@ internal fun MutablePreferences.applyPlaybackSettings(transform: (PlaybackSettin
     this[scanVideosKey] = next.scanVideos
     this[usbExclusiveOutputModeKey] = next.usbExclusiveOutput
     this[volumeGainEnabledKey] = next.volumeGain
-    this[syncPlaybackEnabledKey] = next.syncPlaybackEnabled
 }

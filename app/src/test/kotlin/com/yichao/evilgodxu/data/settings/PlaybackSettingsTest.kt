@@ -17,8 +17,7 @@ class PlaybackSettingsTest {
         assertEquals(false, settings.scanVideos)
         assertEquals(false, settings.usbExclusiveOutput)
         assertEquals(false, settings.volumeGain)
-        assertEquals(false, settings.syncPlaybackEnabled)
-    }
+            }
 
     @Test
     fun `全部键缺失时回落到默认值`() {
@@ -30,7 +29,6 @@ class PlaybackSettingsTest {
             scanVideos = null,
             usbExclusiveOutput = null,
             volumeGain = null,
-            syncPlaybackEnabled = null,
         )
 
         assertEquals(PlaybackSettings(), settings)
@@ -46,7 +44,6 @@ class PlaybackSettingsTest {
             scanVideos = true,
             usbExclusiveOutput = false,
             volumeGain = true,
-            syncPlaybackEnabled = true,
         )
 
         assertEquals(true, settings.miniPlayerEnabled)
@@ -56,7 +53,6 @@ class PlaybackSettingsTest {
         assertEquals(true, settings.scanVideos)
         assertEquals(false, settings.usbExclusiveOutput)
         assertEquals(true, settings.volumeGain)
-        assertEquals(true, settings.syncPlaybackEnabled)
     }
 
     @Test
@@ -69,7 +65,6 @@ class PlaybackSettingsTest {
             scanVideos = null,
             usbExclusiveOutput = true,
             volumeGain = null,
-            syncPlaybackEnabled = null,
         )
 
         assertEquals(true, settings.miniPlayerEnabled)
@@ -79,6 +74,5 @@ class PlaybackSettingsTest {
         assertEquals(false, settings.scanVideos)
         assertEquals(true, settings.usbExclusiveOutput)
         assertEquals(false, settings.volumeGain)
-        assertEquals(false, settings.syncPlaybackEnabled)
-    }
+            }
 }

@@ -2,12 +2,10 @@ package com.yichao.evilgodxu.screens.settings
 
 import android.content.Intent
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -16,9 +14,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -28,8 +23,6 @@ import com.yichao.evilgodxu.LocalApplication
 import com.yichao.evilgodxu.LocalProxySourceStore
 import com.yichao.evilgodxu.LocalReplayGainBatch
 import com.yichao.evilgodxu.LocalSettingsRepository
-import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.permission.notificationListenerSettingsIntent
 import com.yichao.evilgodxu.screens.settings.assembly.SettingsAssembly
 import com.yichao.evilgodxu.screens.settings.component.dialog.GainBatchDialog
 import com.yichao.evilgodxu.screens.settings.component.dialog.ThemeSelectionDialog
@@ -70,53 +63,6 @@ fun SettingsScreen(
         viewModel.onOverlaySettingsReturned()
     }
 
-    // 通知使用权授权页返回对账
-    val notificationListenerLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) {
-        viewModel.onNotificationListenerSettingsReturned()
-    }
-
-    // 需授权时跳系统通知使用权设置
-    LaunchedEffect(uiState.notificationListenerPermissionPending) {
-        if (uiState.notificationListenerPermissionPending) {
-            runCatching { notificationListenerLauncher.launch(notificationListenerSettingsIntent()) }
-                .onFailure { viewModel.onNotificationListenerSettingsReturned() }
-        }
-    }
-
-    // 授权后自动回前台时不会带回启动结果，需在重新回到前台时再对账一次
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        var leftWhilePending = false
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_PAUSE -> {
-                    if (viewModel.uiState.value.notificationListenerPermissionPending) {
-                        leftWhilePending = true
-                    }
-                }
-                Lifecycle.Event.ON_RESUME -> {
-                    if (leftWhilePending) {
-                        leftWhilePending = false
-                        viewModel.onNotificationListenerSettingsReturned()
-                    }
-                }
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    // 未授权直接返回时提示一次
-    LaunchedEffect(uiState.syncPermissionDeniedNotice) {
-        if (uiState.syncPermissionDeniedNotice) {
-            Toast.makeText(context, R.string.sync_playback_permission_denied, Toast.LENGTH_SHORT).show()
-            viewModel.consumeSyncPermissionDeniedNotice()
-        }
-    }
-
     // 需授权时跳系统悬浮窗设置
     LaunchedEffect(uiState.overlayPermissionPending) {
         if (uiState.overlayPermissionPending) {
@@ -153,7 +99,6 @@ fun SettingsScreen(
             showThemeDialog = true
         },
         onMiniPlayerEnabledChange = viewModel::setMiniPlayerEnabled,
-        onSyncPlaybackEnabledChange = viewModel::setSyncPlaybackEnabled,
         onWordByWordRenderingChange = viewModel::setWordByWordRendering,
         onSwipeToChangeTrackChange = viewModel::setSwipeToChangeTrack,
         onScanVideosChange = viewModel::setScanVideos,
