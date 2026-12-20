@@ -149,6 +149,7 @@ internal fun LyricsSection(
                         onEditDone = onEditDone,
                         fontSize = LYRIC_ORIGINAL_FONT_SIZE,
                         maxLines = LYRIC_RAW_MAX_LINES,
+                        confirmOnEnter = true,
                     )
                 } else {
                     LyricOriginalRow(
@@ -166,6 +167,7 @@ internal fun LyricsSection(
                         onEditDone = onEditDone,
                         fontSize = LYRIC_TRANSLATION_FONT_SIZE,
                         maxLines = LYRIC_READING_MAX_LINES,
+                        confirmOnEnter = true,
                     )
                 } else {
                     LyricReadingRow(

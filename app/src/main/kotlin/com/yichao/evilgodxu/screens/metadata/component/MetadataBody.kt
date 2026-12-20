@@ -39,6 +39,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -262,7 +267,7 @@ internal fun EntryDisplayRow(
     }
 }
 
-/** 输入框：取焦后按「完成」/点击别处退出，1dp 边框 */
+/** 输入框：取焦后按「完成」/点击别处退出，1dp 边框；支持换行的框可要求回车确认而非换行 */
 @Composable
 internal fun EntryTextField(
     value: String,
@@ -273,11 +278,13 @@ internal fun EntryTextField(
     modifier: Modifier = Modifier,
     fontSize: TextUnit = ENTRY_VALUE_FONT_SIZE,
     maxLines: Int = 1,
+    confirmOnEnter: Boolean = false,
 ) {
     val focusRequester = remember { FocusRequester() }
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
     val textState = rememberSyncedTextFieldState(value, onValueChange)
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val enterConfirms = singleLine || confirmOnEnter
     LaunchedEffect(Unit) {
         ignoreFailure { focusRequester.requestFocus() }
         ignoreFailure { bringIntoViewRequester.bringIntoView() }
@@ -290,7 +297,7 @@ internal fun EntryTextField(
         state = textState,
         textStyle = TextStyle(fontSize = fontSize, color = MaterialTheme.colorScheme.onSurface),
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        keyboardOptions = KeyboardOptions(imeAction = if (singleLine) ImeAction.Done else ImeAction.Default),
+        keyboardOptions = KeyboardOptions(imeAction = if (enterConfirms) ImeAction.Done else ImeAction.Default),
         onKeyboardAction = KeyboardActionHandler { onEditDone() },
         lineLimits = if (singleLine) {
             TextFieldLineLimits.SingleLine
@@ -299,6 +306,17 @@ internal fun EntryTextField(
         },
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (enterConfirms) {
+                    Modifier.onPreviewKeyEvent { event ->
+                        if (event.key != Key.Enter && event.key != Key.NumPadEnter) return@onPreviewKeyEvent false
+                        if (event.type == KeyEventType.KeyDown) onEditDone()
+                        true
+                    }
+                } else {
+                    Modifier
+                }
+            )
             .focusRequester(focusRequester)
             .bringIntoViewRequester(bringIntoViewRequester)
             .border(
