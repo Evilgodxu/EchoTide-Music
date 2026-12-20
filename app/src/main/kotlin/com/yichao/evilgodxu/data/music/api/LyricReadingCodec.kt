@@ -107,8 +107,7 @@ internal fun reconcileReading(line: LyricLine, newText: String): LyricLine {
     return line.copy(text = newText, reading = content.reading, readings = content.readings)
 }
 
-// 编辑态预填：已有词块带出原文与等号，整行读音原样给出；
-// 没有读音时，能按假名/汉字切块就预填「原文=」，否则直接给原文方便手改
+// 编辑态预填 [rd] 载荷：已有读音按块或整行带出，没有读音时预填原文方便手改
 internal fun readingEditorDraft(line: LyricLine): String {
     val chunks = readingDisplayChunks(line)
     if (chunks.isNotEmpty()) {
@@ -117,50 +116,8 @@ internal fun readingEditorDraft(line: LyricLine): String {
             "${escapeReading(chunk.text)}$READING_PAIR_SEP$reading"
         }
     }
-    line.reading?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
-    val parts = defaultReadingChunks(line.text) ?: return line.text
-    return parts.joinToString(READING_CHUNK_SEP.toString()) { "${escapeReading(it)}$READING_PAIR_SEP" }
-}
-
-// 自动切块仅处理含假名的行：汉字开始新块，平假名后接片假名也断开
-// 中文、英文等没有可靠切分线索，返回 null 让编辑态直接给原文
-internal fun defaultReadingChunks(text: String): List<String>? {
-    val hasKana = text.any {
-        val script = it.readingScript()
-        script == KANA_SCRIPT_HIRAGANA || script == KANA_SCRIPT_KATAKANA
-    }
-    if (text.isEmpty() || !hasKana) return null
-    val chunks = mutableListOf<String>()
-    val current = StringBuilder()
-    var prevScript = KANA_SCRIPT_NONE
-    text.forEach { ch ->
-        val script = ch.readingScript()
-        val boundary = current.isNotEmpty() && (
-            (script == KANA_SCRIPT_KANJI && prevScript != KANA_SCRIPT_KANJI) ||
-                (script == KANA_SCRIPT_KATAKANA && prevScript == KANA_SCRIPT_HIRAGANA)
-        )
-        if (boundary) {
-            chunks += current.toString()
-            current.clear()
-        }
-        current.append(ch)
-        if (script != KANA_SCRIPT_NONE) prevScript = script
-    }
-    if (current.isNotEmpty()) chunks += current.toString()
-    return chunks.filter { it.isNotBlank() }
-}
-
-private const val KANA_SCRIPT_NONE = 0
-private const val KANA_SCRIPT_HIRAGANA = 1
-private const val KANA_SCRIPT_KATAKANA = 2
-private const val KANA_SCRIPT_KANJI = 3
-
-private fun Char.readingScript(): Int = when {
-    this == 'ー' || this == '・' -> KANA_SCRIPT_NONE
-    this in '\u3040'..'\u309F' -> KANA_SCRIPT_HIRAGANA
-    this in '\u30A1'..'\u30FA' -> KANA_SCRIPT_KATAKANA
-    this in '\u4E00'..'\u9FFF' || this in '\u3400'..'\u4DBF' -> KANA_SCRIPT_KANJI
-    else -> KANA_SCRIPT_NONE
+    val body = line.reading?.trim()?.takeIf { it.isNotEmpty() } ?: line.text
+    return escapeReading(body)
 }
 
 private const val READING_PAIR_SEP = '='

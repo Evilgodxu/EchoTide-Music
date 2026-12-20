@@ -132,14 +132,8 @@ class LyricReadingCodecTest {
     }
 
     @Test
-    fun `无读音的日文行按假名汉字交界预填原文与等号`() {
-        assertEquals("冷たい=|闇の=|中で=", readingEditorDraft(LyricLine(0, "冷たい闇の中で")))
-        assertEquals("こんなにも=|胸が=|痛いのだろう=", readingEditorDraft(LyricLine(0, "こんなにも胸が痛いのだろう")))
-        assertEquals("ハート=|形=", readingEditorDraft(LyricLine(0, "ハート形")))
-    }
-
-    @Test
-    fun `中文与英文行直接预填原文`() {
+    fun `无读音时预填原文`() {
+        assertEquals("冷たい闇の中で", readingEditorDraft(LyricLine(0, "冷たい闇の中で")))
         assertEquals("月光落在窗前", readingEditorDraft(LyricLine(0, "月光落在窗前")))
         assertEquals("hello world", readingEditorDraft(LyricLine(0, "hello world")))
     }
@@ -152,12 +146,11 @@ class LyricReadingCodecTest {
 
     @Test
     fun `预填草稿未改动时解析结果为空`() {
-        val empty = parseReadingBlock("冷たい闇の中で", "冷たい=|闇の=|中で=")
-        assertNull(empty.reading)
-        assertTrue(empty.readings.isEmpty())
-        val raw = parseReadingBlock("月光落在窗前", "月光落在窗前")
-        assertNull(raw.reading)
-        assertTrue(raw.readings.isEmpty())
+        listOf("冷たい闇の中で", "月光落在窗前", "A=B|C").forEach { text ->
+            val content = parseReadingBlock(text, readingEditorDraft(LyricLine(0, text)))
+            assertNull(content.reading)
+            assertTrue(content.readings.isEmpty())
+        }
     }
 
     // 读写往返
