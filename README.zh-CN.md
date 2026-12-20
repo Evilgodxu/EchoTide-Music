@@ -140,7 +140,7 @@
 `data/cache/` 是统一缓存台账：
 
 - **分类登记表**：`StorageRegistry` 登记全部具名持久化数据与可写落点根，按 `StorageGroup` 分组、`StorageCategory` 逐类声明是否可清理；每个可写根内未被任何条目主张的产出归入对应的 `RESIDUE_*` 残留分类，不会被静默漏掉。
-- **逐类占用统计**：`CacheInventory.sample()` 统计各类文件数与字节数；`detail()` 按体积倒序列出单类最大 30 项；存储页支持单类清理与一键清理，一键清理只覆盖日志、更新包与搜索历史，不动音频、歌词与封面。
+- **逐类占用统计**：`CacheInventory.sample()` 统计各类文件数与字节数；`detail()` 按体积倒序列出单类最大 30 项；存储页支持单类清理与一键清理，一键清理覆盖日志、更新包、搜索历史与全部未登记文件，不动音频、歌词与封面。
 - **淘汰与复用**：不设统一的粗放容量上限；`ThumbnailDiskCache` 按文件数与字节双上限淘汰，`LargeCoverStore` 内存只驻留相邻三首并落盘 WebP，`RemoteCoverLoader` 使用按字节计量的内存 LRU。当前封面、列表缩略图与大封面均先查内存 / 落盘，命中后直接复用，不再从原图解码。
 - **冷启动恢复**：`BootMirrorStore` 在首帧前同步预置曲目、进度、播放模式与背景取色；`PlaylistRefresher` 落盘扫描签名，冷启动按签名补扫而不是全量重扫；`CurrentCoverCache` 等落盘产物让冷启动不重复承担解码与取色开销。
 - **冷启动与回收**：中转文件按 `StoragePaths.TEMP_FILE_PREFIXES` 统一前缀登记（`download` / `upgrade` / `metadata` / `spectrum`），超过 30 分钟的残留会在后续下载或更新写入前回收；存储页的手动清理复用同一张前缀表与分类登记表。

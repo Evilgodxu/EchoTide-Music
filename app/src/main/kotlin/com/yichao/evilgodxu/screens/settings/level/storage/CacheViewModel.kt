@@ -89,7 +89,7 @@ class CacheViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // 一键清理：只清日志、更新包与搜索记录
+    // 一键清理：清日志、更新包、搜索记录与未登记文件
     fun clearQuick() {
         if (_uiState.value.clearing) return
         _uiState.update { it.copy(clearingAll = true, expandedCategory = null, detail = null) }

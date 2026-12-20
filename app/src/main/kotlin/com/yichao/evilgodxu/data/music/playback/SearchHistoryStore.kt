@@ -16,6 +16,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 
 internal val SEARCH_HISTORY_STORE = PersistedData("search_history", PersistedFileKind.DATA_STORE_JSON)
@@ -60,7 +62,7 @@ internal class SearchHistoryStore(context: Context, scope: CoroutineScope) {
         }
         scope.launch {
             for (entries in writeQueue) {
-                appContext.searchHistoryDataStore.updateData { SearchHistoryArchive(entries) }
+                appContext.persistSearchHistory(entries)
             }
         }
     }
@@ -89,5 +91,18 @@ internal class SearchHistoryStore(context: Context, scope: CoroutineScope) {
 
 /** 清空搜索历史：存储页清理入口，内存副本随数据流同步 */
 internal suspend fun clearSearchHistory(context: Context) {
-    context.searchHistoryDataStore.updateData { SearchHistoryArchive() }
+    context.applicationContext.persistSearchHistory(emptyList())
+}
+
+// 串行化写入与删除，避免清空删文件时被并发写入的旧值覆盖
+private val searchHistoryWriteLock = Mutex()
+
+// 空历史仍会写出 {"entries":[]}，清空后删掉文件；内存副本由 DataStore 数据流持有
+private suspend fun Context.persistSearchHistory(entries: List<String>) {
+    searchHistoryWriteLock.withLock {
+        searchHistoryDataStore.updateData { SearchHistoryArchive(entries) }
+        if (entries.isEmpty()) {
+            SEARCH_HISTORY_STORE.locate(this@persistSearchHistory).delete()
+        }
+    }
 }

@@ -414,11 +414,11 @@
     <string name="cache_release_refresh">松开刷新列表</string>
     <string name="cache_clear_with_size">清理 %1$s</string>
     <string name="cache_none_clearable">暂无可清理项</string>
-    <string name="cache_scope_hint">清理日志、更新包与搜索记录</string>
+    <string name="cache_scope_hint">清理日志、更新包、搜索记录与未登记文件</string>
     <string name="cache_clear_item">清理</string>
     <string name="cache_clearing">清理中…</string>
     <string name="cache_clear_title">一键清理</string>
-    <string name="cache_clear_message">将删除日志、更新包与搜索记录，释放 %1$s。</string>
+    <string name="cache_clear_message">将删除日志、更新包、搜索记录与未登记文件，释放 %1$s。</string>
     <string name="cache_clear_item_title">清理%1$s</string>
     <string name="cache_clear_item_message">将删除 %1$s，使用过程中会重新生成。</string>
     <string name="cache_clear_audio_message">将删除 %1$s 的歌曲缓存。</string>

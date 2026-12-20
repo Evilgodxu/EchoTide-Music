@@ -24,7 +24,7 @@ data class CacheUiState(
 ) {
     val totalBytes: Long get() = usages.sumOf { it.sizeBytes }
 
-    // 一键清理只覆盖日志、更新包与搜索记录
+    // 一键清理覆盖日志、更新包、搜索记录与未登记文件
     val quickClearBytes: Long
         get() = usages.filter { it.category in QUICK_CLEAR_CATEGORIES }.sumOf { it.sizeBytes }
 

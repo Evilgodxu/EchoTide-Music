@@ -118,20 +118,24 @@ enum class StorageCategory(val group: StorageGroup, val clearable: Boolean) {
     RESIDUE_CACHE(StorageGroup.UNCLAIMED, true),
 
     /** 私有目录里未登记的产出 */
-    RESIDUE_PRIVATE(StorageGroup.UNCLAIMED, false),
+    RESIDUE_PRIVATE(StorageGroup.UNCLAIMED, true),
 
     /** 外部专属目录里未登记的产出 */
-    RESIDUE_EXTERNAL(StorageGroup.UNCLAIMED, false),
+    RESIDUE_EXTERNAL(StorageGroup.UNCLAIMED, true),
 
     /** 公共下载目录里未登记的产出 */
-    RESIDUE_MEDIA(StorageGroup.UNCLAIMED, false),
+    RESIDUE_MEDIA(StorageGroup.UNCLAIMED, true),
 }
 
-/** 一键清理的范围：只清可随时重建的痕迹，不动音频、歌词与封面 */
+/** 一键清理的范围：只清可随时重建的痕迹与未登记文件，不动音频、歌词与封面 */
 val QUICK_CLEAR_CATEGORIES: Set<StorageCategory> = setOf(
     StorageCategory.LOG,
     StorageCategory.UPDATE_PACKAGE,
     StorageCategory.SEARCH_HISTORY,
+    StorageCategory.RESIDUE_CACHE,
+    StorageCategory.RESIDUE_PRIVATE,
+    StorageCategory.RESIDUE_EXTERNAL,
+    StorageCategory.RESIDUE_MEDIA,
 )
 
 /** 单类产出占用 */

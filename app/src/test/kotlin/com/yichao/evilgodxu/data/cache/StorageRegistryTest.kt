@@ -43,17 +43,17 @@ class StorageRegistryTest {
         assertEquals(unclaimed, residueRoots.toSet())
     }
 
-    // 只有可清理分类会出现在清理范围，未登记组里只开放缓存目录
+    // 未登记文件全部可清理，并统一纳入一键清理
     @Test
-    fun `可清理分类限于可重建产出`() {
-        val expected = StorageCategory.entries.filter { it.clearable }.toSet()
-        assertTrue(
-            "未登记组只允许缓存目录参与清理",
-            expected.filter { it.group == StorageGroup.UNCLAIMED }.toSet() == setOf(StorageCategory.RESIDUE_CACHE),
-        )
+    fun `未登记分类全部可清理且纳入一键清理`() {
+        val unclaimed = StorageCategory.entries.filter { it.group == StorageGroup.UNCLAIMED }.toSet()
+        assertTrue("未登记分类应全部可清理", unclaimed.all { it.clearable })
+        assertTrue("未登记分类应全部纳入一键清理", unclaimed.all { it in QUICK_CLEAR_CATEGORIES })
+        assertTrue("一键清理只能包含可清理分类", QUICK_CLEAR_CATEGORIES.all { it.clearable })
         assertTrue(
             "音乐库与设置不得可清理",
-            expected.none { it.group == StorageGroup.LIBRARY || it.group == StorageGroup.SETTINGS },
+            StorageCategory.entries.filter { it.clearable }
+                .none { it.group == StorageGroup.LIBRARY || it.group == StorageGroup.SETTINGS },
         )
     }
 

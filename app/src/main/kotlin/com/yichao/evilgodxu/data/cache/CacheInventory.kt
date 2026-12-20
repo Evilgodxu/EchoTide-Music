@@ -35,10 +35,11 @@ internal object CacheInventory {
     /** 清理单个可清理分类，返回释放字节数；阻塞 IO，须在 IO 线程调用 */
     suspend fun clear(context: Context, category: StorageCategory): Long {
         if (!category.clearable) return 0L
-        // 搜索历史在内存里有副本，只走存储接口重置，不直接删文件
+        // 搜索历史在内存里有副本，走存储接口重置，由数据流同步内存
         if (category == StorageCategory.SEARCH_HISTORY) {
+            val size = measureAll(filesOf(context, category)).second
             clearSearchHistory(context)
-            return 0L
+            return size
         }
         // 先经 MediaStore 删条目，避免留下无文件的幽灵行
         when (category) {
@@ -47,12 +48,13 @@ internal object CacheInventory {
                 context,
                 downloadsSubDir(MusicMetadataCache.LYRIC_DIR),
             )
+            StorageCategory.RESIDUE_MEDIA -> deleteResidueDownloads(context)
             else -> Unit
         }
         return filesOf(context, category).sumOf { deleteRecursively(it) }
     }
 
-    /** 一键清理：只清日志、更新包与搜索记录；阻塞 IO，须在 IO 线程调用 */
+    /** 一键清理：清日志、更新包、搜索记录与未登记文件；阻塞 IO，须在 IO 线程调用 */
     suspend fun clearQuick(context: Context): Long =
         QUICK_CLEAR_CATEGORIES.sumOf { clear(context, it) }
 
@@ -112,6 +114,20 @@ internal object CacheInventory {
             "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
             arrayOf("$relativePath%"),
         )
+    }.getOrDefault(0)
+
+    // 删公共缓存根下除音频与歌词目录外的未登记条目
+    private fun deleteResidueDownloads(context: Context): Int = runCatching {
+        val root = "${Environment.DIRECTORY_DOWNLOADS}/${MusicMetadataCache.CACHE_DIR_NAME}/"
+        val excluded = listOf(StoragePaths.AUDIO_DIR_NAME, MusicMetadataCache.LYRIC_DIR)
+        val selection = buildString {
+            append("${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?")
+            excluded.forEach { append(" AND ${MediaStore.MediaColumns.RELATIVE_PATH} NOT LIKE ?") }
+        }
+        val args = Array(excluded.size + 1) { index ->
+            if (index == 0) "$root%" else "$root${excluded[index - 1]}/%"
+        }
+        context.contentResolver.delete(MediaStore.Downloads.EXTERNAL_CONTENT_URI, selection, args)
     }.getOrDefault(0)
 
     // Download/<缓存根>/<子目录>/
