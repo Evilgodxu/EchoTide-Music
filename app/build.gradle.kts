@@ -33,8 +33,8 @@ android {
         applicationId = "com.yichao.evilgodxu"
         minSdk = 34
         targetSdk = 37
-        versionCode = 173
-        versionName = "8.6.2"
+        versionCode = 174
+        versionName = "8.6.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
