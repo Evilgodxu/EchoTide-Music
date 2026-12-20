@@ -13,7 +13,10 @@ import com.yichao.evilgodxu.data.music.proxy.ProxySourceSpec
 import com.yichao.evilgodxu.data.music.proxy.ProxySourceStore
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.permission.OverlayGrantMonitor
+import com.yichao.evilgodxu.permission.PermissionReturnMonitor
+import com.yichao.evilgodxu.permission.PermissionType
 import com.yichao.evilgodxu.permission.bringAppToFront
+import com.yichao.evilgodxu.permission.hasNotificationListenerAccess
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -53,6 +56,13 @@ interface SettingsEnvironment {
     fun startOverlayGrantMonitor()
 
     fun stopOverlayGrantMonitor()
+
+    fun hasNotificationListenerAccess(): Boolean
+
+    // 通知使用权授权后沿用自动返回前台策略，手动返回由页面 Launcher 对账
+    fun startNotificationListenerMonitor()
+
+    fun stopNotificationListenerMonitor()
 
     // 扫描范围变化后重建曲库，任务放应用作用域不随页面销毁取消
     fun refreshLibrary()
@@ -128,6 +138,14 @@ class AndroidSettingsEnvironment(
     }
 
     override fun stopOverlayGrantMonitor() = OverlayGrantMonitor.stop()
+
+    override fun hasNotificationListenerAccess(): Boolean = hasNotificationListenerAccess(context)
+
+    override fun startNotificationListenerMonitor() {
+        PermissionReturnMonitor.watch(context, PermissionType.NOTIFICATION_LISTENER)
+    }
+
+    override fun stopNotificationListenerMonitor() = PermissionReturnMonitor.stop()
 
     override fun refreshLibrary() {
         val app = context.applicationContext as? App ?: return

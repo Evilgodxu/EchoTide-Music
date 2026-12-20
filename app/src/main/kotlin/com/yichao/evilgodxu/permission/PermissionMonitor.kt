@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.Manifest
 import android.os.Environment
 import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flow
@@ -19,6 +20,7 @@ enum class PermissionType {
     MEDIA_AUDIO,             // 音乐访问（运行时权限）
     MEDIA_IMAGES,            // 图片访问（运行时权限）
     NOTIFICATIONS,           // 通知（运行时权限，系统页改写授权态）
+    NOTIFICATION_LISTENER,   // 通知使用权（同步播放跟随外部会话）
 }
 
 fun mediaAudioPermission(): String = Manifest.permission.READ_MEDIA_AUDIO
@@ -44,6 +46,9 @@ class PermissionMonitor(private val context: Context) {
     fun isNotificationGranted(): Boolean =
         context.checkSelfPermission(notificationPermission()) == PackageManager.PERMISSION_GRANTED
 
+    fun isNotificationListenerGranted(): Boolean =
+        NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+
     fun isGranted(permissionType: PermissionType): Boolean = when (permissionType) {
         PermissionType.OVERLAY -> isOverlayGranted()
         PermissionType.MANAGE_EXTERNAL_STORAGE -> isAllFilesGranted()
@@ -51,6 +56,7 @@ class PermissionMonitor(private val context: Context) {
         PermissionType.MEDIA_AUDIO -> isMediaAudioGranted()
         PermissionType.MEDIA_IMAGES -> isMediaImageGranted()
         PermissionType.NOTIFICATIONS -> isNotificationGranted()
+        PermissionType.NOTIFICATION_LISTENER -> isNotificationListenerGranted()
     }
 
     // 持续监控指定权限，直到授权后返回 true

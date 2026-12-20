@@ -8,12 +8,14 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +44,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -52,12 +56,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.data.settings.wordByWordRenderingFlow
+import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.playback.TrackSwitchKind
 import com.yichao.evilgodxu.data.music.playback.playTrackAt
 import com.yichao.evilgodxu.data.music.playback.togglePlayPause
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.ui.icons.AppIcons
+import com.yichao.evilgodxu.ui.component.CoverTransition
 import com.yichao.evilgodxu.ui.component.MarqueeText
 import com.yichao.evilgodxu.ui.component.playModeMenuOrder
 import com.yichao.evilgodxu.ui.component.PlayModeOptionButton
@@ -70,6 +76,8 @@ import com.yichao.evilgodxu.ui.component.player.DiscArt
 import com.yichao.evilgodxu.ui.component.player.lyricEndLeadMs
 import com.yichao.evilgodxu.ui.component.player.lyricWordEnds
 import com.yichao.evilgodxu.ui.component.player.lyricWordFillFraction
+import com.yichao.evilgodxu.syncplayback.SyncPlaybackPhase
+import com.yichao.evilgodxu.syncplayback.SyncPlaybackUiState
 import kotlin.math.min
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -80,7 +88,12 @@ internal fun MiniPlayerBar(
     playbackState: MusicPlaybackState,
     barHeight: Dp,
     playlistExpanded: Boolean,
+    syncState: SyncPlaybackUiState,
     onTogglePlaylist: () -> Unit,
+    onSyncClick: () -> Unit,
+    onExternalTogglePlayPause: () -> Unit,
+    onExternalSkipPrevious: () -> Unit,
+    onExternalSkipNext: () -> Unit,
     onOpenApp: () -> Unit,
     swipeTrackThreshold: Float,
     onSwipeOffsetChange: (Float) -> Unit,
@@ -92,8 +105,41 @@ internal fun MiniPlayerBar(
     // 关闭后整行高亮
     val wordByWordEnabled by context.wordByWordRenderingFlow().collectAsState(initial = true)
     val current = playbackState.currentTrack
+    // 同步播放开启且未接管时复用原紧凑条：展示并控制外部会话
+    val syncFollow = syncState.enabled && syncState.phase != SyncPlaybackPhase.TAKEN_OVER
+    val external = syncState.external
+    val waitingTitle = stringResource(R.string.sync_playback_waiting)
+    val waitingDesc = stringResource(R.string.sync_playback_waiting_desc)
+    val unknownArtist = stringResource(R.string.music_scanner_unknown_artist)
+    val externalTrack = remember(syncFollow, external?.trackKey, external?.title, external?.artist, external?.durationMs, waitingTitle, waitingDesc, unknownArtist) {
+        when {
+            !syncFollow -> null
+            external == null -> MusicTrack(
+                id = SYNC_WAITING_TRACK_ID,
+                path = "",
+                audioUri = "",
+                title = waitingTitle,
+                artist = waitingDesc,
+                duration = 0L,
+                albumId = 0L,
+            )
+            else -> MusicTrack(
+                id = external.trackKey.hashCode().toLong(),
+                path = "",
+                audioUri = "",
+                title = external.title,
+                artist = external.artist.ifBlank { unknownArtist },
+                duration = external.durationMs,
+                albumId = 0L,
+            )
+        }
+    }
+    val displayTrack = if (syncFollow) externalTrack else current
     // 切歌锚点：歌名与歌词整体淡入淡出
-    val trackAnchor = rememberTrackSwitchAnchor(current, playbackState.lastSwitchKind)
+    val trackAnchor = rememberTrackSwitchAnchor(
+        displayTrack,
+        if (syncFollow) TrackSwitchKind.Select else playbackState.lastSwitchKind,
+    )
 
     // 3 秒无操作隐藏控件，改显歌名与歌词
     var controlsVisible by remember { mutableStateOf(true) }
@@ -123,7 +169,9 @@ internal fun MiniPlayerBar(
     val livePosition = remember(framePosition) { { framePosition.longValue } }
     // 控件显示期间歌词不渲染，不逐帧推进
     val lyricVisible = !controlsVisible
-    LaunchedEffect(playbackState.currentTrack?.id, playbackState.isPlaying, lyricVisible) {
+    LaunchedEffect(playbackState.currentTrack?.id, playbackState.isPlaying, lyricVisible, syncFollow) {
+        // 跟随外部会话时没有本应用歌词进度
+        if (syncFollow) return@LaunchedEffect
         // 本次跟随所属曲目，切曲不沿用
         val trackId = playbackState.currentTrack?.id
         var lastSyncMs = 0L
@@ -190,7 +238,7 @@ internal fun MiniPlayerBar(
             .fillMaxWidth()
             .height(barHeight)
             // 按首个越过阈值的轴向锁定；轻点才还原控制栏
-            .pointerInput(Unit) {
+            .pointerInput(syncFollow) {
                 var totalDx = 0f
                 var totalDy = 0f
                 awaitEachGesture {
@@ -230,12 +278,16 @@ internal fun MiniPlayerBar(
                         when (axis) {
                             // 右滑上一曲、左滑下一曲
                             1 -> if (kotlin.math.abs(totalDx) >= swipeTrackThreshold) {
-                                val index = if (totalDx > 0f) {
-                                    playbackState.previousIndex()
+                                if (syncFollow) {
+                                    if (totalDx > 0f) onExternalSkipPrevious() else onExternalSkipNext()
                                 } else {
-                                    playbackState.nextIndex()
+                                    val index = if (totalDx > 0f) {
+                                        playbackState.previousIndex()
+                                    } else {
+                                        playbackState.nextIndex()
+                                    }
+                                    if (index >= 0) scope.launch { playTrackAt(context, playbackState, index) }
                                 }
-                                if (index >= 0) scope.launch { playTrackAt(context, playbackState, index) }
                             }
                             // 垂直：下滑隐藏播放器
                             2 -> if (totalDy > verticalSwipeThresholdPx) onSwipeDown()
@@ -266,12 +318,30 @@ internal fun MiniPlayerBar(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            DiscArt(
-                track = current,
-                isPlaying = playbackState.isPlaying,
-                discSize = MINI_COVER_DP.dp,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (syncFollow) {
+                DiscArt(
+                    track = displayTrack,
+                    isPlaying = external?.isPlaying == true,
+                    discSize = MINI_COVER_DP.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    CoverTransition(
+                        bitmap = external?.cover,
+                        contentDescription = external?.title,
+                        placeholderColor = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.fillMaxSize(),
+                        placeholderIconSize = 24.dp,
+                        animated = true,
+                    )
+                }
+            } else {
+                DiscArt(
+                    track = current,
+                    isPlaying = playbackState.isPlaying,
+                    discSize = MINI_COVER_DP.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
 
         if (controlsVisible) {
@@ -308,49 +378,74 @@ internal fun MiniPlayerBar(
                 MiniControlButton(
                     icon = AppIcons.SkipPrevious,
                     contentDescription = stringResource(R.string.mini_player_previous),
-                    enabled = playbackState.playlist.isNotEmpty(),
+                    enabled = if (syncFollow) external?.canSkipPrevious == true else playbackState.playlist.isNotEmpty(),
                     onClick = {
-                        val prev = playbackState.previousIndex()
-                        if (prev >= 0) {
-                            scope.launch {
-                                playTrackAt(context, playbackState, prev, switchKind = TrackSwitchKind.Previous)
+                        if (syncFollow) {
+                            onExternalSkipPrevious()
+                        } else {
+                            val prev = playbackState.previousIndex()
+                            if (prev >= 0) {
+                                scope.launch {
+                                    playTrackAt(context, playbackState, prev, switchKind = TrackSwitchKind.Previous)
+                                }
                             }
                         }
                     }
                 )
                 // 暂停 / 播放
+                val displayPlaying = if (syncFollow) external?.isPlaying == true else playbackState.isPlaying
                 MiniControlButton(
-                    icon = if (playbackState.isPlaying) AppIcons.Pause else AppIcons.PlayArrow,
+                    icon = if (displayPlaying) AppIcons.Pause else AppIcons.PlayArrow,
                     contentDescription = stringResource(
-                        if (playbackState.isPlaying) R.string.music_panel_pause else R.string.music_panel_play
+                        if (displayPlaying) R.string.music_panel_pause else R.string.music_panel_play
                     ),
-                    onClick = { togglePlayPause(playbackState) }
+                    enabled = if (syncFollow) external?.canTogglePlay == true else true,
+                    onClick = {
+                        if (syncFollow) onExternalTogglePlayPause() else togglePlayPause(playbackState)
+                    }
                 )
                 // 下一曲
                 MiniControlButton(
                     icon = AppIcons.SkipNext,
                     contentDescription = stringResource(R.string.mini_player_next),
-                    enabled = playbackState.playlist.isNotEmpty(),
+                    enabled = if (syncFollow) external?.canSkipNext == true else playbackState.playlist.isNotEmpty(),
                     onClick = {
-                        val next = playbackState.nextIndex()
-                        if (next >= 0) {
-                            scope.launch {
-                                playTrackAt(context, playbackState, next, switchKind = TrackSwitchKind.Next)
+                        if (syncFollow) {
+                            onExternalSkipNext()
+                        } else {
+                            val next = playbackState.nextIndex()
+                            if (next >= 0) {
+                                scope.launch {
+                                    playTrackAt(context, playbackState, next, switchKind = TrackSwitchKind.Next)
+                                }
                             }
                         }
                     }
                 )
-                // 展开状态下图标用强调色
-                MiniControlButton(
-                    icon = AppIcons.QueueMusic,
-                    contentDescription = stringResource(R.string.mini_player_playlist),
-                    onClick = onTogglePlaylist,
-                    tint = if (playlistExpanded) MaterialTheme.colorScheme.primary else null,
-                )
+                // 同步播放开启后播放列表按钮变为同步按钮（接管后显示退出同步）
+                if (syncState.enabled) {
+                    SyncActionButton(
+                        phase = syncState.phase,
+                        onClick = onSyncClick,
+                    )
+                } else {
+                    // 展开状态下图标用强调色
+                    MiniControlButton(
+                        icon = AppIcons.QueueMusic,
+                        contentDescription = stringResource(R.string.mini_player_playlist),
+                        onClick = onTogglePlaylist,
+                        tint = if (playlistExpanded) MaterialTheme.colorScheme.primary else null,
+                    )
+                }
             }
         } else {
-            // 隐藏控件：展示歌曲名与当前歌词
-            val lyricLines = current?.lyricLines.orEmpty()
+            // 隐藏控件：展示歌曲名与当前歌词；跟随外部应用时优先展示读取到的对方歌词
+            val externalLyric = if (syncFollow) {
+                external?.lyricLine?.takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
+            val lyricLines = if (syncFollow) emptyList() else current?.lyricLines.orEmpty()
             val lyricIndex = if (lyricLines.isNotEmpty()) {
                 lyricLines.indexOfLast { it.timeMs <= lyricPosition }.coerceAtLeast(0)
             } else -1
@@ -377,7 +472,18 @@ internal fun MiniPlayerBar(
                                 fontWeight = FontWeight.Medium,
                             ),
                         )
-                        if (lyricLine == null) {
+                        if (externalLyric != null) {
+                            // 跟随态直接展示外部应用当前歌词，不做本应用歌词推进
+                            Text(
+                                text = externalLyric,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 10.sp,
+                                lineHeight = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        } else if (lyricLine == null) {
                             // 无歌词时退化为歌手名静态展示
                             Text(
                                 text = info.artist,
@@ -506,6 +612,56 @@ private fun MiniControlButton(
     }
 }
 
+// 同步按钮四态：等待置灰 → 跟随时可点 → 匹配/准备中加载 → 接管后退出同步
+@Composable
+private fun SyncActionButton(
+    phase: SyncPlaybackPhase,
+    onClick: () -> Unit,
+) {
+    if (phase == SyncPlaybackPhase.MATCHING) {
+        val loadingDescription = stringResource(R.string.sync_playback_loading)
+        Box(
+            modifier = Modifier
+                .size(MINI_BUTTON_DP.dp)
+                .semantics { contentDescription = loadingDescription },
+            contentAlignment = Alignment.Center,
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                color = MaterialTheme.colorScheme.primary,
+                strokeWidth = 2.dp,
+            )
+        }
+        return
+    }
+    val clickable = phase == SyncPlaybackPhase.FOLLOWING || phase == SyncPlaybackPhase.TAKEN_OVER
+    val isExit = phase == SyncPlaybackPhase.TAKEN_OVER
+    val description = stringResource(if (isExit) R.string.sync_playback_exit else R.string.sync_playback_button)
+    IconButton(
+        onClick = onClick,
+        enabled = clickable,
+        modifier = Modifier.size(MINI_BUTTON_DP.dp),
+    ) {
+        Box(
+            modifier = Modifier.size(28.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (isExit) AppIcons.SyncDisabled else AppIcons.Sync,
+                contentDescription = description,
+                modifier = Modifier.size(20.dp),
+                tint = if (clickable) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+                },
+            )
+        }
+    }
+}
+
+// 等待外部会话时复用的占位曲目 ID
+private const val SYNC_WAITING_TRACK_ID = Long.MIN_VALUE
 // 切行与回写取样的间隔；点亮另有逐帧通道
 private const val MINI_LYRIC_PUBLISH_MS = 50L
 // 暂停或歌词不可见时的低频跟随间隔，不占 vsync

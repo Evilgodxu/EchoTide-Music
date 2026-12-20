@@ -17,6 +17,7 @@ import com.yichao.evilgodxu.data.repository.DataStoreSettingsRepository
 import com.yichao.evilgodxu.data.repository.SettingsRepository
 import com.yichao.evilgodxu.floatingwindow.LocalMiniPlayerController
 import com.yichao.evilgodxu.floatingwindow.MiniPlayerController
+import com.yichao.evilgodxu.syncplayback.SyncPlaybackController
 import com.yichao.evilgodxu.update.LocalUpdateViewModel
 import com.yichao.evilgodxu.update.UpdateStore
 import com.yichao.evilgodxu.update.UpdateViewModel
@@ -59,9 +60,20 @@ class AppContainer(val application: Application) {
         )
     }
 
+    // 同步播放控制器：跟随外部媒体会话并在需要时接管播放
+    val syncPlaybackController: SyncPlaybackController by lazy {
+        SyncPlaybackController(
+            context = application,
+            playbackState = playbackState,
+            settingsRepository = settingsRepository,
+            playlistRefresher = playlistRefresher,
+            proxySourceStore = proxySourceStore,
+        )
+    }
+
     // 迷你播放器单例：应用级悬浮窗生命周期
     val miniPlayerController: MiniPlayerController by lazy {
-        MiniPlayerController(application, playbackState, playlistRefresher, metadataEnricher)
+        MiniPlayerController(application, playbackState, playlistRefresher, metadataEnricher, syncPlaybackController)
     }
 
     // 更新检查单例：主页与设置页共享状态

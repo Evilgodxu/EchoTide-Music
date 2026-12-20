@@ -182,6 +182,85 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `同步播放未授权时置待授权并保持关闭`() = runTest(dispatcher) {
+        val repository = FakeSettingsRepository()
+        val environment = FakeSettingsEnvironment(notificationListenerGranted = false)
+        val viewModel = viewModel(repository, environment)
+
+        advanceUntilIdle()
+        viewModel.setSyncPlaybackEnabled(true)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.notificationListenerPermissionPending)
+        assertTrue(environment.notificationListenerMonitorStarted)
+        assertFalse(viewModel.uiState.value.playback.syncPlaybackEnabled)
+        assertFalse(repository.playbackSettings.first().syncPlaybackEnabled)
+    }
+
+    @Test
+    fun `通知使用权返回已授权则自动开启同步播放`() = runTest(dispatcher) {
+        val repository = FakeSettingsRepository()
+        val environment = FakeSettingsEnvironment(notificationListenerGranted = false)
+        val viewModel = viewModel(repository, environment)
+
+        advanceUntilIdle()
+        viewModel.setSyncPlaybackEnabled(true)
+        advanceUntilIdle()
+        environment.notificationListenerGranted = true
+        viewModel.onNotificationListenerSettingsReturned()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.notificationListenerPermissionPending)
+        assertTrue(environment.notificationListenerMonitorStopped)
+        assertTrue(viewModel.uiState.value.playback.syncPlaybackEnabled)
+        assertTrue(repository.playbackSettings.first().syncPlaybackEnabled)
+        assertFalse(viewModel.uiState.value.syncPermissionDeniedNotice)
+    }
+
+    @Test
+    fun `通知使用权返回未授权则保持关闭并提示`() = runTest(dispatcher) {
+        val repository = FakeSettingsRepository()
+        val environment = FakeSettingsEnvironment(notificationListenerGranted = false)
+        val viewModel = viewModel(repository, environment)
+
+        advanceUntilIdle()
+        viewModel.setSyncPlaybackEnabled(true)
+        advanceUntilIdle()
+        viewModel.onNotificationListenerSettingsReturned()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.notificationListenerPermissionPending)
+        assertFalse(viewModel.uiState.value.playback.syncPlaybackEnabled)
+        assertFalse(repository.playbackSettings.first().syncPlaybackEnabled)
+        assertTrue(viewModel.uiState.value.syncPermissionDeniedNotice)
+
+        viewModel.consumeSyncPermissionDeniedNotice()
+        assertFalse(viewModel.uiState.value.syncPermissionDeniedNotice)
+    }
+
+    @Test
+    fun `已授权时同步播放直接开启并可主动关闭`() = runTest(dispatcher) {
+        val repository = FakeSettingsRepository()
+        val environment = FakeSettingsEnvironment(notificationListenerGranted = true)
+        val viewModel = viewModel(repository, environment)
+
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.playback.syncPlaybackEnabled)
+
+        viewModel.setSyncPlaybackEnabled(true)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.playback.syncPlaybackEnabled)
+        assertTrue(repository.playbackSettings.first().syncPlaybackEnabled)
+        assertFalse(environment.notificationListenerMonitorStarted)
+
+        viewModel.setSyncPlaybackEnabled(false)
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.playback.syncPlaybackEnabled)
+        assertFalse(repository.playbackSettings.first().syncPlaybackEnabled)
+        assertTrue(environment.notificationListenerMonitorStopped)
+    }
+
+    @Test
     fun `导入失败时置位提示`() = runTest(dispatcher) {
         val environment = FakeSettingsEnvironment(
             importResult = ProxyImportMessage(text = "格式不支持", failed = true),

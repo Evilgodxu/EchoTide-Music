@@ -39,6 +39,7 @@ import com.yichao.evilgodxu.data.music.playback.TrackSwitchKind
 import com.yichao.evilgodxu.data.music.playback.replaceLoadedTrackSource
 import com.yichao.evilgodxu.data.music.playback.swapCurrentSourceToUri
 import com.yichao.evilgodxu.data.music.proxy.ProxySourceEngine
+import com.yichao.evilgodxu.data.music.proxy.ProxySourceStore
 import com.yichao.evilgodxu.data.persistence.StoragePaths
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.utils.ignoreFailure
@@ -49,6 +50,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -163,6 +165,160 @@ internal suspend fun cacheToDownloads(
         throw cancelled
     } catch (e: Exception) {
         CrashLogManager.logException("MusicDownloader", "缓存下载文件失败", e)
+    }
+}
+
+// 同步播放缓存结果：本地播放地址、磁盘路径与媒体库 ID
+internal data class SyncCachedAudio(
+    val audioUri: String,
+    val path: String?,
+    val mediaId: Long?,
+)
+
+/**
+ * 同步播放专用缓存：下载到与在线缓存相同的目录并内嵌元数据，但不触碰播放队列，
+ * 准备阶段由调用方自行接管播放；失败返回 null。
+ */
+internal suspend fun cacheOnlineAudioForSync(
+    context: Context,
+    proxySourceStore: ProxySourceStore,
+    result: NeteaseSongSearchResult,
+    url: String,
+): SyncCachedAudio? = withContext(Dispatchers.IO) {
+    try {
+        if (!url.isHttpUrl()) return@withContext null
+        val extension = url.substringBefore('?')
+            .substringAfterLast('.', "")
+            .lowercase()
+            .takeIf { it in AUDIO_EXTENSIONS } ?: "mp3"
+        val fileName = audioFileName(result, extension)
+
+        val existingUri = findExistingDownload(context, fileName)
+        if (existingUri != null) {
+            val path = queryMediaPath(context, existingUri.toUri())
+            if (path != null) scanAndAwait(context, path)
+            return@withContext SyncCachedAudio(
+                audioUri = existingUri,
+                path = path,
+                mediaId = path?.let { findAudioMediaId(context, it) },
+            )
+        }
+
+        cleanupStaleTempFiles(context)
+        val tempFile = File.createTempFile("sync", ".$extension", context.cacheDir)
+        var audioUri: String? = null
+        try {
+            val call = MusicHttpClient.client.newCall(Request.Builder().url(url).build())
+            val cancelHandle = currentCoroutineContext().job.invokeOnCompletion { cause ->
+                if (cause is CancellationException) call.cancel()
+            }
+            try {
+                call.execute().use { resp ->
+                    if (!resp.isSuccessful) return@withContext null
+                    resp.body.byteStream().use { input ->
+                        tempFile.outputStream().use { output -> input.copyTo(output, STREAM_BUFFER_SIZE) }
+                    }
+                }
+            } finally {
+                cancelHandle.dispose()
+            }
+            ensureActive()
+            // ≤30s 试听片段不算完整缓存
+            if (isTrialAudioFile(tempFile)) return@withContext null
+
+            val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+            val contentValues = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                put(MediaStore.Downloads.MIME_TYPE, audioMimeType(extension))
+                put(MediaStore.Downloads.RELATIVE_PATH, audioCachedRelativePath())
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = context.contentResolver.insert(collection, contentValues)
+                ?: return@withContext null
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { os ->
+                    tempFile.inputStream().use { input -> input.copyTo(os, STREAM_BUFFER_SIZE) }
+                } ?: throw IllegalStateException("无法打开同步缓存输出流: $uri")
+                context.contentResolver.update(
+                    uri,
+                    ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) },
+                    null,
+                    null,
+                )
+                audioUri = uri.toString()
+            } catch (e: Exception) {
+                ignoreFailure { context.contentResolver.delete(uri, null, null) }
+                throw e
+            }
+        } finally {
+            tempFile.delete()
+        }
+        val cachedUri = audioUri
+        ensureActive()
+        embedSyncCachedMetadata(context, proxySourceStore, cachedUri, result)
+        ensureActive()
+        val path = queryMediaPath(context, cachedUri.toUri())
+        if (path != null) scanAndAwait(context, path)
+        SyncCachedAudio(
+            audioUri = cachedUri,
+            path = path,
+            mediaId = path?.let { findAudioMediaId(context, it) },
+        )
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (e: Exception) {
+        currentCoroutineContext().ensureActive()
+        CrashLogManager.logException("MusicDownloader", "同步播放缓存失败: 歌曲=${result.title}", e)
+        null
+    }
+}
+
+// 同步缓存只落文件，不依赖播放状态里的当前曲目
+private suspend fun embedSyncCachedMetadata(
+    context: Context,
+    proxySourceStore: ProxySourceStore,
+    audioUri: String,
+    result: NeteaseSongSearchResult,
+) {
+    try {
+        val tempTrack = MusicTrack(
+            id = 0L,
+            path = "",
+            audioUri = audioUri,
+            title = result.title,
+            artist = result.artist,
+            duration = result.duration,
+            albumId = 0L,
+            isOnlinePlay = true,
+        )
+        val detailed = withTimeoutOrNull(DETAIL_WAIT_MS) {
+            try {
+                enrichTrackDetail(result)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                CrashLogManager.logException("MusicDownloader", "同步播放补全详情失败: ${result.title}", e)
+                null
+            }
+        } ?: result
+        val coverBytes = withTimeoutOrNull(COVER_EMBED_WAIT_MS) {
+            try {
+                ProxySourceEngine.coverBytes(proxySourceStore, result)
+                    ?: result.coverUrl?.takeIf { it.isNotBlank() }?.let { NeteaseMusicApi.loadCoverBytes(it) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                CrashLogManager.logException("MusicDownloader", "同步播放补取封面失败: ${result.title}", e)
+                null
+            }
+        }
+        val fields = cachedTagFields(tempTrack, detailed, null)
+        val coverUpdate = coverBytes?.let { CoverUpdate.Set(it) } ?: CoverUpdate.Keep
+        MusicMetadataWriter.writeFields(context, tempTrack, fields, coverUpdate)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (e: Exception) {
+        CrashLogManager.logException("MusicDownloader", "同步播放内嵌元数据失败: 歌曲=${result.title}", e)
     }
 }
 

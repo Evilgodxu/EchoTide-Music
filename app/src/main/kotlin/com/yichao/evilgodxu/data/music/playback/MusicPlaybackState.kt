@@ -150,6 +150,8 @@ class MusicPlaybackState(
         private set
     var playMode by mutableStateOf(PlayMode.RepeatAll)
     var errorMsg by mutableStateOf<String?>(null)
+    // 永久失焦回调：同步播放接管后据此释放自己的播放并回到跟随
+    var onAudioFocusLost: (() -> Unit)? = null
     var isScanning by mutableStateOf(false)
     // 元数据补全进行中，曲库分析据此让路
     var isEnrichingMetadata by mutableStateOf(false)

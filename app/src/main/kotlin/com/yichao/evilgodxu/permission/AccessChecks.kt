@@ -6,7 +6,16 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Environment
 import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.net.toUri
+
+/** 通知使用权：同步播放读取并控制其他应用的媒体会话 */
+fun hasNotificationListenerAccess(context: Context): Boolean =
+    NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+
+/** 通知使用权系统授权页 */
+fun notificationListenerSettingsIntent(): Intent =
+    Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
 
 /** 图片访问（含 Android 14 仅选中照片），选封面时申请 */
 fun hasImageAccess(context: Context): Boolean =
