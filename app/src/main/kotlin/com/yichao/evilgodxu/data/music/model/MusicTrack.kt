@@ -32,6 +32,5 @@ data class MusicTrack(
 }
 
 // 播放模式
-// Highlight 决定每首放哪一段，其余决定播放顺序
 // 新值只能追加末尾：按 ordinal 落盘，插入会错位
-enum class PlayMode { RepeatOne, RepeatAll, Shuffle, Highlight }
+enum class PlayMode { RepeatOne, RepeatAll, Shuffle }

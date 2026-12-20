@@ -30,8 +30,6 @@ internal class PlaybackCoreRuntime(
     sink: PcmOutputSink,
     threadName: String = DEFAULT_THREAD_NAME,
     enterThread: () -> Unit = ::raiseAudioPriority,
-    /** 写出增益的额外倍率（片段斜坡），按块读取；须在构造引擎前就绪 */
-    gainScale: () -> Float = { 1f },
     /** 当前条目打开/关闭时的规格快照回报，在引擎线程触发 */
     onTrackOpened: (OpenedTrackSnapshot?) -> Unit = {},
 ) : AutoCloseable {
@@ -52,7 +50,6 @@ internal class PlaybackCoreRuntime(
         opener = opener,
         sink = sink,
         scope = scope,
-        gainScaleProvider = gainScale,
         trackOpenedListener = onTrackOpened,
     )
 

@@ -1,7 +1,6 @@
 package com.yichao.evilgodxu.data.cache
 
 import android.content.Context
-import com.yichao.evilgodxu.data.music.highlight.HIGHLIGHT_STORE
 import com.yichao.evilgodxu.data.music.metadata.CurrentCoverCache
 import com.yichao.evilgodxu.data.music.metadata.LargeCoverStore
 import com.yichao.evilgodxu.data.music.metadata.MusicMetadataCache
@@ -89,9 +88,6 @@ enum class StorageCategory(val group: StorageGroup, val clearable: Boolean) {
 
     /** 启动镜像：冷启动首帧播放现场 */
     BOOT_MIRROR(StorageGroup.PLAYBACK, false),
-
-    /** 心动高亮段：心动模式的分析结果 */
-    HIGHLIGHT(StorageGroup.PLAYBACK, false),
 
     /** 自定义歌单 */
     PLAYLIST(StorageGroup.LIBRARY, false),
@@ -202,7 +198,6 @@ internal object StorageRegistry {
         persisted(StorageCategory.SEARCH_HISTORY, SEARCH_HISTORY_STORE),
         persisted(StorageCategory.PLAY_QUEUE, PLAYBACK_QUEUE_STORE),
         persisted(StorageCategory.BOOT_MIRROR, BOOT_MIRROR_STORE),
-        persisted(StorageCategory.HIGHLIGHT, HIGHLIGHT_STORE),
         persisted(StorageCategory.PLAYLIST, PLAYLISTS_STORE),
         persisted(StorageCategory.FAVORITE_ORDER, FAVORITE_ORDER_STORE),
         persisted(StorageCategory.ARTIST_ORDER, ARTIST_ORDER_STORE),

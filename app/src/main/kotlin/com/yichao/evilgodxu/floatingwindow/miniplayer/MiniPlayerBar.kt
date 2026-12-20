@@ -62,6 +62,7 @@ import com.yichao.evilgodxu.ui.component.MarqueeText
 import com.yichao.evilgodxu.ui.component.playModeMenuOrder
 import com.yichao.evilgodxu.ui.component.PlayModeOptionButton
 import com.yichao.evilgodxu.ui.component.PlayModeToggleButton
+import com.yichao.evilgodxu.ui.component.PlaylistToggleIcon
 import com.yichao.evilgodxu.ui.component.selectPlayMode
 import com.yichao.evilgodxu.ui.component.TrackSwitchStyle
 import com.yichao.evilgodxu.ui.component.TrackSwitchTransition
@@ -343,14 +344,22 @@ internal fun MiniPlayerBar(
                         }
                     }
                 )
-                // 展开状态下图标用强调色
-                MiniControlButton(
-                    icon = AppIcons.QueueMusic,
-                    contentDescription = stringResource(R.string.mini_player_playlist),
-                    onClick = onTogglePlaylist,
-                    tint = if (playlistExpanded) MaterialTheme.colorScheme.primary else null,
-                )
             }
+            // 队列按钮常驻：展开时镜像左侧模式钮，旋转成左箭头用于收起，占位与收起时一致
+            MiniControlButton(
+                icon = AppIcons.QueueMusic,
+                contentDescription = stringResource(R.string.mini_player_playlist),
+                onClick = {
+                    if (playModeSelectorExpanded) {
+                        playModeSelectorExpanded = false
+                        resetAutoHide()
+                    } else {
+                        onTogglePlaylist()
+                    }
+                },
+                tint = if (!playModeSelectorExpanded && playlistExpanded) MaterialTheme.colorScheme.primary else null,
+                toggleExpanded = playModeSelectorExpanded,
+            )
         } else {
             // 隐藏控件：展示歌曲名与当前歌词
             val lyricLines = current?.lyricLines.orEmpty()
@@ -487,6 +496,8 @@ private fun MiniControlButton(
     enabled: Boolean = true,
     // 指定色用于标出持续状态
     tint: Color? = null,
+    // 非空时按展开态在两枚图标间旋转切换（播放列表钮用）
+    toggleExpanded: Boolean? = null,
 ) {
     IconButton(
         onClick = onClick,
@@ -497,14 +508,24 @@ private fun MiniControlButton(
             modifier = Modifier.size(28.dp),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                modifier = Modifier.size(20.dp),
-                tint = tint
-                    ?: if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
-                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
-            )
+            val iconTint = tint
+                ?: if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+            if (toggleExpanded == null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    modifier = Modifier.size(20.dp),
+                    tint = iconTint
+                )
+            } else {
+                PlaylistToggleIcon(
+                    expanded = toggleExpanded,
+                    contentDescription = contentDescription,
+                    iconSize = 20.dp,
+                    tint = iconTint,
+                )
+            }
         }
     }
 }

@@ -1,7 +1,6 @@
 package com.yichao.evilgodxu.screens.home.component.search
 
 import android.content.Context
-import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -66,7 +65,6 @@ import com.yichao.evilgodxu.data.music.api.MusicQuality
 import com.yichao.evilgodxu.data.music.panel.performSearch
 import com.yichao.evilgodxu.data.music.panel.playSearchResultWithQuality
 import com.yichao.evilgodxu.data.music.panel.tryPlayLocalMatch
-import com.yichao.evilgodxu.data.music.playback.HighlightExitReason
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.ui.icons.AppIcons
@@ -129,15 +127,6 @@ internal fun OnlineSearchPanel(
                 .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
         ) {
             PanelHeader()
-            // 心动模式退出时提示原因，避免误认为失灵
-            LaunchedEffect(playbackState.highlightExitNotice) {
-                val reason = playbackState.highlightExitNotice ?: return@LaunchedEffect
-                playbackState.highlightExitNotice = null
-                val message = when (reason) {
-                    HighlightExitReason.NoChorus -> R.string.music_panel_highlight_exit_notice
-                }
-                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-            }
             SearchInput(
                 playbackState = playbackState,
                 menuBackgroundColor = menuBackgroundColor,

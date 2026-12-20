@@ -2,8 +2,8 @@ package com.yichao.evilgodxu.data.music.playback.core
 
 import com.yichao.evilgodxu.data.music.playback.PcmTrimmer
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
-import com.yichao.evilgodxu.data.music.playback.pipeline.OutputSinkRouter
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
+import com.yichao.evilgodxu.data.music.playback.pipeline.OutputSinkRouter
 import com.yichao.evilgodxu.data.music.playback.container.AudioDemuxer
 import com.yichao.evilgodxu.data.music.playback.container.AudioStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.AudioStreamInfo
@@ -136,9 +136,8 @@ internal data class OpenedTrackSnapshot(
  *
  * 每次出块前都过 [PlaybackCore.outputGate]：闸门关闭时只等 [PlaybackCore.awaitOutput] 落定，
  * 绝不用上一项参数或满幅 1f 写块，因此自然接续的首个输出块就是新曲增益。
- * 条目播完（解复用器到流尾或到达片段终点，且尾裁滞留区已处理）时经 [PlaybackCore.advanceNaturally]
- * 推进并重开下一条目。[TimelineEntry.clipStartMs]/[TimelineEntry.clipEndMs] 限定播放窗口：
- * 起点非零时先定位并丢弃终点不晚于起点的包，终点由包起点判定。
+ * 条目播完（解复用器到流尾，且尾裁滞留区已处理）时经 [PlaybackCore.advanceNaturally]
+ * 推进并重开下一条目。
  * 定位经 [seekTo]：冲刷写出端、定位解复用器、重建解码器并重置裁剪，落点前多余的包读后丢弃。
  * 一次 [pump] 至多写出一帧的 PCM 或其一部分；阻塞与等待都在挂起点上，由引擎调度。
  */
@@ -147,8 +146,6 @@ internal class PlaybackPump(
     private val opener: TrackOpener,
     private val sink: PcmOutputSink,
     private val scope: CoroutineScope,
-    /** 写出增益的额外倍率（片段淡入淡出等），按块读取，与已提交参数相乘后交给写出端 */
-    private val gainScale: () -> Float = { 1f },
     /** 条目打开/关闭时回报当前解码与流规格，关闭回报 null */
     private val onTrackOpened: (OpenedTrackSnapshot?) -> Unit = {},
 ) : AutoCloseable {
@@ -163,10 +160,7 @@ internal class PlaybackPump(
     /** 曲末暂停开关：打开时当前条目播完只关闭条目并返回 [PumpResult.HELD_AT_ITEM_END]，不推进时间线 */
     var holdAtItemEnd: Boolean = false
 
-    /** 当前条目的播放窗口 */
-    private var clip: PlayClip? = null
-
-    /** 定位或片段起点后：结束时间不晚于它的包直接丢弃，首个跨越它的包解除 */
+    /** 定位后：结束时间不晚于它的包直接丢弃，首个跨越它的包解除 */
     private var skipUntilUs: Long? = null
 
     /** 写出端当前生效的解码输出规格，解码器重建后据此决定是否重配 */
@@ -184,8 +178,7 @@ internal class PlaybackPump(
             val track = opened!!
             val pending = pendingPcm
             if (pending != null && pending.hasRemaining()) {
-                val gain = parameters.linearGain * gainScale().coerceIn(0f, 1f)
-                val accepted = sink.write(pending, gain)
+                val accepted = sink.write(pending, parameters.linearGain)
                 if (accepted <= 0) return PumpResult.WOULD_BLOCK
                 if (!pending.hasRemaining()) pendingPcm = null
                 return PumpResult.PROGRESS
@@ -198,12 +191,6 @@ internal class PlaybackPump(
 
                 DemuxRead.Packet -> {
                     val packet = packetBuffer!!
-                    val window = clip ?: playClipOf(entry)
-                    // 片段终点：起点已到窗口之外的包不再解码，按条目播完处理
-                    if (window.endUs != null && packet.timeUs >= window.endUs) {
-                        finishEntry()?.let { return it }
-                        continue
-                    }
                     val skipUntil = skipUntilUs
                     if (skipUntil != null) {
                         if (packet.timeUs + packet.durationUs <= skipUntil) continue
@@ -219,8 +206,8 @@ internal class PlaybackPump(
     }
 
     /**
-     * 定位到当前条目播放窗口内的 [positionUs]（相对片段起点，微秒），钳制在窗口范围内。
-     * 冲刷写出端、解复用器定位、重建解码器并重置裁剪；落点前多余的包在后续拉取时丢弃。
+     * 定位到 [positionUs]（微秒）。冲刷写出端、解复用器定位、重建解码器并重置裁剪；
+     * 落点前多余的包在后续拉取时丢弃。
      * 没有当前条目或参数无法落定时返回 false。
      */
     suspend fun seekTo(positionUs: Long): Boolean {
@@ -228,9 +215,7 @@ internal class PlaybackPump(
         awaitParameters() ?: return false
         if (renderedEntryKey != entry.entryKey) openEntry(entry)
         val track = opened ?: return false
-        val window = clip ?: playClipOf(entry)
-        val absolute = window.startUs + positionUs.coerceAtLeast(0L)
-        val target = window.endUs?.let { minOf(absolute, it) } ?: absolute
+        val target = positionUs.coerceAtLeast(0L)
 
         val router = sink as? OutputSinkRouter
         if (router != null) router.dropPendingOutput() else sink.flush()
@@ -243,7 +228,6 @@ internal class PlaybackPump(
         if (after != before) {
             sink.configure(after.sampleRate, after.channelCount, after.encoding)
         }
-        router?.setTrackFade(gainScale().coerceIn(0f, 1f))
         sinkSpec = after
         skipUntilUs = target
         return true
@@ -278,7 +262,6 @@ internal class PlaybackPump(
             val decoder = track.decoder
             val encoding = track.outputEncoding
             sink.configure(decoder.outputSampleRate, decoder.channelCount, encoding)
-        (sink as? OutputSinkRouter)?.setTrackFade(gainScale().coerceIn(0f, 1f))
             sinkSpec = sinkSpecOf(track)
             trimmer = trimmerFor(track)
             packetBuffer = PacketBuffer(ByteBuffer.allocate(track.packetCapacity))
@@ -294,12 +277,6 @@ internal class PlaybackPump(
                     decoderName = decoder.decoderName,
                 )
             )
-            val window = playClipOf(entry)
-            clip = window
-            if (window.startUs > 0L) {
-                track.demuxer.seek(window.startUs)
-                skipUntilUs = window.startUs
-            }
         } catch (failure: Throwable) {
             ignoreFailure { track.close() }
             throw failure
@@ -315,7 +292,6 @@ internal class PlaybackPump(
         packetBuffer = null
         trimmer = null
         pendingPcm = null
-        clip = null
         skipUntilUs = null
         sinkSpec = null
     }
@@ -364,22 +340,9 @@ internal class PlaybackPump(
         return ByteBuffer.allocateDirect(size).also { pcmScratch = it }
     }
 
-    private data class PlayClip(
-        val startUs: Long,
-        val endUs: Long?,
-    )
-
     private data class SinkSpec(
         val sampleRate: Int,
         val channelCount: Int,
         val encoding: PcmEncoding,
     )
-
-    private companion object {
-        fun playClipOf(entry: TimelineEntry): PlayClip {
-            val startUs = (entry.clipStartMs ?: 0L).coerceAtLeast(0L) * 1_000L
-            val endUs = entry.clipEndMs?.let { maxOf(it * 1_000L, startUs) }
-            return PlayClip(startUs, endUs)
-        }
-    }
 }

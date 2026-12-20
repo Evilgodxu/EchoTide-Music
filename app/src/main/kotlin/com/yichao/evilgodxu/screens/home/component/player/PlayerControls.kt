@@ -32,6 +32,7 @@ import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.ui.component.playModeMenuOrder
 import com.yichao.evilgodxu.ui.component.PlayModeOptionButton
 import com.yichao.evilgodxu.ui.component.PlayModeToggleButton
+import com.yichao.evilgodxu.ui.component.PlaylistToggleIcon
 import com.yichao.evilgodxu.ui.component.selectPlayMode
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import kotlin.math.abs
@@ -41,7 +42,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun PlayerControls(
     playbackState: MusicPlaybackState,
-    // 模式展开态；展开时四按钮换成四种模式
+    // 模式展开态；展开时中间按钮换成模式选项
     modeSelectorExpanded: Boolean,
     onModeSelectorExpandedChange: (Boolean) -> Unit,
     onPlaylistClick: () -> Unit,
@@ -74,7 +75,7 @@ internal fun PlayerControls(
                 tint = Color.White,
             )
             if (modeSelectorExpanded) {
-                // 展开时四按钮换成模式，选中即切换收起
+                // 展开时中间按钮换成模式选项，选中即切换收起
                 playModeMenuOrder.forEach { mode ->
                     PlayModeOptionButton(
                         mode = mode,
@@ -135,14 +136,24 @@ internal fun PlayerControls(
                         }
                     },
                 )
-                PlayerControlButton(
-                    icon = AppIcons.QueueMusic,
-                    contentDescription = stringResource(R.string.music_panel_playlist),
-                    onClick = onPlaylistClick,
-                    onLongClick = onPlaylistLongClick,
-                    onSwipeUp = onPlaylistSwipeUp,
-                )
             }
+            // 队列按钮常驻：展开时镜像左侧模式钮，旋转成左箭头用于收起，占位与收起时一致
+            PlayerControlButton(
+                icon = AppIcons.QueueMusic,
+                contentDescription = stringResource(R.string.music_panel_playlist),
+                onClick = {
+                    if (modeSelectorExpanded) {
+                        onModeSelectorExpandedChange(false)
+                    } else {
+                        onPlaylistClick()
+                    }
+                },
+                onLongClick = { if (!modeSelectorExpanded) onPlaylistLongClick() },
+                onSwipeUp = onPlaylistSwipeUp?.let { swipeUp ->
+                    { if (!modeSelectorExpanded) swipeUp() }
+                },
+                toggleExpanded = modeSelectorExpanded,
+            )
         }
         // 浮层画在上方，容器 0 高，不影响避让
         VolumeSwipeHud(
@@ -159,6 +170,8 @@ private fun PlayerControlButton(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     onSwipeUp: (() -> Unit)? = null,
+    // 非空时按展开态在两枚图标间旋转切换（播放列表钮用）
+    toggleExpanded: Boolean? = null,
     // 位移为相对起手点的累计值（px）
     onVolumeSwipeStart: (() -> Unit)? = null,
     onVolumeSwipe: ((dragPx: Float) -> Unit)? = null,
@@ -167,12 +180,21 @@ private fun PlayerControlButton(
 ) {
     val tint = if (enabled) Color.White else Color.White.copy(alpha = 0.3f)
     val iconContent = @Composable {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            modifier = Modifier.size(32.dp),
-            tint = tint,
-        )
+        if (toggleExpanded == null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(32.dp),
+                tint = tint,
+            )
+        } else {
+            PlaylistToggleIcon(
+                expanded = toggleExpanded,
+                contentDescription = contentDescription,
+                iconSize = 32.dp,
+                tint = tint,
+            )
+        }
     }
     if (onSwipeUp != null || onVolumeSwipe != null) {
         val density = LocalDensity.current

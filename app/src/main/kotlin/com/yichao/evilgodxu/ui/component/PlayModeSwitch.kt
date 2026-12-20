@@ -76,6 +76,51 @@ internal fun PlayModeToggleButton(
 }
 
 /**
+ * 播放列表钮：展开时与左侧模式钮镜像，队列图标旋出、左箭头旋入
+ */
+@Composable
+internal fun PlaylistToggleIcon(
+    expanded: Boolean,
+    contentDescription: String,
+    iconSize: Dp,
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    val progress by animateFloatAsState(
+        targetValue = if (expanded) 1f else 0f,
+        animationSpec = tween(PLAY_MODE_TOGGLE_MS),
+        label = "playlistToggle",
+    )
+    Box(
+        modifier = modifier.size(iconSize),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = AppIcons.QueueMusic,
+            contentDescription = if (expanded) null else contentDescription,
+            modifier = Modifier
+                .size(iconSize)
+                .graphicsLayer {
+                    alpha = 1f - progress
+                    rotationZ = -progress * PLAY_MODE_TOGGLE_DEGREES
+                },
+            tint = tint,
+        )
+        Icon(
+            imageVector = AppIcons.ChevronLeft,
+            contentDescription = if (expanded) contentDescription else null,
+            modifier = Modifier
+                .size(iconSize)
+                .graphicsLayer {
+                    alpha = progress
+                    rotationZ = (1f - progress) * PLAY_MODE_TOGGLE_DEGREES
+                },
+            tint = tint,
+        )
+    }
+}
+
+/**
  * 模式选项，当前模式单独着色
  */
 @Composable

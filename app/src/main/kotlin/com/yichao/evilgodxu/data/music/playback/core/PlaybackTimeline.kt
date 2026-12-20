@@ -8,18 +8,16 @@ internal enum class TimelineRepeatMode {
 }
 
 /**
- * 时间线上的一个播放项：身份、来源与裁剪范围都参与定位，任一不同即视为不同项。
+ * 时间线上的一个播放项：身份与来源参与定位，任一不同即视为不同项。
  * 顺序已由队列层确定（随机模式的顺序在进入时间线前展开），时间线不再二次洗牌。
  */
 internal data class TimelineEntry(
     val mediaId: String,
     val sourceKey: String,
-    val clipStartMs: Long? = null,
-    val clipEndMs: Long? = null,
 ) {
-    /** 过渡参数按此键缓存：换源或改裁剪区间都必须重新准备，不能沿用同 id 的旧参数 */
+    /** 过渡参数按此键缓存：换源必须重新准备，不能沿用同 id 的旧参数 */
     val entryKey: String
-        get() = "$mediaId|$sourceKey|${clipStartMs ?: 0L}-${clipEndMs ?: -1L}"
+        get() = "$mediaId|$sourceKey"
 }
 
 /** 自然播完后的推进结果 */

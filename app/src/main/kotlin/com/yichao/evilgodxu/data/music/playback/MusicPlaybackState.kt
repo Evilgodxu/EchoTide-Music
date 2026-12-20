@@ -15,7 +15,6 @@ import com.yichao.evilgodxu.data.music.playback.engine.EnginePlaybackState
 import com.yichao.evilgodxu.data.music.playback.engine.NativePlaybackEngine
 import com.yichao.evilgodxu.data.music.playback.engine.PlayWhenReadyChangeReason
 import com.yichao.evilgodxu.data.music.playback.usb.BitPerfectStatus
-import com.yichao.evilgodxu.data.music.highlight.HighlightStore
 import com.yichao.evilgodxu.data.music.metadata.CurrentCoverCache
 import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
 import com.yichao.evilgodxu.data.music.metadata.MusicMetadataCache
@@ -121,7 +120,6 @@ class MusicPlaybackState(
 
     // 进度换算由进度跟踪器持有
     val livePositionMs: Long get() = progress.livePositionMs
-    val highlightPositionOffsetMs: Long get() = progress.highlightPositionOffsetMs
     val lyricPositionMs: Long get() = progress.lyricPositionMs
 
     fun toPlayerPosition(absoluteMs: Long): Long = progress.toPlayerPosition(absoluteMs)
@@ -196,8 +194,6 @@ class MusicPlaybackState(
     var metadataFillCandidates by searchPanel::metadataFillCandidates
     var isMetadataFillSearching by searchPanel::isMetadataFillSearching
     var metadataFillSource by searchPanel::metadataFillSource
-
-    // 心动模式：三个独立组件分担扫描与策略
 
     suspend fun removeUnavailableExternalTracks(context: Context) {
         playlistRemoval.removeUnavailableExternalTracks(context)
@@ -340,53 +336,9 @@ class MusicPlaybackState(
     )
     // 封面写入后自增，触发强制重载
     var coverRevision by coverCache::coverRevision
-    internal val highlightScan = HighlightScanCoordinator(
-        scope = { playbackScope },
-        context = { appContext },
-        playMode = { playMode },
-        libraryTracks = { libraryTracks },
-        onClipsUpdated = { applyNewClipsToLoadedQueue(this@MusicPlaybackState) },
-    )
-    internal val highlightPolicy = HighlightPlaybackPolicy(
-        context = { appContext },
-        playMode = { playMode },
-        currentTrack = { currentTrack },
-        playlistSize = { playlist.size },
-        currentIndex = { currentIndex },
-        nextIndex = { nextIndex() },
-        playAt = { context, index ->
-            playbackScope.launch {
-                playTrackAt(
-                    context,
-                    this@MusicPlaybackState,
-                    index,
-                    clearQueue = false,
-                    switchKind = TrackSwitchKind.Next,
-                )
-            }
-        },
-        exitToNormal = { setPlayMode(PlayMode.RepeatAll) },
-    )
-    // 心动模式自行退出的原因，消费后清空
-    var highlightExitNotice by highlightPolicy::exitNotice
     // 音量增益开关设置值，引擎线程按条目读标签时据此折算
     @Volatile
     internal var volumeGainSwitchOn = false
-    internal val highlightFade = HighlightFadeController(
-        playMode = { playMode },
-        currentTrack = { currentTrack },
-    )
-
-    /** 按实际裁剪项、起播片段位置和已输出样本求倍率；预读或其它模式的旧状态不参与。 */
-    internal fun applyClipFade(engine: NativePlaybackEngine): Float {
-        val entry = engine.currentEntry() ?: return 1f
-        val position = engine.currentEntryPositionUs() ?: return 1f
-        if (playMode != PlayMode.Highlight || entry.clipStartMs == null) return 1f
-        val track = playlist.firstOrNull { it.id == entry.mediaId.toLongOrNull() && it.isLocalAudioSource } ?: return 1f
-        val segment = HighlightStore.segmentOf(track.id) ?: return 1f
-        if (entry.clipStartMs != segment.startMs || entry.clipEndMs != segment.endMs || track.audioUri != entry.sourceKey) return 1f
-        return HighlightFadeController.fadeAtSamples(position, engine.currentEntryDurationUs())
-    }
 
     /** 把音量增益开关落到引擎：全量作废已落定参数，当前条目立即按新开关重读标签 */
     internal fun setVolumeGainEnabled(enabled: Boolean) {
@@ -400,22 +352,13 @@ class MusicPlaybackState(
         nativeEngine?.invalidateGains()
     }
 
-    /** 当前项片段起点（毫秒），未裁剪为 0 */
-    private fun currentClipStartMs(): Long {
-        val engine = nativeEngine ?: return 0L
-        val item = engine.loadedItems.getOrNull(engine.loadedIndex) ?: return 0L
-        return item.clipStartMs.takeIf { it > 0L } ?: 0L
-    }
-
     internal val progress = PlaybackProgressTracker(
         scope = { playbackScope },
         engine = { nativeEngine },
-        clipStartMs = ::currentClipStartMs,
         currentTrack = { currentTrack },
         isPrepared = { isPrepared },
         isPlaying = { isPlaying },
         onPeriodicPersist = { persistState() },
-        highlight = highlightFade,
         recentPlayedStore = recentPlayedStore,
     )
 
@@ -533,7 +476,6 @@ class MusicPlaybackState(
     internal val lyricTimeline = LyricTimeline()
 
     fun seedLyricPosition(trackId: Long?): Long {
-        // 心动模式回报片段内进度，换算回整曲时间
         return lyricTimeline.seed(trackId, lyricPositionMs)
     }
 
@@ -629,7 +571,6 @@ class MusicPlaybackState(
 
     fun persistState() {
         val track = currentTrack ?: return
-        // 位置取整曲绝对位置，心动片段须换算
         playbackStateStore.persist(track.audioUri, persistablePositionMs, playMode.ordinal)
         persistBootMirror()
     }
@@ -908,7 +849,6 @@ class MusicPlaybackState(
         if (playMode == mode) return
         val previous = playMode
         playMode = mode
-        highlightPolicy.onModeChanged()
         // 进出随机：时间线要按随机环重排（随机顺序由队列层在进入时间线前展开）
         if ((previous == PlayMode.Shuffle) != (mode == PlayMode.Shuffle)) {
             val engine = nativeEngine
@@ -929,16 +869,6 @@ class MusicPlaybackState(
                 }
             }
         }
-        // 仅跨越心动模式边界时重建队列，避免切模式卡顿
-        if ((previous == PlayMode.Highlight) == (mode == PlayMode.Highlight)) return
-        // 退出片段即刻撤下音量斜坡
-        if (mode != PlayMode.Highlight) highlightFade.syncFadeVolume()
-        // 队列项随模式变化，缓存作废
-        cachedQueueItems = null
-        // 片段取自持久化表，只查表重建；当前曲目同步生效
-        applyHighlightModeChange(appContext, this)
-        // 表可能未扫完，后台补齐
-        if (mode == PlayMode.Highlight) highlightScan.ensureScan()
     }
     @JvmName("updateSearchResultsVisible")
     fun setSearchResultsVisible(visible: Boolean) { showSearchResults = visible }
@@ -981,15 +911,4 @@ class MusicPlaybackState(
         progress.seekTo(position)
         lyricTimeline.invalidate()
     }
-
-    // 补扫策略由扫描协调器承担
-    internal fun onLibraryChanged() {
-        highlightScan.onLibraryChanged()
-    }
-}
-
-/** 心动模式自行退出的原因，供界面说明 */
-enum class HighlightExitReason {
-    /** 整队列都定不到副歌，继续跳过只是空转 */
-    NoChorus,
 }

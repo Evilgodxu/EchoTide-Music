@@ -44,7 +44,7 @@ import java.util.concurrent.atomic.AtomicReference
  * 共享与 USB 独占写出端、输出选路和专用线程驱动装在一起，对服务与状态层暴露同一套接口。
  *
  * - 对服务实现 [PlaybackEngine]，状态变化经 [onSessionChanged] 通知系统媒体会话刷新；
- * - 对状态层直接驱动时间线：装载、替换、选曲、定位、循环、增益失效与片段斜坡；
+ * - 对状态层直接驱动时间线：装载、替换、选曲、定位、循环与增益失效；
  * - 引擎事件统一投递回主线程再回调监听者，应用侧无需关心引擎线程。
  */
 internal class NativePlaybackEngine(
@@ -59,7 +59,6 @@ internal class NativePlaybackEngine(
     private val appVolume: () -> Float?,
     /** 当前是否由设备硬件音量承担输出；决定独占输出的位深余量策略 */
     private val hardwareVolumeControlled: () -> Boolean = { false },
-    private val frameFade: (NativePlaybackEngine) -> Float = { 1f },
     private val onOutputStreamChanged: (AudioStreamSpec) -> Unit,
     /** 独占直通的位完美核验结论变化 */
     private val onBitPerfectStatusChanged: (BitPerfectStatus) -> Unit = {},
@@ -83,9 +82,6 @@ internal class NativePlaybackEngine(
 
     /** 写出端缓冲腾空时唤醒引擎循环；运行时建好后填入 */
     private val wakeTarget = AtomicReference<(() -> Unit)?>(null)
-
-    /** 片段斜坡倍率，引擎线程每块读取 */
-    private val lastFrameScale = java.util.concurrent.atomic.AtomicInteger(java.lang.Float.floatToIntBits(1f))
 
     private val planner = TransitionPlanner(
         replayGainParameterLoader(appContext, trackOf, gainEnabled)
@@ -128,11 +124,6 @@ internal class NativePlaybackEngine(
         core = core,
         opener = ContainerTrackOpener(androidTrackSourceOpener(appContext), decoderFactory),
         sink = router,
-        gainScale = {
-            val scale = if (released) 1f else frameFade(this)
-            lastFrameScale.set(scale.toBits())
-            scale
-        },
         onTrackOpened = ::onCoreTrackOpened,
     ).also { wakeTarget.set(it.wake) }
 
@@ -211,10 +202,6 @@ internal class NativePlaybackEngine(
     val currentMediaId: String?
         get() = currentMediaIdValue
 
-    fun currentEntry(): com.yichao.evilgodxu.data.music.playback.core.TimelineEntry? = runtime.engine.currentEntry
-    fun currentEntryPositionUs(): Long? = runtime.engine.currentTrackSnapshot()?.let { runtime.engine.positionUs() }
-    fun currentEntryDurationUs(): Long? = runtime.engine.durationUs()
-
     /** 已装载队列项（与 [PlaybackQueueItem] 一一对应） */
     val loadedItems: List<PlaybackQueueItem>
         get() = mirrorItems
@@ -223,10 +210,10 @@ internal class NativePlaybackEngine(
     val loadedIndex: Int
         get() = if (mirrorIndex in mirrorItems.indices) mirrorIndex else INDEX_UNSET
 
-    /** 当前条目的已播放毫秒，任意线程可读 */
+    /** 当前条目已播放毫秒，任意线程可读 */
     fun currentPositionMs(): Long = runtime.engine.positionUs() / 1_000L
 
-    /** 当前条目播放窗口总时长（毫秒），未知为 null */
+    /** 当前条目总时长（毫秒），未知为 null */
     fun currentDurationMs(): Long? = runtime.engine.durationUs()?.div(1_000L)
 
     override fun setPlayWhenReady(playWhenReady: Boolean) {
@@ -404,8 +391,6 @@ internal class NativePlaybackEngine(
         runtime.engine.invalidateAllOutputs()
     }
 
-    fun currentFrameScale(): Float = Float.fromBits(lastFrameScale.get())
-
     /** 重新评估输出选路；发生换路返回 true，[reseek] 为真时回到换路前位置 */
     suspend fun refreshOutputRoute(reseek: Boolean): Boolean {
         if (released) return false
@@ -536,8 +521,6 @@ internal class NativePlaybackEngine(
     private fun PlaybackQueueItem.toTimelineEntry(): TimelineEntry = TimelineEntry(
         mediaId = mediaId,
         sourceKey = uri,
-        clipStartMs = clipStartMs.takeIf { it > 0L },
-        clipEndMs = clipEndMs,
     )
 
     private fun errorCodeNameOf(error: Throwable): String =

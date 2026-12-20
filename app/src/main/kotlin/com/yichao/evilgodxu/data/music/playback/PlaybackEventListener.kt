@@ -4,7 +4,6 @@ import android.content.Context
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.music.analysis.TrackAudioInfoReader
 import com.yichao.evilgodxu.data.music.analysis.formatDisplayName
-import com.yichao.evilgodxu.data.music.model.PlayMode
 import com.yichao.evilgodxu.data.music.panel.retryQualityPlayback
 import com.yichao.evilgodxu.data.music.playback.core.EntryChangeReason
 import com.yichao.evilgodxu.data.music.playback.engine.EngineAudioTrackInfo
@@ -26,9 +25,9 @@ internal fun handleCurrentEntryChanged(
     // 新曲按无异常起算，上一曲的断点不再代表现役链路
     state.audioFault = AudioFault.NONE
     val natural = reason == EntryChangeReason.NATURAL
-    // 自然播完计一次完整播放；手动切歌与片段不计
+    // 自然播完计一次完整播放；手动切歌不计
     // 须先记录，此刻 currentTrack 仍是上一首
-    if (natural && state.playMode != PlayMode.Highlight) {
+    if (natural) {
         state.currentTrack?.id?.let { state.recordPlayed(it) }
     }
     if (natural && state.sleepTimer.stopAfterCurrentTrack) {
@@ -107,16 +106,12 @@ internal fun handleCurrentEntryChanged(
     state.playlistRemoval.cleanupIdleOnlineTracks()
     // 从引擎校正当前曲目
     state.syncPlaybackState()
-    // 心动模式：定不到副歌则跳过
-    state.highlightPolicy.onTrackSettled()
 }
 
 /** 曲末暂停后的接管：记一次完整播放并消费插队队首 */
 internal fun handleEndOfMediaItem(state: MusicPlaybackState) {
-    // 自然播完计一次完整播放，心动不计
-    if (state.playMode != PlayMode.Highlight) {
-        state.currentTrack?.id?.let { state.recordPlayed(it) }
-    }
+    // 自然播完计一次完整播放
+    state.currentTrack?.id?.let { state.recordPlayed(it) }
     if (state.sleepTimer.stopAfterCurrentTrack) {
         state.sleepTimer.complete(songFinished = true)
         return
@@ -158,9 +153,7 @@ internal fun handlePlaybackStateChanged(state: MusicPlaybackState, playbackState
             state.isPlaying = false
             state.currentPosition = state.duration
             // 无切歌回调时兜底计入完整播放，不重复
-            if (state.playMode != PlayMode.Highlight) {
-                state.currentTrack?.id?.let { state.recordPlayed(it) }
-            }
+            state.currentTrack?.id?.let { state.recordPlayed(it) }
             if (state.suppressAutoNext) {
                 state.suppressAutoNext = false
                 return

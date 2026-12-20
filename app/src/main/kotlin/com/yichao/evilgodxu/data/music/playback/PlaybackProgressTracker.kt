@@ -16,13 +16,10 @@ import kotlinx.coroutines.launch
 internal class PlaybackProgressTracker(
     private val scope: () -> CoroutineScope,
     private val engine: () -> NativePlaybackEngine?,
-    /** 当前项片段起点（毫秒），未裁剪为 0 */
-    private val clipStartMs: () -> Long,
     private val currentTrack: () -> MusicTrack?,
     private val isPrepared: () -> Boolean,
     private val isPlaying: () -> Boolean,
     private val onPeriodicPersist: () -> Unit,
-    private val highlight: HighlightFadeController,
     private val recentPlayedStore: RecentPlayedStore,
 ) {
 
@@ -31,8 +28,6 @@ internal class PlaybackProgressTracker(
         const val STATE_PERSIST_INTERVAL_MS = 3000L
         // 常规轮询 200ms，只喂进度条与落盘
         const val POSITION_TICK_MS = 200L
-        // 片段期间 40ms，才够音量斜坡
-        const val HIGHLIGHT_TICK_MS = 40L
         // 回退超 3s 且越过中部即一次完整播放
         const val LOOP_RESTART_MIN_JUMP_MS = 3000L
         // 回卷与过渡回调去重冷却 2s
@@ -66,23 +61,19 @@ internal class PlaybackProgressTracker(
         get() = engine()?.let { it.currentPositionMs().takeIf { position -> position >= 0L } ?: currentPosition }
             ?: currentPosition
 
-    /** 当前项片段起点偏移，未裁剪为 0 */
-    val highlightPositionOffsetMs: Long
-        get() = clipStartMs().takeIf { it > 0L } ?: 0L
-
     /** 歌词时间轴位置：曲目内绝对时间 */
     val lyricPositionMs: Long
-        get() = livePositionMs + highlightPositionOffsetMs
+        get() = livePositionMs
 
     /** 整曲绝对时间换算到当前项坐标；时长未知时只下钳，不把目标压回起点 */
     fun toPlayerPosition(absoluteMs: Long): Long {
-        val relative = (absoluteMs - highlightPositionOffsetMs).coerceAtLeast(0L)
-        return if (duration > 0L) relative.coerceAtMost(duration) else relative
+        val target = absoluteMs.coerceAtLeast(0L)
+        return if (duration > 0L) target.coerceAtMost(duration) else target
     }
 
-    /** 可落盘位置：换算回整曲绝对时间 */
+    /** 可落盘位置 */
     val persistablePositionMs: Long
-        get() = currentPosition + highlightPositionOffsetMs
+        get() = currentPosition
 
     // 启动全局刷新，重复调用不重建
     fun ensureTicker() {
@@ -90,8 +81,7 @@ internal class PlaybackProgressTracker(
         positionTickerJob = scope().launch {
             while (isActive) {
                 if (isPlaying()) updatePosition()
-                // 片段期间步进要细，斜坡逐格推进
-                delay(if (highlight.isClipActive()) HIGHLIGHT_TICK_MS else POSITION_TICK_MS)
+                delay(POSITION_TICK_MS)
             }
         }
     }

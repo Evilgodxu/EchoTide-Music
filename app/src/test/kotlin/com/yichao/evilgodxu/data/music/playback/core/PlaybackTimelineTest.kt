@@ -73,12 +73,10 @@ class PlaybackTimelineTest {
     }
 
     @Test
-    fun `同曲换源或改裁剪区间得到不同条目键`() {
+    fun `同曲换源得到不同条目键`() {
         val plain = entry("a")
         val otherSource = TimelineEntry("a", "file:///music/a.flac?lossless=1")
-        val clipped = TimelineEntry("a", "file:///music/a.flac", clipStartMs = 1000L, clipEndMs = 5000L)
         assertEquals(plain.entryKey, entry("a").entryKey)
         org.junit.Assert.assertNotEquals(plain.entryKey, otherSource.entryKey)
-        org.junit.Assert.assertNotEquals(plain.entryKey, clipped.entryKey)
     }
 }

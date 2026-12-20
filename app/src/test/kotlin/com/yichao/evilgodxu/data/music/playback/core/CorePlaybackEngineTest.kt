@@ -631,7 +631,7 @@ class CorePlaybackEngineTest {
     }
 
     @Test
-    fun `轨道打开回报解码规格且时长按片段窗口裁剪`() = runTest {
+    fun `轨道打开回报解码规格`() = runTest {
         val sink = FakeSink()
         sink.blocked = true
         val table = mapOf(
@@ -660,14 +660,8 @@ class CorePlaybackEngineTest {
             backgroundScope,
             trackOpenedListener = { snapshot -> if (snapshot != null) opened = snapshot },
         )
-        val clipped = TimelineEntry(
-            mediaId = "a",
-            sourceKey = "file:///music/a.flac",
-            clipStartMs = 1_000L,
-            clipEndMs = 5_000L,
-        )
 
-        assertTrue(engine.load(listOf(clipped)))
+        assertTrue(engine.load(entries("a")))
         engine.play()
         advanceTimeBy(5)
 
@@ -676,45 +670,6 @@ class CorePlaybackEngineTest {
         assertEquals(44_100, snapshot.outputSampleRate)
         assertEquals(2, snapshot.channelCount)
         assertEquals(PcmEncoding.INT16, snapshot.outputEncoding)
-        assertEquals(4_000_000L, engine.durationUs())
-    }
-
-    @Test
-    fun `片段斜坡倍率与已落定增益相乘后写出`() = runTest {
-        val sink = FakeSink()
-        sink.blockAfterWrites = 1
-        val core = PlaybackCore(TransitionPlanner(OutputParametersLoader { OutputParameters(0.5f) }))
-        val table = mapOf("a" to TrackModel(packetCount = 2))
-        val opener = TrackOpener { item ->
-            val model = table.getValue(item.mediaId)
-            OpenedTrack(
-                demuxer = FakeDemuxer(model),
-                decoder = FakeDecoder(model.pcmSize),
-                outputEncoding = PcmEncoding.INT16,
-                packetCapacity = 64,
-                decoderFactory = { DecoderAssembly(FakeDecoder(model.pcmSize), PcmEncoding.INT16) },
-            )
-        }
-        var scale = 0.25f
-        val engine = CorePlaybackEngine(
-            core,
-            opener,
-            sink,
-            backgroundScope,
-            gainScaleProvider = { scale },
-        )
-
-        assertTrue(engine.load(entries("a")))
-        engine.play()
-        advanceTimeBy(5)
-        assertEquals(0.125f, sink.writes.first().gain, 0.0001f)
-
-        // 下一块按新倍率取，已落定的条目增益不变
-        scale = 1f
-        sink.blockAfterWrites = null
-        advanceTimeBy(5)
-        assertEquals(2, sink.writes.size)
-        assertEquals(0.5f, sink.writes[1].gain, 0.0001f)
     }
 
 private open class FakeSink : PcmOutputSink {

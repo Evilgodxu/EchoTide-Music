@@ -236,10 +236,6 @@ private suspend fun registerCachedFileAsLocal(
         // 用本地文件补齐信息条，避免空白
         playbackState.refreshTrackFormatInfoFromLocal(context)
     }
-    // 曲库新增该曲，通知补扫副歌片段
-    withContext(Dispatchers.Main) {
-        playbackState.onLibraryChanged()
-    }
     return path
 }
 

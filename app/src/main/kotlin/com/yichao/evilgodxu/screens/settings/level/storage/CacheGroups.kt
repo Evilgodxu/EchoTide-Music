@@ -588,8 +588,7 @@ private val StorageCategory.labelRes: Int
         StorageCategory.SEARCH_HISTORY -> R.string.cache_category_search_history
         StorageCategory.PLAY_QUEUE -> R.string.cache_category_playlist_cache
         StorageCategory.BOOT_MIRROR -> R.string.cache_category_boot_mirror
-        StorageCategory.HIGHLIGHT -> R.string.cache_category_highlight
-        StorageCategory.PLAYLIST -> R.string.cache_category_playlist
+                StorageCategory.PLAYLIST -> R.string.cache_category_playlist
         StorageCategory.FAVORITE_ORDER -> R.string.cache_category_favorite_order
         StorageCategory.ARTIST_ORDER -> R.string.cache_category_artist_order
         StorageCategory.ALBUM_ORDER -> R.string.cache_category_album_order

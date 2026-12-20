@@ -148,7 +148,6 @@ class MusicPlaybackService : Service() {
             },
             appVolume = { exclusiveVolume.softwareGain() },
             hardwareVolumeControlled = { exclusiveVolume.isHardwareControlled },
-            frameFade = { if (::usbExclusiveOutput.isInitialized && playbackState.audioOutputSpec == null) 1f else playbackState.applyClipFade(it) },
             onOutputStreamChanged = { spec -> playbackState.recordOutputSpec(spec) },
             onBitPerfectStatusChanged = { status ->
                 serviceScope.launch { playbackState.recordBitPerfectStatus(status) }

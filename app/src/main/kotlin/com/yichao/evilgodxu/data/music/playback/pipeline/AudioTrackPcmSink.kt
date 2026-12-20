@@ -122,8 +122,6 @@ internal class AudioTrackPcmSink(
         writtenBytes = 0L
         dataSinceFlush = false
         started = false
-        trackScale = 1f
-        fadePending = false
         this.encoding = encoding
         this.channelCount = channelCount
         frameBytes = outputEncoding.bytesPerSample * channelCount
@@ -163,13 +161,8 @@ internal class AudioTrackPcmSink(
         if (!pcm.hasRemaining()) return pcm.position() - entryPosition
         val start = pcm.position()
         val sourceLimit = pcm.limit()
-        val startScale = trackScale.coerceIn(0f, 1f)
-        val packed = packer.pack(
-            pcm, checkNotNull(encoding), outputEncoding, channelCount, startScale * gain,
-            if (fadePending && startScale > 0f) 4096 else 0,
-        )
+        val packed = packer.pack(pcm, checkNotNull(encoding), outputEncoding, channelCount, gain)
         if (!packed.hasRemaining()) return pcm.position() - entryPosition
-        fadePending = false
         pcm.position(start)
         pendingSourceStart = start
         pendingSourceLimit = sourceLimit
@@ -209,19 +202,6 @@ internal class AudioTrackPcmSink(
         output?.pause()
     }
 
-    private var trackScale = 1f
-    private var fadePending = false
-
-    fun setTrackFade(scale: Float) {
-        trackScale = scale.coerceIn(0f, 1f)
-        fadePending = trackScale > 0f && trackScale < 1f
-    }
-
-    fun finishTrack() {
-        fadePending = false
-        trackScale = 1f
-    }
-
     override fun flush() {
         output?.let { track ->
             track.pause()
@@ -231,7 +211,6 @@ internal class AudioTrackPcmSink(
         writtenBytes = 0L
         dataSinceFlush = false
         started = false
-        fadePending = false
     }
 
     override fun positionUs(): Long = output?.positionUs ?: 0L

@@ -74,8 +74,6 @@ internal class CorePlaybackEngine(
     private val sink: PcmOutputSink,
     private val scope: CoroutineScope,
     private val blockRetryMs: Long = DEFAULT_BLOCK_RETRY_MS,
-    /** 写出增益的额外倍率提供方（片段斜坡），按块读取 */
-    private val gainScaleProvider: () -> Float = { 1f },
     /** 引擎线程上条目打开/关闭的规格快照回报 */
     private val trackOpenedListener: (OpenedTrackSnapshot?) -> Unit = {},
 ) : AutoCloseable {
@@ -104,13 +102,9 @@ internal class CorePlaybackEngine(
     @Volatile
     private var routeSwitchAnchorUs: Long? = null
 
-    /** 当前条目播放窗口总时长（微秒），未知为 null */
+    /** 当前条目总时长（微秒），未知为 null */
     @Volatile
     private var durationUs: Long? = null
-
-    /** 片段斜坡等动态倍率，写出端每块读取 */
-    @Volatile
-    private var gainScale = 1f
 
     @Volatile
     private var trackSnapshot: OpenedTrackSnapshot? = null
@@ -133,7 +127,6 @@ internal class CorePlaybackEngine(
         opener = opener,
         sink = sink,
         scope = scope,
-        gainScale = { gainScaleProvider() },
         onTrackOpened = ::publishTrackOpened,
     )
 
@@ -160,20 +153,15 @@ internal class CorePlaybackEngine(
     val isPlaying: Boolean
         get() = playWhenReady && state == CoreEngineState.READY
 
-    /** 当前条目已播放位置（微秒，相对片段起点），任意线程可读 */
+    /** 当前条目已播放位置（微秒），任意线程可读 */
     fun positionUs(): Long = routeSwitchAnchorUs
         ?: (positionBaseUs + sink.positionUs()).coerceAtLeast(0L)
 
-    /** 当前条目播放窗口总时长（微秒），未知为 null */
+    /** 当前条目总时长（微秒），未知为 null */
     fun durationUs(): Long? = durationUs
 
     /** 当前打开条目的解码与流规格快照；未打开为 null */
     fun currentTrackSnapshot(): OpenedTrackSnapshot? = trackSnapshot
-
-    /** 设置写出增益的额外倍率（片段淡入淡出），任意线程可写，下一块生效 */
-    fun setGainScale(scale: Float) {
-        gainScale = scale.coerceAtLeast(0f)
-    }
 
     /**
      * 全量作废已提交与已武装的输出参数：增益开关变化或标签改写后调用。
@@ -294,7 +282,7 @@ internal class CorePlaybackEngine(
         wakeLoop()
     }
 
-    /** 定位到当前条目播放窗口内的 [positionUs]（相对片段起点，微秒） */
+    /** 定位到 [positionUs]（微秒） */
     suspend fun seekTo(positionUs: Long): Boolean = dispatch {
         terminal = false
         val holding = holdingAtEnd
@@ -565,7 +553,7 @@ internal class CorePlaybackEngine(
         setState(CoreEngineState.BUFFERING)
     }
 
-    /** 当前项换了：位置从零计、时长按新条目窗口重算，再对外回报 */
+    /** 当前项换了：位置从零计、时长按新条目重算，再对外回报 */
     private fun emitEntryChanged(reason: EntryChangeReason) {
         positionBaseUs = 0L
         durationUs = computeDurationUs()
@@ -586,17 +574,8 @@ internal class CorePlaybackEngine(
         trackOpenedListener(snapshot)
     }
 
-    private fun computeDurationUs(snapshot: OpenedTrackSnapshot? = null): Long? {
-        val entry = core.current ?: return null
-        val raw = (snapshot ?: trackSnapshot)?.info?.durationUs
-        val startUs = (entry.clipStartMs ?: 0L) * 1_000L
-        val endMs = entry.clipEndMs
-        return when {
-            endMs != null -> (endMs * 1_000L - startUs).coerceAtLeast(0L)
-            raw != null -> (raw - startUs).coerceAtLeast(0L)
-            else -> null
-        }
-    }
+    private fun computeDurationUs(snapshot: OpenedTrackSnapshot? = null): Long? =
+        (snapshot ?: trackSnapshot)?.info?.durationUs
 
     private fun setPlayWhenReady(value: Boolean, reason: PlayWhenReadyReason) {
         if (playWhenReady == value) return

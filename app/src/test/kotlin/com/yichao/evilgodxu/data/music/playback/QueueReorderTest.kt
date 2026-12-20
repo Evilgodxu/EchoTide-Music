@@ -7,13 +7,11 @@ import org.junit.Test
 /** 进出随机播放时的就地重排判定：只认条目身份，不因元数据或顺序变化重开当前条目 */
 class QueueReorderTest {
 
-    private fun item(id: String, uri: String = "file:///music/$id.flac", clipStartMs: Long = 0L, clipEndMs: Long? = null) =
+    private fun item(id: String, uri: String = "file:///music/$id.flac") =
         PlaybackQueueItem(
             mediaId = id,
             uri = uri,
             metadata = PlaybackMetadata(title = "曲目$id", artist = "歌手"),
-            clipStartMs = clipStartMs,
-            clipEndMs = clipEndMs,
         )
 
     @Test
@@ -69,13 +67,11 @@ class QueueReorderTest {
     }
 
     @Test
-    fun `条目增删或裁剪区间变化时不就地重排`() {
+    fun `条目增删时不就地重排`() {
         val loaded = listOf(item("1"), item("2"))
         val added = listOf(item("1"), item("2"), item("3"))
-        val clipped = listOf(item("2"), item("1", clipStartMs = 10_000L, clipEndMs = 30_000L))
 
         assertFalse(canReorderQueueInPlace(loaded, 0, added, 0))
-        assertFalse(canReorderQueueInPlace(loaded, 0, clipped, 1))
     }
 
     @Test

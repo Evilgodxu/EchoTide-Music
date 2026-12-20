@@ -75,7 +75,6 @@ Neither variant depends on Media3 / ExoPlayer: the sole business playback servic
 │       │   │   │   ├── api/             #     Song / cover / lyric retrieval, lyric codec (LRC / QRC / KRC / lrcx), audio quality, translation & HTTP client
 │       │   │   │   ├── clip/            #     Sharing, default ringtone / alarm setup, readable local URIs, spectrum image export
 │       │   │   │   ├── download/        #     Track download & cache
-│       │   │   │   ├── highlight/       #     Chorus (highlight) location by pure lyric analysis, whole-library segment table (background scan + persist)
 │       │   │   │   ├── metadata/        #     Cover pipeline & colour extraction, metadata / lyric read-write (ranged streaming tag I/O), embedded-tag backfill, per-level caches
 │       │   │   │   ├── model/           #     Track & search data models (platform key as identity)
 │       │   │   │   ├── panel/           #     Shared playback state holder, search logic & lyric translation

@@ -75,8 +75,6 @@ class HomeViewModel(
                 // 无需重扫，扫描态由刷新器的收尾负责，这里自行撤下
                 state.isScanning = false
             }
-            // 副歌扫描排在歌词后，避免争同一批文件；无变化时重复调用无代价
-            state.highlightScan.ensureScan()
         }
     }
 
