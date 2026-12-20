@@ -66,7 +66,7 @@ internal class ExternalMediaSessionTracker(private val context: Context) {
             return
         }
         started = true
-        ExternalNotificationLyricStore.addListener(notificationLyricListener)
+        ExternalNotificationStore.addListener(notificationLyricListener)
         val manager = sessionManager
         if (manager == null || !hasNotificationListenerAccess(context)) {
             listener(null)
@@ -88,7 +88,7 @@ internal class ExternalMediaSessionTracker(private val context: Context) {
     fun stop() {
         started = false
         listener = null
-        ExternalNotificationLyricStore.removeListener(notificationLyricListener)
+        ExternalNotificationStore.removeListener(notificationLyricListener)
         try {
             sessionManager?.removeOnActiveSessionsChangedListener(sessionsChangedListener)
         } catch (e: Exception) {
@@ -254,13 +254,14 @@ internal class ExternalMediaSessionTracker(private val context: Context) {
             // 切歌后不沿用上一首的会话事件歌词
             sessionLyrics.remove(controller.packageName)
         }
+        val notificationInfo = notificationInfoFor(controller.packageName, title, artist)
         val lyricLine = resolved.lyricLine
             ?: sessionLyrics[controller.packageName]
-            ?: notificationLyricFor(controller.packageName, title, artist)
+            ?: notificationInfo?.lyric
         val cover = if (trackKey == lastTrackKey && lastCover != null) {
             lastCover
         } else {
-            decodeCover(metadata)
+            decodeCover(metadata) ?: notificationInfo?.cover
         }
         lastTrackKey = trackKey
         lastCover = cover
@@ -297,8 +298,12 @@ internal class ExternalMediaSessionTracker(private val context: Context) {
         )
     }
 
-    private fun notificationLyricFor(packageName: String, title: String, artist: String): String? {
-        val notification = ExternalNotificationLyricStore.latest(packageName) ?: return null
+    private fun notificationInfoFor(
+        packageName: String,
+        title: String,
+        artist: String,
+    ): ExternalNotificationInfo? {
+        val notification = ExternalNotificationStore.latest(packageName) ?: return null
         val notificationTitle = notification.songTitle
         if (!notificationTitle.isNullOrBlank()) {
             val titleMatches = title.contains(notificationTitle, ignoreCase = true) ||
@@ -309,8 +314,7 @@ internal class ExternalMediaSessionTracker(private val context: Context) {
                 )
             if (!titleMatches && !artistMatches) return null
         }
-        return sanitizeExternalLyricLine(notification.text)
-            ?.takeIf { !it.equals(title, ignoreCase = true) && !it.equals(artist, ignoreCase = true) }
+        return notification
     }
 
     private fun metadataTitle(metadata: MediaMetadata): String =
@@ -328,6 +332,7 @@ internal class ExternalMediaSessionTracker(private val context: Context) {
         metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+            ?: metadata.description.iconBitmap
     }.getOrNull()
 
     private companion object {
