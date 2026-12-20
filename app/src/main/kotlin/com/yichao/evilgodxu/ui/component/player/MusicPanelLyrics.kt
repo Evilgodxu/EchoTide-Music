@@ -1,6 +1,5 @@
 package com.yichao.evilgodxu.ui.component.player
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
@@ -9,21 +8,17 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -58,6 +53,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -84,7 +81,6 @@ import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
 import com.yichao.evilgodxu.navigation.LocalScreenActive
 import com.yichao.evilgodxu.data.music.playback.seekToAndPlay
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.theme.LocalSuccessColor
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -234,16 +230,35 @@ internal fun LyricsPanel(
 
     // 浮点行号；普通状态承载动画输出
     var scrollPosition by remember(playbackState.currentTrack?.id) { mutableFloatStateOf(0f) }
-    // 拖拽中或回弹中，均挂起跟随
+    // 拖拽浏览或回弹中，均挂起跟随
     var scrubbing by remember(playbackState.currentTrack?.id) { mutableStateOf(false) }
     var settling by remember(playbackState.currentTrack?.id) { mutableStateOf(false) }
-    // 拖拽前位置，未对齐时回弹目标
-    var scrubStartPosition by remember(playbackState.currentTrack?.id) { mutableFloatStateOf(0f) }
+    // 浏览态的手指触摸与最近滚动时刻，用于空闲回弹计时
+    var scrubTouchActive by remember(playbackState.currentTrack?.id) { mutableStateOf(false) }
+    var scrubLastActivityMs by remember(playbackState.currentTrack?.id) { mutableLongStateOf(0L) }
     // 回弹代数，作废旧动画
     var settleGeneration by remember(playbackState.currentTrack?.id) { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
-    // 像素位移换算行位移，测量时写入
+    // 像素位移换算行位移与点选命中，测量时写入
     val dragGeometry = remember { LyricScrollGeometry() }
+    // 歌词面板与内容区的布局坐标，用于点选坐标换算
+    val tapAnchor = remember { LyricTapAnchor() }
+
+    // 释放收尾：吸附或回弹，代数作废旧动画
+    fun settleTo(target: Float, animationSpec: AnimationSpec<Float>) {
+        val generation = ++settleGeneration
+        settling = true
+        scope.launch {
+            animate(
+                initialValue = scrollPosition,
+                targetValue = target,
+                animationSpec = animationSpec,
+            ) { value, _ ->
+                if (settleGeneration == generation) scrollPosition = value
+            }
+            if (settleGeneration == generation) settling = false
+        }
+    }
 
     // 跟随播放；跨度超过阈值直接定位
     LaunchedEffect(activeIndex, playbackState.currentTrack?.id, scrubbing, settling) {
@@ -260,14 +275,28 @@ internal fun LyricsPanel(
             scrollPosition = target
         }
     }
+    // 浏览态停止滚动 2 秒后自动回弹至当前播放行
+    LaunchedEffect(playbackState.currentTrack?.id, scrubbing, scrubTouchActive) {
+        if (!scrubbing || scrubTouchActive) return@LaunchedEffect
+        while (isActive) {
+            val elapsed = System.currentTimeMillis() - scrubLastActivityMs
+            val remaining = LYRIC_SCRUB_IDLE_REBOUND_MS - elapsed
+            if (remaining <= 0L) {
+                scrubbing = false
+                val playIndex = currentLines.indexOfLast { it.timeMs <= lyricPosition }
+                    .coerceAtLeast(0)
+                settleTo(playIndex.toFloat(), LYRIC_SCRUB_REBOUND_SPEC)
+                break
+            }
+            delay(remaining)
+        }
+    }
     // 跨度大时直接用目标行，避免错误行居中
     val displayPosition = when {
         scrubbing || settling -> scrollPosition
         abs(scrollPosition - activeIndex) > LYRIC_SCROLL_MAX_STEP -> activeIndex.toFloat()
         else -> scrollPosition
     }
-    // 已对齐到某行，标识转为确认色
-    val scrubAligned = scrubbing && alignedScrubRow(scrollPosition, lines.lastIndex) != null
 
     // 换曲时歌词整体淡入
     val switchFade = remember(playbackState.currentTrack?.id) { Animatable(0f) }
@@ -280,9 +309,12 @@ internal fun LyricsPanel(
             .fillMaxWidth()
             .graphicsLayer { alpha = switchFade.value }
             .combinedClickable(
+                // 浏览态点选歌词由手势处理，点击与长按仅在非浏览态生效
+                enabled = !scrubbing,
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
+            .onGloballyPositioned { tapAnchor.panelCoordinates = it }
             // 纵向拖拽调进度；方向优先，快速滑动留给切歌
             .pointerInput(playbackState.currentTrack?.id) {
                 // 快速滑动阈值 600dp/s
@@ -301,80 +333,75 @@ internal fun LyricsPanel(
                     }
                 }
 
-                // 释放收尾：吸附或回弹，代数作废旧动画
-                fun settleTo(target: Float, animationSpec: AnimationSpec<Float>) {
-                    val generation = ++settleGeneration
-                    settling = true
-                    scope.launch {
-                        animate(
-                            initialValue = scrollPosition,
-                            targetValue = target,
-                            animationSpec = animationSpec,
-                        ) { value, _ ->
-                            if (settleGeneration == generation) scrollPosition = value
-                        }
-                        if (settleGeneration == generation) settling = false
-                    }
-                }
+                // 当前播放行下标
+                fun livePlayIndex(): Int =
+                    currentLines.indexOfLast { it.timeMs <= lyricPosition }.coerceAtLeast(0)
 
                 // 像素位移除以行距得行位移
                 fun advanceScrub(dragAmount: Float) {
                     val slot = dragGeometry.slotAt(scrollPosition)
                     scrollPosition = (scrollPosition - dragAmount / slot)
                         .coerceIn(0f, currentLines.lastIndex.toFloat())
+                    scrubLastActivityMs = System.currentTimeMillis()
                 }
 
-                // 确认慢速拖拽，补入累计位移
-                fun beginScrub(pendingPx: Float) {
+                // 确认拖拽：从当前展示位置进入自由滚动，补入累计位移
+                fun startScrub(pendingPx: Float) {
                     if (currentLines.isEmpty()) return
                     settleGeneration++
                     settling = false
-                    scrollPosition = scrubStartPosition
-                    scrubbing = true
+                    if (!scrubbing) {
+                        scrollPosition = liveDisplayPosition()
+                        scrubbing = true
+                    }
+                    scrubTouchActive = true
                     advanceScrub(pendingPx)
+                }
+
+                // 浏览态点选任意歌词行，直接从该行起播
+                fun playLineAt(pointer: Offset): Boolean {
+                    if (currentLines.isEmpty()) return false
+                    val panelCoords = tapAnchor.panelCoordinates ?: return false
+                    val viewportCoords = tapAnchor.viewportCoordinates ?: return false
+                    val viewportY =
+                        pointer.y - panelCoords.localPositionOf(viewportCoords, Offset.Zero).y
+                    val index = dragGeometry.rowAt(viewportY) ?: return false
+                    val targetMs = currentLines.getOrNull(index)?.timeMs ?: return false
+                    // 逐帧锚点同步落点，保护窗内才不会把取样位置拉回旧行
+                    framePositionState.longValue = targetMs
+                    lyricPosition = targetMs
+                    seekGuardUntilMs = System.currentTimeMillis() + LYRIC_SCRUB_SEEK_GUARD_MS
+                    // 绝对时间换算到播放器坐标系
+                    seekToAndPlay(playbackState, playbackState.toPlayerPosition(targetMs))
+                    scrubbing = false
+                    settleTo(index.toFloat(), tween(LYRIC_SCRUB_SNAP_MS))
+                    return true
                 }
 
                 fun finishScrub(cancelled: Boolean, flingVelocityY: Float) {
                     // 全程未确认跟随：只按速度决定切歌
                     if (!scrubbing) {
+                        scrubTouchActive = false
                         val fling = currentOnVerticalFling
                         if (!cancelled && fling != null && isFling(flingVelocityY)) {
                             fling(flingVelocityY < 0f)
                         }
                         return
                     }
-                    scrubbing = false
-                    if (currentLines.isEmpty()) return
-                    // 确认后甩出也按切歌，先收回当前行
-                    val fling = currentOnVerticalFling
-                    if (!cancelled && fling != null && isFling(flingVelocityY)) {
-                        val playIndex = currentLines.indexOfLast { it.timeMs <= lyricPosition }
-                            .coerceAtLeast(0)
-                        settleTo(playIndex.toFloat(), tween(LYRIC_SCRUB_SNAP_MS))
-                        fling(flingVelocityY < 0f)
+                    scrubTouchActive = false
+                    scrubLastActivityMs = System.currentTimeMillis()
+                    if (currentLines.isEmpty()) {
+                        scrubbing = false
                         return
                     }
-                    val candidate = alignedScrubRow(scrollPosition, currentLines.lastIndex)
-                    if (!cancelled && candidate != null) {
-                        // 对齐：跳到该行起播，并设保护窗
-                        val targetMs = currentLines[candidate].timeMs
-                        // 逐帧锚点同步落点，保护窗内才不会把取样位置拉回旧行
-                        framePositionState.longValue = targetMs
-                        lyricPosition = targetMs
-                        seekGuardUntilMs = System.currentTimeMillis() + LYRIC_SCRUB_SEEK_GUARD_MS
-                        // 绝对时间换算到播放器坐标系
-                        seekToAndPlay(playbackState, playbackState.toPlayerPosition(targetMs))
-                        settleTo(candidate.toFloat(), tween(LYRIC_SCRUB_SNAP_MS))
-                    } else {
-                        // 未对齐：回弹到拖拽前位置
-                        settleTo(
-                            target = scrubStartPosition,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessMediumLow,
-                            ),
-                        )
+                    // 预览态内甩动只保留滚动位置，不再切歌
+                    if (cancelled) {
+                        // 手势取消：回弹至当前播放行
+                        scrubbing = false
+                        settleTo(livePlayIndex().toFloat(), LYRIC_SCRUB_REBOUND_SPEC)
+                        return
                     }
+                    // 正常松手保留自由滚动位置，等待点选或空闲回弹
                 }
 
                 awaitEachGesture {
@@ -382,31 +409,52 @@ internal fun LyricsPanel(
                     // 速度采样，区分快速滑动与慢速拖拽
                     val velocityTracker = VelocityTracker()
                     velocityTracker.addPosition(down.uptimeMillis, down.position)
+                    // 浏览态按住时暂停空闲回弹计时
+                    val wasScrubbing = scrubbing
+                    if (wasScrubbing) scrubTouchActive = true
                     // 方向仲裁：纵向占优则接管消费
                     var dragY = 0f
+                    var verticalDrag = false
                     while (true) {
                         val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id }
-                            ?: return@awaitEachGesture
-                        // 抬起或被消费则放弃手势
-                        if (!change.pressed || change.isConsumed) return@awaitEachGesture
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            // 浏览态未拖动的抬起按点选歌词处理
+                            if (!change.isConsumed && scrubbing) {
+                                if (playLineAt(down.position)) change.consume()
+                            }
+                            break
+                        }
+                        // 被消费则放弃手势
+                        if (change.isConsumed) break
                         velocityTracker.addPosition(change.uptimeMillis, change.position)
                         val delta = change.position - down.position
                         if (delta.getDistance() < viewConfiguration.touchSlop) continue
-                        if (abs(delta.y) < abs(delta.x)) return@awaitEachGesture
+                        if (abs(delta.y) < abs(delta.x)) break
                         dragY = delta.y
+                        verticalDrag = true
                         // 纵向接管，通知宿主收回控件
                         if (currentLines.isNotEmpty()) currentOnVerticalDragClaim?.invoke()
                         change.consume()
                         break
                     }
-                    // 只记录起点，确认慢速后才接管
-                    scrubStartPosition = liveDisplayPosition()
+                    if (!verticalDrag) {
+                        if (wasScrubbing || scrubbing) {
+                            scrubTouchActive = false
+                            scrubLastActivityMs = System.currentTimeMillis()
+                        }
+                        return@awaitEachGesture
+                    }
                     // 未生效的累计位移，确认时补给
                     var pendingScrubPx = dragY
-                    // 无切歌出口时立即跟随手指
-                    if (currentOnVerticalFling == null) {
-                        beginScrub(pendingScrubPx)
+                    if (scrubbing) {
+                        // 已在浏览态，立即自由滚动
+                        scrubTouchActive = true
+                        advanceScrub(pendingScrubPx)
+                        pendingScrubPx = 0f
+                    } else if (currentOnVerticalFling == null) {
+                        // 无切歌出口时立即跟随手指
+                        startScrub(pendingScrubPx)
                         pendingScrubPx = 0f
                     }
                     val ended = drag(down.id) { change ->
@@ -419,7 +467,7 @@ internal fun LyricsPanel(
                             if (currentLines.isNotEmpty() &&
                                 !isFling(velocityTracker.calculateVelocity().y)
                             ) {
-                                beginScrub(pendingScrubPx)
+                                startScrub(pendingScrubPx)
                                 pendingScrubPx = 0f
                             }
                         }
@@ -463,7 +511,7 @@ internal fun LyricsPanel(
                 ) {
                     // 以显示行为锚点，上下多渲染 buffer 行
                     val anchorIndex = displayPosition.roundToInt().coerceIn(0, lines.lastIndex)
-                    // 拖拽时高亮中线最近行
+                    // 浏览态高亮中线最近行
                     val highlightIndex = if (scrubbing) anchorIndex else activeIndex
                     val windowStart = anchorIndex - offset - LYRIC_WINDOW_BUFFER
                     LyricColumnLayout(
@@ -473,7 +521,11 @@ internal fun LyricsPanel(
                         geometry = dragGeometry,
                         spacingPx = lineSpacingPx,
                         fallbackSlotPx = fallbackSlotPx,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onGloballyPositioned {
+                                tapAnchor.viewportCoordinates = it
+                            },
                     ) {
                         repeat(visibleLines + LYRIC_WINDOW_BUFFER * 2) { row ->
                             val index = windowStart + row
@@ -537,12 +589,6 @@ internal fun LyricsPanel(
                         }
                     }
                 }
-                // 拖拽基准标识，固定中线，对齐转换确认色
-                LyricScrubMarker(
-                    visible = scrubbing,
-                    color = activeColor,
-                    aligned = scrubAligned,
-                )
             }
         }
     }
@@ -557,58 +603,29 @@ internal fun LyricSpacer(height: Dp) {
 private fun lyricSlotHeightPx(lineHeightPx: Int, density: Density): Int =
     lineHeightPx + with(density) { LYRIC_ROW_VERTICAL_PADDING.roundToPx() }
 
-// 中线两侧短横线；对齐时变确认色
-@Composable
-private fun BoxScope.LyricScrubMarker(visible: Boolean, color: Color, aligned: Boolean) {
-    val alpha by animateFloatAsState(
-        targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(LYRIC_SCRUB_MARKER_FADE_MS),
-        label = "lyric_scrub_marker",
-    )
-    if (alpha <= 0.01f) return
-    // 对齐确认色过渡
-    val confirmColor = LocalSuccessColor.current
-    val dashColor by animateColorAsState(
-        targetValue = if (aligned) confirmColor else color,
-        animationSpec = tween(LYRIC_SCRUB_MARKER_CONFIRM_MS),
-        label = "lyric_scrub_marker_aligned",
-    )
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .align(Alignment.Center)
-            .graphicsLayer { this.alpha = alpha },
-    ) {
-        LyricScrubDash(color = dashColor, modifier = Modifier.align(Alignment.CenterStart))
-        LyricScrubDash(color = dashColor, modifier = Modifier.align(Alignment.CenterEnd))
-    }
-}
-
-@Composable
-private fun LyricScrubDash(color: Color, modifier: Modifier) {
-    Box(
-        modifier = modifier
-            .width(LYRIC_SCRUB_DASH_WIDTH)
-            .height(LYRIC_SCRUB_DASH_HEIGHT)
-            .background(
-                color = color.copy(alpha = 0.8f),
-                shape = RoundedCornerShape(LYRIC_SCRUB_DASH_HEIGHT / 2),
-            ),
-    )
-}
-
-// 拖拽换算几何，测量写入，普通对象
+// 拖拽换算与点选命中几何，测量写入，普通对象
 private class LyricScrollGeometry {
     private var windowStart = 0
     private var rowHeights: IntArray = EMPTY_ROW_HEIGHTS
     private var spacingPx = 0
     private var fallbackSlotPx = 1f
+    private var shiftPx = 0f
+    private var viewportHeightPx = 0
 
-    fun update(windowStart: Int, rowHeights: IntArray, spacingPx: Int, fallbackSlotPx: Float) {
+    fun update(
+        windowStart: Int,
+        rowHeights: IntArray,
+        spacingPx: Int,
+        fallbackSlotPx: Float,
+        shiftPx: Float,
+        viewportHeightPx: Int,
+    ) {
         this.windowStart = windowStart
         this.rowHeights = rowHeights
         this.spacingPx = spacingPx
         this.fallbackSlotPx = fallbackSlotPx
+        this.shiftPx = shiftPx
+        this.viewportHeightPx = viewportHeightPx
     }
 
     // 当前行到下一行中心的距离
@@ -620,6 +637,25 @@ private class LyricScrollGeometry {
         val nextHeight = heights.getOrNull(row + 1)?.toFloat() ?: height
         return (height / 2f + spacingPx + nextHeight / 2f).coerceAtLeast(1f)
     }
+
+    // 视口坐标命中的歌词行，行间缝隙归上一行
+    fun rowAt(viewportY: Float): Int? {
+        val heights = rowHeights
+        if (heights.isEmpty() || viewportY < 0f || viewportY >= viewportHeightPx) return null
+        var top = shiftPx
+        for (i in heights.indices) {
+            val bottom = top + heights[i] + if (i < heights.lastIndex) spacingPx else 0
+            if (viewportY >= top && viewportY < bottom) return windowStart + i
+            top = bottom
+        }
+        return null
+    }
+}
+
+// 歌词面板与内容区的布局坐标，用于点选坐标换算
+private class LyricTapAnchor {
+    var panelCoordinates: LayoutCoordinates? = null
+    var viewportCoordinates: LayoutCoordinates? = null
 }
 
 private val EMPTY_ROW_HEIGHTS = IntArray(0)
@@ -644,19 +680,20 @@ private fun LyricColumnLayout(
         val placeables = measurables.map {
             it.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
         }
-        // 写入实测几何，不触发重组
-        geometry.update(
-            windowStart = windowStart,
-            rowHeights = IntArray(placeables.size) { placeables[it].height },
-            spacingPx = spacingPx,
-            fallbackSlotPx = fallbackSlotPx,
-        )
         val width = if (constraints.hasBoundedWidth) constraints.maxWidth
         else placeables.maxOfOrNull { it.width } ?: 0
         // 视口固定 N 行，buffer 行不撑高
         val boundedMax = if (constraints.hasBoundedHeight) constraints.maxHeight else Int.MAX_VALUE
         val viewportHeight = minOf(maxViewportHeight, boundedMax).coerceAtLeast(1)
         if (placeables.isEmpty()) {
+            geometry.update(
+                windowStart = windowStart,
+                rowHeights = EMPTY_ROW_HEIGHTS,
+                spacingPx = spacingPx,
+                fallbackSlotPx = fallbackSlotPx,
+                shiftPx = 0f,
+                viewportHeightPx = viewportHeight,
+            )
             layout(width, viewportHeight) {}
         } else {
             // 行号取整定位，余数用于插值
@@ -674,6 +711,15 @@ private fun LyricColumnLayout(
             }
             // 平移使目标位置居中
             val shift = viewportHeight / 2f - (rowCenter + fraction * rowToNextCenter)
+            // 写入实测几何，不触发重组
+            geometry.update(
+                windowStart = windowStart,
+                rowHeights = IntArray(placeables.size) { placeables[it].height },
+                spacingPx = spacingPx,
+                fallbackSlotPx = fallbackSlotPx,
+                shiftPx = shift,
+                viewportHeightPx = viewportHeight,
+            )
             layout(width, viewportHeight) {
                 var y = shift
                 placeables.forEachIndexed { i, placeable ->
@@ -954,33 +1000,26 @@ private const val LYRIC_SCROLL_MAX_STEP = 2
 // 非当前行不透明度 0.55
 private const val LYRIC_INACTIVE_ALPHA = 0.55f
 
-// 释放对齐容差 0.35 行
-private const val LYRIC_SCRUB_SNAP_ROWS = 0.35f
-
-// 吸附动画 220ms
+// 点选吸附与切歌收回动画 220ms
 private const val LYRIC_SCRUB_SNAP_MS = 220
+
+// 停止滚动后自动回弹至当前播放行的等待时长
+private const val LYRIC_SCRUB_IDLE_REBOUND_MS = 2000L
 
 // 快速滑动切歌阈值 600dp/s
 private const val LYRIC_FLING_VELOCITY_DP_S = 600f
 
-// 对齐跳转后保护窗 1000ms
+// 点选起播后保护窗 1000ms
 private const val LYRIC_SCRUB_SEEK_GUARD_MS = 1000L
 
-// 基准标识尺寸与过渡时长
-private const val LYRIC_SCRUB_MARKER_FADE_MS = 160
-private const val LYRIC_SCRUB_MARKER_CONFIRM_MS = 120
-private val LYRIC_SCRUB_DASH_WIDTH = 22.dp
-private val LYRIC_SCRUB_DASH_HEIGHT = 2.dp
+// 浏览态空闲回弹的弹性动画
+private val LYRIC_SCRUB_REBOUND_SPEC = spring<Float>(
+    dampingRatio = Spring.DampingRatioMediumBouncy,
+    stiffness = Spring.StiffnessMediumLow,
+)
 
 // 行内上下各留 2dp，槽高按行高加这段留白
 private val LYRIC_ROW_VERTICAL_PADDING = 4.dp
-
-// 当前对齐行，偏差超容差为 null
-private fun alignedScrubRow(position: Float, lastIndex: Int): Int? {
-    if (lastIndex < 0) return null
-    val candidate = position.roundToInt().coerceIn(0, lastIndex)
-    return candidate.takeIf { abs(position - candidate) <= LYRIC_SCRUB_SNAP_ROWS }
-}
 
 // 上下边缘 DstIn 渐隐，两端留全透明保护带
 private fun Modifier.verticalFadeMask(fadeFraction: Float = 0.25f): Modifier = drawWithCache {
