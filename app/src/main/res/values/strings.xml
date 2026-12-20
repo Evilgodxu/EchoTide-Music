@@ -90,17 +90,6 @@
     <string name="music_panel_local_lyrics">本地歌词</string>
     <string name="music_panel_local_lyrics_failed">歌词导入失败，请重试</string>
     <string name="music_panel_edit_mode">编辑模式</string>
-    <string name="music_panel_auto_translate">自动补译</string>
-    <string name="music_panel_auto_translate_title">自动补译</string>
-    <string name="music_panel_auto_translate_pending">正在准备歌词…</string>
-    <string name="music_panel_auto_translate_progress">正在翻译第 %1$d / %2$d 行</string>
-    <string name="music_panel_auto_translate_background">后台继续</string>
-    <plurals name="music_panel_auto_translate_done">
-        <item quantity="other">已补译 %1$d 行</item>
-    </plurals>
-    <string name="music_panel_auto_translate_nothing">没有需要补译的歌词行</string>
-    <string name="music_panel_auto_translate_same_language">歌词已是中文，无需补译</string>
-    <string name="music_panel_auto_translate_failed">自动补译失败，请重试</string>
     <string name="music_panel_cover_no_candidates">暂无可用封面</string>
     <string name="music_panel_cover_replace_title">是否覆盖为新封面</string>
     <string name="music_panel_cover_save_failed">封面保存失败，请重试</string>
@@ -201,7 +190,7 @@
     <!-- 同步播放 -->
     <string name="sync_playback_permission_denied">未授予通知使用权，同步播放未开启</string>
     <string name="sync_playback_waiting">等待其他应用播放</string>
-    <string name="sync_playback_waiting_desc">打开任意音乐应用播放即可跟随</string>
+    <string name="sync_playback_waiting_desc">任意音乐应用播放即可跟随</string>
     <string name="sync_playback_button">同步播放</string>
     <string name="sync_playback_loading">正在匹配并准备歌曲</string>
     <string name="sync_playback_exit">退出同步</string>
@@ -349,9 +338,6 @@
     <string name="metadata_lyrics_translation_empty">添加译文</string>
     <string name="metadata_lyrics_reading_hint">读音（原文=读音，| 分块）</string>
     <string name="metadata_lyrics_reading_empty">添加读音（原文=读音，| 分块）</string>
-    <string name="metadata_lyrics_translating">正在补译…</string>
-    <string name="metadata_lyrics_translate_done">已补译本行翻译</string>
-    <string name="metadata_lyrics_translate_nothing">本行没有可补译的内容</string>
     <string name="metadata_lyrics_whole_edit">全文编辑</string>
     <string name="metadata_lyrics_line_edit">逐行编辑</string>
     <string name="metadata_lyrics_copy_whole">复制全文</string>

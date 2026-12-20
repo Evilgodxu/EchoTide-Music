@@ -44,8 +44,6 @@ data class MetadataUiState(
     val lyricLineDraft: String? = null,
     // 全文模式：决定展示形态，与编辑态分开
     val lyricsWholeMode: Boolean = false,
-    // 补译中的行；接口限流，同时只跑一个
-    val translatingLine: Int? = null,
     val sameAlbumVisible: Boolean = false,
     val sameAlbumLoading: Boolean = false,
     // 同专辑其它本地曲目封面

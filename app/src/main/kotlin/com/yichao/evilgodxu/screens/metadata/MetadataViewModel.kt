@@ -26,9 +26,7 @@ import com.yichao.evilgodxu.data.music.model.LyricLine
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
-import com.yichao.evilgodxu.data.music.panel.TranslateLineOutcome
 import com.yichao.evilgodxu.data.music.panel.applyCoverCandidate
-import com.yichao.evilgodxu.data.music.panel.autoTranslateLyricLine
 import com.yichao.evilgodxu.data.music.panel.searchCoverCandidates
 import com.yichao.evilgodxu.data.music.panel.searchMetadataCandidates
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
@@ -76,8 +74,6 @@ class MetadataViewModel(
     // 在写的批次：据此判断改回原值是否已写入
     private var inFlight: Map<TagField, String>? = null
     private var saveJob: Job? = null
-    // 单行补译任务：重新读盘即作废
-    private var translateJob: Job? = null
     // 写入互斥：同一时刻只允许一遍重写
     private val writeMutex = Mutex()
 
@@ -104,7 +100,6 @@ class MetadataViewModel(
                 editing = null,
                 lyricLineDraft = null,
                 lyricsWholeMode = false,
-                translatingLine = null,
                 sameAlbumVisible = false,
                 sameAlbumLoading = false,
                 sameAlbumCovers = emptyList(),
@@ -128,8 +123,6 @@ class MetadataViewModel(
     private fun resetEditingState() {
         saveJob?.cancel()
         saveJob = null
-        translateJob?.cancel()
-        translateJob = null
         pending = null
         pendingCover = CoverUpdate.Keep
         snapshot = TrackTagFields.EMPTY
@@ -246,48 +239,6 @@ class MetadataViewModel(
         if (lines[index].translation == text) return
         val updated = lines.toMutableList().also { it[index] = it[index].copy(translation = text) }
         _uiState.update { it.copy(lyricLines = updated, message = null) }
-        scheduleLyricsSave(updated)
-    }
-
-    /** 单行补译：译文回来按原文校验，行已变则丢弃 */
-    fun onLyricLineTranslate(index: Int) {
-        val state = _uiState.value
-        if (state.saving || state.loading || state.translatingLine != null) return
-        val source = state.lyricLines.getOrNull(index)?.text?.trim() ?: return
-        if (source.isEmpty()) {
-            _uiState.update {
-                it.copy(messageIsError = false, message = message(R.string.metadata_lyrics_translate_nothing))
-            }
-            return
-        }
-        _uiState.update { it.copy(translatingLine = index, message = null) }
-        translateJob = viewModelScope.launch {
-            when (val outcome = autoTranslateLyricLine(source)) {
-                is TranslateLineOutcome.Applied -> applyLineTranslation(index, source, outcome.translation)
-                // 原文已是中文或译文相同：普通提示
-                TranslateLineOutcome.SameLanguage -> _uiState.update {
-                    it.copy(messageIsError = false, message = message(R.string.music_panel_auto_translate_same_language))
-                }
-                TranslateLineOutcome.NothingToDo -> _uiState.update {
-                    it.copy(messageIsError = false, message = message(R.string.metadata_lyrics_translate_nothing))
-                }
-                TranslateLineOutcome.Failed -> _uiState.update {
-                    it.copy(messageIsError = true, message = message(R.string.music_panel_auto_translate_failed))
-                }
-            }
-            _uiState.update { it.copy(translatingLine = null) }
-        }
-    }
-
-    // 原文已变则丢弃译文
-    private fun applyLineTranslation(index: Int, source: String, translation: String) {
-        val lines = _uiState.value.lyricLines
-        val current = lines.getOrNull(index) ?: return
-        if (current.text.trim() != source) return
-        val updated = lines.toMutableList().also { it[index] = current.copy(translation = translation) }
-        _uiState.update {
-            it.copy(lyricLines = updated, messageIsError = false, message = message(R.string.metadata_lyrics_translate_done))
-        }
         scheduleLyricsSave(updated)
     }
 

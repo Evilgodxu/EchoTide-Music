@@ -1,6 +1,5 @@
 package com.yichao.evilgodxu.screens.home.compact.player
 
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -34,7 +33,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -46,9 +44,7 @@ import androidx.compose.ui.window.PopupProperties
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.data.music.panel.applyLocalLyrics
 import com.yichao.evilgodxu.data.music.panel.applyLyricsCandidate
-import com.yichao.evilgodxu.data.music.panel.autoTranslateLyrics
 import com.yichao.evilgodxu.data.music.panel.searchLyricsCandidates
-import com.yichao.evilgodxu.data.music.panel.TranslateOutcome
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.permission.ensureTrackFileWritable
 import com.yichao.evilgodxu.permission.rememberAllFilesAccessRequest
@@ -61,13 +57,10 @@ import com.yichao.evilgodxu.screens.home.component.player.PlayerControls
 import com.yichao.evilgodxu.ui.component.player.currentTrackNeedsLosslessUpgrade
 import com.yichao.evilgodxu.ui.component.player.MusicErrorBanner
 import com.yichao.evilgodxu.ui.component.player.ProgressSection
-import com.yichao.evilgodxu.ui.component.player.LyricsTranslateDialog
 import com.yichao.evilgodxu.ui.component.player.LyricsRefreshDialog
 import com.yichao.evilgodxu.ui.component.menuEdgePositionProvider
 import com.yichao.evilgodxu.ui.component.PlayModeSelectionScrim
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import com.yichao.evilgodxu.LocalPlaybackState
 
 // 竖屏播放器：封面 + 歌词 + 信息 + 控制栏
@@ -115,8 +108,6 @@ internal fun PortraitPlayer(
     // 进度由全局 ticker 驱动
 
     val context = LocalContext.current
-    // 文案经 Configuration 感知入口，避免旧值
-    val resources = LocalResources.current
     val requestAllFilesAccess = rememberAllFilesAccessRequest()
 
     // 复用播放器的歌词刷新能力
@@ -128,11 +119,6 @@ internal fun PortraitPlayer(
     // 歌词长按菜单与本地歌词导入状态
     var showLyricsMenu by remember { mutableStateOf(false) }
     var lyricsImportFailed by remember { mutableStateOf(false) }
-    // 补译在播放作用域继续，运行态与显隐分开
-    var translating by remember { mutableStateOf(false) }
-    var showTranslateDialog by remember { mutableStateOf(false) }
-    var translateProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    var translateFailed by remember { mutableStateOf(false) }
     val lyricsImportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri ->
@@ -191,63 +177,25 @@ internal fun PortraitPlayer(
                 },
                 menuContent = {
                     LyricsContextMenu(
-                visible = showLyricsMenu,
-                // 补译需有歌词行，否则不显示
-                lyricsAvailable = playbackState.currentTrack?.lyricLines?.isNotEmpty() == true,
-                // 补译中置灰，避免并发写回缓存
-                lyricsTaskIdle = !translating,
-                onEditMetadata = {
-                    showLyricsMenu = false
-                    playbackState.currentTrack?.let { onOpenMetadata(it.id) }
-                },
-                onAutoTranslate = {
-                    showLyricsMenu = false
-                    val track = playbackState.currentTrack
-                    if (track?.lyricLines?.isNotEmpty() == true) {
-                        translating = true
-                        translateProgress = null
-                        showTranslateDialog = true
-                        playbackState.playbackScope.launch {
-                            val outcome = autoTranslateLyrics(context, playbackState, track) { done, total ->
-                                withContext(Dispatchers.Main) { translateProgress = done to total }
+                        visible = showLyricsMenu,
+                        onEditMetadata = {
+                            showLyricsMenu = false
+                            playbackState.currentTrack?.let { onOpenMetadata(it.id) }
+                        },
+                        onOnlineSearch = {
+                            showLyricsMenu = false
+                            lyricsTargetId = playbackState.currentTrack?.id
+                            showLyricsRefresh = true
+                            playbackState.currentTrack?.let { track ->
+                                scope.launch { searchLyricsCandidates(playbackState, track, playbackState.lyricsRefreshSource) }
                             }
-                            withContext(Dispatchers.Main) {
-                                translating = false
-                                showTranslateDialog = false
-                                translateProgress = null
-                                // 其余结局用轻量提示，无内容属正常
-                                val message = when (outcome) {
-                                    is TranslateOutcome.Applied -> resources.getQuantityString(
-                                        R.plurals.music_panel_auto_translate_done,
-                                        outcome.translated,
-                                        outcome.translated,
-                                    )
-                                    TranslateOutcome.NothingToDo ->
-                                        resources.getString(R.string.music_panel_auto_translate_nothing)
-                                    TranslateOutcome.SameLanguage ->
-                                        resources.getString(R.string.music_panel_auto_translate_same_language)
-                                    TranslateOutcome.Failed -> null
-                                }
-                                message?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
-                                translateFailed = outcome is TranslateOutcome.Failed
-                            }
-                        }
-                    }
-                },
-                onOnlineSearch = {
-                    showLyricsMenu = false
-                    lyricsTargetId = playbackState.currentTrack?.id
-                    showLyricsRefresh = true
-                    playbackState.currentTrack?.let { track ->
-                        scope.launch { searchLyricsCandidates(playbackState, track, playbackState.lyricsRefreshSource) }
-                    }
-                },
-                onLocalImport = {
-                    showLyricsMenu = false
-                    lyricsImportLauncher.launch("*/*")
-                },
-                onDismiss = { showLyricsMenu = false },
-            )
+                        },
+                        onLocalImport = {
+                            showLyricsMenu = false
+                            lyricsImportLauncher.launch("*/*")
+                        },
+                        onDismiss = { showLyricsMenu = false },
+                    )
                 },
             )
 
@@ -320,12 +268,6 @@ internal fun PortraitPlayer(
             onDismiss = { libraryAnalysis.dismiss() },
         )
 
-        LyricsTranslateDialog(
-            visible = showTranslateDialog,
-            progress = translateProgress,
-            onCollapse = { showTranslateDialog = false },
-        )
-
         // 音频信息条点击触发的无损升级确认对话框
         LosslessUpgradeDialog(
             visible = showLosslessUpgrade,
@@ -386,26 +328,14 @@ internal fun PortraitPlayer(
                 onDismiss = { lyricsImportFailed = false },
             )
         }
-                if (translateFailed) {
-            MusicErrorBanner(
-                message = stringResource(R.string.music_panel_auto_translate_failed),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(start = 16.dp, top = topBarInset + 10.dp, end = 16.dp),
-                onDismiss = { translateFailed = false },
-            )
-        }
     }
 }
 
-// 歌词长按菜单：四项平铺；补译需歌词行且补译中置灰
+// 歌词长按菜单：三项平铺
 @Composable
 private fun LyricsContextMenu(
     visible: Boolean,
-    lyricsAvailable: Boolean,
-    lyricsTaskIdle: Boolean,
     onEditMetadata: () -> Unit,
-    onAutoTranslate: () -> Unit,
     onOnlineSearch: () -> Unit,
     onLocalImport: () -> Unit,
     onDismiss: () -> Unit,
@@ -442,36 +372,26 @@ private fun LyricsContextMenu(
                         text = stringResource(R.string.music_panel_edit_mode),
                         onClick = onEditMetadata,
                     )
-                    if (lyricsAvailable) {
-                        LyricsMenuItem(
-                            text = stringResource(R.string.music_panel_auto_translate),
-                            enabled = lyricsTaskIdle,
-                            onClick = onAutoTranslate,
-                        )
-                    }
                 }
             }
         }
     }
 }
 
-// 菜单项：置灰项不可点击
+// 菜单项
 @Composable
 private fun LyricsMenuItem(
     text: String,
-    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Surface(
         shape = RoundedCornerShape(6.dp),
         color = Color.Transparent,
-        enabled = enabled,
         onClick = onClick,
     ) {
         Text(
             text = text,
-            color = if (enabled) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+            color = MaterialTheme.colorScheme.primary,
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
             textAlign = TextAlign.Center,

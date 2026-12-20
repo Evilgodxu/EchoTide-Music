@@ -71,7 +71,6 @@ fun MetadataScreen(
         onFieldChange = viewModel::onFieldChange,
         onLyricRawChange = viewModel::onLyricRawChange,
         onLyricTranslationChange = viewModel::onLyricTranslationChange,
-        onLyricLineTranslate = viewModel::onLyricLineTranslate,
         onLyricsWholeModeToggle = viewModel::onLyricsWholeModeToggle,
         onCoverSelected = viewModel::onCoverSelected,
         onCoverRemoved = viewModel::onCoverRemoved,

@@ -65,7 +65,6 @@ internal fun MetadataForm(
     onFieldChange: (TagField, String) -> Unit,
     onLyricRawChange: (String) -> Unit,
     onLyricTranslationChange: (Int, String) -> Unit,
-    onLyricLineTranslate: (Int) -> Unit,
     onLyricsWholeModeToggle: () -> Unit,
     onCoverSelected: (ByteArray) -> Unit,
     onCoverRemoved: () -> Unit,
@@ -278,10 +277,8 @@ internal fun MetadataForm(
             lyricLineDraft = uiState.lyricLineDraft,
             wholeMode = uiState.lyricsWholeMode,
             enabled = !uiState.saving,
-            translatingLine = uiState.translatingLine,
             onRawChange = onLyricRawChange,
             onTranslationChange = onLyricTranslationChange,
-            onTranslateLine = onLyricLineTranslate,
             // 点击时才编码整篇歌词
             onCopyWhole = {
                 copyToClipboard(

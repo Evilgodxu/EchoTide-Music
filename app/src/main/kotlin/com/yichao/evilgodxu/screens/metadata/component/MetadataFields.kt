@@ -83,10 +83,8 @@ internal fun LyricsSection(
     lyricLineDraft: String?,
     wholeMode: Boolean,
     enabled: Boolean,
-    translatingLine: Int?,
     onRawChange: (String) -> Unit,
     onTranslationChange: (Int, String) -> Unit,
-    onTranslateLine: (Int) -> Unit,
     onCopyWhole: () -> Unit,
     onWholeModeToggle: () -> Unit,
     onStartEdit: (MetadataEditTarget) -> Unit,
@@ -188,12 +186,8 @@ internal fun LyricsSection(
                 } else {
                     LyricTranslationRow(
                         translation = line.translation,
-                        translating = translatingLine == index,
                         enabled = enabled,
-                        // 补译中不弹菜单，接口限流
-                        menuEnabled = translatingLine == null,
                         onClick = { onStartEdit(MetadataEditTarget.LyricTranslationAt(index)) },
-                        onTranslate = { onTranslateLine(index) },
                     )
                 }
             }
@@ -336,64 +330,29 @@ private fun LyricReadingRow(
     }
 }
 
-// 翻译行：小字号，长按就地补译
+// 翻译行：小字号，点击编辑
 @Composable
 private fun LyricTranslationRow(
     translation: String?,
-    translating: Boolean,
     enabled: Boolean,
-    menuEnabled: Boolean,
     onClick: () -> Unit,
-    onTranslate: () -> Unit,
 ) {
-    var menuVisible by remember { mutableStateOf(false) }
     val hasTranslation = !translation.isNullOrBlank()
-    // Box 收窄菜单锚定范围到本行
-    Box {
-        MetadataRowContainer(
-            modifier = Modifier.heightIn(min = LYRIC_TRANSLATION_MIN_HEIGHT),
-            enabled = enabled,
-            onClick = onClick,
-            onLongClick = if (menuEnabled) ({ menuVisible = true }) else null,
-        ) {
-            Text(
-                // 补译中显示占位文案；空译文提示添加
-                text = when {
-                    translating -> stringResource(R.string.metadata_lyrics_translating)
-                    hasTranslation -> translation.orEmpty()
-                    else -> stringResource(R.string.metadata_lyrics_translation_empty)
-                },
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                    alpha = if (!translating && !hasTranslation) AppAlpha.Secondary else 1f,
-                ),
-                fontSize = LYRIC_TRANSLATION_FONT_SIZE,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        if (menuVisible) {
-            LyricTranslationMenu(
-                onTranslate = {
-                    menuVisible = false
-                    onTranslate()
-                },
-                onDismiss = { menuVisible = false },
-            )
-        }
-    }
-}
-
-// 翻译行菜单：仅自动补译
-@Composable
-private fun LyricTranslationMenu(
-    onTranslate: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    LyricsPopupMenu(onDismiss = onDismiss) {
-        LyricMenuItem(
-            text = stringResource(R.string.music_panel_auto_translate),
-            onClick = onTranslate,
+    MetadataRowContainer(
+        modifier = Modifier.heightIn(min = LYRIC_TRANSLATION_MIN_HEIGHT),
+        enabled = enabled,
+        onClick = onClick,
+    ) {
+        Text(
+            // 空译文提示添加
+            text = if (hasTranslation) translation.orEmpty() else stringResource(R.string.metadata_lyrics_translation_empty),
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                alpha = if (!hasTranslation) AppAlpha.Secondary else 1f,
+            ),
+            fontSize = LYRIC_TRANSLATION_FONT_SIZE,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
         )
     }
 }
