@@ -61,6 +61,15 @@ internal class HomePanelState(
         goToPage(HomePage.PLAYER)
     }
 
+    // 宽屏仅保留播放页：清掉其它页状态并落回播放器
+    fun resetToPlayer() {
+        pageRequest = null
+        pendingArtistPlaylist = null
+        playlistImmersive = false
+        playlistSwipeBack = false
+        scope.launch { pagerState.scrollToPage(HomePage.PLAYER.ordinal) }
+    }
+
     // 打开歌手歌单：切到歌单面板并跳转
     // 直达歌手页时 Pager 直接落位，只留面板内那一层滑入；
     // 两段整宽位移同向叠加会让转场看起来快一倍

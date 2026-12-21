@@ -52,9 +52,7 @@ private const val LYRICS_AREA_Y = 0.5f
 
 // 沉浸标题栏高度：状态栏 + 顶栏
 private const val TOP_APP_BAR_HEIGHT_DP = 64f
-// 宽屏左栏宽度，限定左栏按名点击
-private const val PLAYLIST_RAIL_WIDTH_DP = 300f
-// 首行中心 52dp；行高 40dp，两形态均命中
+// 首行中心 52dp；行高 40dp
 private const val GROUP_ROW_CENTER_DP = 52f
 
 /**
@@ -64,7 +62,6 @@ private const val GROUP_ROW_CENTER_DP = 52f
  * - 竖屏歌单：三类系统歌单下钻，专辑详情切双标签
  * - 播放列表面板：滚动与切换排序
  * - 横屏播放器：封面轮播与栏显隐
- * - 横屏歌单：左栏导航与分组下钻
  * 启动历程单独成组，混入非启动会撑大 DEX
  */
 @RunWith(AndroidJUnit4::class)
@@ -118,7 +115,7 @@ class BaselineProfileGenerator {
         // 专辑：滚动分组列表，进详情页看歌曲与信息标签再退回
         tap("playlist_smart_album")
         scrollVertically(times = 2)
-        tapFirstGroupRow(expanded = false)
+        tapFirstGroupRow()
         scrollVertically(times = 2)
         // 「信息」标签实时读文件，规格与标签独立于列表
         tap("playlist_tab_info")
@@ -128,7 +125,7 @@ class BaselineProfileGenerator {
         // 歌手：进歌手页切换标签并滚动
         tap("playlist_smart_artist")
         scrollVertically(times = 2)
-        tapFirstGroupRow(expanded = false)
+        tapFirstGroupRow()
         scrollVertically(times = 2)
         swipeArtistTab()
         scrollVertically(times = 2)
@@ -175,32 +172,6 @@ class BaselineProfileGenerator {
         settle()
         // 点歌词区唤出栏位，再切回竖屏
         toPortrait()
-    }
-
-    /** 横屏歌单：左栏导航与分组下钻 */
-    @Test
-    fun landscapePlaylistJourney() = rule.collect(TARGET_PACKAGE) {
-        prepare()
-        launch()
-        toLandscape()
-        swipeToPage(PAGE_PLAYLIST)
-        // 左栏「常听」：右栏曲目列表滚动
-        tap("playlist_smart_recent", maxLeftPx = railWidthPx())
-        scrollVertically(times = 2)
-        // 左栏「专辑」：滚动后下钻分组曲目
-        tap("playlist_smart_album", maxLeftPx = railWidthPx())
-        scrollVertically(times = 2)
-        tapFirstGroupRow(expanded = true)
-        scrollVertically(times = 2)
-        goBack()
-        // 左栏「歌手」：滚动后下钻歌手曲目
-        tap("playlist_smart_artist", maxLeftPx = railWidthPx())
-        scrollVertically(times = 2)
-        tapFirstGroupRow(expanded = true)
-        scrollVertically(times = 2)
-        goBack()
-        // 收起歌单面板回播放器页
-        goBack()
     }
 }
 
@@ -430,19 +401,13 @@ private fun MacrobenchmarkScope.tapCoverForCarousel() {
 }
 
 /** 按坐标点分组首行下钻；未命中只日志 */
-private fun MacrobenchmarkScope.tapFirstGroupRow(expanded: Boolean) {
-    val width = device.displayWidth
-    val centerXDp = if (expanded) {
-        // 宽屏右栏内容水平居中
-        PLAYLIST_RAIL_WIDTH_DP + (width / density() - PLAYLIST_RAIL_WIDTH_DP) / 2f
-    } else {
-        width / density() / 2f
-    }
+private fun MacrobenchmarkScope.tapFirstGroupRow() {
+    val centerXPx = device.displayWidth / 2
     // 窄屏内容自标题栏下方开始
-    val contentTopPx = if (expanded) 0 else statusBarHeightPx() + dpPx(TOP_APP_BAR_HEIGHT_DP)
+    val contentTopPx = statusBarHeightPx() + dpPx(TOP_APP_BAR_HEIGHT_DP)
     val y = contentTopPx + dpPx(GROUP_ROW_CENTER_DP)
-    Log.i(TAG, "TAP group row first(expanded=$expanded) x=${dpPx(centerXDp)} y=$y")
-    device.click(dpPx(centerXDp), y)
+    Log.i(TAG, "TAP group row first x=$centerXPx y=$y")
+    device.click(centerXPx, y)
     settle()
     awaitText("playlist_play_all")
 }
@@ -493,9 +458,6 @@ private fun statusBarHeightPx(): Int {
 }
 
 private fun dpPx(dp: Float): Int = (dp * density()).toInt()
-
-/** 左栏宽度像素，限定左栏点击 */
-private fun railWidthPx(): Int = dpPx(PLAYLIST_RAIL_WIDTH_DP)
 
 /** 从被测包上下文解析文案，插桩上下文常指向测试包 */
 private fun label(resourceName: String): String {

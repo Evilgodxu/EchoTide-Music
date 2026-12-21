@@ -70,15 +70,21 @@ fun HomeScreen(
         onPauseOrDispose { }
     }
 
+    val expandedForm = rememberExpandedForm()
     // 共享状态：旋转不重建 Activity，需跨形态保持
     val panelState = rememberHomePanelState()
     val onToggleLandscape = landscapeToggleAction()
 
+    // 宽屏只留播放页，切入时复位分页与其他页状态
+    LaunchedEffect(expandedForm) {
+        if (expandedForm) panelState.resetToPlayer()
+    }
+
     HomeSystemBarsEffect(panelState, isTopLayer)
-    HomeBackHandlers(panelState, enabled = isTopLayer)
+    HomeBackHandlers(panelState, enabled = isTopLayer && !expandedForm)
     SearchPageSyncEffects(panelState)
 
-    if (rememberExpandedForm()) {
+    if (expandedForm) {
         ExpandedAssembly(
             uiState = uiState,
             panelState = panelState,

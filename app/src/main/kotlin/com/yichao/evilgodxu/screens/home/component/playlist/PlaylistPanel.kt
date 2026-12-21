@@ -64,7 +64,6 @@ import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.LocalPlaylistStore
 import com.yichao.evilgodxu.navigation.LocalIsTopLayer
-import com.yichao.evilgodxu.screens.home.component.playlist.expanded.PlaylistWidePanel
 import com.yichao.evilgodxu.theme.AppMotion
 import com.yichao.evilgodxu.ui.component.CoverPrefetch
 import com.yichao.evilgodxu.ui.component.ExpandDirection
@@ -72,10 +71,9 @@ import com.yichao.evilgodxu.ui.component.ExpandPicker
 import com.yichao.evilgodxu.ui.component.PlaylistArt
 import com.yichao.evilgodxu.ui.component.smartTypeLabel
 import com.yichao.evilgodxu.ui.icons.AppIcons
-import com.yichao.evilgodxu.windowsize.rememberExpandedForm
 import kotlinx.coroutines.delay
 
-// 歌单面板：窄屏逐级下钻，宽屏左右分栏
+// 歌单面板：逐级下钻
 // 共享的存储与增删改弹窗收在此处。
 @Composable
 internal fun PlaylistPanel(
@@ -102,48 +100,28 @@ internal fun PlaylistPanel(
     var showCreate by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<Playlist?>(null) }
     var deleteTarget by remember { mutableStateOf<Playlist?>(null) }
-    // 新建后待进入的歌单，两形态各自消费
+    // 新建后待进入的歌单
     var createdPlaylist by remember { mutableStateOf<Playlist?>(null) }
 
     Box(modifier = modifier) {
-        if (rememberExpandedForm()) {
-            PlaylistWidePanel(
-                visible = visible,
-                playbackState = playbackState,
-                playlistStore = playlistStore,
-                menuBackgroundColor = menuBackgroundColor,
-                topInset = topInset,
-                onImmersivePageChange = onImmersivePageChange,
-                onSwipeBackChange = onSwipeBackChange,
-                pendingArtist = pendingArtist,
-                onPendingArtistHandled = onPendingArtistHandled,
-                pendingCreated = createdPlaylist,
-                onPendingCreatedHandled = { createdPlaylist = null },
-                onCreatePlaylist = { showCreate = true },
-                onRename = { renameTarget = it },
-                onDelete = { deleteTarget = it },
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            PlaylistStackedPanel(
-                visible = visible,
-                playbackState = playbackState,
-                playlistStore = playlistStore,
-                menuBackgroundColor = menuBackgroundColor,
-                topInset = topInset,
-                onImmersivePageChange = onImmersivePageChange,
-                onSwipeBackChange = onSwipeBackChange,
-                onClose = onClose,
-                onOpenSettings = onOpenSettings,
-                pendingArtist = pendingArtist,
-                onPendingArtistHandled = onPendingArtistHandled,
-                pendingCreated = createdPlaylist,
-                onPendingCreatedHandled = { createdPlaylist = null },
-                onCreatePlaylist = { showCreate = true },
-                onRename = { renameTarget = it },
-                onDelete = { deleteTarget = it },
-            )
-        }
+        PlaylistStackedPanel(
+            visible = visible,
+            playbackState = playbackState,
+            playlistStore = playlistStore,
+            menuBackgroundColor = menuBackgroundColor,
+            topInset = topInset,
+            onImmersivePageChange = onImmersivePageChange,
+            onSwipeBackChange = onSwipeBackChange,
+            onClose = onClose,
+            onOpenSettings = onOpenSettings,
+            pendingArtist = pendingArtist,
+            onPendingArtistHandled = onPendingArtistHandled,
+            pendingCreated = createdPlaylist,
+            onPendingCreatedHandled = { createdPlaylist = null },
+            onCreatePlaylist = { showCreate = true },
+            onRename = { renameTarget = it },
+            onDelete = { deleteTarget = it },
+        )
     }
     CreatePlaylistDialog(
         visible = showCreate,
@@ -391,7 +369,7 @@ internal data class SmartPlaylistCounts(
     val artist: Int,
 )
 
-// 总览与宽屏左栏共用，缓存到曲库或 id 表变化
+// 总览页计数，缓存到曲库或 id 表变化
 @Composable
 internal fun rememberSmartPlaylistCounts(playbackState: MusicPlaybackState): SmartPlaylistCounts {
     val library = playbackState.libraryTracks
@@ -513,7 +491,7 @@ private fun PlaylistOverview(
     }
 }
 
-// 分节标题，窄屏与宽屏左栏共用
+// 分节标题
 @Composable
 internal fun SectionLabel(text: String) {
     Text(
@@ -583,7 +561,7 @@ internal enum class PlaylistRowAction(val labelRes: Int) {
     Delete(R.string.playlist_delete),
 }
 
-// 歌单行：封面/图标 + 主次文字；窄屏与宽屏共用
+// 歌单行：封面/图标 + 主次文字
 @Composable
 internal fun PlaylistListRow(
     playlist: Playlist,
@@ -593,13 +571,11 @@ internal fun PlaylistListRow(
     onDelete: () -> Unit,
     menuBackgroundColor: Color,
     coverTrack: MusicTrack? = null,
-    selected: Boolean = false,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .then(if (selected) Modifier.background(Color.White.copy(alpha = 0.13f)) else Modifier)
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -679,14 +655,13 @@ internal fun PlaylistListRow(
     }
 }
 
-// 新建入口：白色描边圆角卡片，两处共用
+// 新建入口：白色描边圆角卡片
 @Composable
 internal fun CreatePlaylistRow(
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
             .border(
@@ -708,7 +683,7 @@ internal fun CreatePlaylistRow(
     }
 }
 
-// 歌单类型图标，窄屏与宽屏共用
+// 歌单类型图标
 internal fun smartTypeIcon(type: SmartPlaylistType): ImageVector = when (type) {
     SmartPlaylistType.RECENT -> AppIcons.History
     SmartPlaylistType.FAVORITE -> AppIcons.Favorite
