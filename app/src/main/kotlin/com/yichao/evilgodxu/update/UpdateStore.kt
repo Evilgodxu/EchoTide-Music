@@ -44,6 +44,24 @@ data class PendingUpdate(
     val sha256: String,
 )
 
+// 待更新必须具备版本号与下载地址，缺一项按无待更新处理
+internal fun pendingUpdateOf(
+    version: String?,
+    url: String?,
+    changelog: String,
+    sha256: String,
+): PendingUpdate? {
+    val trimmedVersion = version?.trim().orEmpty()
+    val trimmedUrl = url?.trim().orEmpty()
+    if (trimmedVersion.isBlank() || trimmedUrl.isBlank()) return null
+    return PendingUpdate(
+        version = trimmedVersion,
+        url = trimmedUrl,
+        changelog = changelog,
+        sha256 = sha256,
+    )
+}
+
 /** 更新检查持久化：检查日、待更新与忽略版本原子写入 */
 class UpdateStore(context: Context, scope: CoroutineScope) {
 
@@ -65,12 +83,9 @@ class UpdateStore(context: Context, scope: CoroutineScope) {
 
     suspend fun readPending(): PendingUpdate? {
         val value = archive.first()
-        val version = value.pendingVersion?.trim().orEmpty()
-        val url = value.pendingUrl?.trim().orEmpty()
-        if (version.isBlank() || url.isBlank()) return null
-        return PendingUpdate(
-            version = version,
-            url = url,
+        return pendingUpdateOf(
+            version = value.pendingVersion,
+            url = value.pendingUrl,
             changelog = value.pendingChangelog,
             sha256 = value.pendingSha256,
         )

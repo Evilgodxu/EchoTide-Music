@@ -1,12 +1,16 @@
 package com.yichao.evilgodxu.screens.settings.level.storage
 
 import android.app.Application
+import android.content.Context
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.yichao.evilgodxu.data.cache.CacheDetail
 import com.yichao.evilgodxu.data.cache.CacheInventory
+import com.yichao.evilgodxu.data.cache.CacheUsage
 import com.yichao.evilgodxu.data.cache.StorageCategory
 import com.yichao.evilgodxu.data.cache.StorageGroup
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,7 +23,42 @@ import kotlinx.coroutines.withContext
 // 刷新提示最短展示 800ms
 private const val MIN_REFRESH_MS = 800L
 
-class CacheViewModel(application: Application) : AndroidViewModel(application) {
+/** 缓存页平台能力出口，ViewModel 不直接触碰文件与系统时钟 */
+internal interface CacheEnvironment {
+    fun sample(): List<CacheUsage>
+
+    suspend fun detail(category: StorageCategory): CacheDetail
+
+    suspend fun clear(category: StorageCategory): Long
+
+    suspend fun clearQuick(): Long
+
+    fun elapsedRealtime(): Long
+}
+
+internal class AndroidCacheEnvironment(private val context: Context) : CacheEnvironment {
+    override fun sample(): List<CacheUsage> = CacheInventory.sample(context)
+
+    override suspend fun detail(category: StorageCategory): CacheDetail = CacheInventory.detail(context, category)
+
+    override suspend fun clear(category: StorageCategory): Long = CacheInventory.clear(context, category)
+
+    override suspend fun clearQuick(): Long = CacheInventory.clearQuick(context)
+
+    override fun elapsedRealtime(): Long = SystemClock.elapsedRealtime()
+}
+
+class CacheViewModel internal constructor(
+    application: Application,
+    private val environment: CacheEnvironment,
+    private val ioDispatcher: CoroutineDispatcher,
+) : AndroidViewModel(application) {
+
+    constructor(application: Application) : this(
+        application = application,
+        environment = AndroidCacheEnvironment(application),
+        ioDispatcher = Dispatchers.IO,
+    )
 
     private val _uiState = MutableStateFlow(CacheUiState())
     val uiState: StateFlow<CacheUiState> = _uiState.asStateFlow()
@@ -30,10 +69,10 @@ class CacheViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(refreshing = true) }
         viewModelScope.launch {
             try {
-                val startedAt = SystemClock.elapsedRealtime()
+                val startedAt = environment.elapsedRealtime()
                 sampleUsage()
                 // 补足最短时长，避免提示未展开即收起
-                val remaining = MIN_REFRESH_MS - (SystemClock.elapsedRealtime() - startedAt)
+                val remaining = MIN_REFRESH_MS - (environment.elapsedRealtime() - startedAt)
                 if (remaining > 0) delay(remaining)
             } finally {
                 _uiState.update { it.copy(refreshing = false) }
@@ -63,9 +102,7 @@ class CacheViewModel(application: Application) : AndroidViewModel(application) {
         }
         _uiState.update { it.copy(expandedCategory = category, detail = null) }
         viewModelScope.launch {
-            val detail = withContext(Dispatchers.IO) {
-                CacheInventory.detail(getApplication(), category)
-            }
+            val detail = withContext(ioDispatcher) { environment.detail(category) }
             // 期间换了分类就丢弃这次结果
             _uiState.update { if (it.expandedCategory == category) it.copy(detail = detail) else it }
         }
@@ -77,7 +114,7 @@ class CacheViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(clearingCategory = category) }
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) { CacheInventory.clear(getApplication(), category) }
+                withContext(ioDispatcher) { environment.clear(category) }
                 sampleUsage()
                 // 清空的分类收起明细
                 _uiState.update { state ->
@@ -95,7 +132,7 @@ class CacheViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(clearingAll = true, expandedCategory = null, detail = null) }
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) { CacheInventory.clearQuick(getApplication()) }
+                withContext(ioDispatcher) { environment.clearQuick() }
                 sampleUsage()
             } finally {
                 _uiState.update { it.copy(clearingAll = false) }
@@ -105,7 +142,7 @@ class CacheViewModel(application: Application) : AndroidViewModel(application) {
 
     // 目录遍历切到 IO 线程
     private suspend fun sampleUsage() {
-        val usages = withContext(Dispatchers.IO) { CacheInventory.sample(getApplication()) }
+        val usages = withContext(ioDispatcher) { environment.sample() }
         _uiState.update { it.copy(usages = usages) }
     }
 }

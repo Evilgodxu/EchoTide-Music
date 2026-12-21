@@ -44,10 +44,10 @@ class HomeViewModel(
     private var libraryLoadStarted = false
 
     // 每轮启动各项权限只问一次，拒绝后不再追问
-    private val requestedStartupPermissions = mutableSetOf<String>()
+    private val startupPermissionRequests = StartupPermissionRequests()
 
     /** 登记申请；false 表示本轮已问过，应跳过 */
-    fun markPermissionRequested(key: String): Boolean = requestedStartupPermissions.add(key)
+    fun markPermissionRequested(key: String): Boolean = startupPermissionRequests.markRequested(key)
 
     private fun loadLibrary() {
         if (libraryLoadStarted) return
@@ -61,7 +61,7 @@ class HomeViewModel(
             state.restoreSavedState(context)
             // 签名只取一次：比对与扫描共用，扫描器另有全表查询
             val signature = MusicScanner.signature(context)
-            if (needsLibraryScan(state, signature)) {
+            if (needsLibraryScan(state.readLibrarySignature(), signature, state.libraryTracks.size)) {
                 playlistRefresher.refresh(
                     context = context,
                     state = state,
@@ -78,13 +78,24 @@ class HomeViewModel(
         }
     }
 
-    /** 是否需要重扫：无缓存、签名变化或取不到签名都重扫 */
-    private suspend fun needsLibraryScan(state: MusicPlaybackState, current: String?): Boolean {
-        val saved = state.readLibrarySignature() ?: return true
-        if (current == null) return true
-        if (current != saved) return true
-        // 签名相同但曲目更少即补扫；只判少，外部曲目不算
-        val scannedCount = saved.substringBefore(':').toIntOrNull() ?: return true
-        return state.libraryTracks.size < scannedCount
-    }
+}
+
+/** 本轮启动的权限申请记录：同一权限只问一次 */
+internal class StartupPermissionRequests {
+    private val requested = mutableSetOf<String>()
+
+    fun markRequested(key: String): Boolean = requested.add(key)
+}
+
+/** 是否需要重扫：无缓存、签名变化或取不到签名都重扫；签名相同但曲目更少即补扫，只判少 */
+internal fun needsLibraryScan(
+    savedSignature: String?,
+    currentSignature: String?,
+    libraryTrackCount: Int,
+): Boolean {
+    if (savedSignature == null || currentSignature == null) return true
+    if (currentSignature != savedSignature) return true
+    // 签名首位是扫描曲目数，坏值按需要重扫处理
+    val scannedCount = savedSignature.substringBefore(':').toIntOrNull() ?: return true
+    return libraryTrackCount < scannedCount
 }

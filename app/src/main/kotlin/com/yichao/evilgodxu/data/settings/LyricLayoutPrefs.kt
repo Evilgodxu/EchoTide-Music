@@ -234,7 +234,7 @@ suspend fun Context.saveLandscapeLyricLayout(
     }
 }
 
-private fun nearestOddPreset(value: Int, presets: List<Int>): Int =
+internal fun nearestOddPreset(value: Int, presets: List<Int>): Int =
     presets.minByOrNull { kotlin.math.abs(it - value) } ?: value
 
 // 未知取值回落默认对齐，避免读取中断
@@ -242,13 +242,13 @@ private fun String?.toLyricAlignment(): LyricAlignment =
     LyricAlignment.entries.firstOrNull { it.name == this } ?: LyricLayoutDefaults.HOME_PORTRAIT_ALIGNMENT
 
 // 按半行取整并夹区间，读写共用
-private fun snapHalfLines(value: Float, min: Float, max: Float): Float {
+internal fun snapHalfLines(value: Float, min: Float, max: Float): Float {
     val step = LyricLayoutDefaults.FADE_STEP_LINES
     return ((value / step).roundToInt() * step).coerceIn(min, max)
 }
 
 // 避免越界写入或落成非整步值
-private fun snapLineSpacing(value: Int): Int {
+internal fun snapLineSpacing(value: Int): Int {
     val min = LyricLayoutDefaults.LINE_SPACING_MIN_DP
     val max = LyricLayoutDefaults.LINE_SPACING_MAX_DP
     val step = LyricLayoutDefaults.LINE_SPACING_STEP_DP

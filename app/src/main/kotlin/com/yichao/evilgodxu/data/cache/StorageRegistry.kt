@@ -230,10 +230,7 @@ internal object StorageRegistry {
     /** 某个残留分类下的文件：根目录内未被任何条目主张的部分 */
     fun residueFiles(context: Context, category: StorageCategory): List<File> {
         val root = roots.firstOrNull { it.category == category }?.resolve(context) ?: return emptyList()
-        val claimed = claimedPaths(context)
-        val found = mutableListOf<File>()
-        collectUnclaimed(root, claimed) { found += it }
-        return found
+        return collectUnclaimedFiles(root, claimedPaths(context))
     }
 
     private fun persisted(category: StorageCategory, data: PersistedData) =
@@ -241,22 +238,6 @@ internal object StorageRegistry {
 
     private fun locations(category: StorageCategory, resolve: (Context) -> List<File>) =
         StorageEntry(category, resolve = resolve)
-
-    private fun collectUnclaimed(dir: File, claimedPaths: Set<String>, onUnclaimed: (File) -> Unit) {
-        val children = runCatching { dir.listFiles() }.getOrNull() ?: return
-        children.forEach { child ->
-            val path = child.absolutePath
-            when {
-                // 已被主张，整棵剪掉
-                path in claimedPaths -> Unit
-                // 部分主张则下钻，剩多少记多少
-                claimedPaths.any { it.startsWith(path + File.separator) } ->
-                    collectUnclaimed(child, claimedPaths, onUnclaimed)
-                // 无人主张，整份计入残留
-                else -> onUnclaimed(child)
-            }
-        }
-    }
 
     // cacheDir 中转文件，按前缀匹配
     internal fun tempFiles(context: Context): List<File> = context.cacheDir
@@ -289,5 +270,28 @@ internal object StorageRegistry {
     private fun metadataLocations(context: Context, primary: File): List<File> {
         val fallback = context.getExternalFilesDir(null)?.let { File(it, primary.name) }
         return listOfNotNull(primary, fallback).distinctBy { it.absolutePath }
+    }
+}
+
+/** 收集根目录内未被主张的残留项；整份主张剪枝，部分主张下钻 */
+internal fun collectUnclaimedFiles(dir: File, claimedPaths: Set<String>): List<File> {
+    val found = mutableListOf<File>()
+    collectUnclaimed(dir, claimedPaths) { found += it }
+    return found
+}
+
+private fun collectUnclaimed(dir: File, claimedPaths: Set<String>, onUnclaimed: (File) -> Unit) {
+    val children = runCatching { dir.listFiles() }.getOrNull() ?: return
+    children.forEach { child ->
+        val path = child.absolutePath
+        when {
+            // 已被主张，整棵剪掉
+            path in claimedPaths -> Unit
+            // 部分主张则下钻，剩多少记多少
+            claimedPaths.any { it.startsWith(path + File.separator) } ->
+                collectUnclaimed(child, claimedPaths, onUnclaimed)
+            // 无人主张，整份计入残留
+            else -> onUnclaimed(child)
+        }
     }
 }

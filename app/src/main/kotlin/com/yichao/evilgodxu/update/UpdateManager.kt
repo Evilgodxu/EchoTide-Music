@@ -51,12 +51,24 @@ object UpdateManager {
     )
 
     @Serializable
-    private data class GitHubAsset(
+    internal data class GitHubAsset(
         val name: String = "",
         val browser_download_url: String = "",
         // sha256:<hex>，可能为空
         val digest: String = ""
     )
+
+    // 选首个 APK 资源；URL 与哈希校验留给调用方
+    internal fun selectApkAsset(assets: List<GitHubAsset>): GitHubAsset? =
+        assets.firstOrNull { it.name.endsWith(".apk") }
+
+    // 哈希取自 digest 里的 sha256: 前缀，缺失留空，下载时拒绝安装
+    internal fun sha256FromDigest(digest: String): String =
+        digest.substringAfter("sha256:", "").trim().lowercase()
+
+    // 判定是否提示更新：版本更高且不在忽略列表
+    internal fun shouldOfferUpdate(latest: String, current: String, ignored: String?): Boolean =
+        isNewerVersion(latest, current) && latest != ignored
 
     fun currentDay(): String =
         java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
@@ -82,7 +94,7 @@ object UpdateManager {
             val latest = normalizeVersion(release.tag_name)
             val current = getCurrentVersion(context)
             val ignored = store.ignoredVersion()?.let(::normalizeVersion)
-            val offerUpdate = isNewerVersion(latest, current) && latest != ignored
+            val offerUpdate = shouldOfferUpdate(latest, current, ignored)
 
             // 顺带清理旧安装包，只保留本次可安装的那份
             withContext(Dispatchers.IO) {
@@ -90,12 +102,11 @@ object UpdateManager {
             }
 
             if (offerUpdate) {
-                val apkAsset = release.assets.firstOrNull { it.name.endsWith(".apk") }
+                val apkAsset = selectApkAsset(release.assets)
                     ?: throw IllegalStateException("GitHub Release 未提供可用 APK")
                 val downloadUrl = apkAsset.browser_download_url.takeIf { it.isNotBlank() }
                     ?: throw IllegalStateException("GitHub Release 未提供可用 APK")
-                // 哈希取自 digest，缺失留空，下载时拒绝安装
-                val sha256 = apkAsset.digest.substringAfter("sha256:", "").trim().lowercase()
+                val sha256 = sha256FromDigest(apkAsset.digest)
 
                 // 一次写入检查日与待更新，避免中间态
                 store.recordCheck(
@@ -126,12 +137,16 @@ object UpdateManager {
     }
 
     // 文件名由版本号决定，下载与清理共用
-    private fun apkFileName(version: String): String = "EchoTideMusic_$version.apk"
+    internal fun apkFileName(version: String): String = "EchoTideMusic_$version.apk"
 
     // 清理非当前版本的安装包；null 时全清
     private fun pruneOutdatedPackages(context: Context, keepVersion: String?) {
         val dir = java.io.File(context.getExternalFilesDir(null), StoragePaths.UPDATE_DIR_NAME)
-        val keepName = keepVersion?.let { apkFileName(it) }
+        pruneApkFiles(dir, keepVersion?.let { apkFileName(it) })
+    }
+
+    // 只删 APK 文件，保留指定文件名，目录与非 APK 文件不动
+    internal fun pruneApkFiles(dir: java.io.File, keepName: String?) {
         dir.listFiles()
             ?.filter { it.isFile && it.extension.equals("apk", ignoreCase = true) }
             ?.filterNot { it.name == keepName }
@@ -316,7 +331,7 @@ object UpdateManager {
     }
 
     // 校验 SHA-256；缺失或不符判失败
-    private fun verifyApkHash(file: java.io.File, expected: String): Boolean {
+    internal fun verifyApkHash(file: java.io.File, expected: String): Boolean {
         if (expected.isBlank()) {
             CrashLogManager.logException(TAG, "APK 缺少期望哈希，拒绝安装: ${file.name}")
             return false
@@ -347,7 +362,7 @@ object UpdateManager {
     }
 
     // 仅允许 HTTPS 地址
-    private fun requireHttps(url: String): String {
+    internal fun requireHttps(url: String): String {
         if (!url.startsWith("https://")) {
             throw IllegalArgumentException("不安全的下载地址: $url")
         }

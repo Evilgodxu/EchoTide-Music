@@ -1,6 +1,7 @@
 package com.yichao.evilgodxu.update
 
 import android.app.Application
+import android.content.Context
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -12,13 +13,42 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
+/** 更新网关：检查、下载与待更新持久化，ViewModel 不直接触碰网络与安装器 */
+internal interface UpdateGateway {
+    suspend fun readPending(): UpdateInfo?
+
+    suspend fun checkForUpdate(force: Boolean, onError: (Exception) -> Unit): UpdateInfo?
+
+    suspend fun downloadAndInstall(info: UpdateInfo, onProgress: (Float) -> Unit): Boolean
+
+    suspend fun clearPending()
+}
+
+private class AndroidUpdateGateway(
+    private val context: Context,
+    private val store: UpdateStore,
+) : UpdateGateway {
+    override suspend fun readPending(): UpdateInfo? = UpdateManager.readPendingUpdate(store)
+
+    override suspend fun checkForUpdate(force: Boolean, onError: (Exception) -> Unit): UpdateInfo? =
+        UpdateManager.checkForUpdate(store, context, force, onError)
+
+    override suspend fun downloadAndInstall(info: UpdateInfo, onProgress: (Float) -> Unit): Boolean =
+        UpdateManager.downloadAndInstall(store, context, info, onProgress)
+
+    override suspend fun clearPending() = UpdateManager.clearPendingUpdate(store)
+}
+
 // 更新状态单例：主页与设置页共用，对话框全局弹出
-class UpdateViewModel(
+class UpdateViewModel internal constructor(
     application: Application,
-    private val updateStore: UpdateStore,
+    private val gateway: UpdateGateway,
 ) : AndroidViewModel(application) {
 
-    private val context get() = getApplication<Application>().applicationContext
+    constructor(application: Application, updateStore: UpdateStore) : this(
+        application = application,
+        gateway = AndroidUpdateGateway(application.applicationContext, updateStore),
+    )
 
     private val _updateInfo = MutableStateFlow<UpdateInfo?>(null)
     val updateInfo: StateFlow<UpdateInfo?> = _updateInfo.asStateFlow()
@@ -32,7 +62,7 @@ class UpdateViewModel(
     init {
         // 冷启动恢复未处理的待更新信息
         viewModelScope.launch {
-            val pending = UpdateManager.readPendingUpdate(updateStore)
+            val pending = gateway.readPending()
             if (pending != null && _updateInfo.value == null) {
                 _updateInfo.value = pending
                 _showUpdateDialog.value = true
@@ -49,12 +79,7 @@ class UpdateViewModel(
     fun checkForUpdate(force: Boolean = false) {
         viewModelScope.launch {
             var checkFailed = false
-            val result = UpdateManager.checkForUpdate(
-                store = updateStore,
-                context = context,
-                force = force,
-                onError = { checkFailed = true }
-            )
+            val result = gateway.checkForUpdate(force) { checkFailed = true }
             if (result != null) {
                 _updateInfo.value = result
                 _showUpdateDialog.value = true
@@ -71,7 +96,7 @@ class UpdateViewModel(
         _downloadState.value = DownloadState.Downloading(0f)
         viewModelScope.launch {
             val success = try {
-                UpdateManager.downloadAndInstall(updateStore, context, info) { progress ->
+                gateway.downloadAndInstall(info) { progress ->
                     _downloadState.value = if (progress < 0f) {
                         DownloadState.Failed
                     } else {
@@ -101,7 +126,7 @@ class UpdateViewModel(
     fun dismissUpdateDialog() {
         _showUpdateDialog.value = false
         _downloadState.value = DownloadState.Idle
-        viewModelScope.launch { UpdateManager.clearPendingUpdate(updateStore) }
+        viewModelScope.launch { gateway.clearPending() }
     }
 }
 

@@ -7,7 +7,6 @@ import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.music.analysis.REPLAY_GAIN_REFERENCE_LUFS
 import com.yichao.evilgodxu.data.music.analysis.ReplayGainAnalyzer
 import com.yichao.evilgodxu.data.music.api.enrichTrackDetail
-import com.yichao.evilgodxu.data.music.api.normalizedReading
 import com.yichao.evilgodxu.data.music.api.parseReadingBlock
 import com.yichao.evilgodxu.data.music.api.readingEditorDraft
 import com.yichao.evilgodxu.data.music.api.reconcileReading
@@ -63,16 +62,8 @@ class MetadataViewModel(
     private val _uiState = MutableStateFlow(MetadataUiState(trackId = trackId))
     val uiState: StateFlow<MetadataUiState> = _uiState.asStateFlow()
 
-    // 文件内嵌标签原值：判断字段是否改动，写入后刷新
-    private var snapshot = TrackTagFields.EMPTY
-
-    // 待落盘的封面改动：不改 / 换图 / 删除
-    private var pendingCover: CoverUpdate = CoverUpdate.Keep
-
-    // 待写字段：同字段只留最后一次，避免重写多遍
-    private var pending: MutableMap<TagField, String>? = null
-    // 在写的批次：据此判断改回原值是否已写入
-    private var inFlight: Map<TagField, String>? = null
+    // 待落盘改动与在写批次：由保存状态机维护
+    private val saveState = MetadataSaveState()
     private var saveJob: Job? = null
     // 写入互斥：同一时刻只允许一遍重写
     private val writeMutex = Mutex()
@@ -123,9 +114,7 @@ class MetadataViewModel(
     private fun resetEditingState() {
         saveJob?.cancel()
         saveJob = null
-        pending = null
-        pendingCover = CoverUpdate.Keep
-        snapshot = TrackTagFields.EMPTY
+        saveState.reset()
     }
 
     // 队列与曲库各查一次
@@ -158,7 +147,7 @@ class MetadataViewModel(
                 }
             }
             val cover = TrackMetadataEditor.readCover(context, target)
-            snapshot = initial
+            saveState.setSnapshot(initial)
             _uiState.update {
                 it.copy(
                     fields = initial.entries().associate { (field, value) -> field to value },
@@ -293,7 +282,7 @@ class MetadataViewModel(
     // 封面
 
     fun onCoverSelected(bytes: ByteArray) {
-        pendingCover = CoverUpdate.Set(bytes)
+        saveState.onCoverSelected(bytes)
         _uiState.update {
             it.copy(
                 coverBytes = bytes,
@@ -306,7 +295,7 @@ class MetadataViewModel(
     }
 
     fun onCoverRemoved() {
-        pendingCover = CoverUpdate.Remove
+        saveState.onCoverRemoved()
         _uiState.update { it.copy(coverBytes = null, message = null) }
         scheduleSave()
     }
@@ -418,7 +407,7 @@ class MetadataViewModel(
         viewModelScope.launch {
             val success = applyCoverCandidate(getApplication(), playbackState, target, candidate)
             if (success) {
-                pendingCover = CoverUpdate.Keep
+                saveState.clearPendingCover()
                 val cover = TrackMetadataEditor.readCover(getApplication(), target)
                 _uiState.update {
                     it.copy(
@@ -569,51 +558,17 @@ class MetadataViewModel(
 
     // 落盘
 
-    // 字段待写值去空白；等于原值则移出待写集
+    // 字段改动先记入待写集，再安排落盘
     private fun scheduleFieldSave(field: TagField, value: String) {
-        val current = value.trim()
-        val newValue = current.takeIf { it != snapshot[field].orEmpty() }
-        if (newValue == null) {
-            // 写入中改回原值：需补写，否则文件停在中间值
-            val writing = inFlight?.get(field)
-            if (writing != null && writing != current) {
-                (pending ?: mutableMapOf<TagField, String>().also { pending = it })[field] = current
-            } else {
-                pending?.remove(field)
-            }
-        } else {
-            (pending ?: mutableMapOf<TagField, String>().also { pending = it })[field] = newValue
-        }
-        if (pending.isNullOrEmpty() && pendingCover is CoverUpdate.Keep) return
-        scheduleSave()
+        saveState.onFieldChanged(field, value)
+        if (saveState.hasPending) scheduleSave()
     }
 
     /** 歌词待写值：改回原词则清除；落盘前统一去空白并丢弃无效读音块 */
     private fun scheduleLyricsSave(lines: List<LyricLine>) {
-        val normalized = lines.map {
-            it.copy(translation = it.translation?.trim()?.takeIf(String::isNotEmpty)).normalizedReading()
-        }
-        val encoded = MusicMetadataCache.encodeLyrics(normalized)
-        val newValue = normalized.takeIf { it != snapshotLyrics() }
-        if (newValue == null) {
-            // 在途歌词不同时仍需补写
-            val writing = inFlight?.get(TagField.LYRICS)
-            if (writing != null && writing != encoded) {
-                (pending ?: mutableMapOf<TagField, String>().also { pending = it })[TagField.LYRICS] = encoded
-            } else {
-                pending?.remove(TagField.LYRICS)
-            }
-        } else {
-            (pending ?: mutableMapOf<TagField, String>().also { pending = it })[TagField.LYRICS] =
-                encoded
-        }
-        if (pending.isNullOrEmpty() && pendingCover is CoverUpdate.Keep) return
-        scheduleSave()
+        saveState.onLyricsChanged(lines)
+        if (saveState.hasPending) scheduleSave()
     }
-
-    // 快照歌词按解析结果比较
-    private fun snapshotLyrics(): List<LyricLine> =
-        MusicMetadataCache.parseLyricsText(snapshot[TagField.LYRICS].orEmpty())
 
     /** 停顿后合并落盘；只取消未开始的等待，不打断进行中的写入 */
     private fun scheduleSave() {
@@ -631,7 +586,7 @@ class MetadataViewModel(
         commitLyricDraft()
         saveJob?.cancel()
         saveJob = null
-        if (pending.isNullOrEmpty() && pendingCover is CoverUpdate.Keep) return
+        if (!saveState.hasPending) return
         playbackState.playbackScope.launch { flush() }
     }
 
@@ -641,24 +596,22 @@ class MetadataViewModel(
     // 逐轮写入直到待写集为空
     private suspend fun drain() {
         while (true) {
-            val changes = pending
-            val coverEdit = pendingCover
-            if (changes.isNullOrEmpty() && coverEdit is CoverUpdate.Keep) return
-            pending = null
-            inFlight = changes
-            val target = findTrack() ?: run { inFlight = null; return }
-            val fields = TrackTagFields.build { changes?.forEach { (field, value) -> put(field, value) } }
+            val batch = saveState.nextBatch() ?: return
+            val target = findTrack() ?: run {
+                saveState.onBatchDropped()
+                return
+            }
+            val fields = TrackTagFields.build { batch.fields?.forEach { (field, value) -> put(field, value) } }
             _uiState.update { it.copy(saving = true, message = null, messageIsError = false) }
             val success = TrackMetadataEditor.save(
                 context = getApplication(),
                 track = target,
                 fields = fields,
-                cover = coverEdit,
+                cover = batch.cover,
             )
             if (!success) {
                 // 失败退回待写集，下次再试
-                requeue(changes, coverEdit)
-                inFlight = null
+                saveState.onBatchFailed(batch)
                 _uiState.update {
                     it.copy(saving = false, messageIsError = true, message = message(R.string.metadata_save_failed))
                 }
@@ -667,13 +620,11 @@ class MetadataViewModel(
             applyToMemory(
                 target = target,
                 fields = fields,
-                lyrics = changes?.get(TagField.LYRICS),
-                coverChanged = coverEdit !is CoverUpdate.Keep,
+                lyrics = batch.fields?.get(TagField.LYRICS),
+                coverChanged = batch.cover !is CoverUpdate.Keep,
             )
             // 快照按本批推进，界面后续改动留给下一轮
-            snapshot = TrackTagFields.overlay(snapshot) { fields.entries().forEach { (field, value) -> put(field, value) } }
-            inFlight = null
-            if (coverEdit !is CoverUpdate.Keep) pendingCover = CoverUpdate.Keep
+            saveState.onBatchSucceeded(fields, batch)
             _uiState.update { state ->
                 state.copy(
                     saving = false,
@@ -681,22 +632,12 @@ class MetadataViewModel(
                     message = message(R.string.metadata_save_done),
                     // 回填本批写过的字段；界面已改动的保留
                     fields = state.fields.mapValues { (field, current) ->
-                        val batch = fields[field]
-                        if (batch != null && current.trim() == batch) batch else current
+                        val saved = fields[field]
+                        if (saved != null && current.trim() == saved) saved else current
                     },
                 )
             }
         }
-    }
-
-    // 退回本批改动，不覆盖新改动
-    private fun requeue(changes: Map<TagField, String>?, coverEdit: CoverUpdate) {
-        if (changes != null) {
-            val current = pending ?: mutableMapOf<TagField, String>().also { pending = it }
-            changes.forEach { (field, value) -> current.putIfAbsent(field, value) }
-        }
-        // 封面写入失败保留待写状态，下次重试
-        if (coverEdit !is CoverUpdate.Keep && pendingCover is CoverUpdate.Keep) pendingCover = coverEdit
     }
 
     /** 同步曲目内存态并重建歌词缓存，播放器立即刷新 */
