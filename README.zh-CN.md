@@ -198,15 +198,12 @@ cd EchoTide-Music
 
 # Full 版发布包（含自研 MP3 / Opus / AAC 有损核）
 ./gradlew :app:assembleRelease -Pechotide.lossyCodecs=true
-
-# 或一次产出标准版与 Full 版
-tools/build-release.ps1
 ```
 
 APK 输出：
 
 - 标准版：`app/build/outputs/apk/release/EchoTideMusic-<版本号>-arm64-v8a.apk`
-- Full 版：`app/build/outputs/apk/release-full/EchoTideMusic-<版本号>-full-arm64-v8a.apk`
+- Full 版：构建产物同样落在 `release/` 下，需另存为 `app/build/outputs/apk/release-full/EchoTideMusic-<版本号>-full-arm64-v8a.apk`（之后的标准版构建会清掉 `release/` 里的旧产物）
 
 仅构建 `arm64-v8a` ABI。标准版与 Full 版签名一致，可直接互相覆盖安装，不清数据。`:app:assembleRelease` 会在 strip 后校验原生库体积，超出预算直接失败。
 

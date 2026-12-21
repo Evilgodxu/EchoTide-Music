@@ -198,15 +198,12 @@ cd EchoTide-Music
 
 # Full release build (with in-house MP3 / Opus / AAC lossy cores)
 ./gradlew :app:assembleRelease -Pechotide.lossyCodecs=true
-
-# Or produce both standard and Full builds at once
-tools/build-release.ps1
 ```
 
 APK outputs:
 
 - Standard: `app/build/outputs/apk/release/EchoTideMusic-<versionName>-arm64-v8a.apk`
-- Full: `app/build/outputs/apk/release-full/EchoTideMusic-<versionName>-full-arm64-v8a.apk`
+- Full: the build output lands under `release/` too; copy it to `app/build/outputs/apk/release-full/EchoTideMusic-<versionName>-full-arm64-v8a.apk` (a later standard build clears old outputs under `release/`)
 
 Only the `arm64-v8a` ABI is built. The standard and Full builds share the same signature and can overwrite-install each other without clearing data. `:app:assembleRelease` validates native library sizes after stripping and fails if a budget is exceeded.
 

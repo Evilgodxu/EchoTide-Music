@@ -34,15 +34,29 @@ UI → ViewModel → Repository → DataStore                事件自下而上
 - 应用语言同时写入系统 `LocaleManager`。
 - 旧键值直接废弃：改语义或换单位时删掉旧键与旧读写路径，不写兼容分支、不为既有用户做迁移，读不到就用默认值。
 
-## 单元测试
+## 测试策略
+
+测试按层覆盖行为，不用截图操作或私有实现断言替代逻辑验证。新增或修改逻辑必须同步补测试；修复缺陷先落一条能复现的回归测试。
+
+### 分层
+
+- **纯逻辑 / 解析 / 容器**：JVM 单测，覆盖正常路径、边界值、畸形或截断输入与往返一致性；容器与编解码保留 Kotlin 参考实现或 Oracle 对照。参考实现即使被 release 的 R8 裁剪，只要仍被单测或仪器化对照引用就不得删除。
+- **状态持有者与 ViewModel**：用内存 fake 注入仓库 / 环境 / 时钟，覆盖状态转移、回滚、错误与取消；断言对外暴露的状态和可观察副作用。
+- **播放核心与管线**：用 fake source / decoder / sink 驱动装配层，覆盖路由切换与回退、淡入淡出、暂停恢复、曲末与错误回退；不依赖真实设备或 MediaCodec。
+- **原生解码核**：JVM 只测纯 Kotlin 逻辑与容器头解析；so 行为由 `app/src/androidTest` 的等价或对照测试在真机验证，改动 C++ 同时验证标准与 `-Pechotide.lossyCodecs=true` 变体。
+- **持久化**：JSON / 序列化往返与损坏兜底用纯编解码测试；依赖 DataStore / Context 的读写只通过 fake 或真机验证，不引入 Robolectric / Mockito / MockK。
+
+### 编写约定
 
 - 位置 `app/src/test/kotlin/`，包名与主源码一致；只测纯逻辑与状态持有者，不测像素级布局。
-- 仓库接口用内存 fake，不引入 Mockito / MockK；测试方法名用反引号中文描述行为。
-- 时间与调度用 `kotlinx-coroutines-test`：`Dispatchers.setMain(StandardTestDispatcher())` + `advanceUntilIdle()`。
+- 测试方法名用反引号中文描述行为；一条测试只验证一个行为，断言优先对外状态。
+- 时间与调度用 `kotlinx-coroutines-test`：`Dispatchers.setMain(StandardTestDispatcher())` + `runTest(dispatcher)`；倒计时 / 重试用 `advanceTimeBy` + `runCurrent`，不 `Thread.sleep`、不依赖真实墙钟。
+- 测试之间隔离全局缓存与单例状态，结束后复位（如 `ProxySourceEngine.clearResponseCache`）；夹具复用已有 `MemorySource` / `*Fixtures` / `FakeSettings*`，不放 `Tmp/` 或 `build/`。
+- 需要测试入口时用 `internal` 最小暴露；不留长期 `@Ignore`，跳过测试须在测试处写明原因。
 
 ## 构建验证
 
-- 按改动范围选择验证，不做无关构建：纯逻辑或状态持有者改动跑 `:app:testDebugUnitTest`；UI、资源或清单改动跑 `:app:assembleDebug`；依赖、lint 配置或发布前跑 `:app:lintDebug`；仅改文档或不影响构建的注释无需构建。
+- 按改动范围选择验证，不做无关构建：纯逻辑或状态持有者改动跑 `:app:testDebugUnitTest`；容器、解码或原生改动另跑 `:app:assembleDebug`，涉及有损核时用 `-Pechotide.lossyCodecs=true` 再验一次，必要时在真机跑 `:app:connectedDebugAndroidTest`；UI、资源或清单改动跑 `:app:assembleDebug`；依赖、lint 配置或发布前跑 `:app:lintDebug`；仅改文档或不影响构建的注释无需构建。
 - Lint 须 0 error 0 warning；`allWarningsAsErrors` 已开，弃用 API 必须迁移到等价接口。
 - `checkReleaseBuilds = false`：发布前执行 `./gradlew :app:lintRelease` 或 `./gradlew check`。
 - 删 `UnusedResources` 前先查依赖库是否按名解析（解开 AAR 看 `values.xml`）。确认误报后在 `app/lint.xml` 定向 `ignore path` 并写明理由，不 `disable` 整个检查。
@@ -98,7 +112,7 @@ UI → ViewModel → Repository → DataStore                事件自下而上
 - 提交信息只署名仓库配置的作者，不加 `Co-Authored-By` 等副署行——不署豆包、DeepSeek 或任何 AI / 工具名。
 - 版本号提升单独一笔 `build: 升级版本号至 x.y.z`。
 - 多行消息用 Bash heredoc（`git commit -F - <<'MSG'`）；本机是 Git Bash，不要用 PowerShell here-string。未推送时用 `git commit --amend -F -` 改正，已推送不改写历史。
-- 改动落地并验证后跑 `tools/build-release.ps1`：它用 `-Pechotide.lossyCodecs` 连跑两遍 release，标准版落 `app/build/outputs/apk/release/EchoTideMusic-<versionName>-arm64-v8a.apk`（不含自研有损核），full 版落 `app/build/outputs/apk/release-full/EchoTideMusic-<versionName>-full-arm64-v8a.apk`（含 MP3 / Opus / AAC 自研核；变体输出目录会被下一趟构建清理，故另放一处）。两者签名与版本码相同，可互相覆盖安装；交付前确认两个包的修改时间晚于最后一次代码改动，并确认两包的解码库大小确实不同。
+- 改动落地并验证后直接用两条 Gradle 指令构建发布包：先跑 `./gradlew :app:assembleRelease -Pechotide.lossyCodecs=true`，把产物 `app/build/outputs/apk/release/EchoTideMusic-<versionName>-arm64-v8a.apk` 复制为 `app/build/outputs/apk/release-full/EchoTideMusic-<versionName>-full-arm64-v8a.apk`（含 MP3 / Opus / AAC 自研核；变体输出目录会被下一趟构建清理，故另放一处）；再跑 `./gradlew :app:assembleRelease`，标准版留在 `app/build/outputs/apk/release/EchoTideMusic-<versionName>-arm64-v8a.apk`（不含自研有损核）。两者签名与版本码相同，可互相覆盖安装；交付前确认两个包的修改时间晚于最后一次代码改动，并确认两包的解码库大小确实不同。
 - 用户要求推送时，先推代码，再问一句是否顺带发 GitHub Release。tag 用版本号：先 `git tag -a` 并推 tag 再建 Release（短 SHA 传给 `target_commitish` 会被判为无效 tag），标题 `EchoTideMusic-<versionName>`，附件就是同一份 arm64 APK。
 - Release 正文面向使用者写，不堆提交信息：开头一句概述本次主题，再分「新增 / 改进 / 修复」列要点（没内容的分节就不写），条目讲清改了什么、为什么值得注意；结尾给安装说明（架构、覆盖安装）与 `compare` 完整变更链接。
 
