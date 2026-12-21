@@ -8,6 +8,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
+import java.util.zip.CRC32
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
@@ -63,8 +64,8 @@ class SpectrumAnalysisBenchmarkTest {
     fun `自建核各编码端到端的耗时`() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val report = StringBuilder()
-        for (name in CODEC_FIXTURES) {
-            val file = File(context.getExternalFilesDir(null), name)
+        for (fixture in CODEC_FIXTURES) {
+            val file = File(context.getExternalFilesDir(null), fixture.path)
             if (!file.isFile) {
                 report.line("缺少夹具 ${file.absolutePath}，跳过")
                 continue
@@ -73,15 +74,16 @@ class SpectrumAnalysisBenchmarkTest {
                 id = 2L,
                 path = file.absolutePath,
                 audioUri = "file:${file.absolutePath}",
-                title = name,
+                title = fixture.path,
                 artist = "对照",
-                duration = 120_000L,
+                duration = (fixture.seconds * 1000).toLong(),
                 albumId = 0L,
             )
             report.line("夹具 ${file.name}（${file.length() / 1024} KB），重复 $REPEATS 组取最好")
             var best = Long.MAX_VALUE
             var columns = 0
             var rows = 0
+            var checksum = 0L
             repeat(REPEATS) {
                 val start = System.nanoTime()
                 val spectrogram = runBlocking {
@@ -94,12 +96,14 @@ class SpectrumAnalysisBenchmarkTest {
                     best = elapsed
                     columns = spectrogram.columns
                     rows = spectrogram.rows
+                    checksum = crc32(spectrogram.values)
                 }
             }
             val totalMs = best / 1_000_000.0
             report.line(String.format(Locale.ROOT, "  总耗时 %.0f ms", totalMs))
             report.line(String.format(Locale.ROOT, "  矩阵 %d 列 × %d 行", columns, rows))
-            report.line(String.format(Locale.ROOT, "  %.0f× 实时", AUDIO_SECONDS / (totalMs / 1000.0)))
+            report.line(String.format(Locale.ROOT, "  校验 CRC32 0x%08X", checksum))
+            report.line(String.format(Locale.ROOT, "  %.0f× 实时", fixture.seconds / (totalMs / 1000.0)))
             report.line("")
         }
         val text = report.toString()
@@ -348,6 +352,11 @@ class SpectrumAnalysisBenchmarkTest {
         return File(context.getExternalFilesDir(null) ?: context.filesDir, name)
     }
 
+    private fun crc32(bytes: ByteArray): Long = CRC32().let { crc ->
+        crc.update(bytes)
+        crc.value
+    }
+
     private fun StringBuilder.line(text: String) {
         append(text).append('\n')
     }
@@ -368,6 +377,8 @@ class SpectrumAnalysisBenchmarkTest {
 
     private data class Timing(val totalUs: Double, val windowUs: Double)
 
+    private data class CodecFixture(val path: String, val seconds: Double)
+
     private companion object {
         const val SAMPLE_RATE = 44_100
         const val FFT_SIZE = 2048
@@ -387,7 +398,11 @@ class SpectrumAnalysisBenchmarkTest {
         const val POOL = 32
         const val CHUNK_BYTES = 64 * 1024
         const val BENCH_AUDIO = "bench/tone-120s.flac"
-        /** 同一段素材的两种有损编码，只用于核对自建核之间的速率差 */
-        val CODEC_FIXTURES = listOf("bench/tone-120s.m4a", "bench/tone-120s.opus")
+        /** 同一段素材的两种有损编码 + 整曲高品质 Opus，核对自建核速率与真实曲目表现 */
+        val CODEC_FIXTURES = listOf(
+            CodecFixture("bench/tone-120s.m4a", 120.0),
+            CodecFixture("bench/tone-120s.opus", 120.0),
+            CodecFixture("bench/18-Opus-256k.opus", 255.238),
+        )
     }
 }

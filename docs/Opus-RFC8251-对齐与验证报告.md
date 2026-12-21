@@ -22,6 +22,7 @@
 | 真机 | 2107119DC（`lisa`），Android 14，无线 ADB |
 | 应用 | 8.8.0 debug，arm64-v8a，`-Pechotide.lossyCodecs=true` |
 | 官方参考库 | [xiph/opus](https://github.com/xiph/opus) 1.6.1，`libopus.a`、`opus_compare`、`opus_demo` 交叉编译为 arm64-v8a |
+| 参考计算工具 | 纯 Kotlin `Fft` / `LoudnessMeter` 参考实现；FFmpeg 9.1 `ebur128` 外部响度校验 |
 | 交叉编译 | NDK 30.0.16248370，CMake 4.1.2，`ANDROID_ABI=arm64-v8a`、`ANDROID_PLATFORM=android-34` |
 | 主机验证 | JDK 21，Gradle Wrapper |
 
@@ -97,12 +98,56 @@
 - Opus 夹具的响度、增益结果与 FLAC 基准一致（-5.72 LUFS / -12.28 dB），三次重复分析逐位一致；峰值 1.3051 为有损重建的过冲（编码前 FLAC 峰值 0.9989）。
 - 频谱与响度各项改动前后波动在测量抖动范围内，无性能回退。
 
+### 4.3 真实曲目 `DEMON'S_SHOT.wav` 高品质 Opus 三方对比（改动前 / 改动后 / 参考对象）
+
+为覆盖真实音乐而非合成 tone 夹具，从仓库 `Tmp/DEMON'S_SHOT.wav`（48 kHz / 24 bit / 立体声，255.238 s）经 `ffmpeg -c:a libopus -b:a 256k -vbr on -application audio` 生成标准高品质 Opus：
+
+- 夹具：`tools/testdata/generated/loudness/18-Opus-256k.opus`，48 kHz 立体声、258.6 kbps、8,249,741 字节、255.2446 s、12,763 包；生成脚本已加入 `tools/testdata/generate-loudness.ps1`。
+- 真机：2107119DC（YUEFAN），Android 14；改动前为 `5842600f` 之前 4 个 Opus C++ 文件还原后同机重编，改动后为当前 HEAD，两侧使用同一测试 APK 与同一夹具。
+- 参考对象：解码为官方 libopus 1.6.1（`tools/opus-bench/libopus_bench` 与 `opus_demo`）；频谱为纯 Kotlin 同口径参考实现（`OpusTrackBenchmarkTest`）；响度为纯 Kotlin `LoudnessMeter` 参考实现，并用主机 FFmpeg 9.1 `ebur128=peak=true` 做独立数值校验。
+
+**解码（`OpusTrackBenchmarkTest`，12,763 包 / 255.254 s，2 轮 warmup、每组 2 轮、重复 3 组取最好）**
+
+| 指标 | 改动前 | 改动后 | 参考对象：官方 libopus 1.6.1 |
+| --- | --- | --- | --- |
+| 只解包 | 94.01 µs/包（212.7× 实时） | 93.81 µs/包（213.2× 实时） | 68.38 µs/包（292.5× 实时，`opus_decode_float` 纯 C，无 JNI/writePcm） |
+| 解包+FLOAT | 95.21 µs/包（210.1× 实时） | 94.86 µs/包（210.8× 实时） | — |
+| 解包+INT16 | 96.24 µs/包（207.8× 实时） | 96.02 µs/包（208.3× 实时） | — |
+| 解码输出 | 与改动后逐字节一致，SHA-256 `25B4F288EB8C42DC450AF031C0C52FED9DE4625493575521932B6D4F03793A4C` | 同左 | 对齐 `OpusHead` pre-skip 312 帧后：24,504,336 样本中 100,900 个差 1 LSB（0.41%），最大误差 1 LSB，SNR 106.90 dB |
+
+说明：官方基准为纯 C 静态库在真机上的原生调用口径，自研核为 App 内 JNI 每包调用口径；改动后仅解包、FLOAT、INT16 三项耗时均较改动前小幅下降或持平。改动前后导出的 16bit PCM 逐字节一致；与官方 `opus_demo` 解码输出对齐 pre-skip 后仅差 1 LSB。
+
+**频谱（整曲端到端；改动前/后来自 `SpectrumAnalysisBenchmarkTest`，参考实现来自 `OpusTrackBenchmarkTest`，重复取最好）**
+
+| 指标 | 改动前 | 改动后 | 参考对象：纯 Kotlin 参考实现 |
+| --- | --- | --- | --- |
+| 耗时 | 1413 ms（181× 实时） | 1427 ms（179× 实时） | 1518 ms（168× 实时） |
+| 矩阵 | 1496 × 512 | 1496 × 512 | 1496 × 512 |
+| CRC32 | `0x23F18003` | `0x23F18003` | `0x6715E5FB` |
+| 与参考逐字节 | — | 63 / 765,952 字节不一致（0.0082%），最大档差 1 | 基准 |
+
+说明：改动前后生产链路输出同一矩阵 CRC，未发生频谱回归；与纯 Kotlin 参考实现仅 0.0082% 字节相差 1 档（浮点 FFT 舍入导致），矩阵规格与时间轴一致。`OpusTrackBenchmarkTest` 内同次复测生产链路为 1502 ms（170× 实时），与参考实现 1518 ms（168× 实时）同量级。
+
+**响度（整曲端到端；改动前/后来自 `ReplayGainBenchmarkTest`，参考实现来自 `OpusTrackBenchmarkTest`）**
+
+| 指标 | 改动前 | 改动后 | 参考对象：纯 Kotlin `LoudnessMeter` | 外部校验：FFmpeg 9.1 `ebur128=peak=true` |
+| --- | --- | --- | --- | --- |
+| 耗时 | 2024 ms（126× 实时） | 2028 ms（126× 实时） | 12,278 ms（21× 实时） | 主机 FFmpeg 1.94 s（132× 实时，仅作独立数值校验） |
+| 响度 | -5.65 LUFS | -5.65 LUFS | -5.65 LUFS | -5.6 LUFS（0.1 精度） |
+| 增益（目标 -18 LUFS） | -12.35 dB | -12.35 dB | -12.35 dB | -12.4 dB |
+| 真峰值 | 1.1445 | 1.1445 | 1.1445 | 1.1 dBFS（约 1.135） |
+
+说明：改动前后响度、增益、真峰值逐位一致，三次重复分析结果一致；纯 Kotlin 参考实现数值与原生实现完全一致，耗时 21× 实时用于同口径对照。FFmpeg `ebur128` 独立校验的积分响度 -5.6 LUFS（LRA 1.5 LU）、真峰值 1.1 dBFS 与 App 结果吻合（FFmpeg 显示精度 0.1）。另外，同轮 `tone-120s.opus` 的频谱矩阵 CRC 前后由 `0x91263391` 变为 `0x4AE70867`，为 RFC 8251 修正进入合成音频 SILK 路径导致的解码输出差异，矩阵规格仍为 1406 × 512；真实曲目 `18-Opus-256k.opus` 未触发该差异，CRC 前后一致。
+
+**结论**：真实曲目上解码耗时较改动前改善、频谱与响度耗时在测量抖动范围内且无回退；解码 PCM、频谱矩阵、响度结果均与官方/参考对象一致，未缺项。
+
 ## 5. 说明与限制
 
 - 官方 libopus 基准为纯 C 静态库在真机上的原生实现，自研核为 App 内 JNI 每包调用口径，两者存在固定调用开销差异。
 - RFC 8251 测试向量与参考 PCM 体积较大，按项目约定不随仓库发布；本机放在真机 external files 的 `bench/opus/` 下，测试在缺失时自动跳过。
 - 官方 `opus_demo` 与 `opus_compare` 为 arm64 本地验证工具，放在 `tools/opus-build-arm64/` 与真机 `/data/local/tmp/`，不随仓库发布。
 - 频谱与响度 120 秒夹具（`tone-120s.flac`、`tone-120s.m4a`、`tone-120s.opus`）只放在真机 external files 的 `bench/` 下，按项目约定不随仓库发布；其中 `tone-120s.opus` 由 `tone-120s.flac` 经 libopus 128 kbps VBR 编码生成。
+- 真实曲目夹具 `18-Opus-256k.opus` 由 `Tmp/DEMON'S_SHOT.wav` 经 libopus 256 kbps VBR 编码生成，放在 `tools/testdata/generated/loudness/` 并推真机 `bench/`；真机采集的原始报告与 PCM 留在 `tools/bench-results/{before,after}/`，`tools/` 不入库。
 - 本报告只记录本次实际执行过的验证。
 
 ## 6. 复现入口
@@ -123,3 +168,30 @@ adb shell am instrument -w -e class com.yichao.evilgodxu.data.music.analysis.Rep
 ```
 
 - 官方库基准：`tools/official-opus-1.6.1` 与 `tools/opus-build-arm64` 为本地克隆与交叉编译产物，源码在 `tools/opus-bench/libopus_bench.c`，夹具转换脚本在 `tools/opus-bench/ogg_to_bit.py`；三者位于被忽略的 `tools/` 目录，不随仓库发布。
+- 真实曲目三方对比：
+
+```text
+# 生成高品质 Opus
+ffmpeg -y -i "Tmp/DEMON'S_SHOT.wav" -map_metadata -1 -map_chapters -1 \
+  -c:a libopus -b:a 256k -vbr on -application audio \
+  tools/testdata/generated/loudness/18-Opus-256k.opus
+
+# 真机测试（夹具推到 files/bench/18-Opus-256k.opus 后）
+adb shell am instrument -w -e class com.yichao.evilgodxu.data.music.analysis.OpusTrackBenchmarkTest \
+  com.yichao.evilgodxu.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w -e class com.yichao.evilgodxu.data.music.analysis.ReplayGainBenchmarkTest \
+  com.yichao.evilgodxu.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w -e class \
+  'com.yichao.evilgodxu.data.music.analysis.SpectrumAnalysisBenchmarkTest#自建核各编码端到端的耗时' \
+  com.yichao.evilgodxu.test/androidx.test.runner.AndroidJUnitRunner
+
+# 官方 libopus 参考（真机 /data/local/tmp）
+/data/local/tmp/libopus_bench 2 /data/local/tmp/18-Opus-256k.bit
+/data/local/tmp/opus_demo -d 48000 2 /data/local/tmp/18-Opus-256k-demo.bit /data/local/tmp/18-Opus-256k-ref.pcm
+
+# 外部响度参考（主机）
+ffmpeg -hide_banner -nostats -i tools/testdata/generated/loudness/18-Opus-256k.opus \
+  -filter_complex ebur128=peak=true -f null -
+```
+
+  说明：`libopus_bench` 使用的 `.bit` 第二字段无范围校验，可由 `ogg_to_bit.py` 直接生成；`opus_demo` 会把第二字段当作编码器 final range 校验，因此给 `opus_demo` 的 `.bit` 第二字段须写 0。App 解码 PCM 由 `OpusTrackBenchmarkTest#导出官方对照 PCM` 配 `-e opusDump true` 导出，对照前按 `OpusHead` pre-skip 312 帧对齐。

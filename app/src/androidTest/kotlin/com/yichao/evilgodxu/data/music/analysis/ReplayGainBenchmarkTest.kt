@@ -23,9 +23,9 @@ class ReplayGainBenchmarkTest {
         val report = StringBuilder()
         report.append("重复 ").append(REPEATS).append(" 组取最好，同一夹具比对解码路径\n\n")
         for (fixture in FIXTURES) {
-            val file = File(context.getExternalFilesDir(null), fixture)
+            val file = File(context.getExternalFilesDir(null), fixture.path)
             if (!file.isFile) {
-                report.append("  缺少夹具 ").append(fixture).append("，跳过\n")
+                report.append("  缺少夹具 ").append(fixture.path).append("，跳过\n")
                 continue
             }
             val track = MusicTrack(
@@ -34,7 +34,7 @@ class ReplayGainBenchmarkTest {
                 audioUri = "file:${file.absolutePath}",
                 title = "增益基准",
                 artist = "增益基准",
-                duration = AUDIO_MS,
+                duration = fixture.audioMs,
                 albumId = 0L,
             )
             var best = Long.MAX_VALUE
@@ -43,10 +43,10 @@ class ReplayGainBenchmarkTest {
                 val start = System.nanoTime()
                 val result = runBlocking { ReplayGainAnalyzer.analyze(track) }
                 val elapsed = System.nanoTime() - start
-                assertNotNull("$fixture 未产出增益", result)
+                assertNotNull("${fixture.path} 未产出增益", result)
                 if (first == null) first = result
                 // 解码路径不该影响结果，两次之间必须逐位一致
-                check(result == first) { "$fixture 两次分析结果不一致：$first vs $result" }
+                check(result == first) { "${fixture.path} 两次分析结果不一致：$first vs $result" }
                 if (elapsed < best) best = elapsed
             }
             val measurement = first!!
@@ -55,9 +55,9 @@ class ReplayGainBenchmarkTest {
                 String.format(
                     Locale.ROOT,
                     "  %-22s %6.0f ms  %4.0f× 实时  %.2f LUFS  %+.2f dB  峰值 %.4f\n",
-                    fixture.substringAfterLast('/'),
+                    fixture.path.substringAfterLast('/'),
                     totalMs,
-                    (AUDIO_MS / 1000.0) / (totalMs / 1000.0),
+                    (fixture.audioMs / 1000.0) / (totalMs / 1000.0),
                     measurement.loudnessLufs,
                     measurement.gainDb,
                     measurement.peak,
@@ -74,10 +74,16 @@ class ReplayGainBenchmarkTest {
         return File(context.getExternalFilesDir(null) ?: context.filesDir, REPORT_NAME)
     }
 
+    private data class Fixture(val path: String, val audioMs: Long)
+
     private companion object {
-        const val AUDIO_MS = 120_000L
         const val REPEATS = 3
         const val REPORT_NAME = "replaygain-bench.txt"
-        val FIXTURES = listOf("bench/tone-120s.flac", "bench/tone-120s.m4a", "bench/tone-120s.opus")
+        val FIXTURES = listOf(
+            Fixture("bench/tone-120s.flac", 120_000L),
+            Fixture("bench/tone-120s.m4a", 120_000L),
+            Fixture("bench/tone-120s.opus", 120_000L),
+            Fixture("bench/18-Opus-256k.opus", 255_238L),
+        )
     }
 }

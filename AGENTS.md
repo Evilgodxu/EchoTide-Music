@@ -57,7 +57,7 @@ UI → ViewModel → Repository → DataStore                事件自下而上
 ## 构建验证
 
 - 按改动范围选择验证，不做无关构建：纯逻辑或状态持有者改动跑 `:app:testDebugUnitTest`；容器、解码或原生改动另跑 `:app:assembleDebug`，涉及有损核时用 `-Pechotide.lossyCodecs=true` 再验一次，必要时在真机跑 `:app:connectedDebugAndroidTest`；UI、资源或清单改动跑 `:app:assembleDebug`；依赖、lint 配置或发布前跑 `:app:lintDebug`；仅改文档或不影响构建的注释无需构建。
-- 涉及解码、频谱或响度实现（含容器解复用、原生核、PCM 管线）的改动必须做性能验证：在真机上用现有基准与官方参考库（FLAC 用 `xiph/flac` 同版本 libFLAC，放 `tools/` 不入库）对比解码耗时、频谱与响度耗时，确认正确性一致且无明显回退；不得只凭单测或编译通过判断无性能影响。需要执行这类测试时必须先主动向用户说明测试项与设备，并按用户指定的手机（无线调试）执行，不自行用模拟器结果替代真机。验证结果归档在 `docs/` 下的独立验证报告，不写进本文件。
+- 涉及解码、频谱或响度实现（含容器解复用、原生核、PCM 管线）的改动必须做性能验证：在真机上用现有基准与官方参考库（FLAC 用 `xiph/flac` 同版本 libFLAC，放 `tools/` 不入库）对比解码耗时、频谱与响度耗时，确认正确性一致且无明显回退；不得只凭单测或编译通过判断无性能影响。需要执行这类测试时必须先主动向用户说明测试项与设备，并按用户指定的手机（无线调试）执行，不自行用模拟器结果替代真机。验证结果归档在 `docs/` 下的独立验证报告，并在本文件「真曲目验证记录」保留摘要对照表；每次涉及 Opus 解码核的验证必须同时给出**解码、频谱、响度**三项的**改动前 / 改动后 / 参考对象**对比，不得只写解码或用合成夹具替代真实曲目。参考对象口径：解码用官方 libopus 1.6.1，频谱用纯 Kotlin 参考实现，响度用纯 Kotlin `LoudnessMeter` 并用 FFmpeg `ebur128` 做外部数值校验。
 - Lint 须 0 error 0 warning；`allWarningsAsErrors` 已开，弃用 API 必须迁移到等价接口。
 - `checkReleaseBuilds = false`：发布前执行 `./gradlew :app:lintRelease` 或 `./gradlew check`。
 - 删 `UnusedResources` 前先查依赖库是否按名解析（解开 AAR 看 `values.xml`）。确认误报后在 `app/lint.xml` 定向 `ignore path` 并写明理由，不 `disable` 整个检查。
@@ -75,6 +75,55 @@ UI → ViewModel → Repository → DataStore                事件自下而上
 - 不要从 `Tmp/` 或 `app/build/` 引用夹具，也不要往里写：前者会被清理重写，后者会被 `clean` 删除。
 - 新增开源素材时按上游项目 + 版本建目录，并在 `tools/testdata/README.md` 的来源表补上仓库地址、版本与许可证。
 - 真机夹具用 `tools/testdata/push.ps1` 推到 `/sdcard/Android/data/com.yichao.evilgodxu/files/bench/`；安装 app 会清空该目录，装完必须重推。
+
+## 真曲目验证记录
+
+### Opus 高清曲目三方对比（2026-12-22）
+
+夹具：`Tmp/DEMON'S_SHOT.wav`（48 kHz / 24 bit / 立体声，255.238 s）经
+`ffmpeg -c:a libopus -b:a 256k -vbr on -application audio` 编码为
+`tools/testdata/generated/loudness/18-Opus-256k.opus`（48 kHz 立体声，
+258.6 kbps，8,249,741 字节，255.2446 s，12,763 包）。真机 2107119DC（YUEFAN，
+Android 14），改动前基线为 `5842600f` 之前 C++ 重编，改动后为当前 HEAD；两侧
+使用同一测试 APK 与同一夹具。
+
+**解码（`OpusTrackBenchmarkTest`，12,763 包 / 255.254 s，重复 3 组取最好）**
+
+| 指标 | 改动前 | 改动后 | 参考对象：官方 libopus 1.6.1 |
+| --- | --- | --- | --- |
+| 只解包 | 94.01 µs/包（212.7× 实时） | 93.81 µs/包（213.2× 实时） | 68.38 µs/包（292.5× 实时，`opus_decode_float` 纯 C，无 JNI/writePcm） |
+| 解包+FLOAT | 95.21 µs/包（210.1× 实时） | 94.86 µs/包（210.8× 实时） | — |
+| 解包+INT16 | 96.24 µs/包（207.8× 实时） | 96.02 µs/包（208.3× 实时） | — |
+| 解码输出 | 与改动后逐字节一致，SHA-256 `25B4F288…93A4C` | 同左 | 对齐 pre-skip 312 帧后：24,504,336 样本中 100,900 个差 1 LSB，最大误差 1 LSB，SNR 106.90 dB |
+
+**频谱（`SpectrumAnalysisBenchmarkTest` / `OpusTrackBenchmarkTest`，整曲端到端）**
+
+| 指标 | 改动前 | 改动后 | 参考对象：纯 Kotlin 参考实现 |
+| --- | --- | --- | --- |
+| 耗时 | 1413 ms（181× 实时） | 1427 ms（179× 实时） | 1518 ms（168× 实时） |
+| 矩阵 | 1496 × 512 | 1496 × 512 | 1496 × 512 |
+| CRC32 | `0x23F18003` | `0x23F18003` | `0x6715E5FB` |
+| 与参考逐字节 | — | 63 / 765,952 字节不一致（0.0082%），最大档差 1 | 基准 |
+
+**响度（`ReplayGainBenchmarkTest` / `OpusTrackBenchmarkTest`，整曲端到端）**
+
+| 指标 | 改动前 | 改动后 | 参考对象：纯 Kotlin `LoudnessMeter` | 外部校验：FFmpeg 9.1 `ebur128=peak=true` |
+| --- | --- | --- | --- | --- |
+| 耗时 | 2024 ms（126× 实时） | 2028 ms（126× 实时） | 12,278 ms（21× 实时） | 主机 FFmpeg 1.94 s（132×，仅作独立数值校验） |
+| 响度 | -5.65 LUFS | -5.65 LUFS | -5.65 LUFS | -5.6 LUFS（0.1 精度） |
+| 增益（目标 -18 LUFS） | -12.35 dB | -12.35 dB | -12.35 dB | -12.4 dB |
+| 真峰值 | 1.1445 | 1.1445 | 1.1445 | 1.1 dBFS（约 1.135） |
+
+结论：解码耗时小幅改善；频谱与响度耗时在抖动范围内，无回退；改动前后频谱
+逐字节一致、响度逐位一致；解码 PCM 与官方 libopus 最大仅差 1 LSB。完整报告见
+`docs/Opus-RFC8251-对齐与验证报告.md` 第 4.3 节，真机结果文件在
+`tools/bench-results/{before,after}/`（`tools/` 不入库）。
+
+复现入口：夹具由 `tools/testdata/generate-loudness.ps1` 生成并推真机
+`files/bench/`；真机运行 `OpusTrackBenchmarkTest`、`ReplayGainBenchmarkTest`、
+`SpectrumAnalysisBenchmarkTest`；官方参考用 `tools/opus-bench/libopus_bench.c`
+与 `libopus_bench 2 18.bit`，`opus_demo -d 48000 2 demo.bit ref.pcm`（`.bit`
+第二字段写 0 跳过 final-range 校验），外部响度用 FFmpeg `ebur128`。
 
 ## 页面模块
 
