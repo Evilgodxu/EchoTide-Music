@@ -98,6 +98,7 @@ target_compile_options(echotide_codec PRIVATE
 echotide_configure_shared_library(echotide_codec echotide_codec/export.map
         LINKER:--gc-sections
         LINKER:--exclude-libs,ALL)
+set_property(TARGET echotide_codec PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
 
 # —— AAC：vendored FDK 解码子集 ——
 #
@@ -179,3 +180,8 @@ if(ECHOTIDE_LOSSY_CODECS)
             echotide_codec/opus/OpusMdct.cpp)
 endif()
 set_source_files_properties(${ECHOTIDE_HOT_LOOPS} PROPERTIES COMPILE_OPTIONS "-O2")
+# 全量 LTO 对 Opus 热路径约有 1µs 收益，但会让 OpusCelt 的浮点收缩方式变化，
+# 24,504,336 个 16bit 样本里有 8,465 个差 1 LSB；OpusCelt 排除后输出保持逐字节一致。
+if(ECHOTIDE_LOSSY_CODECS)
+    set_source_files_properties(echotide_codec/opus/OpusCelt.cpp PROPERTIES COMPILE_OPTIONS "-fno-lto")
+endif()

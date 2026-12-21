@@ -49,6 +49,30 @@ struct OpusHandle {
     int32_t samples = 0;
     float pcm[2 * echotide::OpusDecoderCore::kMaxFrameSamples];
 };
+
+/** 一包解完后的增益、预跳过与样本计数 */
+int32_t FinishOpusDecode(OpusHandle* decoder, int32_t samples) {
+    if (samples < 0) return samples;
+    const int32_t channelCount = decoder->channels;
+    if (decoder->gain != 1.0f) {
+        const int32_t total = samples * channelCount;
+        for (int32_t i = 0; i < total; ++i) decoder->pcm[i] *= decoder->gain;
+    }
+    if (decoder->preSkipRemaining > 0) {
+        if (decoder->preSkipRemaining >= samples) {
+            decoder->preSkipRemaining -= samples;
+            samples = 0;
+        } else {
+            const int32_t skip = decoder->preSkipRemaining;
+            std::memmove(decoder->pcm, decoder->pcm + skip * channelCount,
+                         sizeof(float) * static_cast<size_t>((samples - skip) * channelCount));
+            samples -= skip;
+            decoder->preSkipRemaining = 0;
+        }
+    }
+    decoder->samples = samples;
+    return samples;
+}
 #endif
 
 /**
@@ -74,10 +98,12 @@ void FreeDecoder(T* decoder) {
  * 缓冲按见过的最大帧长增长后不再回收，同一线程上的各格式共用。
  * 尾部补零是 MsbBitReader 的取位窗口约定：窗口最多越过数据末尾 kPadding 字节。
  */
-uint8_t* CopyToScratch(JNIEnv* env, jbyteArray data, jint offset, jint length) {
+uint8_t* CopyToScratch(JNIEnv* env, jbyteArray data, jint offset, jint length,
+                       bool zeroPadding = true) {
     static thread_local uint8_t* scratch = nullptr;
     static thread_local int32_t capacity = 0;
-    const int32_t needed = length + echotide::MsbBitReader::kPadding;
+    const int32_t padding = zeroPadding ? echotide::MsbBitReader::kPadding : 0;
+    const int32_t needed = length + padding;
     if (needed > capacity) {
         std::free(scratch);
         scratch = static_cast<uint8_t*>(std::malloc(static_cast<size_t>(needed)));
@@ -85,7 +111,9 @@ uint8_t* CopyToScratch(JNIEnv* env, jbyteArray data, jint offset, jint length) {
         if (scratch == nullptr) return nullptr;
     }
     env->GetByteArrayRegion(data, offset, length, reinterpret_cast<jbyte*>(scratch));
-    std::memset(scratch + length, 0, static_cast<size_t>(echotide::MsbBitReader::kPadding));
+    if (padding > 0) {
+        std::memset(scratch + length, 0, static_cast<size_t>(padding));
+    }
     return scratch;
 }
 
@@ -442,30 +470,10 @@ Java_com_yichao_evilgodxu_data_music_playback_codec_NativeCodec_decodeOpus(
     auto* decoder = fromHandle<OpusHandle>(handle);
     if (decoder == nullptr) return echotide::kInvalidHandle;
     if (length <= 0 || offset < 0) return echotide::kEmptyFrame;
-    uint8_t* packet = CopyToScratch(env, data, offset, length);
+    // Opus 区间解码器与包头解析都自带长度边界，不需要 MsbBitReader 的尾部补零
+    const uint8_t* packet = CopyToScratch(env, data, offset, length, false);
     if (packet == nullptr) return echotide::kOutputTooSmall;
-
-    int32_t samples = decoder->core.decodePacket(packet, length, decoder->pcm);
-    if (samples < 0) return samples;
-    const int32_t channelCount = decoder->channels;
-    if (decoder->gain != 1.0f) {
-        const int32_t total = samples * channelCount;
-        for (int32_t i = 0; i < total; ++i) decoder->pcm[i] *= decoder->gain;
-    }
-    if (decoder->preSkipRemaining > 0) {
-        if (decoder->preSkipRemaining >= samples) {
-            decoder->preSkipRemaining -= samples;
-            samples = 0;
-        } else {
-            const int32_t skip = decoder->preSkipRemaining;
-            std::memmove(decoder->pcm, decoder->pcm + skip * channelCount,
-                         sizeof(float) * static_cast<size_t>((samples - skip) * channelCount));
-            samples -= skip;
-            decoder->preSkipRemaining = 0;
-        }
-    }
-    decoder->samples = samples;
-    return samples;
+    return FinishOpusDecode(decoder, decoder->core.decodePacket(packet, length, decoder->pcm));
 }
 
 extern "C" JNIEXPORT jint JNICALL

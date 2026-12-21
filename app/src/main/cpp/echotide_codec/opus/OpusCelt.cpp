@@ -2,6 +2,9 @@
 
 #include <cmath>
 #include <cstring>
+#if defined(__aarch64__) || defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 
 #include "../codec_common/CodecStatus.h"
 #include "OpusPlc.h"
@@ -215,7 +218,16 @@ void ExpRotation(float* x, int32_t len, int32_t direction, int32_t stride, int32
 
 void NormaliseResidual(const int32_t* iy, float* x, int32_t n, float ryy, float gain) {
     const float g = gain / std::sqrt(ryy);
-    for (int32_t i = 0; i < n; ++i) x[i] = g * static_cast<float>(iy[i]);
+    int32_t i = 0;
+#if defined(__aarch64__) || defined(__ARM_NEON)
+    const float32x4_t gVec = vdupq_n_f32(g);
+    for (; i + 4 <= n; i += 4) {
+        const int32x4_t v = vld1q_s32(iy + i);
+        const float32x4_t f = vcvtq_f32_s32(v);
+        vst1q_f32(x + i, vmulq_f32(gVec, f));
+    }
+#endif
+    for (; i < n; ++i) x[i] = g * static_cast<float>(iy[i]);
 }
 
 uint32_t ExtractCollapseMask(const int32_t* iy, int32_t n, int32_t blocks) {

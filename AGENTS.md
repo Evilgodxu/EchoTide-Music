@@ -125,6 +125,33 @@ Android 14），改动前基线为 `5842600f` 之前 C++ 重编，改动后为�
 与 `libopus_bench 2 18.bit`，`opus_demo -d 48000 2 demo.bit ref.pcm`（`.bit`
 第二字段写 0 跳过 final-range 校验），外部响度用 FFmpeg `ebur128`。
 
+### 自研 Opus 核优化实测（2026-12-22）
+
+改动：Opus 包跳过 `MsbBitReader` 的尾部补零（区间解码器自带边界判断）；
+`OpusRangeDecoder` 热方法移到头文件内联；`NormaliseResidual` 用 NEON 做
+int32→float + 乘增益；`echotide_codec` 开启 LTO，但 `OpusCelt.cpp` 单独
+`-fno-lto` 保持浮点收缩方式不变。真机 YUEFAN 上基线与优化 APK 交替各跑两次
+（`OpusTrackBenchmarkTest`，同一测试 APK/夹具）：
+
+| 指标 | 基线（`tools/bench-apk/after.apk`） | 优化后 | 变化 |
+| --- | --- | --- | --- |
+| 只解包 | 94.39 / 94.57 µs/包 | 93.17 / 93.17 µs/包 | -1.4% |
+| 解包+FLOAT | 95.92 / 95.69 µs/包 | 94.61 / 94.23 µs/包 | -1.4% |
+| 解包+INT16 | 96.84 / 96.97 µs/包 | 95.39 / 95.57 µs/包 | -1.4% |
+
+正确性：16bit 整曲 PCM SHA-256 仍为
+`25B4F288EB8C42DC450AF031C0C52FED9DE4625493575521932B6D4F03793A4C`，
+与优化前逐字节一致；`OpusRfc8251Test`（3）、`OpusNativeDecoderTest`（3）、
+`OpusTrackBenchmarkTest`（4）全通过。`OpusSpectrumEndToEndTest#长曲时间轴保持等距`
+在基线与优化后均失败（历史夹具问题，与本次改动无关）。
+
+未采用：JNI `GetPrimitiveArrayCritical` 零拷贝 95.5 µs/包、direct ByteBuffer
+零拷贝 95.1 µs/包，均慢于原 `GetByteArrayRegion` 拷贝（临界区/直取地址的 JNI
+开销大于 ~646 字节拷贝）；NEON MDCT 合并与迭代 FFT 未提速（93.3 → 95.2 µs/包）
+且后旋转浮点舍入使 PCM 漂移；全量 LTO 可达 92.0–92.1 µs/包，但 24,504,336 个
+样本中 8,465 个差 1 LSB，因此保留排除 `OpusCelt.cpp` 的位精确版本；`Opus` 热文件
+单开 `-O3` 无收益略慢。
+
 ## 页面模块
 
 页面根包只放骨架：`XxxScreen.kt`、`XxxUiState.kt`、`XxxViewModel.kt`、`XxxEnvironment.kt`；其余文件进 `assembly/`、`component/` 或按业务语义新建的子目录。
