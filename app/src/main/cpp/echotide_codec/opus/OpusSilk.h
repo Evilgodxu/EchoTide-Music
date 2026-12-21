@@ -147,6 +147,8 @@ private:
     void decodeCore(SilkChannelState& channel, const int16_t* pulses, int16_t* out);
     /** 单个声道的外推：用上一帧的 LPC 与增益在历史样本上做定点递推 */
     void concealChannel(SilkChannelState& channel, int16_t* out);
+    /** 单声道路径：用 sMid 历史延迟一个内部样本后再重采样 */
+    void resampleMonophonic(const int16_t* frame, int32_t length, float* out, int32_t stride);
     /** mid/side → left/right，带 2 样本状态与 5 ms 预测插值 */
     void stereoMsToLr(int16_t* left, int16_t* right, const int32_t* predQ13, int32_t fsKhz,
                       int32_t frameLength);

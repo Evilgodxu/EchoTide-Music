@@ -88,15 +88,17 @@ int32_t ParseOpusPacket(const uint8_t* data, int32_t length, OpusPacket* packet)
             if (count == 0) return kHeaderOutOfRange;
             if (count * packet->frameSamples > 5760) return kHeaderOutOfRange;  // [R5] 120 ms
             if (padding) {
-                int32_t pad = 0;
-                while (true) {
-                    if (offset >= length) return kStreamTruncated;
-                    const int32_t value = data[offset++];
-                    pad += value == 255 ? 254 : value;
-                    if (value != 255) break;
-                }
-                payloadEnd -= pad;
-                if (payloadEnd < offset) return kHeaderOutOfRange;
+                // RFC 8251 4：按剩余长度直接扣减填充，累加计数器会在超大包上溢出
+                int32_t remaining = length - offset;
+                int32_t value;
+                do {
+                    if (remaining <= 0) return kHeaderOutOfRange;
+                    value = data[offset++];
+                    --remaining;
+                    remaining -= value == 255 ? 254 : value;
+                    if (remaining < 0) return kHeaderOutOfRange;
+                } while (value == 255);
+                payloadEnd = offset + remaining;
             }
             packet->frameCount = count;
             if (vbr) {

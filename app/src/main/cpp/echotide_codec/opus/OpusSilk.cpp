@@ -57,6 +57,10 @@ int16_t Sat16(int32_t value) {
     return static_cast<int16_t>(value);
 }
 
+int16_t AddSat16(int16_t a, int16_t b) {
+    return Sat16(static_cast<int32_t>(a) + static_cast<int32_t>(b));
+}
+
 /** RFC 4.2.7.4 的 2^(x/128) 近似 */
 int32_t SilkLog2Lin(int32_t logQ7) {
     if (logQ7 < 0) return 0;
@@ -108,6 +112,28 @@ void StabiliseNlsf(int16_t* nlsf, const int16_t* deltaMin, int32_t order) {
             nlsf[index] = static_cast<int16_t>(nlsf[index - 1] + deltaMin[index]);
         }
     }
+
+    // 未在 20 轮内收敛时的回退：排序后重新推开，饱和加法避免 int16 回绕（RFC 8251 7）
+    for (int32_t i = 1; i < order; ++i) {
+        const int16_t key = nlsf[i];
+        int32_t j = i;
+        while (j > 0 && nlsf[j - 1] > key) {
+            nlsf[j] = nlsf[j - 1];
+            --j;
+        }
+        nlsf[j] = key;
+    }
+    if (nlsf[0] < deltaMin[0]) nlsf[0] = deltaMin[0];
+    for (int32_t i = 1; i < order; ++i) {
+        const int16_t minValue = AddSat16(nlsf[i - 1], deltaMin[i]);
+        if (nlsf[i] < minValue) nlsf[i] = minValue;
+    }
+    const int32_t lastMax = (1 << 15) - deltaMin[order];
+    if (nlsf[order - 1] > lastMax) nlsf[order - 1] = static_cast<int16_t>(lastMax);
+    for (int32_t i = order - 2; i >= 0; --i) {
+        const int32_t maxValue = static_cast<int32_t>(nlsf[i + 1]) - deltaMin[i + 1];
+        if (nlsf[i] > maxValue) nlsf[i] = static_cast<int16_t>(maxValue);
+    }
 }
 
 /** LSF → LPC：与规范相同的多项式构造，系数用双精度算，最后量化到 Q12 */
@@ -115,9 +141,9 @@ int32_t Clz32(uint32_t value);
 int32_t Smmul(int32_t a, int32_t b);
 int32_t Inverse32VarQ(int32_t b, int32_t qres);
 
-int32_t RshiftRound64(int64_t value, int32_t shift) {
-    if (shift == 1) return static_cast<int32_t>((value >> 1) + (value & 1));
-    return static_cast<int32_t>(((value >> (shift - 1)) + 1) >> 1);
+int64_t RshiftRound64(int64_t value, int32_t shift) {
+    if (shift == 1) return (value >> 1) + (value & 1);
+    return ((value >> (shift - 1)) + 1) >> 1;
 }
 
 int32_t SubSat32(int32_t a, int32_t b) {
@@ -127,7 +153,7 @@ int32_t SubSat32(int32_t a, int32_t b) {
 }
 
 int32_t Mul32FracQ(int32_t a, int32_t b, int32_t q) {
-    return RshiftRound64(static_cast<int64_t>(a) * b, q);
+    return static_cast<int32_t>(RshiftRound64(static_cast<int64_t>(a) * b, q));
 }
 
 void Bwexpander32(int32_t* ar, int32_t d, int32_t chirpQ16) {
@@ -841,7 +867,8 @@ int32_t SilkResampler::interpolate(const int16_t* input, int32_t inputCount, int
         remaining -= count;
         lastCount = count;
         if (remaining > 0) {
-            std::memcpy(buffer, buffer + (count << 1), sizeof(firState));
+            // 批次较小时源区间会与头部重叠，拷贝必须按 memmove 语义处理
+            std::memmove(buffer, buffer + (count << 1), sizeof(firState));
         } else {
             break;
         }
@@ -1039,6 +1066,17 @@ void OpusSilkDecoder::stereoMsToLr(int16_t* left, int16_t* right, const int32_t*
     }
 }
 
+void OpusSilkDecoder::resampleMonophonic(const int16_t* frame, int32_t length, float* out,
+                                         int32_t stride) {
+    // 参考实现经 tmp[1] 起送重采样器，单声道路径同样延迟一个内部样本
+    int16_t delayed[kSilkMaxFrameLength];
+    delayed[0] = stereoMid_[1];
+    std::memcpy(delayed + 1, frame, sizeof(int16_t) * (length - 1));
+    stereoMid_[0] = frame[length - 2];
+    stereoMid_[1] = frame[length - 1];
+    channels_[0].resampler.process(delayed, length, out, stride);
+}
+
 int32_t OpusSilkDecoder::decodeFrame(OpusRangeDecoder& ec, int32_t frameSamples48k, bool stereo,
                                      int32_t bandwidth, float* pcm) {
     const int32_t durationMs = frameSamples48k / 48;
@@ -1064,9 +1102,9 @@ int32_t OpusSilkDecoder::decodeFrame(OpusRangeDecoder& ec, int32_t frameSamples4
     const int32_t internalChannels = stereo ? 2 : 1;
     for (int32_t n = 0; n < internalChannels; ++n) {
         SilkChannelState& channel = channels_[n];
-        const bool fsChanged = channel.fsKhz != fsKhz || channel.nbSubframes != nbSubframes;
         channel.nbSubframes = nbSubframes;
-        if (fsChanged) setChannelFs(channel, fsKhz, false);
+        // 仅内部采样率变化时才清空合成状态；10/20 ms 帧长切换必须保留历史
+        if (channel.fsKhz != fsKhz) setChannelFs(channel, fsKhz, false);
         channel.frameLength = channel.nbSubframes * channel.subframeLength;
         channel.nFramesPerPacket = nbInternal;
         channel.nFramesDecoded = 0;
@@ -1081,7 +1119,6 @@ int32_t OpusSilkDecoder::decodeFrame(OpusRangeDecoder& ec, int32_t frameSamples4
         side.lastGainIndex = 10;
         side.ecPrevSignalType = kSilkTypeNoVoiceActivity;
         side.firstFrameAfterReset = true;
-        std::memset(stereoMid_, 0, sizeof(stereoMid_));
         std::memset(stereoSide_, 0, sizeof(stereoSide_));
         stereoPredQ13_[0] = stereoPredQ13_[1] = 0;
         previousMidOnly_ = false;
@@ -1174,19 +1211,16 @@ int32_t OpusSilkDecoder::decodeFrame(OpusRangeDecoder& ec, int32_t frameSamples4
         }
 
         float* dst = pcm + static_cast<size_t>(i) * perInterval * outputChannels_;
-        const int32_t fs = channels_[0].fsKhz;
         const int32_t length = channels_[0].frameLength;
         if (internalChannels == 2 && outputChannels_ == 2) {
-            stereoMsToLr(midFrame, sideFrame, predQ13, fs, length);
+            stereoMsToLr(midFrame, sideFrame, predQ13, channels_[0].fsKhz, length);
             channels_[0].resampler.process(midFrame, length, dst, 2);
             channels_[1].resampler.process(sideFrame, length, dst + 1, 2);
-        } else if (internalChannels == 2) {
-            channels_[0].resampler.process(midFrame, length, dst, 1);
         } else if (outputChannels_ == 1) {
-            channels_[0].resampler.process(midFrame, length, dst, 1);
+            resampleMonophonic(midFrame, length, dst, 1);
         } else {
             float mono[960];
-            channels_[0].resampler.process(midFrame, length, mono, 1);
+            resampleMonophonic(midFrame, length, mono, 1);
             for (int32_t j = 0; j < perInterval; ++j) {
                 dst[2 * j] = mono[j];
                 dst[2 * j + 1] = mono[j];
@@ -1271,16 +1305,15 @@ int32_t OpusSilkDecoder::conceal(int32_t frameSamples48k, bool stereo, float* pc
     previousInternalChannels_ = internalChannels;
 
     const int32_t length = channels_[0].frameLength;
-    const int32_t fs = channels_[0].fsKhz;
     int32_t resampled = 0;
-    if (hasSide && outputChannels_ == 2) {
+    if (internalChannels == 2 && outputChannels_ == 2) {
         // 丢包时沿用上一帧的立体声预测系数，与 silk_stereo_MS_to_LR 的预测量一致
-        stereoMsToLr(mid, side, stereoPredQ13_, fs, length);
+        stereoMsToLr(mid, side, stereoPredQ13_, channels_[0].fsKhz, length);
         channels_[0].resampler.process(mid, length, plcPcm_, 2);
         channels_[1].resampler.process(side, length, plcPcm_ + 1, 2);
         resampled = length * channels_[0].resampler.factor;
     } else {
-        channels_[0].resampler.process(mid, length, plcPcm_, 1);
+        resampleMonophonic(mid, length, plcPcm_, 1);
         resampled = length * channels_[0].resampler.factor;
     }
 

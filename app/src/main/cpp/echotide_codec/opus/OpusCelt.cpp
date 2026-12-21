@@ -618,7 +618,9 @@ int32_t OpusCeltDecoder::interpBitsToPulses(
             int32_t rounded = bits[j] + offset + (den << (kBitRes - 1));
             if (rounded < 0) rounded = 0;
             ebits[j] = rounded / den >> kBitRes;
-            if (ebits[j] > (bits[j] >> kBitRes)) ebits[j] = bits[j] >> (stereo ? 1 : 0) >> kBitRes;
+            if (channels * ebits[j] > (bits[j] >> kBitRes)) {
+                ebits[j] = bits[j] >> (stereo ? 1 : 0) >> kBitRes;
+            }
             if (ebits[j] > kMaxFineBits) ebits[j] = kMaxFineBits;
             finePriority[j] = ebits[j] * (den << kBitRes) >= bits[j] + offset;
             bits[j] -= channels * ebits[j] << kBitRes;
@@ -1112,7 +1114,7 @@ void OpusCeltDecoder::decodeAllBands(int32_t start, int32_t end, float* xAll, fl
     ctx.intensity = intensity;
     ctx.spread = spread;
     ctx.resynth = true;
-    ctx.disableInv = channels == 1;
+    ctx.disableInv = channels_ == 1;
     ctx.seed = rng_;
 
     for (int32_t i = start; i < end; ++i) {
