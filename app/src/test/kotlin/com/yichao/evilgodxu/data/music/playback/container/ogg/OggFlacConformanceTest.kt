@@ -57,8 +57,8 @@ class OggFlacConformanceTest {
             0,
             0,
             listOf(
-                OggFixtures.oggFlacMetadataPacket(4),
-                OggFixtures.oggFlacMetadataPacket(1, ByteArray(12)),
+                OggFixtures.oggFlacMetadataPacket(4, last = false),
+                OggFixtures.oggFlacMetadataPacket(1, ByteArray(12), last = true),
             ),
         )
         pages += OggFixtures.page(serial, 2, 0, cumulative[3], frames.subList(0, 4))

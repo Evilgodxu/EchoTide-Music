@@ -52,6 +52,36 @@ class FlacSpecificConfigTest {
         assertNull("块长为 0 应判为不支持", FlacSpecificConfig.parse(noBlock))
     }
 
+    @Test
+    fun `STREAMINFO 块长下界与采样率上限按规范校验`() {
+        val highRate = requireNotNull(FlacSpecificConfig.parse(streamInfo(1_048_575))) { "20 位采样率上限应可解析" }
+        assertEquals(1_048_575, highRate.sampleRate)
+
+        assertNull("最小块长小于 16 应拒绝", FlacSpecificConfig.parse(streamInfo(44_100, minBlock = 15, maxBlock = 16)))
+        assertNull(
+            "最小块长大于最大块长应拒绝",
+            FlacSpecificConfig.parse(streamInfo(44_100, minBlock = 4_096, maxBlock = 2_048)),
+        )
+        assertEquals(
+            65_535,
+            requireNotNull(FlacSpecificConfig.parse(streamInfo(44_100, minBlock = 16, maxBlock = 65_535)))
+                .maxBlockSize,
+        )
+    }
+
+    private fun streamInfo(sampleRate: Int, minBlock: Int = 4_096, maxBlock: Int = 4_096): ByteArray {
+        val bytes = ByteArray(34)
+        bytes[0] = (minBlock ushr 8).toByte()
+        bytes[1] = minBlock.toByte()
+        bytes[2] = (maxBlock ushr 8).toByte()
+        bytes[3] = maxBlock.toByte()
+        val packed = (sampleRate.toLong() shl 44) or (1L shl 41) or (15L shl 36) or 100L
+        for (index in 0 until 8) {
+            bytes[10 + index] = (packed ushr (56 - index * 8)).toByte()
+        }
+        return bytes
+    }
+
     private companion object {
         /** 取自官方一致性测试集 11 号文件的 STREAMINFO */
         val STREAMINFO: ByteArray =

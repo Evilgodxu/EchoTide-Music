@@ -15,18 +15,30 @@ import java.nio.ByteBuffer
 internal object OggFlac {
 
     private const val MAPPING_MARKER = 0x7F
-    private const val MAPPING_HEADER_MIN_BYTES = 51
+    internal const val MAPPING_HEADER_BYTES = 51
+    private const val HEADER_COUNT_OFFSET = 7
+    private const val STREAMINFO_HEADER_BYTE = 13
+    private const val LAST_BLOCK_FLAG = 0x80
+    private const val FORBIDDEN_BLOCK_TYPE = 127
     private const val FLAC_MARKER = "FLAC"
     private const val STREAM_MARKER = "fLaC"
     private const val STREAMINFO_BLOCK_TYPE = 0
     private const val STREAMINFO_BYTES = 34
-    private const val MAX_SAMPLE_RATE = 655_350
+    private const val METADATA_HEADER_BYTES = 4
+    private const val MAX_SAMPLE_RATE = 1_048_575
     private const val MAX_CHANNELS = 8
     private const val MIN_BITS_PER_SAMPLE = 4
     private const val MAX_BITS_PER_SAMPLE = 32
     private const val MIN_BLOCK_SIZE = 16
     private const val MAX_BLOCK_SIZE = 65_535
     private const val TOTAL_SAMPLES_MASK = 0xFFFFFFFFFL
+
+    /** 映射头里的 STREAMINFO 与头部包计数；[streamInfoIsLast] 为 STREAMINFO 元数据块头的末块位 */
+    data class MappingHeader(
+        val format: FlacStreamFormat,
+        val headerPacketCount: Int,
+        val streamInfoIsLast: Boolean,
+    )
 
     fun isMappingHeader(bytes: ByteArray, length: Int): Boolean {
         if (length < 5) return false
@@ -37,13 +49,14 @@ internal object OggFlac {
         return true
     }
 
-    fun parseMappingHeader(bytes: ByteArray, length: Int): FlacStreamFormat {
-        if (length < MAPPING_HEADER_MIN_BYTES || !isMappingHeader(bytes, length)) {
-            throw DemuxException.MalformedContainer("Ogg FLAC 映射头不完整")
+    fun parseMappingHeaderInfo(bytes: ByteArray, length: Int): MappingHeader {
+        if (length != MAPPING_HEADER_BYTES || !isMappingHeader(bytes, length)) {
+            throw DemuxException.MalformedContainer("Ogg FLAC 映射头不完整或长度非法：$length")
         }
-        if ((bytes[5].toInt() and 0xFF) != 1) {
+        if ((bytes[5].toInt() and 0xFF) != 1 || (bytes[6].toInt() and 0xFF) != 0) {
             throw DemuxException.MalformedContainer(
-                "Ogg FLAC 映射版本不受支持：${bytes[5].toInt() and 0xFF}",
+                "Ogg FLAC 映射版本不受支持：" +
+                    "${bytes[5].toInt() and 0xFF}.${bytes[6].toInt() and 0xFF}",
             )
         }
         for (index in STREAM_MARKER.indices) {
@@ -51,14 +64,40 @@ internal object OggFlac {
                 throw DemuxException.MalformedContainer("Ogg FLAC 映射头缺少 fLaC 标记")
             }
         }
-        val blockType = bytes[13].toInt() and 0x7F
+        val blockType = bytes[STREAMINFO_HEADER_BYTE].toInt() and 0x7F
         val blockLength = readU24be(bytes, 14)
         if (blockType != STREAMINFO_BLOCK_TYPE || blockLength != STREAMINFO_BYTES) {
             throw DemuxException.MalformedContainer(
                 "Ogg FLAC 映射头首个元数据块不是 STREAMINFO：type=$blockType length=$blockLength",
             )
         }
-        return parseStreamInfo(bytes, 17)
+        return MappingHeader(
+            format = parseStreamInfo(bytes, 17),
+            headerPacketCount = readU16be(bytes, HEADER_COUNT_OFFSET),
+            streamInfoIsLast = (bytes[STREAMINFO_HEADER_BYTE].toInt() and LAST_BLOCK_FLAG) != 0,
+        )
+    }
+
+    fun parseMappingHeader(bytes: ByteArray, length: Int): FlacStreamFormat =
+        parseMappingHeaderInfo(bytes, length).format
+
+    /** 校验单个头部包是一个完整元数据块，返回该块的末块标记 */
+    fun metadataPacketIsLast(bytes: ByteArray, length: Int): Boolean {
+        if (length < METADATA_HEADER_BYTES) {
+            throw DemuxException.MalformedContainer("Ogg FLAC 头部包长度不足：$length")
+        }
+        val header = bytes[0].toInt() and 0xFF
+        val type = header and 0x7F
+        if (type == FORBIDDEN_BLOCK_TYPE) {
+            throw DemuxException.MalformedContainer("Ogg FLAC 头部包含禁用元数据块类型 127")
+        }
+        val blockLength = readU24be(bytes, 1)
+        if (blockLength != length - METADATA_HEADER_BYTES) {
+            throw DemuxException.MalformedContainer(
+                "Ogg FLAC 头部包不是单个元数据块：声明 $blockLength，实长 ${length - METADATA_HEADER_BYTES}",
+            )
+        }
+        return (header and LAST_BLOCK_FLAG) != 0
     }
 
     /** 从 FLAC 帧头读取块长；无效键或截断帧返回 0，由调用方跳过 */
@@ -112,8 +151,9 @@ internal object OggFlac {
         val valid = sampleRate in 1..MAX_SAMPLE_RATE &&
             channelCount in 1..MAX_CHANNELS &&
             bitsPerSample in MIN_BITS_PER_SAMPLE..MAX_BITS_PER_SAMPLE &&
+            minBlockSize in MIN_BLOCK_SIZE..MAX_BLOCK_SIZE &&
             maxBlockSize in MIN_BLOCK_SIZE..MAX_BLOCK_SIZE &&
-            minBlockSize in 1..maxBlockSize
+            minBlockSize <= maxBlockSize
         if (!valid) {
             throw DemuxException.MalformedContainer(
                 "Ogg FLAC STREAMINFO 参数非法：采样率 $sampleRate，声道 $channelCount，" +
@@ -157,20 +197,23 @@ internal object OggFlacStream {
         reader: OggPacketReader,
         serialNumber: Long,
     ): AudioDemuxer {
-        val format = OggFlac.parseMappingHeader(reader.bytes, reader.length)
-        var hasAudio = false
-        while (reader.next()) {
-            if (reader.length <= 0) continue
-            if ((reader.bytes[0].toInt() and 0xFF) == 0xFF) {
-                hasAudio = true
-                break
-            }
-        }
-        if (!hasAudio) {
+        val mapping = OggFlac.parseMappingHeaderInfo(reader.bytes, reader.length)
+        val format = mapping.format
+        val firstPageOffset = reader.packetStartPageOffset
+        validateMappingPage(source, firstPageOffset, serialNumber)
+        consumeHeaderPackets(reader, mapping)
+        if (!reader.next()) {
             throw DemuxException.MalformedContainer("Ogg FLAC 缺少音频帧")
+        }
+        if (reader.length <= 0 || (reader.bytes[0].toInt() and 0xFF) != 0xFF ||
+            OggFlac.frameBlockSize(reader.bytes, reader.length) <= 0
+        ) {
+            throw DemuxException.MalformedContainer("Ogg FLAC 首个音频包不是有效 FLAC 帧")
         }
         val dataStartOffset = reader.packetStartOffset
         val firstAudioPageOffset = reader.packetStartPageOffset
+        validateHeaderPages(source, firstPageOffset, firstAudioPageOffset, serialNumber)
+        validateFirstAudioPage(source, firstAudioPageOffset, dataStartOffset, serialNumber)
         val lastGranule = findLastOggGranule(source, serialNumber, firstAudioPageOffset)
             ?: throw DemuxException.MalformedContainer("Ogg FLAC 缺少有效的末页 granule")
         val totalGranules = if (format.totalSamples > 0L) format.totalSamples else lastGranule
@@ -196,6 +239,102 @@ internal object OggFlacStream {
             dataStartOffset = dataStartOffset,
             firstAudioPageOffset = firstAudioPageOffset,
         )
+    }
+
+    private fun consumeHeaderPackets(reader: OggPacketReader, mapping: OggFlac.MappingHeader) {
+        val count = mapping.headerPacketCount
+        if (count > 0 && mapping.streamInfoIsLast) {
+            throw DemuxException.MalformedContainer("Ogg FLAC 头部包计数与 STREAMINFO 末块位矛盾")
+        }
+        if (count > 0) {
+            for (index in 0 until count) {
+                if (!reader.next()) {
+                    throw DemuxException.MalformedContainer("Ogg FLAC 头部包不足：声明 $count 个")
+                }
+                val last = OggFlac.metadataPacketIsLast(reader.bytes, reader.length)
+                if (last != (index == count - 1)) {
+                    throw DemuxException.MalformedContainer("Ogg FLAC 头部包末块标记与计数不符")
+                }
+            }
+            return
+        }
+        if (mapping.streamInfoIsLast) return
+        while (true) {
+            if (!reader.next()) {
+                throw DemuxException.MalformedContainer("Ogg FLAC 头部包缺少末块标记")
+            }
+            if (OggFlac.metadataPacketIsLast(reader.bytes, reader.length)) return
+        }
+    }
+
+    private fun validateMappingPage(
+        source: RandomAccessSource,
+        pageOffset: Long,
+        serialNumber: Long,
+    ) {
+        val probe = OggPageReader(source)
+        if (!probe.loadPageAt(pageOffset)) {
+            throw DemuxException.MalformedContainer("Ogg FLAC 首页损坏：偏移 $pageOffset")
+        }
+        val header = probe.header
+        if (header.serialNumber != serialNumber || header.granulePosition != 0L ||
+            !header.isBos || header.isContinued || header.segmentCount != 1 ||
+            header.laces[0] != OggFlac.MAPPING_HEADER_BYTES ||
+            header.bodySize != OggFlac.MAPPING_HEADER_BYTES
+        ) {
+            throw DemuxException.MalformedContainer("Ogg FLAC 首页必须只含 51 字节映射头")
+        }
+    }
+
+    private fun validateHeaderPages(
+        source: RandomAccessSource,
+        firstPageOffset: Long,
+        firstAudioPageOffset: Long,
+        serialNumber: Long,
+    ) {
+        if (firstAudioPageOffset <= firstPageOffset) {
+            throw DemuxException.MalformedContainer("Ogg FLAC 首个音频包必须位于新页")
+        }
+        val probe = OggPageReader(source)
+        var offset = firstPageOffset
+        while (offset < firstAudioPageOffset) {
+            if (!probe.loadPageAt(offset)) {
+                throw DemuxException.MalformedContainer("Ogg FLAC 头部页损坏：偏移 $offset")
+            }
+            val header = probe.header
+            if (header.serialNumber != serialNumber) {
+                throw DemuxException.MalformedContainer("Ogg FLAC 头部页逻辑流不一致")
+            }
+            if (header.granulePosition != 0L) {
+                throw DemuxException.MalformedContainer("Ogg FLAC 头部页 granule 非 0：${header.granulePosition}")
+            }
+            val next = header.pageEnd
+            if (next <= offset || next > firstAudioPageOffset) {
+                throw DemuxException.MalformedContainer("Ogg FLAC 头部页越过首个音频页")
+            }
+            offset = next
+        }
+        if (offset != firstAudioPageOffset) {
+            throw DemuxException.MalformedContainer("Ogg FLAC 头部页不连续")
+        }
+    }
+
+    private fun validateFirstAudioPage(
+        source: RandomAccessSource,
+        pageOffset: Long,
+        dataStartOffset: Long,
+        serialNumber: Long,
+    ) {
+        val probe = OggPageReader(source)
+        if (!probe.loadPageAt(pageOffset)) {
+            throw DemuxException.MalformedContainer("Ogg FLAC 首个音频页损坏")
+        }
+        val header = probe.header
+        if (header.serialNumber != serialNumber || header.isContinued ||
+            dataStartOffset != pageOffset + header.headerSize
+        ) {
+            throw DemuxException.MalformedContainer("Ogg FLAC 首个音频包未从新页起始")
+        }
     }
 }
 

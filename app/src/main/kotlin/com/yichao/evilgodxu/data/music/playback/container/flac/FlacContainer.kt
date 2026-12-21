@@ -35,6 +35,8 @@ internal object FlacContainer : ContainerOpener {
         var format: FlacStreamFormat? = null
         var seekSampleNumbers: LongArray? = null
         var seekOffsets: LongArray? = null
+        var seenSeekTable = false
+        var seenComment = false
         var lastMetadataBlock = false
         while (!lastMetadataBlock) {
             if (source.size - position < METADATA_HEADER_BYTES) {
@@ -49,6 +51,9 @@ internal object FlacContainer : ContainerOpener {
             val bodyStart = position + METADATA_HEADER_BYTES
             if (length > source.size - bodyStart) {
                 throw DemuxException.MalformedContainer("FLAC 元数据块越过末尾：类型 $type，长度 $length")
+            }
+            if (type == METADATA_TYPE_FORBIDDEN) {
+                throw DemuxException.MalformedContainer("FLAC 元数据块类型 127 被禁用")
             }
             when (type) {
                 TYPE_STREAMINFO -> {
@@ -65,9 +70,23 @@ internal object FlacContainer : ContainerOpener {
                     if (format == null) {
                         throw DemuxException.MalformedContainer("FLAC 元数据块顺序非法：STREAMINFO 不在首位")
                     }
-                    val table = parseSeekTable(source.readBytes(bodyStart, length.toInt()))
+                    if (seenSeekTable) {
+                        throw DemuxException.MalformedContainer("FLAC 出现重复 SEEKTABLE")
+                    }
+                    seenSeekTable = true
+                    val table = parseSeekTable(source.readBytes(bodyStart, length.toInt()), checkNotNull(format).totalSamples)
                     seekSampleNumbers = table.sampleNumbers
                     seekOffsets = table.offsets
+                }
+
+                TYPE_VORBIS_COMMENT -> {
+                    if (format == null) {
+                        throw DemuxException.MalformedContainer("FLAC 元数据块顺序非法：STREAMINFO 不在首位")
+                    }
+                    if (seenComment) {
+                        throw DemuxException.MalformedContainer("FLAC 出现重复 VORBIS_COMMENT")
+                    }
+                    seenComment = true
                 }
 
                 else -> {
@@ -94,6 +113,12 @@ internal object FlacContainer : ContainerOpener {
         if (!scanner.readHeaderAt(firstFrameOffset, firstHeader)) {
             throw DemuxException.MalformedContainer("FLAC 首帧帧头校验失败")
         }
+        if (firstHeader.firstSampleNumber != 0L) {
+            throw DemuxException.MalformedContainer(
+                "FLAC 首帧编码编号非法：起始样本 ${firstHeader.firstSampleNumber}",
+            )
+        }
+        validateSeekPoints(scanner, firstFrameOffset, source.size, seekSampleNumbers, seekOffsets)
         val durationUs = flacFormat.durationUs
         val info = AudioStreamInfo(
             format = flacFormat,
@@ -142,8 +167,9 @@ internal object FlacContainer : ContainerOpener {
         val valid = sampleRate in 1..MAX_SAMPLE_RATE &&
             channelCount in 1..MAX_CHANNELS &&
             bitsPerSample in MIN_BITS_PER_SAMPLE..MAX_BITS_PER_SAMPLE &&
+            minBlockSize in MIN_BLOCK_SIZE..MAX_BLOCK_SIZE &&
             maxBlockSize in MIN_BLOCK_SIZE..MAX_BLOCK_SIZE &&
-            minBlockSize in 1..maxBlockSize
+            minBlockSize <= maxBlockSize
         if (!valid) {
             throw DemuxException.MalformedContainer(
                 "STREAMINFO 参数非法：采样率 $sampleRate，声道 $channelCount，" +
@@ -162,27 +188,74 @@ internal object FlacContainer : ContainerOpener {
         )
     }
 
-    private fun parseSeekTable(bytes: ByteArray): SeekTable {
+    private fun parseSeekTable(bytes: ByteArray, totalSamples: Long): SeekTable {
+        if (bytes.size % SEEK_POINT_BYTES != 0) {
+            throw DemuxException.MalformedContainer("SEEKTABLE 长度不是 18 的倍数：${bytes.size}")
+        }
         val pointCount = bytes.size / SEEK_POINT_BYTES
         val sampleNumbers = LongArray(pointCount)
         val offsets = LongArray(pointCount)
         var count = 0
-        var index = 0
-        while (index < pointCount) {
+        var previousSample = -1L
+        var placeholderSeen = false
+        for (index in 0 until pointCount) {
             val base = index * SEEK_POINT_BYTES
             val sampleNumber = readLongBe(bytes, base)
-            if (sampleNumber == PLACEHOLDER_SAMPLE) break
             val offset = readLongBe(bytes, base + 8)
-            if (sampleNumber < 0L || offset < 0L) break
+            if (sampleNumber == PLACEHOLDER_SAMPLE) {
+                placeholderSeen = true
+                continue
+            }
+            if (sampleNumber < 0L) {
+                throw DemuxException.MalformedContainer("SEEKTABLE 样本号非法：$sampleNumber")
+            }
+            if (placeholderSeen) {
+                throw DemuxException.MalformedContainer("SEEKTABLE 占位点之后出现有效寻道点")
+            }
+            if (previousSample >= 0L && sampleNumber <= previousSample) {
+                throw DemuxException.MalformedContainer("SEEKTABLE 样本号未严格递增：$sampleNumber")
+            }
+            if (sampleNumber > MAX_CODED_NUMBER || (totalSamples > 0L && sampleNumber >= totalSamples)) {
+                throw DemuxException.MalformedContainer("SEEKTABLE 样本号越界：$sampleNumber")
+            }
+            if (offset < 0L) {
+                throw DemuxException.MalformedContainer("SEEKTABLE 偏移非法：$offset")
+            }
             sampleNumbers[count] = sampleNumber
             offsets[count] = offset
             count++
-            index++
+            previousSample = sampleNumber
         }
         return SeekTable(
             sampleNumbers = sampleNumbers.copyOf(count),
             offsets = offsets.copyOf(count),
         )
+    }
+
+    private fun validateSeekPoints(
+        scanner: FlacFrameScanner,
+        firstFrameOffset: Long,
+        sourceSize: Long,
+        sampleNumbers: LongArray?,
+        offsets: LongArray?,
+    ) {
+        if (sampleNumbers == null || offsets == null) return
+        val header = FlacFrameHeader()
+        for (index in sampleNumbers.indices) {
+            val offset = offsets[index]
+            if (offset >= sourceSize - firstFrameOffset) {
+                throw DemuxException.MalformedContainer("SEEKTABLE 偏移越界：$offset")
+            }
+            val frameOffset = firstFrameOffset + offset
+            if (!scanner.readHeaderAt(frameOffset, header)) {
+                throw DemuxException.MalformedContainer("SEEKTABLE 指向无效帧头：偏移 $offset")
+            }
+            if (header.firstSampleNumber != sampleNumbers[index]) {
+                throw DemuxException.MalformedContainer(
+                    "SEEKTABLE 样本号与目标帧不符：${sampleNumbers[index]} != ${header.firstSampleNumber}",
+                )
+            }
+        }
     }
 
     private fun readU16be(bytes: ByteArray, offset: Int): Int =
@@ -212,11 +285,14 @@ internal object FlacContainer : ContainerOpener {
     private const val STREAMINFO_BYTES = 34L
     private const val TYPE_STREAMINFO = 0
     private const val TYPE_SEEK_TABLE = 3
+    private const val TYPE_VORBIS_COMMENT = 4
+    private const val METADATA_TYPE_FORBIDDEN = 127
     private const val SEEK_POINT_BYTES = 18
     private const val PLACEHOLDER_SAMPLE = -1L
     private const val SYNC_CODE = 0x3FFE
     private const val TOTAL_SAMPLES_MASK = 0xFFFFFFFFFL
-    private const val MAX_SAMPLE_RATE = 655_350
+    private const val MAX_CODED_NUMBER = 0xFFFFFFFFFL
+    private const val MAX_SAMPLE_RATE = 1_048_575
     private const val MAX_CHANNELS = 8
     private const val MIN_BITS_PER_SAMPLE = 4
     private const val MAX_BITS_PER_SAMPLE = 32
@@ -267,10 +343,19 @@ internal class FlacDemuxer(
             return DemuxRead.EndOfStream
         }
         val searchFrom = frameOffset + minGap
-        val nextOffset = if (searchFrom < source.size) {
-            scanner.findNext(searchFrom, source.size, nextHeader)
-        } else {
-            -1L
+        var nextOffset = -1L
+        if (searchFrom < source.size) {
+            var search = searchFrom
+            while (search < source.size) {
+                val candidate = scanner.findNext(search, source.size, nextHeader)
+                if (candidate < 0L) break
+                // 编码编号必须严格递增，否则无法作为下一帧边界与定位依据
+                if (nextHeader.firstSampleNumber > currentHeader.firstSampleNumber) {
+                    nextOffset = candidate
+                    break
+                }
+                search = candidate + 1
+            }
         }
         val frameEnd = if (nextOffset >= 0L) nextOffset else source.size
         val frameBytes = frameEnd - frameOffset

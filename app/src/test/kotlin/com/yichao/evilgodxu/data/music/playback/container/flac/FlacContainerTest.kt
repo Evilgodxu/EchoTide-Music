@@ -291,6 +291,165 @@ class FlacContainerTest {
         assertNull(FlacContainer.open(MemorySource(id3Only)))
     }
 
+    @Test
+    fun `STREAMINFO 块长与采样率范围按规范校验`() {
+        val frame = FlacFixtures.frame(codedNumber = 0)
+        val smallBlock = FlacFixtures.file(
+            FlacFixtures.metadataBlock(0, FlacFixtures.streamInfo(minBlockSize = 8, maxBlockSize = 16), last = true),
+            frames = frame,
+        )
+        assertThrows(DemuxException.MalformedContainer::class.java) {
+            FlacContainer.open(MemorySource(smallBlock))
+        }
+
+        val invertedBlock = FlacFixtures.file(
+            FlacFixtures.metadataBlock(0, FlacFixtures.streamInfo(minBlockSize = 32, maxBlockSize = 16), last = true),
+            frames = frame,
+        )
+        assertThrows(DemuxException.MalformedContainer::class.java) {
+            FlacContainer.open(MemorySource(invertedBlock))
+        }
+
+        val highRate = FlacFixtures.file(
+            FlacFixtures.metadataBlock(
+                0,
+                FlacFixtures.streamInfo(sampleRate = 1_048_575, totalSamples = 16),
+                last = true,
+            ),
+            frames = frame,
+        )
+        val format = checkNotNull(FlacContainer.open(MemorySource(highRate))).info.format as FlacStreamFormat
+        assertEquals(1_048_575, format.sampleRate)
+    }
+
+    @Test
+    fun `首帧编号与块尾越界被拒绝`() {
+        val nonZeroFirst = FlacFixtures.file(
+            FlacFixtures.metadataBlock(0, FlacFixtures.streamInfo(totalSamples = 32), last = true),
+            frames = FlacFixtures.frame(codedNumber = 1),
+        )
+        assertThrows(DemuxException.MalformedContainer::class.java) {
+            FlacContainer.open(MemorySource(nonZeroFirst))
+        }
+
+        val overrun = FlacFixtures.file(
+            FlacFixtures.metadataBlock(0, FlacFixtures.streamInfo(totalSamples = 15), last = true),
+            frames = FlacFixtures.frame(codedNumber = 0),
+        )
+        assertThrows(DemuxException.MalformedContainer::class.java) {
+            FlacContainer.open(MemorySource(overrun))
+        }
+    }
+
+    @Test
+    fun `编码编号非最短或固定块帧号超 31 位被拒绝`() {
+        val sevenByteFrameNumber = FlacFixtures.file(
+            FlacFixtures.metadataBlock(0, FlacFixtures.streamInfo(totalSamples = 16), last = true),
+            frames = FlacFixtures.frame(blockingVariable = false, codedNumber = 0x1_0000_0000L),
+        )
+        assertThrows(DemuxException.MalformedContainer::class.java) {
+            FlacContainer.open(MemorySource(sevenByteFrameNumber))
+        }
+
+        val header = ByteArrayOutputStream().apply {
+            write(0xFF)
+            write(0xF8)
+            write(0x60)
+            write(0x00)
+            write(0xC0)
+            write(0x80)
+            write(15)
+        }.toByteArray()
+        val overlongFrame = header + byteArrayOf(FlacFixtures.crc8(header).toByte(), 0) + ByteArray(4)
+        val overlong = FlacFixtures.file(
+            FlacFixtures.metadataBlock(0, FlacFixtures.streamInfo(totalSamples = 16), last = true),
+            frames = overlongFrame,
+        )
+        assertThrows(DemuxException.MalformedContainer::class.java) {
+            FlacContainer.open(MemorySource(overlong))
+        }
+    }
+
+    @Test
+    fun `元数据块类型 127 与重复注释块被拒绝`() {
+        val frame = FlacFixtures.frame(codedNumber = 0)
+        val forbiddenType = FlacFixtures.file(
+            FlacFixtures.metadataBlock(0, FlacFixtures.streamInfo(totalSamples = 16), last = false),
+            FlacFixtures.metadataBlock(127, ByteArray(4), last = true),
+            frames = frame,
+        )
+        assertThrows(DemuxException.MalformedContainer::class.java) {
+            FlacContainer.open(MemorySource(forbiddenType))
+        }
+
+        val duplicateComment = FlacFixtures.file(
+            FlacFixtures.metadataBlock(0, FlacFixtures.streamInfo(totalSamples = 16), last = false),
+            FlacFixtures.metadataBlock(4, ByteArray(8), last = false),
+            FlacFixtures.metadataBlock(4, ByteArray(8), last = true),
+            frames = frame,
+        )
+        assertThrows(DemuxException.MalformedContainer::class.java) {
+            FlacContainer.open(MemorySource(duplicateComment))
+        }
+    }
+
+    @Test
+    fun `SEEKTABLE 结构非法时拒绝`() {
+        val frame0 = FlacFixtures.frame(codedNumber = 0)
+        val frame1 = FlacFixtures.frame(codedNumber = 1)
+        val invalidLength = FlacFixtures.file(
+            FlacFixtures.metadataBlock(0, FlacFixtures.streamInfo(totalSamples = 32), last = false),
+            FlacFixtures.metadataBlock(3, ByteArray(17), last = true),
+            frames = frame0 + frame1,
+        )
+        assertThrows(DemuxException.MalformedContainer::class.java) {
+            FlacContainer.open(MemorySource(invalidLength))
+        }
+
+        val unordered = FlacFixtures.file(
+            FlacFixtures.metadataBlock(0, FlacFixtures.streamInfo(totalSamples = 32), last = false),
+            FlacFixtures.metadataBlock(
+                3,
+                FlacFixtures.seekTable(listOf(16L to frame0.size.toLong(), 0L to 0L)),
+                last = true,
+            ),
+            frames = frame0 + frame1,
+        )
+        assertThrows(DemuxException.MalformedContainer::class.java) {
+            FlacContainer.open(MemorySource(unordered))
+        }
+
+        val placeholder = ByteArray(18).also { for (index in 0..7) it[index] = 0xFF.toByte() }
+        val validPoint = FlacFixtures.seekTable(listOf(0L to 0L))
+        val placeholderBeforePoint = FlacFixtures.file(
+            FlacFixtures.metadataBlock(0, FlacFixtures.streamInfo(totalSamples = 16), last = false),
+            FlacFixtures.metadataBlock(3, placeholder + validPoint, last = true),
+            frames = frame0,
+        )
+        assertThrows(DemuxException.MalformedContainer::class.java) {
+            FlacContainer.open(MemorySource(placeholderBeforePoint))
+        }
+
+        val mismatchSample = FlacFixtures.file(
+            FlacFixtures.metadataBlock(0, FlacFixtures.streamInfo(totalSamples = 32), last = false),
+            FlacFixtures.metadataBlock(3, FlacFixtures.seekTable(listOf(16L to 0L)), last = true),
+            frames = frame0 + frame1,
+        )
+        assertThrows(DemuxException.MalformedContainer::class.java) {
+            FlacContainer.open(MemorySource(mismatchSample))
+        }
+
+        val duplicateTable = FlacFixtures.file(
+            FlacFixtures.metadataBlock(0, FlacFixtures.streamInfo(totalSamples = 16), last = false),
+            FlacFixtures.metadataBlock(3, validPoint, last = false),
+            FlacFixtures.metadataBlock(3, validPoint, last = true),
+            frames = frame0,
+        )
+        assertThrows(DemuxException.MalformedContainer::class.java) {
+            FlacContainer.open(MemorySource(duplicateTable))
+        }
+    }
+
     private data class CapturedPacket(
         val data: ByteArray,
         val timeUs: Long,

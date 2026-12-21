@@ -16,6 +16,13 @@ internal class FlacSpecificConfig(
     companion object {
         private const val STREAMINFO_BYTES = 34
         private const val MIN_BLOCK_BYTES = 16
+        private const val MAX_BLOCK_BYTES = 65_535
+        private const val MIN_SAMPLE_RATE = 1
+        private const val MAX_SAMPLE_RATE = 1_048_575
+        private const val MIN_CHANNELS = 1
+        private const val MAX_CHANNELS = 8
+        private const val MIN_BITS_PER_SAMPLE = 4
+        private const val MAX_BITS_PER_SAMPLE = 32
         private const val METADATA_HEADER_BYTES = 4
         private const val FLAC_MAGIC = "fLaC"
 
@@ -46,10 +53,12 @@ internal class FlacSpecificConfig(
             val bitsPerSample = ((packed ushr 36) and 0x1F).toInt() + 1
             val totalSamples = packed and 0xFFFFFFFFFL
 
-            val valid = sampleRate in 1..655350 &&
-                channelCount in 1..8 &&
-                bitsPerSample in 4..32 &&
-                maxBlockSize in MIN_BLOCK_BYTES..65535
+            val valid = sampleRate in MIN_SAMPLE_RATE..MAX_SAMPLE_RATE &&
+                channelCount in MIN_CHANNELS..MAX_CHANNELS &&
+                bitsPerSample in MIN_BITS_PER_SAMPLE..MAX_BITS_PER_SAMPLE &&
+                minBlockSize in MIN_BLOCK_BYTES..MAX_BLOCK_BYTES &&
+                maxBlockSize in MIN_BLOCK_BYTES..MAX_BLOCK_BYTES &&
+                minBlockSize <= maxBlockSize
             if (!valid) return null
 
             return FlacSpecificConfig(

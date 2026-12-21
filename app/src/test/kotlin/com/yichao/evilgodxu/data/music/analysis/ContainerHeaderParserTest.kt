@@ -200,6 +200,27 @@ class ContainerHeaderParserTest {
     }
 
     @Test
+    fun `FLAC 采样率上限与块长范围按规范校验`() {
+        val highRate = flac(1_048_575, 24, 2)
+        assertEquals(
+            ContainerFormat(1_048_575, 24, 2),
+            ContainerHeaderParser.parse(highRate, 0, highRate.size.toLong()),
+        )
+        val lowBlock = flac(44_100, 16, 2).also {
+            it[8] = 0
+            it[9] = 15
+        }
+        assertNull(ContainerHeaderParser.parse(lowBlock, 0, lowBlock.size.toLong()))
+        val invertedBlock = flac(44_100, 16, 2).also {
+            it[8] = 0
+            it[9] = 32
+            it[10] = 0
+            it[11] = 16
+        }
+        assertNull(ContainerHeaderParser.parse(invertedBlock, 0, invertedBlock.size.toLong()))
+    }
+
+    @Test
     fun `截断的 AIFF 头部与非法采样率被拒绝`() {
         val bytes = AiffFixtures.aiff(
             AiffFixtures.commChunk(channels = 2, sampleFrames = 10, sampleRate = 44_100, bitsPerSample = 16),

@@ -165,6 +165,55 @@ class FlacNativeDecoderTest {
         }
     }
 
+    @Test
+    fun `残差分区不大于预测阶数时整帧拒收`() {
+        val frame = syntheticFrame(
+            subframeHeader = 0x18,
+            warmupBytes = 8,
+            residual = byteArrayOf(0x08) + ByteArray(8),
+        )
+        assertFrameRejected(frame)
+    }
+
+    @Test
+    fun `残差折叠值超过 32 位有符号范围时整帧拒收`() {
+        val frame = syntheticFrame(
+            subframeHeader = 0x10,
+            warmupBytes = 0,
+            residual = byteArrayOf(0x43, 0xC1.toByte()) + ByteArray(4),
+        )
+        assertFrameRejected(frame)
+    }
+
+    private fun assertFrameRejected(frame: ByteArray) {
+        val config = FlacSpecificConfig(44_100, 1, 16, 16, 16, 16)
+        val rejected = runCatching {
+            FlacNativeDecoder(config).use { it.decode(frame, frame.size) }
+        }.isFailure
+        assertTrue("非法帧应被解码核拒绝", rejected)
+    }
+
+    // 16 样本单声道 16bit 固定预测子帧；帧头编码编号 0、采样率与位深引用 streaminfo
+    private fun syntheticFrame(subframeHeader: Int, warmupBytes: Int, residual: ByteArray): ByteArray {
+        val header = byteArrayOf(
+            0xFF.toByte(), 0xF8.toByte(), 0x60, 0x00, 0x00, 0x0F,
+        )
+        val body = header + byteArrayOf(crc8(header).toByte(), subframeHeader.toByte()) +
+            ByteArray(warmupBytes) + residual
+        return body
+    }
+
+    private fun crc8(bytes: ByteArray): Int {
+        var crc = 0
+        for (byte in bytes) {
+            crc = crc xor (byte.toInt() and 0xFF)
+            repeat(8) {
+                crc = if ((crc and 0x80) != 0) ((crc shl 1) xor 0x07) and 0xFF else (crc shl 1) and 0xFF
+            }
+        }
+        return crc
+    }
+
     /** 把刚解出的一帧写成 INT16 PCM 字节 */
     private fun framePcm(decoder: FlacNativeDecoder): ByteArray {
         val byteCount = decoder.frameByteCount(PcmEncoding.INT16)

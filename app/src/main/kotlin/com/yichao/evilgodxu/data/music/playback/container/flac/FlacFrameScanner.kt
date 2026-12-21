@@ -120,11 +120,15 @@ internal class FlacFrameScanner(
             if ((continuation and 0xC0) != 0x80) return false
             codedNumber = (codedNumber shl 6) or (continuation and 0x3F).toLong()
         }
+        // RFC 9639 9.1.5：编码需为最短形式；固定块帧号最多 6 字节（31 位），变长流样本号最多 7 字节（36 位）
+        if (codedNumberLength(codedNumber) != utf8Length) return false
+        if (!blockingVariable && (utf8Length > 6 || codedNumber > MAX_FRAME_NUMBER)) return false
+        if (codedNumber > MAX_CODED_NUMBER) return false
         position += utf8Length
         val firstSampleNumber =
             if (blockingVariable) codedNumber else codedNumber * format.maxBlockSize.toLong()
         if (firstSampleNumber < 0L) return false
-        if (format.totalSamples > 0L && firstSampleNumber > format.totalSamples) return false
+        if (format.totalSamples > 0L && firstSampleNumber >= format.totalSamples) return false
 
         val blockSizeSamples = when (blockSizeKey) {
             0 -> return false
@@ -149,9 +153,10 @@ internal class FlacFrameScanner(
             in 8..15 -> 256 shl (blockSizeKey - 8)
             else -> return false
         }
-        val maybeLastBlock = format.totalSamples == 0L ||
-            firstSampleNumber + blockSizeSamples >= format.totalSamples
         if (blockSizeSamples > format.maxBlockSize) return false
+        val frameEndSample = firstSampleNumber + blockSizeSamples
+        if (format.totalSamples > 0L && frameEndSample > format.totalSamples) return false
+        val maybeLastBlock = format.totalSamples == 0L || frameEndSample == format.totalSamples
         if (!maybeLastBlock && blockSizeSamples < format.minBlockSize) return false
 
         val sampleRateValid = when (sampleRateKey) {
@@ -200,6 +205,19 @@ internal class FlacFrameScanner(
         private const val MAX_FRAME_HEADER_BYTES = 16
         private const val MAX_HEADER_WITH_SUBFRAME = MAX_FRAME_HEADER_BYTES + 1
         private const val SCAN_WINDOW_BYTES = 64 * 1024
+        private const val MAX_FRAME_NUMBER = 0x7FFFFFFFL
+        private const val MAX_CODED_NUMBER = 0xFFFFFFFFFL
+
+        private fun codedNumberLength(value: Long): Int = when {
+            value <= 0x7FL -> 1
+            value <= 0x7FFL -> 2
+            value <= 0xFFFFL -> 3
+            value <= 0x1FFFFFL -> 4
+            value <= 0x3FFFFFFL -> 5
+            value <= 0x7FFFFFFFL -> 6
+            value <= 0xFFFFFFFFFL -> 7
+            else -> -1
+        }
 
         private val CRC8_TABLE = IntArray(256) { initial ->
             var crc = initial

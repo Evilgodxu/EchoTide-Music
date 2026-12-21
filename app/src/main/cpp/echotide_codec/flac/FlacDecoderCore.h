@@ -64,7 +64,7 @@ private:
     int32_t readFrameHeader(const uint8_t* data);
     /** 从 from 起找下一个帧头完整且 CRC-8 通过的帧；找不到返回 -1 */
     int32_t findNextFrame(const uint8_t* data, int32_t length, int32_t from);
-    int32_t readCodedNumber();
+    int32_t readCodedNumber(bool variableBlockSize);
     int32_t resolveBlockSize(int32_t code);
     int32_t resolveSampleRate(int32_t code);
 

@@ -231,7 +231,7 @@ int32_t FlacDecoderCore::prepareSilence() {
 int32_t FlacDecoderCore::readFrameHeader(const uint8_t* data) {
     if (reader_.read(14) != kSyncCode) return kUnsupportedElement;
     if (reader_.read(1) != 0) return kHeaderOutOfRange;
-    reader_.read(1);  // 块长是否变长：帧号与样本号都按 UTF-8 变长读，此处无需区分
+    const bool variableBlockSize = reader_.read(1) != 0;
 
     const int32_t blockSizeCode = static_cast<int32_t>(reader_.read(4));
     const int32_t sampleRateCode = static_cast<int32_t>(reader_.read(4));
@@ -239,7 +239,7 @@ int32_t FlacDecoderCore::readFrameHeader(const uint8_t* data) {
     const int32_t sizeCode = static_cast<int32_t>(reader_.read(3));
     if (reader_.read(1) != 0) return kHeaderOutOfRange;
 
-    int32_t status = readCodedNumber();
+    int32_t status = readCodedNumber(variableBlockSize);
     if (status != kOk) return status;
     status = resolveBlockSize(blockSizeCode);
     if (status != kOk) return status;
@@ -286,28 +286,59 @@ int32_t FlacDecoderCore::readFrameHeader(const uint8_t* data) {
     return kOk;
 }
 
-int32_t FlacDecoderCore::readCodedNumber() {
+int32_t FlacDecoderCore::readCodedNumber(bool variableBlockSize) {
     const uint32_t first = reader_.read(8);
-    if (first < 0x80) return kOk;
-    int32_t extraBytes;
-    if ((first & 0xE0) == 0xC0) {
+    int32_t extraBytes = 0;
+    uint64_t value = first;
+    if (first < 0x80) {
+        extraBytes = 0;
+    } else if ((first & 0xE0) == 0xC0) {
         extraBytes = 1;
+        value = first & 0x1F;
     } else if ((first & 0xF0) == 0xE0) {
         extraBytes = 2;
+        value = first & 0x0F;
     } else if ((first & 0xF8) == 0xF0) {
         extraBytes = 3;
+        value = first & 0x07;
     } else if ((first & 0xFC) == 0xF8) {
         extraBytes = 4;
+        value = first & 0x03;
     } else if ((first & 0xFE) == 0xFC) {
         extraBytes = 5;
+        value = first & 0x01;
     } else if (first == 0xFE) {
         extraBytes = 6;
+        value = 0;
     } else {
         return kHeaderOutOfRange;
     }
     for (int32_t index = 0; index < extraBytes; ++index) {
-        if ((reader_.read(8) & 0xC0) != 0x80) return kHeaderOutOfRange;
+        const uint32_t next = reader_.read(8);
+        if ((next & 0xC0) != 0x80) return kHeaderOutOfRange;
+        value = (value << 6) | (next & 0x3F);
     }
+    // RFC 9639 9.1.5：编码需为最短形式；帧号最多 31 位（6 字节），样本号最多 36 位（7 字节）
+    int32_t minimalExtra;
+    if (value <= 0x7FULL) {
+        minimalExtra = 0;
+    } else if (value <= 0x7FFULL) {
+        minimalExtra = 1;
+    } else if (value <= 0xFFFFULL) {
+        minimalExtra = 2;
+    } else if (value <= 0x1FFFFFULL) {
+        minimalExtra = 3;
+    } else if (value <= 0x3FFFFFFULL) {
+        minimalExtra = 4;
+    } else if (value <= 0x7FFFFFFFULL) {
+        minimalExtra = 5;
+    } else if (value <= 0xFFFFFFFFFULL) {
+        minimalExtra = 6;
+    } else {
+        return kHeaderOutOfRange;
+    }
+    if (minimalExtra != extraBytes) return kHeaderOutOfRange;
+    if (!variableBlockSize && extraBytes > 5) return kHeaderOutOfRange;
     return kOk;
 }
 
@@ -336,9 +367,9 @@ int32_t FlacDecoderCore::resolveSampleRate(int32_t code) {
     if (code == 15) return kHeaderOutOfRange;
     // 采样率随 STREAMINFO 与帧头一致，解码只需要位流结构正确，多余字段读到即弃
     if (code == 12) {
-        reader_.read(8);
+        if (reader_.read(8) == 0) return kHeaderOutOfRange;
     } else if (code == 13 || code == 14) {
-        reader_.read(16);
+        if (reader_.read(16) == 0) return kHeaderOutOfRange;
     }
     return kOk;
 }
@@ -524,8 +555,8 @@ int32_t FlacDecoderCore::readResidual(int32_t* out, int32_t count, int32_t order
     const int32_t partitions = 1 << partitionOrder;
     const int32_t partitionSize = blockSize_ >> partitionOrder;
     if (partitionSize == 0) return kHeaderOutOfRange;
-    // 首分区要先扣掉预测阶数；阶数大于分区长度是自相矛盾的码流，继续写会越界
-    if (partitionSize < order) return kHeaderOutOfRange;
+    // RFC 9639 9.2.7：分区大小必须严格大于预测阶数，首分区至少要有一个残差样本
+    if (partitionSize <= order) return kHeaderOutOfRange;
     if (partitionSize * partitions - order != count) return kHeaderOutOfRange;
 
     const int32_t parameterBits = method == 0 ? 4 : 5;
@@ -562,6 +593,8 @@ int32_t FlacDecoderCore::readResidual(int32_t* out, int32_t count, int32_t order
                             parameter == 0 ? 0 : (rest >> (64 - parameter));
                     const uint64_t value =
                             (static_cast<uint64_t>(run) << parameter) | remainder;
+                    // 残差须可放入 32 位有符号补码且不能等于最小负值（折叠值 0xFFFFFFFF）
+                    if (value >= 0xFFFFFFFFULL) return kFrameCorrupt;
                     out[produced + packed] = (value & 1u) != 0
                                                      ? -static_cast<int32_t>((value + 1) >> 1)
                                                      : static_cast<int32_t>(value >> 1);
@@ -579,6 +612,7 @@ int32_t FlacDecoderCore::readResidual(int32_t* out, int32_t count, int32_t order
             }
             uint64_t unsignedValue = 0;
             if (!reader_.readRice(parameter, &unsignedValue)) return kStreamTruncated;
+            if (unsignedValue >= 0xFFFFFFFFULL) return kFrameCorrupt;
             out[produced++] = (unsignedValue & 1u) != 0
                                       ? -static_cast<int32_t>((unsignedValue + 1) >> 1)
                                       : static_cast<int32_t>(unsignedValue >> 1);

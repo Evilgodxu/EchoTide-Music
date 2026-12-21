@@ -3,8 +3,9 @@ package com.yichao.evilgodxu.data.music.metadata
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 
-// FLAC 块头：1 标志 + 3 长度
+// FLAC 块头：1 标志 + 3 长度；块体长度上限 2^24-1
 private const val FLAC_BLOCK_HEADER_BYTES = 4
+private const val MAX_METADATA_BLOCK_BYTES = 0xFF_FFFF
 
 // FLAC 重写：头部窗口增量扩窗到末块，音频帧不解析
 internal object FlacTagPlan {
@@ -91,6 +92,7 @@ internal object FlacTagPlan {
             if (cover != null) blocks.add(FlacBlock(6, pictureBlock(cover)))
         }
         // 头部为重建块，音频帧按原偏移复制
+        if (blocks.any { it.data.size > MAX_METADATA_BLOCK_BYTES }) return null
         return WriteResult.HeadAndTail(buildFlac(blocks), p.toLong())
     }
 

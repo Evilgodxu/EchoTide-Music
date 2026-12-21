@@ -141,9 +141,17 @@ internal object ContainerHeaderParser {
     // 采样率 20 位、声道-1 3 位、位深-1 5 位
     // 块类型或块长不符即结构不成立
     private fun parseFlac(buf: ByteArray, from: Int): ContainerFormat? {
-        if (from + 22 > buf.size || !buf.matches(from, "fLaC")) return null
+        if (from + 26 > buf.size || !buf.matches(from, "fLaC")) return null
         val blockType = buf[from + 4].toInt() and 0x7F
         if (blockType != 0 || u24be(buf, from + 5) != FLAC_STREAMINFO_BYTES) return null
+        val minBlockSize = u16be(buf, from + 8)
+        val maxBlockSize = u16be(buf, from + 10)
+        if (minBlockSize !in FLAC_MIN_BLOCK_SIZE..FLAC_MAX_BLOCK_SIZE ||
+            maxBlockSize !in FLAC_MIN_BLOCK_SIZE..FLAC_MAX_BLOCK_SIZE ||
+            minBlockSize > maxBlockSize
+        ) {
+            return null
+        }
         val p = from + 18
         val sampleRate = ((buf[p].toInt() and 0xFF) shl 12) or
             ((buf[p + 1].toInt() and 0xFF) shl 4) or
@@ -152,7 +160,13 @@ internal object ContainerHeaderParser {
         // 5 位先拼合再加 1，否则 32bit 被进位吞高位
         val bitDepth = (((buf[p + 2].toInt() and 0x01) shl 4) or
             ((buf[p + 3].toInt() and 0xF0) ushr 4)) + 1
-        return containerFormatOf(sampleRate.toLong(), bitDepth, channels)
+        if (sampleRate !in 1..FLAC_MAX_SAMPLE_RATE ||
+            channels !in 1..FLAC_MAX_CHANNELS ||
+            bitDepth !in FLAC_MIN_BIT_DEPTH..FLAC_MAX_BIT_DEPTH
+        ) {
+            return null
+        }
+        return ContainerFormat(sampleRate, bitDepth, channels)
     }
 
     // 逐块找 fmt，不假定为首块且长 16
@@ -529,6 +543,12 @@ internal object ContainerHeaderParser {
     private const val ID3V2_HEADER_BYTES = 10
     private const val MAX_ID3V2_BYTES = 32 * 1024 * 1024
     private const val FLAC_STREAMINFO_BYTES = 34
+    private const val FLAC_MIN_BLOCK_SIZE = 16
+    private const val FLAC_MAX_BLOCK_SIZE = 65_535
+    private const val FLAC_MAX_SAMPLE_RATE = 1_048_575
+    private const val FLAC_MAX_CHANNELS = 8
+    private const val FLAC_MIN_BIT_DEPTH = 4
+    private const val FLAC_MAX_BIT_DEPTH = 32
     private const val WAVE_FORMAT_PCM = 0x0001
     private const val WAVE_FORMAT_IEEE_FLOAT = 0x0003
     private const val WAVE_FORMAT_EXTENSIBLE = 0xFFFE

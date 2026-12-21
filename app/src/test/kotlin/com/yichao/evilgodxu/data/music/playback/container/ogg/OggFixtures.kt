@@ -169,9 +169,13 @@ internal object OggFixtures {
         return bytes
     }
 
-    fun oggFlacMetadataPacket(type: Int = 4, body: ByteArray = ByteArray(8) { it.toByte() }): ByteArray {
+    fun oggFlacMetadataPacket(
+        type: Int = 4,
+        body: ByteArray = ByteArray(8) { it.toByte() },
+        last: Boolean = true,
+    ): ByteArray {
         val packet = ByteArray(4 + body.size)
-        packet[0] = (0x80 or (type and 0x7F)).toByte()
+        packet[0] = ((if (last) 0x80 else 0) or (type and 0x7F)).toByte()
         packet[1] = ((body.size ushr 16) and 0xFF).toByte()
         packet[2] = ((body.size ushr 8) and 0xFF).toByte()
         packet[3] = (body.size and 0xFF).toByte()
