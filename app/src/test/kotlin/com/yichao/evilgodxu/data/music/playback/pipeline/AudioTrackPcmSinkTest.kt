@@ -137,6 +137,22 @@ class AudioTrackPcmSinkTest {
     }
 
     @Test
+    fun `冲刷后暂停态写不进时先恢复轨道再重试`() {
+        configureInt16(channels = 1)
+        val track = tracks.single()
+        track.requireStartAfterFlush = true
+        sink.play()
+        assertEquals(2, sink.write(pcm(0x00, 0x40), 1f))
+        assertEquals(1, track.startCount)
+
+        sink.flush()
+        sink.play()
+        assertEquals("冲刷后的零接纳先恢复轨道再重试", 2, sink.write(pcm(0x00, 0xC0), 1f))
+        assertEquals(2, track.startCount)
+        assertEquals(listOf(0.5f, -0.5f), floatsOf(track.joinedWrites()))
+    }
+
+    @Test
     fun `暂停后恢复重启轨道且不重复启动`() {
         configureInt16()
         val track = tracks.single()
@@ -282,6 +298,8 @@ class AudioTrackPcmSinkTest {
         var maxPerWrite = Int.MAX_VALUE
         var writeError: Int? = null
         var usable = true
+        var requireStartAfterFlush = false
+        private var awaitingStart = false
         var startCount = 0
         var pauseCount = 0
         var flushCount = 0
@@ -301,6 +319,7 @@ class AudioTrackPcmSinkTest {
         override fun write(buffer: ByteBuffer): Int {
             writeError?.let { throw PcmTrackWriteException(it) }
             if (!isUsable) return -3
+            if (awaitingStart) return 0
             val count = minOf(buffer.remaining(), maxPerWrite)
             if (count <= 0) return 0
             val bytes = ByteArray(count)
@@ -311,6 +330,7 @@ class AudioTrackPcmSinkTest {
 
         override fun start(): Boolean {
             if (!isUsable) return false
+            awaitingStart = false
             startCount++
             return true
         }
@@ -321,6 +341,7 @@ class AudioTrackPcmSinkTest {
 
         override fun flush() {
             flushCount++
+            awaitingStart = requireStartAfterFlush
             consumedFrames = 0
             positionUsValue = 0
         }

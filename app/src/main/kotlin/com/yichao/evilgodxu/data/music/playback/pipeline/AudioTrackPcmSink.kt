@@ -105,6 +105,8 @@ internal class AudioTrackPcmSink(
     private var frameBytes = 0
 
     private var pendingOutput: ByteBuffer? = null
+    /** 冲刷后轨道停在暂停态，首个写入若零接纳须先恢复轨道再重试 */
+    private var resumeAfterFlush = false
     /** 当前待写完的打包块：源起点、源帧大小与目标帧大小，用于把目标轨道已写字节换算回源进度 */
     private var pendingSourceStart = 0
     private var pendingSourceLimit = 0
@@ -131,6 +133,7 @@ internal class AudioTrackPcmSink(
         writtenBytes = 0L
         dataSinceFlush = false
         started = false
+        resumeAfterFlush = false
         this.encoding = encoding
         this.channelCount = channelCount
         frameBytes = outputEncoding.bytesPerSample * channelCount
@@ -159,7 +162,7 @@ internal class AudioTrackPcmSink(
         val entryPosition = pcm.position()
         val pending = pendingOutput
         if (pending != null && pending.hasRemaining()) {
-            val accepted = writeTrack(track, pending)
+            val accepted = writeTrackResuming(track, pending)
             if (accepted > 0) {
                 noteWritten(track, accepted)
                 advanceSource(pcm, pending)
@@ -179,13 +182,25 @@ internal class AudioTrackPcmSink(
         pendingOutputFrameBytes = outputEncoding.bytesPerSample * channelCount
         pendingOutputTotalBytes = packed.remaining()
         pendingSourceFrames = pendingOutputTotalBytes / pendingOutputFrameBytes
-        val accepted = writeTrack(track, packed)
+        val accepted = writeTrackResuming(track, packed)
         if (accepted > 0) {
             noteWritten(track, accepted)
             advanceSource(pcm, packed)
         }
         pendingOutput = packed.takeIf { it.hasRemaining() }
         return pcm.position() - entryPosition
+    }
+
+    /**
+     * 冲刷后的轨道可能停在暂停态：写入既不被接纳也不报错，轨道又因没有数据而无法起播。
+     * 已请求播放且尚未起播时，遇零接纳先恢复轨道再重试一次。
+     */
+    private fun writeTrackResuming(track: PcmTrackHandle, buffer: ByteBuffer): Int {
+        val accepted = writeTrack(track, buffer)
+        if (accepted > 0 || !resumeAfterFlush || !playRequested || started) return accepted
+        resumeAfterFlush = false
+        startTrack(track)
+        return if (started) writeTrack(track, buffer) else accepted
     }
 
     /** 按已写入的目标帧数推进源位置；整块写完时吞掉末尾不足一帧的零头 */
@@ -216,6 +231,7 @@ internal class AudioTrackPcmSink(
             track.pause()
             track.flush()
             track.resetFade()
+            resumeAfterFlush = true
         }
         pendingOutput = null
         writtenBytes = 0L
@@ -261,6 +277,7 @@ internal class AudioTrackPcmSink(
         pendingOutput = null
         dataSinceFlush = false
         started = false
+        resumeAfterFlush = false
     }
 
     private fun writeTrack(track: PcmTrackHandle, buffer: ByteBuffer): Int {
