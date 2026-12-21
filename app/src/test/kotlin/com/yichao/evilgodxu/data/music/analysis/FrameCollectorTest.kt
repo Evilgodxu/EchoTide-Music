@@ -1,6 +1,8 @@
 package com.yichao.evilgodxu.data.music.analysis
 
 import kotlinx.coroutines.runBlocking
+import kotlin.math.log10
+import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -54,7 +56,10 @@ class FrameCollectorTest {
             var src = powerOffset
             var dst = outOffset
             repeat(columns * ROWS) {
-                out[dst++] = DecibelTable.level(power[src++] / peak).toByte()
+                val ratio = (power[src++] / peak).coerceAtLeast(MIN_RATIO)
+                val decibel = 10f * log10(ratio)
+                val scaled = (decibel + SPECTROGRAM_DYNAMIC_RANGE_DB) / SPECTROGRAM_DYNAMIC_RANGE_DB
+                out[dst++] = (scaled * 255f).roundToInt().coerceIn(0, 255).toByte()
             }
         },
         accumulate = { pending, frame, scale ->
@@ -72,5 +77,6 @@ class FrameCollectorTest {
         const val LOW = 0.25f
         // 满量程强度 1.0，低 3 dB 约 0.976
         const val HIGH_THRESHOLD = 0.99f
+        const val MIN_RATIO = 1e-9f
     }
 }

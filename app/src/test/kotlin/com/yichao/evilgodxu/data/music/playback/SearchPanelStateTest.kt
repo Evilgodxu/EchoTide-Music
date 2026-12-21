@@ -2,6 +2,7 @@ package com.yichao.evilgodxu.data.music.playback
 
 import com.yichao.evilgodxu.data.music.api.MusicQuality
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -75,6 +76,38 @@ class SearchPanelStateTest {
         state.onPlaybackReady()
 
         assertNull(state.qualityAttempt)
+    }
+
+    @Test
+    fun `搜索上下文复位清空查询、结果与分页缓冲`() {
+        val state = SearchPanelState()
+        state.searchQuery = "晴天"
+        state.searchResults = listOf(song(1L))
+        state.searchPending = listOf(song(2L))
+        state.searchPendingFull = true
+        state.showSearchResults = true
+
+        state.clearSearchResults()
+
+        assertEquals("", state.searchQuery)
+        assertTrue(state.searchResults.isEmpty())
+        assertTrue(state.searchPending.isEmpty())
+        assertFalse(state.searchPendingFull)
+        assertFalse(state.showSearchResults)
+    }
+
+    @Test
+    fun `播放中断同时清空待内嵌的封面与歌词任务`() {
+        val state = SearchPanelState()
+        state.qualityAttempt = OnlineQualityAttempt(song(1L), listOf(MusicQuality.HIGH))
+        state.qualityCoverJob = CompletableDeferred()
+        state.qualityLyricsJob = CompletableDeferred()
+
+        state.onPlaybackAborted()
+
+        assertNull(state.qualityAttempt)
+        assertNull(state.qualityCoverJob)
+        assertNull(state.qualityLyricsJob)
     }
 
     @Test

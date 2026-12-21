@@ -182,6 +182,67 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `从悬浮窗设置页返回已授权时保留开关`() = runTest(dispatcher) {
+        val environment = FakeSettingsEnvironment(overlayGranted = false)
+        val viewModel = viewModel(environment = environment)
+
+        advanceUntilIdle()
+        viewModel.setMiniPlayerEnabled(true)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.overlayPermissionPending)
+
+        environment.overlayGranted = true
+        viewModel.onOverlaySettingsReturned()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.overlayPermissionPending)
+        assertTrue(viewModel.uiState.value.playback.miniPlayerEnabled)
+        assertFalse(environment.overlayMonitorStopped)
+    }
+
+    @Test
+    fun `滑动切歌与背景流动设置写入仓库`() = runTest(dispatcher) {
+        val repository = FakeSettingsRepository()
+        val viewModel = viewModel(repository = repository)
+
+        advanceUntilIdle()
+        viewModel.setSwipeToChangeTrack(false)
+        viewModel.setBackgroundFlow(true)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.playback.swipeToChangeTrack)
+        assertTrue(viewModel.uiState.value.playback.backgroundFlow)
+        assertFalse(repository.playbackSettings.first().swipeToChangeTrack)
+        assertTrue(repository.playbackSettings.first().backgroundFlow)
+    }
+
+    @Test
+    fun `代理源启停与移除透传到环境`() = runTest(dispatcher) {
+        val environment = FakeSettingsEnvironment()
+        val viewModel = viewModel(environment = environment)
+
+        advanceUntilIdle()
+        viewModel.setProxySourceEnabled("示例音源", false)
+        viewModel.removeProxySource("示例音源")
+        advanceUntilIdle()
+
+        assertEquals(listOf("示例音源" to false), environment.proxySourceEnabledChanges)
+        assertEquals(listOf("示例音源"), environment.proxySourceRemovals)
+    }
+
+    @Test
+    fun `开始批量增益透传到环境`() = runTest(dispatcher) {
+        val environment = FakeSettingsEnvironment()
+        val viewModel = viewModel(environment = environment)
+
+        advanceUntilIdle()
+        viewModel.startGainBatch()
+        advanceUntilIdle()
+
+        assertTrue(environment.gainBatchStarted)
+    }
+
+    @Test
     fun `导入失败时置位提示`() = runTest(dispatcher) {
         val environment = FakeSettingsEnvironment(
             importResult = ProxyImportMessage(text = "格式不支持", failed = true),

@@ -17,6 +17,8 @@ class FakeSettingsEnvironment(
     var overlayMonitorStarted = false
     var overlayMonitorStopped = false
     var libraryRefreshRequested = false
+    val proxySourceEnabledChanges = mutableListOf<Pair<String, Boolean>>()
+    val proxySourceRemovals = mutableListOf<String>()
 
     private val sourcesState = MutableStateFlow<List<ProxySourceSpec>>(emptyList())
 
@@ -63,9 +65,13 @@ class FakeSettingsEnvironment(
 
     override suspend fun importProxySource(content: String): ProxyImportMessage = importResult
 
-    override suspend fun setProxySourceEnabled(name: String, enabled: Boolean) = Unit
+    override suspend fun setProxySourceEnabled(name: String, enabled: Boolean) {
+        proxySourceEnabledChanges += name to enabled
+    }
 
-    override suspend fun removeProxySource(name: String) = Unit
+    override suspend fun removeProxySource(name: String) {
+        proxySourceRemovals += name
+    }
 
     override suspend fun sampleCacheBytes(): Long = cacheBytes
 
