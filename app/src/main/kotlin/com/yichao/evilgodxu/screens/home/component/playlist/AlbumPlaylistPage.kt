@@ -197,19 +197,6 @@ internal fun AlbumSongsContent(
     )
 }
 
-// 宽屏专辑详情：仅曲目列表；头图与标签放不下，标题由右栏承担
-@Composable
-internal fun PlaylistAlbumSongsPage(
-    group: PlaylistGroup,
-    playbackState: MusicPlaybackState,
-) {
-    val albumOrderStore = LocalAlbumOrderStore.current
-    val tracks = rememberAlbumTracks(group, playbackState)
-    val savedOrder = albumOrderStore.orders[group.key].orEmpty()
-    val orderedTracks = remember(tracks, savedOrder) { applySavedTrackOrder(tracks, savedOrder) }
-    AlbumSongsContent(group = group, orderedTracks = orderedTracks, playbackState = playbackState)
-}
-
 // 专辑视图长按歌曲：编辑该歌曲的专辑元数据
 @Composable
 private fun EditAlbumDialog(

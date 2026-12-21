@@ -29,7 +29,6 @@ internal class OggPageHeader {
         const val EMPTY_HEADER_BYTES = 27
         const val MAX_SEGMENT_COUNT = 255
         const val MAX_PAGE_BODY_BYTES = MAX_SEGMENT_COUNT * 255
-        const val MAX_PAGE_SIZE = EMPTY_HEADER_BYTES + MAX_SEGMENT_COUNT + MAX_PAGE_BODY_BYTES
     }
 }
 

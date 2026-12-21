@@ -32,7 +32,6 @@ internal const val OPUS_MAX_PACKET_BYTES = 1275
 
 private const val VORBIS_MAX_PACKET_BYTES = 64 * 1024
 
-internal const val AMR_NB_MAX_FRAME_BYTES = 32
 internal const val AMR_WB_MAX_FRAME_BYTES = 61
 
 // 1 字节对齐前缀 + 帧头（4 字节帧长）+ 4 字节解码预读余量

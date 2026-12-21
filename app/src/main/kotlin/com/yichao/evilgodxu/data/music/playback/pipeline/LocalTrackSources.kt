@@ -15,8 +15,6 @@ internal object LocalTrackSources {
         sourceKey.startsWith("http://", ignoreCase = true) ||
             sourceKey.startsWith("https://", ignoreCase = true)
 
-    fun isLocal(sourceKey: String): Boolean = !isOnline(sourceKey)
-
     /**
      * @param openContent 打开 `content://` URI 的实现；返回 null 表示没有接管
      */

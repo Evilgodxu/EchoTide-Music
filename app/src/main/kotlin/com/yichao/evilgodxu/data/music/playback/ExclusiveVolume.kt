@@ -51,10 +51,6 @@ internal class ExclusiveVolume(initialDigitalUnits: Int = EXCLUSIVE_VOLUME_DEFAU
     @Volatile
     private var digitalGain = gainOf(digitalUnits)
 
-    // 静音是会话临时状态，不落盘
-    @Volatile
-    private var muted = false
-
     /**
      * 接管设备的硬件音量区间，null 表示由数字音量承担。
      * 接入与拔出会跨线程改写，故 volatile。
@@ -92,8 +88,6 @@ internal class ExclusiveVolume(initialDigitalUnits: Int = EXCLUSIVE_VOLUME_DEFAU
     val currentMinStep: Int get() = 0
 
     val currentMaxStep: Int get() = (maxUnits - minUnits) / stepUnits
-
-    val isMuted: Boolean get() = muted
 
     /**
      * 启用或归还硬件音量。
@@ -140,10 +134,8 @@ internal class ExclusiveVolume(initialDigitalUnits: Int = EXCLUSIVE_VOLUME_DEFAU
 
     /**
      * 独占写出端仍需施加的数字音量；null 表示硬件音量已生效，软件不再计算或相乘。
-     * 静音优先于硬件接管，必须返回 0 保持数字静音。
      */
     fun softwareGain(): Float? {
-        if (muted) return 0f
         if (hardware != null) return null
         return digitalGain
     }
@@ -182,12 +174,6 @@ internal class ExclusiveVolume(initialDigitalUnits: Int = EXCLUSIVE_VOLUME_DEFAU
         val next = resolveHardwareTarget(range, grid)
         if (next == hardwareUnits) return false
         hardwareUnits = next
-        return true
-    }
-
-    fun setMuted(value: Boolean): Boolean {
-        if (value == muted) return false
-        muted = value
         return true
     }
 

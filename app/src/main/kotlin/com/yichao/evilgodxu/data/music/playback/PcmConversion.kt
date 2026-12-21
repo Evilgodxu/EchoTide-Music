@@ -277,13 +277,6 @@ internal object PcmConversion {
         return (durationUs * sampleRate + MICROS_PER_SECOND - 1) / MICROS_PER_SECOND
     }
 
-    fun mediaDurationForPlayoutDuration(playoutDurationUs: Long, speed: Float): Long {
-        if (speed == 1f) return playoutDurationUs
-        return (playoutDurationUs.toDouble() * speed).roundToLong()
-    }
-
-    fun usToMs(durationUs: Long): Long = durationUs / 1_000L
-
     fun constrain(value: Float, min: Float, max: Float): Float = value.coerceIn(min, max)
 
     fun constrain(value: Double, min: Double, max: Double): Double = value.coerceIn(min, max)

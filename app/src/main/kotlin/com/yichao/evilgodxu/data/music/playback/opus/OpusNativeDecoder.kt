@@ -13,8 +13,7 @@ import java.nio.ByteBuffer
  * 本类不做线程安全保证：实例由单个解码线程独占。
  *
  * 支持边界：48 kHz、单流 1–2 声道、映射族 0/1；不支持多流（3–8 声道）、
- * 自定界分帧（self-delimited）与 QEXT 扩展；不开启 FEC 解码，
- * 丢包一律走 conceal() 的外推通路。
+ * 自定界分帧（self-delimited）与 QEXT 扩展；不开启 FEC 解码与外部丢包隐藏。
  */
 internal class OpusNativeDecoder(
     streamChannels: Int,
@@ -44,16 +43,6 @@ internal class OpusNativeDecoder(
     /** 从 data 的 offset 起解一个包；length 是本包字节数 */
     fun decode(data: ByteArray, offset: Int, length: Int) {
         val decoded = NativeCodec.decodeOpus(handle, data, offset, length)
-        if (decoded < 0) throw IllegalArgumentException(NativeCodec.describe(decoded))
-        sampleCount = decoded
-    }
-
-    /**
-     * 丢包隐藏：按 frameSamples 补齐这段时间的外推样本，时间轴照常推进。
-     * 与 libopus 的 opus_decode(NULL) 同语义，调用方要多少补多少。
-     */
-    fun conceal(frameSamples: Int) {
-        val decoded = NativeCodec.concealOpus(handle, frameSamples)
         if (decoded < 0) throw IllegalArgumentException(NativeCodec.describe(decoded))
         sampleCount = decoded
     }

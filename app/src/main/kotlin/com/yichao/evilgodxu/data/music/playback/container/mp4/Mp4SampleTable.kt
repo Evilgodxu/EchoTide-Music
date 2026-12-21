@@ -17,7 +17,6 @@ internal class Mp4SampleTable(
     val durationUs: Long,
 ) {
     val sampleCount: Int get() = sizes.size
-    val maxSampleSize: Int = sizes.maxOrNull() ?: 0
     val dataStartOffset: Long = offsets.minOrNull() ?: 0L
     val dataEndOffset: Long = if (offsets.isEmpty()) {
         0L

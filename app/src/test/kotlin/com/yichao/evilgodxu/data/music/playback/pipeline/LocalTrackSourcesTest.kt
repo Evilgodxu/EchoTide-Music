@@ -83,8 +83,7 @@ class LocalTrackSourcesTest {
         assertTrue(LocalTrackSources.isOnline("http://example.com/a.mp3"))
         assertTrue(LocalTrackSources.isOnline("HTTPS://example.com/a.mp3"))
         assertFalse(LocalTrackSources.isOnline("/sdcard/a.mp3"))
-        assertFalse(LocalTrackSources.isLocal("http://example.com/a.mp3"))
-        assertTrue(LocalTrackSources.isLocal("content://x"))
+        assertFalse(LocalTrackSources.isOnline("content://x"))
         try {
             LocalTrackSources.open("https://example.com/a.mp3") { null }
             fail("应抛 IOException")

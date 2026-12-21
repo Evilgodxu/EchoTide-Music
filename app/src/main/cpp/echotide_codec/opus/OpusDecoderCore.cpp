@@ -33,7 +33,6 @@ void OpusDecoderCore::reset(int32_t channels) {
     previousMode_ = -1;
     previousRedundancy_ = false;
     finalRange_ = 0;
-    previousFrameSamples_ = 960;
     previousStereo_ = false;
 }
 
@@ -295,8 +294,7 @@ int32_t OpusDecoderCore::decodePacket(const uint8_t* data, int32_t length, float
     const int32_t frameCount = ParseOpusPacket(data, length, &packet);
     if (frameCount < 0) return frameCount;
 
-    // 帧型先记下来：包内某帧是 DTX 时，丢包隐藏要按本包声明的帧长与声道数外推
-    previousFrameSamples_ = packet.frameSamples;
+    // 声道数先记下来：包内某帧是 DTX 时，丢包隐藏要按本包声道数外推
     previousStereo_ = packet.stereo != 0;
 
     int32_t produced = 0;
@@ -306,23 +304,6 @@ int32_t OpusDecoderCore::decodePacket(const uint8_t* data, int32_t length, float
                 pcm + produced * channels_);
         if (samples < 0) return samples;
         produced += samples;
-    }
-    return produced;
-}
-
-int32_t OpusDecoderCore::concealPacket(float* pcm) {
-    // 丢包补多长由调用方定：libopus 的 opus_decode(NULL) 按请求的 frame_size 外推
-    int32_t total = concealSamples_ > 0 ? concealSamples_ : previousFrameSamples_;
-    if (total <= 0) total = kSamples20Ms;
-    if (total > kMaxFrameSamples) total = kMaxFrameSamples;
-    // 与 opus_decode_native 一致：丢包长度必须是 2.5 ms 的整数倍
-    if (total % kSamples2_5Ms != 0) return kHeaderOutOfRange;
-
-    int32_t produced = 0;
-    while (produced < total) {
-        const int32_t ret = concealFrame(total - produced, pcm + produced * channels_);
-        if (ret < 0) return ret;
-        produced += ret;
     }
     return produced;
 }

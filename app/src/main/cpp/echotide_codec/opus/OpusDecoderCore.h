@@ -2,7 +2,7 @@
 //
 // 每个 Opus 帧自带一条区间码流；Hybrid 下 SILK 与 CELT 共用同一条，
 // 过渡包尾部的 5 ms 冗余帧用独立的区间解码器，最终区间按参考实现做异或。
-// 帧长不足 2 字节的 DTX 帧与外部丢包走同一条丢包隐藏通路。
+// 帧长不足 2 字节的 DTX 帧走丢包隐藏通路。
 #ifndef ECHOTIDE_CODEC_OPUS_DECODER_H_
 #define ECHOTIDE_CODEC_OPUS_DECODER_H_
 
@@ -34,16 +34,6 @@ public:
      * 返回 48 kHz 下的每声道样本数，失败返回 Status 负值。
      */
     int32_t decodePacket(const uint8_t* data, int32_t length, float* pcm);
-
-    /**
-     * 丢包隐藏：按 concealSamples（默认与上一包等长）外推，时间轴照常推进。
-     * 长度须为 2.5 ms 的整数倍，与 libopus 的 opus_decode(NULL) 一致。
-     */
-    int32_t concealPacket(float* pcm);
-    /** 设置丢包时要补的样本数，0 表示按上一包长度补 */
-    void setConcealSamples(int32_t samples) { concealSamples_ = samples > 0 ? samples : 0; }
-    /** 是否已经收到过至少一个正常包（丢包外推依赖它判断有无历史） */
-    bool hasStreamHistory() const { return previousMode_ >= 0; }
 
     uint32_t finalRange() const { return finalRange_; }
     int32_t channels() const { return channels_; }
@@ -82,9 +72,7 @@ private:
     int32_t previousMode_ = -1;
     bool previousRedundancy_ = false;
     uint32_t finalRange_ = 0;
-    // 上一包的帧型，丢包时按同样的长度与声道数外推
-    int32_t previousFrameSamples_ = 960;
-    int32_t concealSamples_ = 0;
+    // 上一包的帧型，DTX 帧按同样的长度与声道数外推
     bool previousStereo_ = false;
 
     float silkPcm_[2 * kMaxFrameSamples];

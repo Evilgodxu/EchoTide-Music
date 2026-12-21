@@ -54,12 +54,6 @@ internal class AacNativeDecoder(
     override val outputSampleRate: Int
         get() = actualSampleRate().takeIf { it > 0 } ?: sampleRate
 
-    /** 跳转或换流后清解码状态，避免上一段的窗与预测拖进来 */
-    fun reset() {
-        NativeCodec.resetAac(handle)
-        sampleCount = 0
-    }
-
     override fun frameByteCount(encoding: PcmEncoding): Int =
         sampleCount * channelCount * encoding.bytesPerSample
 

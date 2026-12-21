@@ -21,7 +21,6 @@ internal object MkvBlockParser {
     private const val LACING_NONE = 0
     private const val LACING_XIPH = 1
     private const val LACING_FIXED = 2
-    private const val LACING_EBML = 3
 
     /**
      * 从 [contentStart] 读取块头到 [out]；返回 false 表示块属于其它轨道（此时不保证 [out] 有效）。

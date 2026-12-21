@@ -46,18 +46,6 @@ class ExclusiveVolumeTest {
     }
 
     @Test
-    fun `数字音量静音只归零增益不清除档位`() {
-        val volume = ExclusiveVolume()
-        val units = volume.currentVolumeUnits
-
-        assertTrue(volume.setMuted(true))
-        assertEquals(0f, volume.gain(), tolerance)
-        assertEquals(units, volume.currentVolumeUnits)
-        volume.setMuted(false)
-        assertEquals(10f.pow(-30f / 20f), volume.gain(), tolerance)
-    }
-
-    @Test
     fun `硬件接管默认取设备区间四分之一`() {
         val volume = ExclusiveVolume()
 
@@ -128,20 +116,6 @@ class ExclusiveVolumeTest {
         assertEquals(-7680, volume.currentVolumeUnits)
         assertTrue(volume.restoreDigitalVolume(-99999))
         assertEquals(-80 * 256, volume.currentVolumeUnits)
-    }
-
-    @Test
-    fun `硬件接管时静音仍须软件归零`() {
-        val volume = ExclusiveVolume()
-        volume.setHardwareRange(dacRange)
-
-        assertNull(volume.softwareGain())
-        volume.setMuted(true)
-        assertEquals(0f, volume.softwareGain()!!, tolerance)
-        volume.setHardwareRange(null)
-        assertEquals("数字模式下静音继续归零", 0f, volume.softwareGain()!!, tolerance)
-        volume.setMuted(false)
-        assertEquals(10f.pow(-30f / 20f), volume.gain(), tolerance)
     }
 
     @Test
@@ -238,5 +212,41 @@ class ExclusiveVolumeTest {
         assertEquals(EXCLUSIVE_VOLUME_DEFAULT_UNITS, volume.currentVolumeUnits)
         assertEquals(10f.pow(-30f / 20f), volume.gain(), tolerance)
         assertNull(volume.hardwareValue())
+    }
+
+    @Test
+    fun `硬件区间切换返回当前生效音量是否变化`() {
+        val volume = ExclusiveVolume()
+        val defaultUnits = volume.currentVolumeUnits
+
+        assertTrue(volume.setHardwareRange(dacRange))
+        assertTrue(volume.currentVolumeUnits != defaultUnits)
+        assertFalse("重复设置同一区间不算变化", volume.setHardwareRange(dacRange))
+        assertTrue(volume.setHardwareRange(null))
+        assertFalse("本就由数字音量承担时归还不算变化", volume.setHardwareRange(null))
+    }
+
+    @Test
+    fun `硬件档位写入在区间两端钳制`() {
+        val volume = ExclusiveVolume()
+        volume.setHardwareRange(dacRange)
+
+        volume.setStep(Int.MAX_VALUE)
+        assertEquals(0, volume.hardwareValue())
+
+        volume.setStep(Int.MIN_VALUE)
+        assertEquals(-12800, volume.hardwareValue())
+        assertEquals(0, volume.currentStep)
+    }
+
+    @Test
+    fun `恢复数字音量落在同一档位时不算变化`() {
+        val volume = ExclusiveVolume()
+        volume.setStep(40)
+        val units = volume.currentVolumeUnits
+
+        assertFalse(volume.restoreDigitalVolume(units))
+        assertFalse("未越过半档仍落在当前档位", volume.restoreDigitalVolume(units + 63))
+        assertTrue("越过半档改落相邻档位", volume.restoreDigitalVolume(units + 65))
     }
 }

@@ -154,12 +154,6 @@ internal class PlaybackMediaSession(
         refreshActive()
     }
 
-    fun receiveRemoteKey(intent: Intent) {
-        val key = remoteMediaKeyIntentOf(intent, service.packageName) ?: return
-        if (intent.component?.packageName != service.packageName) return
-        handleRemoteMediaKey(key)
-    }
-
     private fun handleRemoteMediaKey(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return false
         val key = remoteMediaKeyOf(event.keyCode, event.action, snapshot?.isPlaying ?: false, event.repeatCount)

@@ -183,18 +183,3 @@ internal fun ArtistSongsContent(
         },
     )
 }
-
-// 宽屏歌手详情：仅歌曲列表，专辑由左栏承担
-@Composable
-internal fun PlaylistArtistTracksPage(
-    group: PlaylistGroup,
-    playbackState: MusicPlaybackState,
-) {
-    val artistOrderStore = LocalArtistOrderStore.current
-    val tracks = remember(playbackState.libraryTracks, group.key) {
-        resolveTracks(playbackState.libraryTracks, group.trackIds)
-    }
-    val savedOrder = artistOrderStore.orders[group.name].orEmpty()
-    val orderedTracks = remember(tracks, savedOrder) { applySavedTrackOrder(tracks, savedOrder) }
-    ArtistSongsContent(group = group, orderedTracks = orderedTracks, playbackState = playbackState)
-}

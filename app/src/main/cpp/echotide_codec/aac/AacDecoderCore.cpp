@@ -159,12 +159,4 @@ int32_t AacDecoderCore::decode(const uint8_t* data, int32_t length) {
     return sampleCount_;
 }
 
-void AacDecoderCore::reset() {
-    if (handle_ == nullptr || pcm_ == nullptr) return;
-    // 带 AACDEC_INTR 解一帧只为清状态，返回值按设计忽略
-    aacDecoder_DecodeFrame(handle_, reinterpret_cast<INT_PCM*>(pcm_),
-                           kMaxChannels * kMaxFrameSamples, AACDEC_INTR);
-    sampleCount_ = 0;
-}
-
 }  // namespace echotide

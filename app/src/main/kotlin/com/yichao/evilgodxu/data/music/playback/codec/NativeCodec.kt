@@ -139,9 +139,6 @@ internal object NativeCodec {
     /** 解一个 Opus 包；返回本包每声道样本数，为负即失败码 */
     external fun decodeOpus(handle: Long, data: ByteArray, offset: Int, length: Int): Int
 
-    /** 丢包隐藏：按 frameSamples 外推补齐，返回交出的每声道样本数 */
-    external fun concealOpus(handle: Long, frameSamples: Int): Int
-
     /** 把刚解出的那一包写成 PCM，直接写进 out（须为直接缓冲） */
     external fun writePcmOpus(handle: Long, out: ByteBuffer, encoding: Int): Int
 
@@ -167,9 +164,6 @@ internal object NativeCodec {
 
     /** 把刚解出的那一帧写成 PCM，直接写进 out（须为直接缓冲）；返回写入字节数 */
     external fun writePcmAac(handle: Long, out: ByteBuffer, encoding: Int): Int
-
-    /** 流不连续：丢掉重叠窗与预测状态，下次从新流的帧头开始 */
-    external fun resetAac(handle: Long)
 
     external fun destroyAac(handle: Long)
 

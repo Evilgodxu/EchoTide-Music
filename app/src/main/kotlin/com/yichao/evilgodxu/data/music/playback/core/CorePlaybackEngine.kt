@@ -135,9 +135,6 @@ internal class CorePlaybackEngine(
 
     private val loopJob: Job = scope.launch { runLoop() }
 
-    val currentEntry: TimelineEntry?
-        get() = core.current
-
     val currentIndex: Int
         get() = core.currentIndex
 
@@ -162,9 +159,6 @@ internal class CorePlaybackEngine(
 
     /** 当前条目总时长（微秒），未知为 null */
     fun durationUs(): Long? = durationUs
-
-    /** 当前打开条目的解码与流规格快照；未打开为 null */
-    fun currentTrackSnapshot(): OpenedTrackSnapshot? = trackSnapshot
 
     /**
      * 全量作废已提交与已武装的输出参数：增益开关变化或标签改写后调用。

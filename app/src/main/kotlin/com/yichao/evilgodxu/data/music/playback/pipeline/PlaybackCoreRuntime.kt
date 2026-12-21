@@ -1,7 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.pipeline
 
 import android.os.Process
-import com.yichao.evilgodxu.data.music.playback.ThreadPriority
 import com.yichao.evilgodxu.data.music.playback.core.CorePlaybackEngine
 import com.yichao.evilgodxu.data.music.playback.core.OpenedTrackSnapshot
 import com.yichao.evilgodxu.data.music.playback.core.PcmOutputSink
@@ -74,5 +73,5 @@ internal class PlaybackCoreRuntime(
 
 /** 驱动线程自身的音频优先级入口（按线程设置，不依赖线程名查找） */
 private fun raiseAudioPriority() {
-    Process.setThreadPriority(ThreadPriority.AUDIO)
+    Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
 }

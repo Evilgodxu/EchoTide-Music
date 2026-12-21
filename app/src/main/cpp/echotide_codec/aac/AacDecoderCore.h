@@ -49,9 +49,6 @@ public:
     /** 解一个访问单元；返回本帧每声道样本数，为负即失败码 */
     int32_t decode(const uint8_t* data, int32_t length);
 
-    /** 流不连续：丢掉重叠窗与预测状态，下次从新流的帧头开始 */
-    void reset();
-
     int32_t sampleCount() const { return sampleCount_; }
     int32_t channelCount() const { return channelCount_; }
     int32_t sampleRate() const { return sampleRate_; }
