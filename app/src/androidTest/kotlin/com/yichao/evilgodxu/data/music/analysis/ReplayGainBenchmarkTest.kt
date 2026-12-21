@@ -78,6 +78,6 @@ class ReplayGainBenchmarkTest {
         const val AUDIO_MS = 120_000L
         const val REPEATS = 3
         const val REPORT_NAME = "replaygain-bench.txt"
-        val FIXTURES = listOf("bench/tone-120s.flac", "bench/tone-120s.m4a")
+        val FIXTURES = listOf("bench/tone-120s.flac", "bench/tone-120s.m4a", "bench/tone-120s.opus")
     }
 }

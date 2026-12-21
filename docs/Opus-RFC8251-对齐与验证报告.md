@@ -81,20 +81,28 @@
 
 ### 4.2 频谱与响度（真机）
 
-本次改动只涉及 Opus 解码核，频谱与响度实现未变；按既有基准复测 120 秒 FLAC 夹具，结果与此前归档一致：
+在原有 `tone-120s.flac` / `tone-120s.m4a` 夹具基础上，从 `tone-120s.flac` 用 libopus 编码器（128 kbps VBR）生成 120 秒 `tone-120s.opus`，并把 Opus 夹具加入 `ReplayGainBenchmarkTest`。官方 libopus 只提供解码，不提供频谱与响度，因此这两项使用 App 自带基准，并同机对比改动前基线与改动后：
 
-| 基准 | 结果 |
-| --- | --- |
-| 响度分析 `ReplayGainBenchmarkTest` | 649 ms（185× 实时），-5.72 LUFS / -12.28 dB / 峰值 0.9989 |
-| 频谱端到端 `SpectrumAnalysisBenchmarkTest` | 584 ms（205× 实时），估算解码速率 246× 实时，矩阵 1406 × 512 |
-| 单窗原生 FFT | 单线程 40.6 ms（19.8 µs/窗），7 线程 24.1 ms（11.8 µs/窗） |
-| 120 秒立体声 16 bit 切片与解交织 | 126 ms（956× 实时） |
+| 基准 | 夹具 | 改动前 | 改动后 | 结果说明 |
+| --- | --- | --- | --- | --- |
+| 响度分析 `ReplayGainBenchmarkTest` | `tone-120s.flac` | 682 ms（176× 实时） | 681 ms（176× 实时） | -5.72 LUFS / -12.28 dB / 峰值 0.9989 |
+| 响度分析 `ReplayGainBenchmarkTest` | `tone-120s.m4a` | 1081 ms（111× 实时） | 1074 ms（112× 实时） | -3.89 LUFS / -14.11 dB / 峰值 0.6289 |
+| 响度分析 `ReplayGainBenchmarkTest` | `tone-120s.opus` | 893 ms（134× 实时） | 877 ms（137× 实时） | -5.72 LUFS / -12.28 dB / 峰值 1.3051 |
+| 频谱端到端（各编码核）`SpectrumAnalysisBenchmarkTest` | `tone-120s.m4a` | 993 ms（121× 实时） | 1015 ms（118× 实时） | 矩阵 1407 × 512 |
+| 频谱端到端（各编码核）`SpectrumAnalysisBenchmarkTest` | `tone-120s.opus` | 600 ms（200× 实时） | 618 ms（194× 实时） | 矩阵 1406 × 512 |
+| 整曲端到端 `SpectrumAnalysisBenchmarkTest` | `tone-120s.flac` | 648 ms（185× 实时） | 634 ms（189× 实时） | 解码速率 215× 实时，矩阵 1406 × 512 |
+| 单窗原生 FFT | — | 40.6 ms（19.8 µs/窗） | 40.6 ms（19.8 µs/窗） | 单线程 40.6 ms（19.8 µs/窗），7 线程 24.1 ms（11.8 µs/窗） |
+| 120 秒立体声 16 bit 切片与解交织 | — | — | 116 ms（1035× 实时） | 21.91 µs/千帧 |
+
+- Opus 夹具的响度、增益结果与 FLAC 基准一致（-5.72 LUFS / -12.28 dB），三次重复分析逐位一致；峰值 1.3051 为有损重建的过冲（编码前 FLAC 峰值 0.9989）。
+- 频谱与响度各项改动前后波动在测量抖动范围内，无性能回退。
 
 ## 5. 说明与限制
 
 - 官方 libopus 基准为纯 C 静态库在真机上的原生实现，自研核为 App 内 JNI 每包调用口径，两者存在固定调用开销差异。
 - RFC 8251 测试向量与参考 PCM 体积较大，按项目约定不随仓库发布；本机放在真机 external files 的 `bench/opus/` 下，测试在缺失时自动跳过。
 - 官方 `opus_demo` 与 `opus_compare` 为 arm64 本地验证工具，放在 `tools/opus-build-arm64/` 与真机 `/data/local/tmp/`，不随仓库发布。
+- 频谱与响度 120 秒夹具（`tone-120s.flac`、`tone-120s.m4a`、`tone-120s.opus`）只放在真机 external files 的 `bench/` 下，按项目约定不随仓库发布；其中 `tone-120s.opus` 由 `tone-120s.flac` 经 libopus 128 kbps VBR 编码生成。
 - 本报告只记录本次实际执行过的验证。
 
 ## 6. 复现入口
