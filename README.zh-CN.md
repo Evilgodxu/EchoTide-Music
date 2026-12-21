@@ -227,7 +227,7 @@ KEY_PASSWORD=你的别名密码
 ## 致谢
 
 - Opus 解码（SILK / CELT）按 RFC 6716 移植，系数表与重采样取自 [libopus](https://opus-codec.org)（Xiph.Org / Skype，BSD-3-Clause）
-- FLAC 解码按格式规范自行实现，解码与错误处理行为对齐 [libFLAC](https://xiph.org/flac/) 1.5.0（Xiph.Org，BSD-3-Clause）
+- FLAC 解码与容器/标签解析按 [RFC 9639](https://www.rfc-editor.org/rfc/rfc9639.html) 对齐，解码与错误处理行为对齐 [libFLAC](https://xiph.org/flac/) 1.5.0（Xiph.Org，BSD-3-Clause）：支持 4–32 位样本（含 33 位侧声道），校验 STREAMINFO 块长与采样率范围、元数据块类型与唯一性、SEEKTABLE 目标帧、帧编码编号位宽以及 Ogg FLAC 映射头/头部包/首页约束；真机解码耗时已与官方 libFLAC 1.5.0 对比，方法与结果见 [FLAC RFC 9639 对齐与验证报告](docs/FLAC-RFC9639-对齐与验证报告.md)
 - MP3 解码的快速 IMDCT 与多相合成参考 [Symphonia](https://github.com/pdeljanov/Symphonia) 的 Lee 蝶形写法（MPL-2.0），DCT-IV 与 DCT-32 算法出自 Szu-Wei Lee、Byeong Gi Lee 的论文
 - APE 解码参考 Monkey's Audio 开发者 Matt Ashland 的官方实现 [MACLib](https://www.monkeysaudio.com/)
 - 网易云音乐搜索服务曾参考 [Qplayer](https://github.com/TIMER-err/qplayer)

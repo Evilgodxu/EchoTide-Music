@@ -228,7 +228,7 @@ configurations, and the app provides no runtime cracking service of any kind.
 ## Acknowledgements
 
 - Opus decoding (SILK / CELT) is ported from RFC 6716, with coefficient tables and resampling taken from [libopus](https://opus-codec.org) (Xiph.Org / Skype, BSD-3-Clause)
-- FLAC decoding is implemented from the format specification, with decoding and error-handling behavior aligned to [libFLAC](https://xiph.org/flac/) 1.5.0 (Xiph.Org, BSD-3-Clause)
+- FLAC decoding and container/metadata parsing are aligned with [RFC 9639](https://www.rfc-editor.org/rfc/rfc9639.html), with decoding and error-handling behavior aligned to [libFLAC](https://xiph.org/flac/) 1.5.0 (Xiph.Org, BSD-3-Clause): 4–32-bit samples (including 33-bit side channels), STREAMINFO block-size and sample-rate range checks, metadata block type and uniqueness checks, SEEKTABLE target-frame validation, frame coded-number width checks, and Ogg FLAC mapping/header-packet/first-page constraints; decode throughput was compared with official libFLAC 1.5.0 on a physical device, see the [FLAC RFC 9639 alignment and validation report](docs/FLAC-RFC9639-对齐与验证报告.md)
 - MP3 fast IMDCT and polyphase synthesis follow the Lee butterfly formulations in [Symphonia](https://github.com/pdeljanov/Symphonia) (MPL-2.0); the DCT-IV and DCT-32 algorithms come from the papers by Szu-Wei Lee and Byeong Gi Lee
 - APE decoding references the official [MACLib](https://www.monkeysaudio.com/) implementation by Monkey's Audio developer Matt Ashland
 - The NetEase Cloud Music search service once referenced [Qplayer](https://github.com/TIMER-err/qplayer)

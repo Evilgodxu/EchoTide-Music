@@ -57,7 +57,7 @@ UI → ViewModel → Repository → DataStore                事件自下而上
 ## 构建验证
 
 - 按改动范围选择验证，不做无关构建：纯逻辑或状态持有者改动跑 `:app:testDebugUnitTest`；容器、解码或原生改动另跑 `:app:assembleDebug`，涉及有损核时用 `-Pechotide.lossyCodecs=true` 再验一次，必要时在真机跑 `:app:connectedDebugAndroidTest`；UI、资源或清单改动跑 `:app:assembleDebug`；依赖、lint 配置或发布前跑 `:app:lintDebug`；仅改文档或不影响构建的注释无需构建。
-- 涉及解码、频谱或响度实现（含容器解复用、原生核、PCM 管线）的改动必须做性能验证：在真机上用现有基准与官方参考库（FLAC 用 `xiph/flac` 同版本 libFLAC，放 `tools/` 不入库）对比解码耗时、频谱与响度耗时，确认正确性一致且无明显回退；不得只凭单测或编译通过判断无性能影响。需要执行这类测试时必须先主动向用户说明测试项与设备，并按用户指定的手机（无线调试）执行，不自行用模拟器结果替代真机。
+- 涉及解码、频谱或响度实现（含容器解复用、原生核、PCM 管线）的改动必须做性能验证：在真机上用现有基准与官方参考库（FLAC 用 `xiph/flac` 同版本 libFLAC，放 `tools/` 不入库）对比解码耗时、频谱与响度耗时，确认正确性一致且无明显回退；不得只凭单测或编译通过判断无性能影响。需要执行这类测试时必须先主动向用户说明测试项与设备，并按用户指定的手机（无线调试）执行，不自行用模拟器结果替代真机。验证结果归档在 `docs/` 下的独立验证报告，不写进本文件。
 - Lint 须 0 error 0 warning；`allWarningsAsErrors` 已开，弃用 API 必须迁移到等价接口。
 - `checkReleaseBuilds = false`：发布前执行 `./gradlew :app:lintRelease` 或 `./gradlew check`。
 - 删 `UnusedResources` 前先查依赖库是否按名解析（解开 AAR 看 `values.xml`）。确认误报后在 `app/lint.xml` 定向 `ignore path` 并写明理由，不 `disable` 整个检查。
