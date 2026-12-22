@@ -9,6 +9,7 @@ import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.music.api.MusicHttpClient
 import com.yichao.evilgodxu.data.persistence.StoragePaths
 import com.yichao.evilgodxu.log.CrashLogManager
+import com.yichao.evilgodxu.utils.selfPackageInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -173,7 +174,7 @@ object UpdateManager {
 
     private fun getCurrentVersion(context: Context): String {
         return try {
-            val pkgInfo = context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0L))
+            val pkgInfo = selfPackageInfo(context)
             pkgInfo.versionName ?: "0.0.0"
         } catch (e: PackageManager.NameNotFoundException) {
             CrashLogManager.logException("UpdateManager", "获取当前版本号失败", e)

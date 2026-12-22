@@ -31,7 +31,7 @@ android {
 
     defaultConfig {
         applicationId = "com.yichao.evilgodxu"
-        minSdk = 34
+        minSdk = 31
         targetSdk = 37
         versionCode = 182
         versionName = "8.9.1"

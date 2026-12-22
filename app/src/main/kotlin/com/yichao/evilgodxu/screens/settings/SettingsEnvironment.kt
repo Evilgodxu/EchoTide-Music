@@ -1,7 +1,6 @@
 package com.yichao.evilgodxu.screens.settings
 
 import android.content.Context
-import android.content.pm.PackageManager
 import android.provider.Settings
 import com.yichao.evilgodxu.App
 import com.yichao.evilgodxu.R
@@ -15,6 +14,7 @@ import com.yichao.evilgodxu.data.music.proxy.ProxySourceStore
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.permission.OverlayGrantMonitor
 import com.yichao.evilgodxu.permission.bringAppToFront
+import com.yichao.evilgodxu.utils.selfPackageInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -69,9 +69,7 @@ class AndroidSettingsEnvironment(
 ) : SettingsEnvironment {
 
     override val appVersion: String
-        get() = context.packageManager
-            .getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0L))
-            .versionName.orEmpty()
+        get() = selfPackageInfo(context).versionName.orEmpty()
 
     override val proxySources: StateFlow<List<ProxySourceSpec>>
         get() = proxySourceStore.sources

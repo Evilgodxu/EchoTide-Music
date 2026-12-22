@@ -5,6 +5,7 @@ import android.content.Intent
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Bundle
+import androidx.core.content.IntentCompat
 import com.yichao.evilgodxu.App
 import com.yichao.evilgodxu.MainActivity
 import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveDac
@@ -20,7 +21,9 @@ class UsbAttachActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val device = intent?.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+        val device = intent?.let {
+            IntentCompat.getParcelableExtra(it, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+        }
         // 再核一次音频接口，避免误触发
         if (device == null || !UsbExclusiveDac.isAudioDac(device)) {
             finish()

@@ -18,6 +18,7 @@ import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -175,10 +176,11 @@ class MiniPlayerViewManager(
         }
         lifecycleOwner.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         lifecycleOwner.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
-        context.registerReceiver(
+        ContextCompat.registerReceiver(
+            context,
             screenOnReceiver,
             IntentFilter(Intent.ACTION_SCREEN_ON),
-            Context.RECEIVER_NOT_EXPORTED
+            ContextCompat.RECEIVER_NOT_EXPORTED
         )
         view.postDelayed(statusBarWatcher, STATUS_BAR_POLL_MS)
 

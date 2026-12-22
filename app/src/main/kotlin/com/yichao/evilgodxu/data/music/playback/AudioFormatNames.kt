@@ -2,6 +2,8 @@ package com.yichao.evilgodxu.data.music.playback
 
 import android.media.AudioFormat
 import android.media.AudioMixerAttributes
+import android.os.Build
+import androidx.annotation.RequiresApi
 
 /** 音频格式与混音器行为的展示名，全局统一措辞 */
 internal fun audioEncodingName(encoding: Int): String = when (encoding) {
@@ -23,13 +25,15 @@ internal fun audioEncodingName(encoding: Int): String = when (encoding) {
     else -> "编码$encoding"
 }
 
+@RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 internal fun audioMixerBehaviorName(behavior: Int): String = when (behavior) {
     AudioMixerAttributes.MIXER_BEHAVIOR_DEFAULT -> "默认行为"
     AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT -> "位完美"
     else -> "行为$behavior"
 }
 
-/** 混音器属性描述：行为、采样率、声道、编码 */
+/** 混音器属性描述：行为、采样率、声道、编码；混音器属性接口 Android 14 起提供 */
+@RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 internal fun describeMixerAttributes(attributes: AudioMixerAttributes): String =
     "${audioMixerBehaviorName(attributes.mixerBehavior)} " +
         "${attributes.format.sampleRate}Hz/${attributes.format.channelCount}ch/" +

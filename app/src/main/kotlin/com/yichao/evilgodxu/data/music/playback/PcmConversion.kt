@@ -1,6 +1,8 @@
 package com.yichao.evilgodxu.data.music.playback
 
 import android.media.AudioFormat
+import android.os.Build
+import androidx.annotation.RequiresApi
 import java.nio.ByteBuffer
 import kotlin.math.roundToLong
 
@@ -40,6 +42,16 @@ internal object PcmConversion {
         6 -> AudioFormat.CHANNEL_OUT_5POINT1
         7 -> AudioFormat.CHANNEL_OUT_5POINT1 or AudioFormat.CHANNEL_OUT_BACK_CENTER
         8 -> AudioFormat.CHANNEL_OUT_7POINT1_SURROUND
+        // 8 声道以上的空间布局掩码与对应平台常量是 Android 12L（API 32）才加入的，Android 12 按不支持处理
+        else -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S_V2) {
+            spatialChannelConfig(channelCount)
+        } else {
+            AudioFormat.CHANNEL_INVALID
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S_V2)
+    private fun spatialChannelConfig(channelCount: Int): Int = when (channelCount) {
         10 -> AudioFormat.CHANNEL_OUT_5POINT1POINT4
         12 -> AudioFormat.CHANNEL_OUT_7POINT1POINT4
         13 -> AudioFormat.CHANNEL_OUT_FRONT_LEFT or

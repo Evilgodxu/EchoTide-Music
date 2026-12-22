@@ -3,6 +3,7 @@ package com.yichao.evilgodxu.permission
 import android.content.Context
 import android.content.pm.PackageManager
 import android.Manifest
+import android.os.Build
 import android.os.Environment
 import android.provider.Settings
 import kotlinx.coroutines.delay
@@ -21,12 +22,26 @@ enum class PermissionType {
     NOTIFICATIONS,           // 通知（运行时权限，系统页改写授权态）
 }
 
-fun mediaAudioPermission(): String = Manifest.permission.READ_MEDIA_AUDIO
+// 通知运行时权限 Android 13 才引入：直接写权限名，低版本系统库没有该字段
+private const val PERMISSION_POST_NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS"
 
-fun mediaImagePermission(): String = Manifest.permission.READ_MEDIA_IMAGES
+// 媒体权限 Android 13 起按类型拆分，Android 12/12L 统一申请外部存储读取
+fun mediaAudioPermission(): String =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.READ_MEDIA_AUDIO
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+
+fun mediaImagePermission(): String =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.READ_MEDIA_IMAGES
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
 
 // 前台播放通知与锁屏控制依赖它
-fun notificationPermission(): String = Manifest.permission.POST_NOTIFICATIONS
+fun notificationPermission(): String = PERMISSION_POST_NOTIFICATIONS
 
 class PermissionMonitor(private val context: Context) {
 
@@ -41,8 +56,10 @@ class PermissionMonitor(private val context: Context) {
 
     fun isMediaImageGranted(): Boolean = hasImageAccess(context)
 
+    // Android 13 以下没有通知运行时权限，默认视为已授权
     fun isNotificationGranted(): Boolean =
-        context.checkSelfPermission(notificationPermission()) == PackageManager.PERMISSION_GRANTED
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            context.checkSelfPermission(notificationPermission()) == PackageManager.PERMISSION_GRANTED
 
     fun isGranted(permissionType: PermissionType): Boolean = when (permissionType) {
         PermissionType.OVERLAY -> isOverlayGranted()

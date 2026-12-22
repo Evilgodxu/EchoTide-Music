@@ -1,6 +1,5 @@
 package com.yichao.evilgodxu.data.music
 
-import android.Manifest
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
@@ -20,6 +19,7 @@ import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.playback.pipeline.hasPlayableAudioTrack
 import com.yichao.evilgodxu.data.settings.isScanVideosEnabled
 import com.yichao.evilgodxu.log.CrashLogManager
+import com.yichao.evilgodxu.permission.mediaAudioPermission
 import com.yichao.evilgodxu.R
 import java.io.File
 import java.io.RandomAccessFile
@@ -518,7 +518,7 @@ private fun isNonMusicPath(path: String): Boolean =
 
 // 缺授权时返回空游标，需据此区分成因
 private fun isAudioReadGranted(context: Context): Boolean =
-    context.checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
+    context.checkSelfPermission(mediaAudioPermission()) == PackageManager.PERMISSION_GRANTED
 
 // 不带口径的条目数，用于区分空库成因
 private fun countAudioRows(context: Context): Int = runCatching {

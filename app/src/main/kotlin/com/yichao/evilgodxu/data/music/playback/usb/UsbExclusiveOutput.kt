@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import com.yichao.evilgodxu.log.CrashLogManager
 import java.io.Closeable
 
@@ -244,7 +245,7 @@ internal class UsbExclusiveOutput(
 
     @Synchronized
     private fun onPermissionResult(intent: Intent) {
-        val device = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+        val device = IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
         val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
         awaiting = null
         if (device == null) return
@@ -275,7 +276,8 @@ internal class UsbExclusiveOutput(
 
     @Synchronized
     private fun onDeviceDetached(intent: Intent) {
-        val device = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java) ?: return
+        val device = IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+            ?: return
         val current = claim ?: return
         // 只有手里那台拔出才作废会话
         if (current.device.deviceName != device.deviceName) return

@@ -8,7 +8,10 @@
     <uses-permission
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
-    <!-- 音乐访问：读取本地音乐文件 -->
+    <!-- 音乐访问：读取本地音乐文件；Android 12/12L 尚无按类型拆分的媒体权限，统一走外部存储读取 -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <!-- 封面候选图；Android 14+ 可能只授权部分图片 -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />

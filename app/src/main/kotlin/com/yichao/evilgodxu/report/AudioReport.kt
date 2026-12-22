@@ -14,6 +14,7 @@ import com.yichao.evilgodxu.data.music.playback.audioEncodingName
 import com.yichao.evilgodxu.data.music.playback.describeMixerAttributes
 import com.yichao.evilgodxu.data.music.playback.usb.UsbAudioCapabilities
 import com.yichao.evilgodxu.log.CrashLogManager
+import com.yichao.evilgodxu.utils.selfPackageInfo
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -58,8 +59,7 @@ internal object AudioReport {
 
     // 当场读版本，覆盖安装后会变
     private fun appVersion(context: Context): String = runCatching {
-        val info = context.packageManager
-            .getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0L))
+        val info = selfPackageInfo(context)
         "${info.versionName} (${info.longVersionCode})"
     }.getOrDefault("unknown")
 
@@ -129,8 +129,11 @@ internal object AudioReport {
         appendLine()
     }
 
-    /** 动态混音端口声明，设备能力的证据 */
+    /** 动态混音端口声明，设备能力的证据；混音属性接口 Android 14 起才有 */
     private fun mixerAttributeLines(audioManager: AudioManager?, device: AudioDeviceInfo): List<String> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return listOf("动态混音端口: 系统未提供（需 Android 14+）")
+        }
         val supported = runCatching { audioManager?.getSupportedMixerAttributes(device) }
             .getOrNull()
             .orEmpty()

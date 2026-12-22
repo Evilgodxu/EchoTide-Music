@@ -10,7 +10,7 @@ android {
 
     defaultConfig {
         // 基准配置生成需 API 28+，对齐应用 minSdk
-        minSdk = 34
+        minSdk = 31
         targetSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

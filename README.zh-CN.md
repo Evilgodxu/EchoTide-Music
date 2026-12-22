@@ -38,7 +38,7 @@
 | 图标 | 本地 Material Symbols 路径内联为 ImageVector，不引 material-icons-extended |
 | 自适应布局 | 自研窗口尺寸类（`windowsize/`），不引第三方自适应库 |
 | 生命周期 | androidx.lifecycle 2.11.1、activity-compose 1.13.1 |
-| 原生层 | NDK 30.0.16248370、CMake 4.4.5、C++23（`cxx_std_23`，关 GNU 扩展，`ANDROID_STL=c++_static`）；三个 so 职责见下文；仅构建 `arm64-v8a`，`minSdk 34` 为真机验证下限 |
+| 原生层 | NDK 30.0.16248370、CMake 4.4.5、C++23（`cxx_std_23`，关 GNU 扩展，`ANDROID_STL=c++_static`）；三个 so 职责见下文；仅构建 `arm64-v8a`，最低支持 Android 12（`minSdk 31`） |
 | 构建 | AGP 9.5.3、Gradle 9.9.4、JDK 21、compileSdk 37.2、refreshVersions；Release 优化走 AGP `optimization`，Baseline Profiles 由 `baselineprofile/` 生成并经 ProfileInstaller 安装 |
 
 ## 构建变体与解码能力
@@ -59,7 +59,7 @@
 - `libechotide_usb_iso`：usbfs 等时传输，预算 21 KB（当前 21,168 字节）。
 - 当前标准版三个原生库合计 143,576 字节（约 143.6 KB，以当前构建为准）。
 - 体积门禁：`:app:assembleRelease` 通过 `finalizedBy(checkNativeSize)` 在 strip 后校验三个 so；超出预算直接构建失败。调整预算须与新增格式同一笔提交，并在提交信息中写明增量。
-- 构建只打包 `arm64-v8a`；`minSdk 34` 是真机验证下限，不声明更低版本兼容。原生代码使用 C++23（`cxx_std_23` + `CXX_EXTENSIONS OFF`），静态链接 C++ 运行时，新库统一调用 `echotide_configure_shared_library()`。
+- 构建只打包 `arm64-v8a`；最低支持 Android 12（`minSdk 31`），Android 13–16 同样覆盖。原生代码使用 C++23（`cxx_std_23` + `CXX_EXTENSIONS OFF`），静态链接 C++ 运行时，新库统一调用 `echotide_configure_shared_library()`。
 
 ## 项目结构
 
@@ -162,6 +162,7 @@
 | --- | --- |
 | `SYSTEM_ALERT_WINDOW`（悬浮窗） | 后台播放时的迷你播放器，及其展开的播放列表 |
 | `MANAGE_EXTERNAL_STORAGE`（全部文件访问） | 写回音频文件标签、导出封面与公共目录缓存写入 |
+| `READ_EXTERNAL_STORAGE`（外部存储读取，仅 Android 12/12L） | 读取设备曲库与图片；Android 13 起由下面两项按类型拆分 |
 | `READ_MEDIA_AUDIO`（音乐访问） | 读取设备曲库并播放 |
 | `READ_MEDIA_IMAGES`、`READ_MEDIA_VISUAL_USER_SELECTED`（图片） | 内嵌封面与本地封面候选；Android 14「选中的照片」部分授权同样视为已授权 |
 | `FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK`（前台服务） | 后台播放 + 通知栏 / 锁屏控制，并让进程在熄屏与退到后台时仍处于可感知级别 |
@@ -181,6 +182,7 @@
 - JDK 21
 - Android Studio（建议最新稳定版）
 - Android SDK：API 37.2（`compileSdk 37`，`compileSdkMinor 2`）
+- 最低系统版本：Android 12（API 31）
 - Android NDK 30.0.16248370、CMake 4.4.5（原生层构建）
 - Gradle Wrapper 9.9.4、AGP 9.5.3
 
