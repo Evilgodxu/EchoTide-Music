@@ -109,6 +109,7 @@ UI → ViewModel → Repository → DataStore                事件自下而上
 
 ## 提交与交付
 
+- 不主动提交改动：未经用户明确要求，不得执行 `git commit` 或任何会写入提交历史的操作；仅在用户明确要求提交时才提交。
 - 提交信息用 `type(scope): 中文描述`，type 取 `feat` / `fix` / `refactor` / `build` / `docs` / `perf`；正文说明为什么改。
 - 提交信息只署名仓库配置的作者，不加 `Co-Authored-By` 等副署行。
 - 版本号提升单独一笔 `build: 升级版本号至 x.y.z`。
