@@ -69,7 +69,8 @@ object AppIcons {
     val Sort = icon("Sort", "M3 18h6v-2H3v2zM3 6v2h18V6H3zm0 7h12v-2H3v2z")
     val Storage = icon("Storage", "M2 20h20v-4H2v4zm2-3h2v2H4v-2zM2 4v4h20V4H2zm4 3H4V5h2v2zm-4 7h20v-4H2v4zm2-3h2v2H4v-2z")
     val SkipNext = icon("SkipNext", "m6 18 8.5-6L6 6v12zm2-8.14L11.03 12 8 14.14V9.86zM16 6h2v12h-2z")
-    val SkipPrevious = icon("SkipPrevious", "M6 6h2v12H6zm3.5 6 8.5 6V6l-8.5 6zm6.5 2.14L12.97 12 16 9.86v4.28z")
+    // 与 SkipNext 镜像，保证上一曲的空心三角描边一致
+    val SkipPrevious = icon("SkipPrevious", "m18 18-8.5-6L18 6v12zm-2-8.14L12.97 12 16 14.14V9.86zM6 6h2v12H6z")
     val Timer = icon("Timer", "M15 1H9v2h6V1zm-4 13h2V8h-2v6zm8.03-6.61 1.42-1.42c-.43-.51-.9-.99-1.41-1.41l-1.42 1.42A8.962 8.962 0 0 0 12 4c-4.97 0-9 4.03-9 9s4.02 9 9 9a8.994 8.994 0 0 0 7.03-14.61zM12 20c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z")
     val TextFields = icon("TextFields", "M2.5 4v3h5v12h3V7h5V4h-13zm19 5h-9v3h3v7h3v-7h3V9z")
     val VerticalAlignTop = icon("VerticalAlignTop", "M8 11h3v10h2V11h3l-4-4-4 4zM4 3v2h16V3H4z")
