@@ -43,10 +43,10 @@
 
 ## 构建变体与解码能力
 
-| 变体 | 开关 | 解码能力 | APK（8.9.0） |
+| 变体 | 开关 | 解码能力 | APK（8.9.1） |
 | --- | --- | --- | --- |
-| 标准版（默认） | `echotide.lossyCodecs=false` | `libechotide_codec` 含 FLAC / ALAC / APE / 线性 PCM / AIFF-C 核；MP3 / AAC / Opus / Vorbis / AMR 等有损格式走平台 MediaCodec | 2.51 MB（2,635,902 字节） |
-| Full 版 | `echotide.lossyCodecs=true` 或构建参数 `-Pechotide.lossyCodecs=true` | 在标准版基础上编入自研 MP3 / Opus / AAC 核；AAC 为 FDK AAC 3.0.0 解码子集裁剪重编（只解不编）；自研核优先，建核或解码失败回退平台 MediaCodec | 3.19 MB（3,340,414 字节），较标准版增量约 0.7 MB |
+| 标准版（默认） | `echotide.lossyCodecs=false` | `libechotide_codec` 含 FLAC / ALAC / APE / 线性 PCM / AIFF-C 核；MP3 / AAC / Opus / Vorbis / AMR 等有损格式走平台 MediaCodec | 2.51 MB（2,635,898 字节） |
+| Full 版 | `echotide.lossyCodecs=true` 或构建参数 `-Pechotide.lossyCodecs=true` | 在标准版基础上编入自研 MP3 / Opus / AAC 核；AAC 为 FDK AAC 3.0.0 解码子集裁剪重编（只解不编）；自研核优先，建核或解码失败回退平台 MediaCodec | 3.19 MB（3,340,410 字节），较标准版增量约 0.7 MB |
 
 两个变体只有 `echotide.lossyCodecs` 这一个开关不同，签名、版本号、版本码一致，可互相覆盖安装，不清除应用数据。
 
