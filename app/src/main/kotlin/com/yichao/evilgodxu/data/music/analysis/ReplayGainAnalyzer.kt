@@ -3,7 +3,6 @@ package com.yichao.evilgodxu.data.music.analysis
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import com.yichao.evilgodxu.data.music.model.MusicTrack
-import android.annotation.SuppressLint
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.utils.ignoreFailure
 import java.nio.ByteBuffer
@@ -18,7 +17,6 @@ import kotlinx.coroutines.withContext
  * 计量默认走原生核直接读解码缓冲，原生不可用或缓冲非常规时退回 Kotlin 实现。
  * 无有效音频时返回 null。
  */
-@SuppressLint("UnsafeOptInUsageError")
 internal object ReplayGainAnalyzer {
 
     suspend fun analyze(track: MusicTrack): ReplayGainMeasurement? = withContext(Dispatchers.IO) {

@@ -1,6 +1,5 @@
 package com.yichao.evilgodxu.data.music.analysis
 
-import android.annotation.SuppressLint
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -32,7 +31,6 @@ import org.junit.runner.RunWith
  * 解码对照官方 libopus 1.6.1（tools/opus-bench）；频谱对照纯 Kotlin 参考实现；
  * 响度对照纯 Kotlin 计量与外部 FFmpeg ebur128。报告写在 external files 根目录。
  */
-@SuppressLint("UnsafeOptInUsageError")
 @RunWith(AndroidJUnit4::class)
 class OpusTrackBenchmarkTest {
 

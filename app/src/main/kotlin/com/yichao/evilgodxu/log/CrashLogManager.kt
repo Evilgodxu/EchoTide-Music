@@ -1,6 +1,7 @@
 package com.yichao.evilgodxu.log
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import com.yichao.evilgodxu.utils.ignoreFailure
@@ -45,7 +46,7 @@ object CrashLogManager : Thread.UncaughtExceptionHandler {
     fun init(context: Context) {
         logDir = logDirectory(context).apply { mkdirs() }
         appVersion = runCatching {
-            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0L))
             "${info.versionName} (${info.longVersionCode})"
         }.getOrDefault("unknown")
 

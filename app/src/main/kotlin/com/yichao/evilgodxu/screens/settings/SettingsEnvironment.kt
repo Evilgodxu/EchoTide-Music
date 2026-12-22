@@ -1,6 +1,7 @@
 package com.yichao.evilgodxu.screens.settings
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.provider.Settings
 import com.yichao.evilgodxu.App
 import com.yichao.evilgodxu.R
@@ -69,7 +70,7 @@ class AndroidSettingsEnvironment(
 
     override val appVersion: String
         get() = context.packageManager
-            .getPackageInfo(context.packageName, 0)
+            .getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0L))
             .versionName.orEmpty()
 
     override val proxySources: StateFlow<List<ProxySourceSpec>>

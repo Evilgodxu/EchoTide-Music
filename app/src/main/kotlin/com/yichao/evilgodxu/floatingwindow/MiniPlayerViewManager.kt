@@ -103,8 +103,8 @@ class MiniPlayerViewManager(
         fun performRestore() = controller.performRestore(null)
     }
 
-    // 只消费窗口外按下以收起列表
-    @SuppressLint("InflateParams", "ClickableViewAccessibility")
+    // 触摸监听只消费窗口外按下以收起列表，不接管 Compose 内部点击
+    @SuppressLint("ClickableViewAccessibility")
     fun show() {
         if (composeView != null) return
 

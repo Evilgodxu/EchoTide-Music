@@ -2,7 +2,6 @@ package com.yichao.evilgodxu.data.music.analysis
 
 import android.media.MediaExtractor
 import android.media.MediaFormat
-import android.annotation.SuppressLint
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.utils.ignoreFailure
@@ -24,7 +23,6 @@ import kotlinx.coroutines.launch
 //
 // 解码与解码核选择在 PcmDecode 里，与响度分析共用；本类只管切片、变换与归一化
 // 计算摊到多核，输出与串行逐位一致
-@SuppressLint("UnsafeOptInUsageError")
 internal object SpectrogramDecoder {
 
     // 2048 点 FFT，半窗跳步保 50% 重叠；半谱 1025 桶由原生核在内部还原

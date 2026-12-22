@@ -173,7 +173,7 @@ object UpdateManager {
 
     private fun getCurrentVersion(context: Context): String {
         return try {
-            val pkgInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+            val pkgInfo = context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0L))
             pkgInfo.versionName ?: "0.0.0"
         } catch (e: PackageManager.NameNotFoundException) {
             CrashLogManager.logException("UpdateManager", "获取当前版本号失败", e)
