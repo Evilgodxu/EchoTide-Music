@@ -13,6 +13,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -25,6 +26,9 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.yichao.evilgodxu.data.music.proxy.ProxyParseResult
 import com.yichao.evilgodxu.permission.PermissionReturnMonitor
+import com.yichao.evilgodxu.permission.PermissionType
+import com.yichao.evilgodxu.permission.allFilesAccessIntent
+import com.yichao.evilgodxu.permission.hasAllFilesAccess
 import com.yichao.evilgodxu.theme.SystemBarAppearance
 import com.yichao.evilgodxu.floatingwindow.MiniPlayerController
 import java.io.ByteArrayOutputStream
@@ -67,6 +71,18 @@ class MainActivity : ComponentActivity() {
             initializer {
                 MainViewModel(settingsRepository = app.container.settingsRepository)
             }
+        }
+    }
+
+    // 外部音频待全部文件访问后才能落盘播放；返回仍未授权即静默放弃，下次打开再申请
+    private var pendingExternalAudioUri: Uri? = null
+    private val allFilesAccessLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val pending = pendingExternalAudioUri
+        pendingExternalAudioUri = null
+        if (pending != null && hasAllFilesAccess()) {
+            miniPlayerController.playExternal(pending)
         }
     }
 
@@ -157,9 +173,24 @@ class MainActivity : ComponentActivity() {
         } ?: return
         if (isAudioUri(uri, intent.type)) {
             // 外部音频留在应用内正常播放，不再切后台并显示悬浮播放条
-            miniPlayerController.playExternal(uri)
+            openExternalAudio(uri)
         } else {
             importProxySource(uri)
+        }
+    }
+
+    // 外部音频须先有全部文件访问：未授权自动去设置页申请，拒绝即静默
+    private fun openExternalAudio(uri: Uri) {
+        if (hasAllFilesAccess()) {
+            miniPlayerController.playExternal(uri)
+            return
+        }
+        pendingExternalAudioUri = uri
+        PermissionReturnMonitor.watch(this, PermissionType.MANAGE_EXTERNAL_STORAGE)
+        val launched = runCatching { allFilesAccessLauncher.launch(allFilesAccessIntent(this)) }.isSuccess
+        if (!launched) {
+            pendingExternalAudioUri = null
+            PermissionReturnMonitor.stop()
         }
     }
 

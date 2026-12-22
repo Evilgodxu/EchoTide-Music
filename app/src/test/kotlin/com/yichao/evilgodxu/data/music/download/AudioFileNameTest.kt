@@ -18,4 +18,10 @@ class AudioFileNameTest {
         assertEquals("晴天 - 周杰伦.mp3", audioFileName(result, "mp3"))
         assertEquals("晴天 - 周杰伦.flac", audioFileName(result, "flac"))
     }
+
+    @Test
+    fun `外部打开音频沿用同一命名规则`() {
+        assertEquals("晴天 - 周杰伦.flac", audioFileName("晴天", "周杰伦", "flac"))
+        assertEquals("晴天 - 周杰伦.mp3", audioFileName("晴天", "周杰伦", "mp3"))
+    }
 }

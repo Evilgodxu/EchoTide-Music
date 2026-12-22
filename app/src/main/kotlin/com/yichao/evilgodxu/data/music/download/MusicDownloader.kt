@@ -7,6 +7,7 @@ import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.core.net.toUri
 import com.yichao.evilgodxu.data.music.api.LOSSLESS_TIERS
 import com.yichao.evilgodxu.data.music.api.isHttpUrl
@@ -205,7 +206,7 @@ private suspend fun applyCachedReplayGain(
 }
 
 // 入库并刷新列表；按真实路径重新定位迁移条目，返回磁盘路径
-private suspend fun registerCachedFileAsLocal(
+internal suspend fun registerCachedFileAsLocal(
     context: Context,
     playbackState: MusicPlaybackState,
     trackId: Long,
@@ -265,7 +266,116 @@ internal fun sanitizeFileName(name: String): String {
 
 // 仅按“歌曲标题 - 艺术家”命名，除扩展名外不附加其他内容
 internal fun audioFileName(result: NeteaseSongSearchResult, extension: String): String =
-    "${sanitizeFileName(result.title)} - ${sanitizeFileName(result.artist)}.$extension"
+    audioFileName(result.title, result.artist, extension)
+
+internal fun audioFileName(title: String, artist: String, extension: String): String =
+    "${sanitizeFileName(title)} - ${sanitizeFileName(artist)}.$extension"
+
+// 外部打开音频的落盘结果；路径未知时为 null
+internal data class CachedOpenedAudio(val audioUri: String, val path: String?)
+
+/**
+ * 应用外部打开的音频复制到在线缓存目录，命名沿用「标题 - 艺术家.扩展名」。
+ * 同目录同名已发布文件直接复用，不重复复制；失败返回 null。
+ */
+internal suspend fun cacheOpenedAudioToDownloads(
+    context: Context,
+    sourceUri: Uri,
+    title: String,
+    artist: String,
+    extension: String,
+): CachedOpenedAudio? = withContext(Dispatchers.IO) {
+    try {
+        val fileName = audioFileName(title, artist, extension)
+        val existingUri = findExistingDownload(context, fileName)
+        if (existingUri != null) {
+            return@withContext CachedOpenedAudio(existingUri, queryMediaPath(context, existingUri.toUri()))
+        }
+        cleanupStaleTempFiles(context)
+        val tempFile = File.createTempFile("download", ".$extension", context.cacheDir)
+        val audioUri = try {
+            val copied = context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                tempFile.outputStream().use { output -> input.copyTo(output, STREAM_BUFFER_SIZE) }
+                tempFile.length() > 0L
+            } ?: false
+            if (!copied) return@withContext null
+            // 写入期间标 pending，半截条目不会被复用命中
+            val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+            val uri = context.contentResolver.insert(
+                collection,
+                ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                    put(MediaStore.Downloads.MIME_TYPE, audioMimeType(extension))
+                    put(MediaStore.Downloads.RELATIVE_PATH, audioCachedRelativePath())
+                    put(MediaStore.Downloads.IS_PENDING, 1)
+                },
+            ) ?: return@withContext null
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { os ->
+                    tempFile.inputStream().use { input -> input.copyTo(os, STREAM_BUFFER_SIZE) }
+                } ?: throw IllegalStateException("无法打开下载条目输出流: $uri")
+                context.contentResolver.update(
+                    uri,
+                    ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) },
+                    null,
+                    null,
+                )
+                uri.toString()
+            } catch (e: Exception) {
+                ignoreFailure { context.contentResolver.delete(uri, null, null) }
+                throw e
+            }
+        } finally {
+            tempFile.delete()
+        }
+        val path = queryMediaPath(context, audioUri.toUri())
+        path?.let { scanAndAwait(context, it) }
+        CachedOpenedAudio(audioUri, path)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (e: Exception) {
+        CrashLogManager.logException("MusicDownloader", "外部打开音频复制缓存失败: $sourceUri", e)
+        null
+    }
+}
+
+private val MIME_TO_AUDIO_EXTENSION = mapOf(
+    "audio/mpeg" to "mp3",
+    "audio/mp3" to "mp3",
+    "audio/flac" to "flac",
+    "audio/x-flac" to "flac",
+    "audio/ogg" to "ogg",
+    "audio/vorbis" to "ogg",
+    "audio/mp4" to "m4a",
+    "audio/x-m4a" to "m4a",
+    "audio/wav" to "wav",
+    "audio/x-wav" to "wav",
+    "audio/wave" to "wav",
+    "audio/aiff" to "aiff",
+    "audio/x-aiff" to "aiff",
+    "audio/aac" to "aac",
+    "audio/opus" to "opus",
+)
+
+// 扩展名优先取显示名与路径段，其次按 MIME 推断；都识别不了按在线缓存口径记 mp3
+internal fun audioExtensionOf(displayName: String?, mimeType: String?, pathSegment: String?): String {
+    listOfNotNull(displayName, pathSegment).forEach { name ->
+        val extension = name.substringAfterLast('/').substringAfterLast('.', "").lowercase()
+        if (extension in AUDIO_EXTENSIONS) return extension
+    }
+    mimeType?.lowercase()?.let { type -> MIME_TO_AUDIO_EXTENSION[type]?.let { return it } }
+    return "mp3"
+}
+
+internal fun resolveAudioExtension(context: Context, uri: Uri): String {
+    val displayName = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    }.getOrNull()
+    val mimeType = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+    return audioExtensionOf(displayName, mimeType, uri.lastPathSegment)
+}
 
 // 缓存相对路径，与统计端共用同一份事实
 private fun audioCachedRelativePath(): String =

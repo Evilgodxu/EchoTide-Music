@@ -1,7 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback
 
 import android.content.Context
-import android.content.Intent
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Handler
@@ -9,11 +8,14 @@ import android.os.Looper
 import androidx.core.net.toUri
 import com.yichao.evilgodxu.data.music.MusicScanner
 import com.yichao.evilgodxu.data.music.PlaylistRefresher
+import com.yichao.evilgodxu.data.music.download.cacheOpenedAudioToDownloads
+import com.yichao.evilgodxu.data.music.download.registerCachedFileAsLocal
+import com.yichao.evilgodxu.data.music.download.resolveAudioExtension
 import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.normalizedAudioUri
+import com.yichao.evilgodxu.data.music.panel.normalizeTitle
 import com.yichao.evilgodxu.data.music.resolveLocalPath
-import com.yichao.evilgodxu.log.CrashLogManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -55,26 +57,36 @@ class ExternalPlaybackLoader(
         }
     }
 
-    /** 播放外部音频；重复调用以最后一次为准 */
+    /** 播放外部音频；重复调用以最后一次为准。调用前须已授予全部文件访问 */
     fun play(uri: Uri) {
-        try {
-            context.contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
-            )
-        } catch (e: SecurityException) {
-            CrashLogManager.logException("ExternalPlaybackLoader", "获取外部音频持久访问权限失败", e)
-            // 可能只有临时读权限，仍继续播放
-        }
         pendingExternalUri = uri
         prepare()
         scope.launch {
             externalTrackMutex.withLock {
                 initialization?.await()
                 if (pendingExternalUri != uri) return@withLock
-                val track = MusicScanner.fromUri(context, uri) ?: return@withLock
+                val source = MusicScanner.fromUri(context, uri) ?: return@withLock
+                val extension = resolveAudioExtension(context, uri)
+                // 复制前先查曲库：同名同格式（含扩展名）已有条目直接播已有的，不重复落盘
+                val libraryTrack = withContext(Dispatchers.Main) {
+                    playbackState.defaultPlaylist.firstOrNull {
+                        musicTrackMatchesSource(it, source.title, source.artist, extension)
+                    } ?: playbackState.playlist.firstOrNull {
+                        musicTrackMatchesSource(it, source.title, source.artist, extension)
+                    }
+                }
+                // 曲库没有才与在线缓存共用目录与命名落盘：同名已存在直接复用
+                val cached = if (libraryTrack == null) {
+                    cacheOpenedAudioToDownloads(context, uri, source.title, source.artist, extension)
+                        ?: return@withLock
+                } else {
+                    null
+                }
+                val track = libraryTrack ?: MusicScanner.fromUri(context, cached!!.audioUri.toUri()) ?: return@withLock
                 val targetUri = track.audioUri.toUri().normalizeScheme()
-                val targetPath = resolveLocalPath(context, targetUri.toString())
+                // 落盘副本保留空 path：曲库未收录（不足 30 秒等）时仍作为外部条目留在歌单，收录后由路径迁移
+                val targetPath = cached?.path ?: track.path.takeIf { it.isNotBlank() }
+                    ?: resolveLocalPath(context, targetUri.toString())
                 val targetIndex = withContext(Dispatchers.Main) {
                     val existingIndex = playbackState.playlist.indexOfFirst {
                         isSameAudioTrack(it, targetUri, targetPath)
@@ -99,6 +111,11 @@ class ExternalPlaybackLoader(
                 }
                 withContext(Dispatchers.Main) {
                     playTrackAt(context, playbackState, targetIndex)
+                }
+                // 新复制的缓存副本并入曲库，当前项迁到本地条目，与在线缓存落定后一致
+                if (cached != null) {
+                    val activeId = withContext(Dispatchers.Main) { playbackState.currentTrack?.id } ?: track.id
+                    registerCachedFileAsLocal(context, playbackState, activeId, cached.audioUri, playlistRefresher)
                 }
                 pendingExternalUri = null
             }
@@ -193,3 +210,21 @@ class ExternalPlaybackLoader(
         const val METADATA_ENRICH_DELAY_MS = 3_000L
     }
 }
+
+// 曲库匹配键：归一化标题 + 归一化艺术家 + 文件扩展名；同名不同格式视为不同曲目
+internal fun musicTrackMatchesSource(
+    track: MusicTrack,
+    title: String,
+    artist: String,
+    extension: String,
+): Boolean {
+    if (track.isOnlinePlay) return false
+    val source = track.path.ifBlank { track.audioUri }
+    return normalizeTitle(track.title) == normalizeTitle(title) &&
+        normalizeTitle(track.artist) == normalizeTitle(artist) &&
+        trackAudioExtension(source) == extension
+}
+
+// 从路径或 URI 取音频扩展名，忽略查询串
+internal fun trackAudioExtension(source: String): String =
+    source.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase()
