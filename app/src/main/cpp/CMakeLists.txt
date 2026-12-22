@@ -1,6 +1,6 @@
 # 版本区间写法：下界是这套脚本用到的最低能力，上界跟 AGP 固定的工具链一致。
 # CMake 4 起不再兼容 cmake_minimum_required(<3.5) 的工程，别把下界往回退。
-cmake_minimum_required(VERSION 3.22.1...4.1)
+cmake_minimum_required(VERSION 3.22.1...4.4)
 project(echotide_native LANGUAGES CXX)
 
 # 共用配置：C++23、隐藏符号、只导出 JNI 入口。
