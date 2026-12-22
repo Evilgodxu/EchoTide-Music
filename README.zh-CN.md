@@ -37,16 +37,16 @@
 | 异步 | kotlinx.coroutines 1.11.0 |
 | 图标 | 本地 Material Symbols 路径内联为 ImageVector，不引 material-icons-extended |
 | 自适应布局 | 自研窗口尺寸类（`windowsize/`），不引第三方自适应库 |
-| 生命周期 | androidx.lifecycle 2.11.1、activity-compose 1.13.0 |
-| 原生层 | NDK 30.0.16248370、CMake 4.1.2、C++23（`cxx_std_23`，关 GNU 扩展，`ANDROID_STL=c++_static`）；三个 so 职责见下文；仅构建 `arm64-v8a`，`minSdk 34` 为真机验证下限 |
-| 构建 | AGP 9.5.3、Gradle 9.9.4、JDK 21、compileSdk 37、refreshVersions；Release 优化走 AGP `optimization`，Baseline Profiles 由 `baselineprofile/` 生成并经 ProfileInstaller 安装 |
+| 生命周期 | androidx.lifecycle 2.11.1、activity-compose 1.13.1 |
+| 原生层 | NDK 30.0.16248370、CMake 4.4.5、C++23（`cxx_std_23`，关 GNU 扩展，`ANDROID_STL=c++_static`）；三个 so 职责见下文；仅构建 `arm64-v8a`，`minSdk 34` 为真机验证下限 |
+| 构建 | AGP 9.5.3、Gradle 9.9.4、JDK 21、compileSdk 37.2、refreshVersions；Release 优化走 AGP `optimization`，Baseline Profiles 由 `baselineprofile/` 生成并经 ProfileInstaller 安装 |
 
 ## 构建变体与解码能力
 
-| 变体 | 开关 | 解码能力 | APK（8.6.2 示例） |
+| 变体 | 开关 | 解码能力 | APK（8.9.0） |
 | --- | --- | --- | --- |
-| 标准版（默认） | `echotide.lossyCodecs=false` | `libechotide_codec` 含 FLAC / ALAC / APE / 线性 PCM / AIFF-C 核；MP3 / AAC / Opus / Vorbis / AMR 等有损格式走平台 MediaCodec | 2.55 MB（2,669,782 字节） |
-| Full 版 | `echotide.lossyCodecs=true` 或构建参数 `-Pechotide.lossyCodecs=true` | 在标准版基础上编入自研 MP3 / Opus / AAC 核；AAC 为 FDK AAC 3.0.0 解码子集裁剪重编（只解不编）；自研核优先，建核或解码失败回退平台 MediaCodec | 3.23 MB（3,390,678 字节），较标准版增量约 0.7 MB |
+| 标准版（默认） | `echotide.lossyCodecs=false` | `libechotide_codec` 含 FLAC / ALAC / APE / 线性 PCM / AIFF-C 核；MP3 / AAC / Opus / Vorbis / AMR 等有损格式走平台 MediaCodec | 2.51 MB（2,635,902 字节） |
+| Full 版 | `echotide.lossyCodecs=true` 或构建参数 `-Pechotide.lossyCodecs=true` | 在标准版基础上编入自研 MP3 / Opus / AAC 核；AAC 为 FDK AAC 3.0.0 解码子集裁剪重编（只解不编）；自研核优先，建核或解码失败回退平台 MediaCodec | 3.19 MB（3,340,414 字节），较标准版增量约 0.7 MB |
 
 两个变体只有 `echotide.lossyCodecs` 这一个开关不同，签名、版本号、版本码一致，可互相覆盖安装，不清除应用数据。
 
@@ -54,10 +54,10 @@
 
 ## 原生层与体积预算
 
-- `libechotide_codec`：全部进程内解码核共用一个 so，标准版预算 64 KB（当前 strip 后 60,832 字节），Full 版预算 784 KB（当前 774,816 字节）。
+- `libechotide_codec`：全部进程内解码核共用一个 so，标准版预算 64 KB（当前 strip 后 61,888 字节），Full 版预算 784 KB（当前 762,224 字节）。
 - `libechotide_spectrum`：时频变换与响度计量，预算 60 KB（当前 60,520 字节）。
 - `libechotide_usb_iso`：usbfs 等时传输，预算 21 KB（当前 21,168 字节）。
-- 当前标准版三个原生库合计 142,520 字节（约 142.5 KB，以当前构建为准）。
+- 当前标准版三个原生库合计 143,576 字节（约 143.6 KB，以当前构建为准）。
 - 体积门禁：`:app:assembleRelease` 通过 `finalizedBy(checkNativeSize)` 在 strip 后校验三个 so；超出预算直接构建失败。调整预算须与新增格式同一笔提交，并在提交信息中写明增量。
 - 构建只打包 `arm64-v8a`；`minSdk 34` 是真机验证下限，不声明更低版本兼容。原生代码使用 C++23（`cxx_std_23` + `CXX_EXTENSIONS OFF`），静态链接 C++ 运行时，新库统一调用 `echotide_configure_shared_library()`。
 
@@ -180,8 +180,8 @@
 
 - JDK 21
 - Android Studio（建议最新稳定版）
-- Android SDK：API 37（`compileSdk 37`，`compileSdkMinor 2`）
-- Android NDK 30.0.16248370、CMake 4.1.2（原生层构建）
+- Android SDK：API 37.2（`compileSdk 37`，`compileSdkMinor 2`）
+- Android NDK 30.0.16248370、CMake 4.4.5（原生层构建）
 - Gradle Wrapper 9.9.4、AGP 9.5.3
 
 ### 构建
