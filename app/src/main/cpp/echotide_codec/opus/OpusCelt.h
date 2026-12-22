@@ -128,9 +128,8 @@ private:
     uint32_t decodePartition(BandContext* ctx, float* x, int32_t n, int32_t b, int32_t blocks,
                              float* lowband, int32_t lm, float gain, uint32_t fill);
     uint32_t decodeBandN1(BandContext* ctx, float* x, float* y, float* lowbandOut);
-    void computeTheta(BandContext* ctx, SplitContext* out, float* x, float* y, int32_t n,
-                      int32_t* b, int32_t blocks, int32_t blocks0, int32_t lm, bool stereo,
-                      uint32_t* fill);
+    void computeTheta(BandContext* ctx, SplitContext* out, int32_t n, int32_t* b,
+                      int32_t blocks, int32_t blocks0, int32_t lm, bool stereo, uint32_t* fill);
 
     // 频带重建
     void antiCollapse(float* x, const uint8_t* collapseMasks, int32_t lm, int32_t channels,

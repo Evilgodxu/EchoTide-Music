@@ -737,9 +737,9 @@ int32_t OpusCeltDecoder::computeAllocation(int32_t start, int32_t end,
                               balance, skipReserve, intensity, intensityReserve, dualStereo,
                               dualReserve, pulses, fineQuant, finePriority, channels, lm, ec);
 }
-void OpusCeltDecoder::computeTheta(BandContext* ctx, SplitContext* out, float* x, float* y,
-                                   int32_t n, int32_t* b, int32_t blocks, int32_t blocks0,
-                                   int32_t lm, bool stereo, uint32_t* fill) {
+void OpusCeltDecoder::computeTheta(BandContext* ctx, SplitContext* out, int32_t n, int32_t* b,
+                                   int32_t blocks, int32_t blocks0, int32_t lm, bool stereo,
+                                   uint32_t* fill) {
     const int32_t i = ctx->i;
     const int32_t pulseCap = kLogN[i] + lm * (1 << kBitRes);
     const int32_t offset =
@@ -862,7 +862,7 @@ uint32_t OpusCeltDecoder::decodePartition(BandContext* ctx, float* x, int32_t n,
         const int32_t blocks0 = blocks;
         blocks = (blocks + 1) >> 1;
         SplitContext split;
-        computeTheta(ctx, &split, x, y, n, &b, blocks, blocks0, lm, false, &fill);
+        computeTheta(ctx, &split, n, &b, blocks, blocks0, lm, false, &fill);
         const float mid = (1.0f / 32768.0f) * static_cast<float>(split.imid);
         const float side = (1.0f / 32768.0f) * static_cast<float>(split.iside);
         int32_t delta = split.delta;
@@ -1039,7 +1039,7 @@ uint32_t OpusCeltDecoder::decodeBandStereo(BandContext* ctx, float* x, float* y,
     if (n == 1) return decodeBandN1(ctx, x, y, lowbandOut);
     const uint32_t origFill = fill;
     SplitContext split;
-    computeTheta(ctx, &split, x, y, n, &b, blocks, blocks, lm, true, &fill);
+    computeTheta(ctx, &split, n, &b, blocks, blocks, lm, true, &fill);
     const float mid = (1.0f / 32768.0f) * static_cast<float>(split.imid);
     const float side = (1.0f / 32768.0f) * static_cast<float>(split.iside);
     int32_t delta = split.delta;

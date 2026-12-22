@@ -449,7 +449,7 @@ class OpusSpectrumEndToEndTest {
 
     private companion object {
         const val FIXTURE = "bench/tone-36s.opus"
-        const val LONG_FIXTURE = "bench/tone-120s.opus"
+        const val LONG_FIXTURE = "bench/spectrum-tone-120s.opus"
         const val REPEATS = 3
         const val AUDIO_SECONDS = 120.0
         const val WINDOW_SIZE = 2048

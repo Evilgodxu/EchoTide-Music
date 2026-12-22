@@ -1,7 +1,7 @@
-# Opus RFC 8251 对齐与验证报告
+# Opus RFC 8251 对齐与自研核优化验证报告
 
 日期：2026-12-22  
-范围：Opus（SILK / CELT）自研解码核按 RFC 8251 对齐后的正确性与性能验证
+范围：Opus（SILK / CELT）自研解码核按 RFC 8251 对齐及其后续性能优化的正确性与性能验证
 
 ## 1. 对齐内容
 
@@ -140,6 +140,33 @@
 说明：改动前后响度、增益、真峰值逐位一致，三次重复分析结果一致；纯 Kotlin 参考实现数值与原生实现完全一致，耗时 21× 实时用于同口径对照。FFmpeg `ebur128` 独立校验的积分响度 -5.6 LUFS（LRA 1.5 LU）、真峰值 1.1 dBFS 与 App 结果吻合（FFmpeg 显示精度 0.1）。另外，同轮 `tone-120s.opus` 的频谱矩阵 CRC 前后由 `0x91263391` 变为 `0x4AE70867`，为 RFC 8251 修正进入合成音频 SILK 路径导致的解码输出差异，矩阵规格仍为 1406 × 512；真实曲目 `18-Opus-256k.opus` 未触发该差异，CRC 前后一致。
 
 **结论**：真实曲目上解码耗时较改动前改善、频谱与响度耗时在测量抖动范围内且无回退；解码 PCM、频谱矩阵、响度结果均与官方/参考对象一致，未缺项。
+
+### 4.4 自研核后续优化实测
+
+在 RFC 8251 对齐之后又做了一轮 Opus 核优化：Opus 包跳过 `MsbBitReader` 的尾部补零（区间解码器自带边界判断）；`OpusRangeDecoder` 热方法移到头文件内联；`NormaliseResidual` 用 NEON 做 int32→float 并乘增益；`echotide_codec` 开启 LTO，但 `OpusCelt.cpp` 单独 `-fno-lto` 保持浮点收缩方式不变（取舍原因见 `app/src/main/cpp/CMakeLists.txt` 注释）。真机 YUEFAN 上基线与优化 APK 交替各跑两次（`OpusTrackBenchmarkTest`，同一测试 APK 与夹具）：
+
+| 指标 | 基线（`tools/bench-apk/after.apk`） | 优化后 | 变化 |
+| --- | --- | --- | --- |
+| 只解包 | 94.39 / 94.57 µs/包 | 93.17 / 93.17 µs/包 | -1.4% |
+| 解包+FLOAT | 95.92 / 95.69 µs/包 | 94.61 / 94.23 µs/包 | -1.4% |
+| 解包+INT16 | 96.84 / 96.97 µs/包 | 95.39 / 95.57 µs/包 | -1.4% |
+
+正确性：16 bit 整曲 PCM SHA-256 仍为 `25B4F288EB8C42DC450AF031C0C52FED9DE4625493575521932B6D4F03793A4C`，与优化前逐字节一致；`OpusRfc8251Test`（3）、`OpusNativeDecoderTest`（3）、`OpusTrackBenchmarkTest`（4）全通过。`OpusSpectrumEndToEndTest#长曲时间轴保持等距` 当时因 `bench/tone-120s.opus` 被 `tone-120s.flac` 的编码夹具覆盖而失败，见 §4.5 的夹具拆分复核。
+
+未采用方案：JNI `GetPrimitiveArrayCritical` 零拷贝 95.5 µs/包、direct ByteBuffer 零拷贝 95.1 µs/包，均慢于 `GetByteArrayRegion` 拷贝（临界区 / 直取地址的 JNI 开销大于约 646 字节拷贝）；NEON MDCT 合并与迭代 FFT 未提速（93.3 → 95.2 µs/包），且后旋转浮点舍入使 PCM 漂移；全量 LTO 可达 92.0–92.1 µs/包，但 24,504,336 个样本中 8,465 个差 1 LSB，因此保留排除 `OpusCelt.cpp` 的位精确版本；Opus 热文件单开 `-O3` 无收益略慢。
+
+### 4.5 未使用参数清理与夹具拆分复核（2026-12-22）
+
+`OpusCeltDecoder::computeTheta` 的 `x`、`y` 两个形参未参与计算，删除后消除 NDK 30 Clang 的 `-Wunused-parameter` 警告；编译产物 `.text` 缩短 28 字节。真机 YUEFAN（2107119DC，Android 14）交替安装改动前/后 debug APK，测试 APK 与夹具相同（`OpusTrackBenchmarkTest` 解码多轮取同口径最好值）：
+
+| 指标 | 改动前 | 改动后 | 参考对象 |
+| --- | --- | --- | --- |
+| 解码（只解包 / +FLOAT / +INT16） | 94.15 / 93.71 / 94.90 µs/包 | 92.50 / 93.84 / 94.62 µs/包 | 官方 libopus 1.6.1：68.38 µs/包（`opus_decode_float` 纯 C，§4.3 同机基线） |
+| 解码输出 | SHA-256 `25B4F288…93A4C` | 同左，逐字节一致 | §4.3 官方对照：最大误差 1 LSB，SNR 106.90 dB |
+| 频谱（整曲 18-Opus-256k.opus） | 1878 ms，CRC32 `0x23F18003` | 1489 ms，CRC32 `0x23F18003` | 纯 Kotlin：1925 / 1553 ms，CRC32 `0x6715E5FB`；逐字节不一致 63 / 765,952 |
+| 响度（应用 ReplayGain，18-Opus-256k.opus） | 2016 ms，-5.65 LUFS，真峰值 1.1445 | 2016 ms，-5.65 LUFS，真峰值 1.1445 | 纯 Kotlin `LoudnessMeter`：11871 ms，-5.65 LUFS / -12.35 dB / 1.1445；FFmpeg 9.1 `ebur128`：-5.6 LUFS，真峰值 1.1 dBFS |
+
+结论：解码输出逐字节一致，频谱与响度结果逐位一致；耗时差异在真机调频抖动范围内，无性能回退。同时把长曲频谱夹具改名为 `spectrum-tone-120s.opus`，与 `tone-120s.flac` 编码出的 `tone-120s.opus` 分开后，`OpusSpectrumEndToEndTest` 7 项全通过。
 
 ## 5. 说明与限制
 
