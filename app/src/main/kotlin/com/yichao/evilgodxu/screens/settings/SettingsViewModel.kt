@@ -90,6 +90,14 @@ class SettingsViewModel(
         }
     }
 
+    /** 自动混音开关：只落盘，播放服务订阅 DataStore 生效，与面板快捷开关共用同一持久化项 */
+    fun setAutoTransition(enabled: Boolean) {
+        _uiState.update { it.copy(playback = it.playback.copy(autoTransition = enabled)) }
+        viewModelScope.launch {
+            settingsRepository.updatePlaybackSettings { it.copy(autoTransition = enabled) }
+        }
+    }
+
     fun setBackgroundFlow(enabled: Boolean) {
         _uiState.update { it.copy(playback = it.playback.copy(backgroundFlow = enabled)) }
         viewModelScope.launch {

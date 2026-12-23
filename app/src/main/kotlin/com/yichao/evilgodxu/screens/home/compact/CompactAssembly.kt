@@ -83,7 +83,7 @@ internal fun CompactAssembly(
     onUsbExclusiveChange: (Boolean) -> Unit,
     onScanVideosChange: (Boolean) -> Unit,
     onVolumeGainChange: (Boolean) -> Unit,
-    onSwipeToChangeTrackChange: (Boolean) -> Unit,
+    onAutoTransitionChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val playbackState = panelState.playbackState
@@ -239,7 +239,7 @@ internal fun CompactAssembly(
             onUsbExclusiveChange = onUsbExclusiveChange,
             onScanVideosChange = onScanVideosChange,
             onVolumeGainChange = onVolumeGainChange,
-            onSwipeToChangeTrackChange = onSwipeToChangeTrackChange,
+            onAutoTransitionChange = onAutoTransitionChange,
             onDismiss = { panelState.audioInfoVisible = false },
         )
     }

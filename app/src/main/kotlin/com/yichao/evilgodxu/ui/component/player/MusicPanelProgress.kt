@@ -1,8 +1,17 @@
 package com.yichao.evilgodxu.ui.component.player
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,14 +38,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.music.analysis.isLosslessFormat
+import com.yichao.evilgodxu.theme.AppAlpha
+import com.yichao.evilgodxu.theme.AppMotion
 import com.yichao.evilgodxu.data.music.playback.AudioOutputDevice
 import com.yichao.evilgodxu.data.music.playback.AudioSignalPathFormat
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
@@ -44,6 +58,13 @@ import com.yichao.evilgodxu.data.music.playback.seekToAndPlay
 import com.yichao.evilgodxu.ui.component.rememberVisibleSession
 import com.yichao.evilgodxu.utils.formatTime
 import kotlin.math.abs
+import kotlin.math.PI
+import kotlin.math.cos
+
+// 余弦曲线端点速度为零，Reverse 往复衔接无顿挫
+private val AutoMixBreathEasing = Easing { fraction ->
+    ((1.0 - cos(PI * fraction)) / 2.0).toFloat()
+}
 
 @Composable
 internal fun ProgressSection(
@@ -66,7 +87,7 @@ internal fun ProgressSection(
             onClick = onFormatClick,
             modifier = Modifier
                 .fillMaxWidth()
-                .alpha(0.6f),
+                .alpha(if (playbackState.isAutoMixing && playbackState.isPlaying) 1f else AppAlpha.Secondary),
         )
         // 时间文本与进度条共用同一动画值
         val progress by remember {
@@ -190,15 +211,65 @@ internal fun TrackFormatInfoSection(
     val format = playbackState.audioSignalPathFormat
         .takeIf { playbackState.isAudioSignalPathCurrent }
     val text = format?.let { formatDisplayLabel(it, playbackState.outputDevice) }
-    // 未就绪留空，保持单行高度
-    Text(
-        text = text.orEmpty(),
-        color = contentColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
-        fontSize = 10.sp,
-        maxLines = 1,
-        textAlign = TextAlign.Center,
-        modifier = modifier.clickable(enabled = onClick != null) { onClick?.invoke() },
-    )
+    val isMixing = playbackState.isAutoMixing && playbackState.isPlaying
+    AnimatedContent(
+        targetState = isMixing,
+        modifier = modifier,
+        contentAlignment = Alignment.Center,
+        transitionSpec = {
+            fadeIn(animationSpec = tween(AppMotion.Standard)) togetherWith
+                fadeOut(animationSpec = tween(AppMotion.Standard))
+        },
+        label = "audioInfoAutoMix",
+    ) { mixing ->
+        if (mixing) {
+            // 重叠混音进行中：参考 Apple Music 的“混音”提示，做平滑往复的透明度与轻微缩放呼吸
+            val pulseTransition = rememberInfiniteTransition(label = "autoMixBreath")
+            val breathAnimation = infiniteRepeatable<Float>(
+                animation = tween(durationMillis = AppMotion.AutoMixBreath, easing = AutoMixBreathEasing),
+                repeatMode = RepeatMode.Reverse,
+            )
+            val pulseAlpha by pulseTransition.animateFloat(
+                initialValue = AppAlpha.AutoMixPulseMin,
+                targetValue = 1f,
+                animationSpec = breathAnimation,
+                label = "autoMixBreathAlpha",
+            )
+            val pulseScale by pulseTransition.animateFloat(
+                initialValue = 1f,
+                targetValue = 1.06f,
+                animationSpec = breathAnimation,
+                label = "autoMixBreathScale",
+            )
+            Text(
+                text = stringResource(R.string.audio_info_auto_mixing_label),
+                color = contentColor ?: MaterialTheme.colorScheme.primary,
+                fontSize = 10.sp,
+                maxLines = 1,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        alpha = pulseAlpha
+                        scaleX = pulseScale
+                        scaleY = pulseScale
+                    }
+                    .clickable(enabled = onClick != null) { onClick?.invoke() },
+            )
+        } else {
+            // 未就绪留空，保持单行高度
+            Text(
+                text = text.orEmpty(),
+                color = contentColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 10.sp,
+                maxLines = 1,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = onClick != null) { onClick?.invoke() },
+            )
+        }
+    }
 }
 
 // 格式 · 位深/采样率 · 比特率 · 输出设备，缺失项跳过

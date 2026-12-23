@@ -1,18 +1,27 @@
 package com.yichao.evilgodxu.data.music.playback.core
 
 import com.yichao.evilgodxu.data.music.playback.PcmTrimmer
+import com.yichao.evilgodxu.data.music.playback.automix.AutoMixPairAnalysis
+import com.yichao.evilgodxu.data.music.playback.automix.AutoMixPlan
+import com.yichao.evilgodxu.data.music.playback.automix.AutoMixPlanner
+import com.yichao.evilgodxu.data.music.playback.automix.AutoMixRenderSession
+import com.yichao.evilgodxu.data.music.playback.automix.AutoMixSupport
+import com.yichao.evilgodxu.data.music.playback.automix.FloatFrameSource
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
-import com.yichao.evilgodxu.data.music.playback.pipeline.OutputSinkRouter
 import com.yichao.evilgodxu.data.music.playback.container.AudioDemuxer
 import com.yichao.evilgodxu.data.music.playback.container.AudioStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.AudioStreamInfo
 import com.yichao.evilgodxu.data.music.playback.container.DemuxException
 import com.yichao.evilgodxu.data.music.playback.container.DemuxRead
 import com.yichao.evilgodxu.data.music.playback.container.PacketBuffer
+import com.yichao.evilgodxu.data.music.playback.pipeline.OutputSinkRouter
+import com.yichao.evilgodxu.data.music.playback.pipeline.PcmGainPacker
 import com.yichao.evilgodxu.utils.ignoreFailure
-import kotlinx.coroutines.CoroutineScope
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.min
+import kotlinx.coroutines.CoroutineScope
 
 /** 一次拉取的进展 */
 internal enum class PumpResult {
@@ -25,7 +34,7 @@ internal enum class PumpResult {
     /** 队列已播完，没有下一项 */
     ENDED,
 
-    /** 曲末暂停：当前条目已播完但不推进，等待外部指令 */
+    /** 曲末暂停：当前条目播完但不推进，等待外部指令 */
     HELD_AT_ITEM_END,
 }
 
@@ -59,6 +68,9 @@ internal interface PcmOutputSink {
 
     /** 已播放到的设备侧位置（微秒） */
     fun positionUs(): Long = 0L
+
+    /** 已交给 sink 但尚未被 AudioTrack 消费完的帧数；默认 0 供简单实现与测试使用 */
+    fun bufferedFrames(): Long = 0L
 
     /** 本条数据已全部写入，输出端排空剩余缓冲后停轨 */
     fun markEndOfStream() = Unit
@@ -152,6 +164,9 @@ internal data class OpenedTrackSnapshot(
  * 推进并重开下一条目。
  * 定位经 [seekTo]：冲刷写出端、定位解复用器、重建解码器并重置裁剪，落点前多余的包读后丢弃。
  * 一次 [pump] 至多写出一帧的 PCM 或其一部分；阻塞与等待都在挂起点上，由引擎调度。
+ *
+ * 自动过渡开启且条件满足时，在 A 尾段与 B 头段之间开一条不触碰写出端配置的临时 B lane 做双路重叠混音；
+ * 重叠完成交接时 B lane 直接接管主 lane，不重配也不冲刷写出端，保持音频时钟与缓冲连续。
  */
 internal class PlaybackPump(
     private val core: PlaybackCore,
@@ -162,58 +177,69 @@ internal class PlaybackPump(
     private val onTrackOpened: (OpenedTrackSnapshot?) -> Unit = {},
     /** 新曲起播前的淡入时长（毫秒），0 表示关闭 */
     private val fadeInDurationMs: () -> Int = { 0 },
+    /** 自动过渡能力包；为 null 时泵保持原有单轨自然接续行为 */
+    private val autoMixSupport: AutoMixSupport? = null,
+    /** 引擎当前位置基准（微秒），用于估算 A 已播位置决定何时进入重叠 */
+    private val positionBaseUsProvider: () -> Long = { 0L },
+    /** 双路重叠开始或结束时通知（含交接完成、中止、异常与停止），供音频信息条切换混音态 */
+    private val onAutoMixActiveChanged: (Boolean) -> Unit = {},
 ) : AutoCloseable {
 
-    private var opened: OpenedTrack? = null
+    private var mainLane: Lane? = null
     private var renderedEntryKey: String? = null
-    private var packetBuffer: PacketBuffer? = null
-    private var trimmer: PcmTrimmer? = null
-    private var packetBytes = ByteArray(0)
-    private var pcmScratch: ByteBuffer = ByteBuffer.allocateDirect(0)
-    private var pendingPcm: ByteBuffer? = null
-    /** 曲末暂停开关：打开时当前条目播完只关闭条目并返回 [PumpResult.HELD_AT_ITEM_END]，不推进时间线 */
-    var holdAtItemEnd: Boolean = false
-
-    /** 定位后：结束时间不晚于它的包直接丢弃，首个跨越它的包解除 */
-    private var skipUntilUs: Long? = null
 
     /** 写出端当前生效的解码输出规格，解码器重建后据此决定是否重配 */
     private var sinkSpec: SinkSpec? = null
+
+    private var overlap: OverlapState? = null
+    private var pendingPositionBaseUs: Long? = null
+    private var plannedPairKey: String? = null
+    private var cachedPlan: AutoMixPlan? = null
+    private var rejectedPairKey: String? = null
+    private val pcmToFloatPacker = PcmGainPacker()
+
+    /** 曲末暂停开关：打开时当前条目播完只关闭条目并返回 [PumpResult.HELD_AT_ITEM_END]，不推进时间线 */
+    var holdAtItemEnd: Boolean = false
 
     suspend fun pump(): PumpResult {
         while (true) {
             val entry = core.current ?: return PumpResult.ENDED
             val parameters = awaitParameters() ?: return PumpResult.ENDED
+
+            val active = overlap
+            if (active != null) {
+                if (entry.entryKey != active.aEntry.entryKey) {
+                    // 重叠期间用户手动切到了别的条目：放弃过渡，交回常规换曲路径
+                    abortOverlap()
+                    continue
+                }
+                return stepOverlap(active)
+            }
+
             if (renderedEntryKey != entry.entryKey) {
                 finishTrack()
                 (sink as? OutputSinkRouter)?.dropPendingOutput()
                 openEntry(entry)
             }
-            val track = opened!!
-            val pending = pendingPcm
+            val lane = mainLane ?: return PumpResult.ENDED
+            val pending = lane.pendingPcm
             if (pending != null && pending.hasRemaining()) {
                 val accepted = sink.write(pending, parameters.linearGain)
                 if (accepted <= 0) return PumpResult.WOULD_BLOCK
-                if (!pending.hasRemaining()) pendingPcm = null
+                if (!pending.hasRemaining()) lane.pendingPcm = null
                 return PumpResult.PROGRESS
             }
-            pendingPcm = null
-            when (track.demuxer.read(packetBuffer!!)) {
-                DemuxRead.EndOfStream -> {
-                    finishEntry()?.let { return it }
-                }
+            lane.pendingPcm = null
 
-                DemuxRead.Packet -> {
-                    val packet = packetBuffer!!
-                    val skipUntil = skipUntilUs
-                    if (skipUntil != null) {
-                        if (packet.timeUs + packet.durationUs <= skipUntil) continue
-                        skipUntilUs = null
-                    }
-                    val decoded = decodePacket(track) ?: continue
-                    val trimmed = trimmer?.trim(decoded) ?: decoded
-                    if (!trimmed.hasRemaining()) continue
-                    pendingPcm = trimmed
+            if (tryAutoMix(entry, lane, parameters.linearGain)) continue
+
+            when (fillLaneOnce(lane)) {
+                LaneStep.DATA, LaneStep.SKIP -> Unit
+                LaneStep.EOF -> {
+                    finishTrack()
+                    if (holdAtItemEnd) return PumpResult.HELD_AT_ITEM_END
+                    if (core.advanceNaturally(scope) != null) continue
+                    return PumpResult.ENDED
                 }
             }
         }
@@ -225,43 +251,58 @@ internal class PlaybackPump(
      * 没有当前条目或参数无法落定时返回 false。
      */
     suspend fun seekTo(positionUs: Long): Boolean {
+        abortOverlap()
         val entry = core.current ?: return false
         awaitParameters() ?: return false
         if (renderedEntryKey != entry.entryKey) openEntry(entry)
-        val track = opened ?: return false
+        val lane = mainLane ?: return false
         val target = positionUs.coerceAtLeast(0L)
 
         val router = sink as? OutputSinkRouter
         if (router != null) router.dropPendingOutput() else sink.flush()
-        pendingPcm = null
-        track.demuxer.seek(target)
-        val before = sinkSpecOf(track)
-        track.reopenDecoder()
-        trimmer = trimmerFor(track)
-        val after = sinkSpecOf(track)
-        if (after != before) {
+        seekLane(lane, target)
+        val after = sinkSpecOf(lane)
+        if (after != sinkSpec) {
             sink.configure(after.sampleRate, after.channelCount, after.encoding)
         }
         sinkSpec = after
-        skipUntilUs = target
         return true
+    }
+
+    /** 换路或外部接管前中止未完成的重叠；关闭临时 B 路，A 主路保持不动由后续换路流程冲刷 */
+    fun abortOverlap() {
+        val active = overlap ?: return
+        setOverlapState(null)
+        ignoreFailure { active.laneB.track.close() }
+    }
+
+    private fun setOverlapState(state: OverlapState?) {
+        val wasActive = overlap != null
+        overlap = state
+        val isActive = state != null
+        if (wasActive != isActive) onAutoMixActiveChanged(isActive)
+    }
+
+    /** 引擎在每次 pump 返回后取走交接/回退产生的位置基准修正量 */
+    fun consumePositionBaseOverrideUs(): Long? {
+        val value = pendingPositionBaseUs
+        pendingPositionBaseUs = null
+        return value
     }
 
     /** 关闭当前条目并释放输出，不关闭写出端 */
     override fun close() {
+        abortOverlap()
         finishTrack()
     }
 
-    /** 条目播完：交出裁剪滞留区，没有余量才关闭条目并推进时间线；返回 null 表示仍有内容可拉取 */
-    private suspend fun finishEntry(): PumpResult? {
-        val tail = trimmer?.onEndOfStream()
-        if (tail != null && tail.hasRemaining()) {
-            pendingPcm = tail
-            return null
-        }
-        finishTrack()
-        if (holdAtItemEnd) return PumpResult.HELD_AT_ITEM_END
-        return if (core.advanceNaturally(scope) != null) null else PumpResult.ENDED
+    private fun finishTrack() {
+        val hadTrack = renderedEntryKey != null
+        mainLane?.let { lane -> ignoreFailure { lane.track.close() } }
+        if (hadTrack) onTrackOpened(null)
+        mainLane = null
+        renderedEntryKey = null
+        sinkSpec = null
     }
 
     private suspend fun awaitParameters(): OutputParameters? = when (val gate = core.outputGate()) {
@@ -276,90 +317,449 @@ internal class PlaybackPump(
             val decoder = track.decoder
             val encoding = track.outputEncoding
             sink.configure(decoder.outputSampleRate, decoder.channelCount, encoding)
-            // 新轨建好后先武装淡入，首次真正出声时从静音升起
             val fadeMs = fadeInDurationMs()
             if (fadeMs > 0) sink.armFadeIn(fadeMs)
-            sinkSpec = sinkSpecOf(track)
-            trimmer = trimmerFor(track)
-            packetBuffer = PacketBuffer(ByteBuffer.allocate(track.packetCapacity))
-            opened = track
+            val lane = newLane(track, entry.entryKey, encoding)
+            sinkSpec = sinkSpecOf(lane)
+            mainLane = lane
             renderedEntryKey = entry.entryKey
-            onTrackOpened(
-                OpenedTrackSnapshot(
-                    entryKey = entry.entryKey,
-                    info = track.demuxer.info,
-                    outputSampleRate = decoder.outputSampleRate,
-                    channelCount = decoder.channelCount,
-                    outputEncoding = encoding,
-                    decoderName = decoder.decoderName,
-                )
-            )
+            onTrackOpened(snapshotOf(lane))
         } catch (failure: Throwable) {
             ignoreFailure { track.close() }
             throw failure
         }
     }
 
-    private fun finishTrack() {
-        val hadTrack = renderedEntryKey != null
-        opened?.let { track -> ignoreFailure { track.close() } }
-        if (hadTrack) onTrackOpened(null)
-        opened = null
-        renderedEntryKey = null
-        packetBuffer = null
-        trimmer = null
-        pendingPcm = null
-        skipUntilUs = null
-        sinkSpec = null
+    private fun newLane(track: OpenedTrack, entryKey: String, pcmEncoding: PcmEncoding): Lane = Lane(
+        track = track,
+        entryKey = entryKey,
+        pcmEncoding = pcmEncoding,
+        packetBuffer = PacketBuffer(ByteBuffer.allocate(track.packetCapacity)),
+        trimmer = trimmerFor(track, pcmEncoding),
+    )
+
+    private fun seekLane(lane: Lane, targetUs: Long) {
+        val target = targetUs.coerceAtLeast(0L)
+        lane.track.demuxer.seek(target)
+        lane.track.reopenDecoder()
+        lane.trimmer = trimmerFor(lane.track, lane.pcmEncoding)
+        lane.pendingPcm = null
+        lane.skipUntilUs = target
     }
 
-    private fun trimmerFor(track: OpenedTrack): PcmTrimmer {
+    private fun trimmerFor(track: OpenedTrack, pcmEncoding: PcmEncoding): PcmTrimmer {
         val info = track.demuxer.info
         return PcmTrimmer(
-            frameSize = track.outputEncoding.bytesPerSample * track.decoder.channelCount,
-            encoderDelay = info.encoderDelaySamples,
-            encoderPadding = info.encoderPaddingSamples,
+            pcmEncoding.bytesPerSample * track.decoder.channelCount,
+            info.encoderDelaySamples,
+            info.encoderPaddingSamples,
         )
     }
 
-    private fun sinkSpecOf(track: OpenedTrack): SinkSpec = SinkSpec(
-        sampleRate = track.decoder.outputSampleRate,
-        channelCount = track.decoder.channelCount,
-        encoding = track.outputEncoding,
+    private fun sinkSpecOf(lane: Lane): SinkSpec = SinkSpec(
+        sampleRate = lane.track.decoder.outputSampleRate,
+        channelCount = lane.track.decoder.channelCount,
+        encoding = lane.pcmEncoding,
     )
 
-    /** 解一包并把 PCM 写进复用缓冲；解码不出样本返回 null */
-    private fun decodePacket(track: OpenedTrack): ByteBuffer? {
-        val payload = checkNotNull(packetBuffer).payload
-        val length = payload.remaining()
-        if (length <= 0) return null
-        if (packetBytes.size < length) packetBytes = ByteArray(length)
-        payload.get(packetBytes, 0, length)
-        val decoder = track.decoder
-        val encoding = track.outputEncoding
-        decoder.decode(packetBytes, length)
-        val byteCount = decoder.frameByteCount(encoding)
-        if (byteCount <= 0) return null
-        val target = scratchFor(byteCount)
-        val written = decoder.writePcm(target, encoding)
-        if (written <= 0) return null
-        target.position(0)
-        target.limit(written)
-        return target
+    private fun snapshotOf(lane: Lane): OpenedTrackSnapshot = OpenedTrackSnapshot(
+        entryKey = lane.entryKey,
+        info = lane.track.demuxer.info,
+        outputSampleRate = lane.track.decoder.outputSampleRate,
+        channelCount = lane.track.decoder.channelCount,
+        outputEncoding = lane.pcmEncoding,
+        decoderName = lane.track.decoder.decoderName,
+    )
+
+    /** 从解复用器读一包并填进 [lane] 的待写 PCM；[LaneStep.SKIP] 表示该包丢弃或未产出可写样本 */
+    private fun fillLaneOnce(lane: Lane): LaneStep {
+        return when (lane.track.demuxer.read(lane.packetBuffer)) {
+            DemuxRead.EndOfStream -> {
+                val tail = lane.trimmer.onEndOfStream()
+                if (tail != null && tail.hasRemaining()) {
+                    lane.pendingPcm = tail
+                    LaneStep.DATA
+                } else {
+                    LaneStep.EOF
+                }
+            }
+
+            DemuxRead.Packet -> {
+                val packet = lane.packetBuffer
+                val packetTimeUs = packet.timeUs
+                val skipUntil = lane.skipUntilUs
+                if (skipUntil != null) {
+                    if (packetTimeUs + packet.durationUs <= skipUntil) return LaneStep.SKIP
+                    lane.skipUntilUs = null
+                }
+                val track = lane.track
+                val encoding = lane.pcmEncoding
+                val payload = packet.payload
+                val length = payload.remaining()
+                if (length <= 0) return LaneStep.SKIP
+                if (lane.packetBytes.size < length) lane.packetBytes = ByteArray(length)
+                payload.get(lane.packetBytes, 0, length)
+                val decoder = track.decoder
+                decoder.decode(lane.packetBytes, length)
+                val byteCount = decoder.frameByteCount(encoding)
+                if (byteCount <= 0) return LaneStep.SKIP
+                val target = lane.pcmScratch.let { current ->
+                    if (current.capacity() >= byteCount) {
+                        current.clear()
+                        current
+                    } else {
+                        ByteBuffer.allocateDirect(byteCount).also { lane.pcmScratch = it }
+                    }
+                }
+                val written = decoder.writePcm(target, encoding)
+                if (written <= 0) return LaneStep.SKIP
+                target.position(0)
+                target.limit(written)
+                val trimmed = lane.trimmer.trim(target)
+                if (!trimmed.hasRemaining()) return LaneStep.SKIP
+
+                lane.pendingPcm = trimmed
+                LaneStep.DATA
+            }
+        }
     }
 
-    private fun scratchFor(size: Int): ByteBuffer {
-        val current = pcmScratch
-        if (current.capacity() >= size) {
-            current.clear()
-            return current
+    /** 把 lane 解码流适配成混音器的 Float 帧源：内部循环拼满或到 EOF，绝不把单包小块误判成 EOF */
+    private fun laneSource(lane: Lane): FloatFrameSource = FloatFrameSource { out, maxFrames ->
+        var written = 0
+        val channels = lane.track.decoder.channelCount
+        val frameBytes = lane.pcmEncoding.bytesPerSample * channels
+        while (written < maxFrames) {
+            val pending = lane.pendingPcm
+            if (pending != null && pending.hasRemaining()) {
+                val take = min(pending.remaining() / frameBytes, maxFrames - written)
+                val bytes = take * frameBytes
+                val slice = pending.duplicate()
+                slice.limit(slice.position() + bytes)
+                val packed = pcmToFloatPacker.pack(slice, lane.pcmEncoding, PcmEncoding.FLOAT, channels, 1f)
+                    .order(ByteOrder.LITTLE_ENDIAN)
+                for (i in 0 until take * channels) {
+                    out[written * channels + i] = packed.getFloat(i * 4)
+                }
+                pending.position(pending.position() + bytes)
+                if (!pending.hasRemaining()) lane.pendingPcm = null
+                written += take
+            } else {
+                lane.pendingPcm = null
+                when (fillLaneOnce(lane)) {
+                    LaneStep.DATA, LaneStep.SKIP -> Unit
+                    LaneStep.EOF -> break
+                }
+            }
         }
-        return ByteBuffer.allocateDirect(size).also { pcmScratch = it }
+        written
     }
+
+    // ---- 自动过渡 ----
+
+    private fun autoMixAllowed(support: AutoMixSupport): Boolean =
+        support.enabled() &&
+            support.contextAllowed() &&
+            support.routeAllowed() &&
+            !holdAtItemEnd &&
+            core.repeatMode != TimelineRepeatMode.ONE
+
+    /**
+     * 在 A 尾段临近时请求预分析、一次性生成并缓存过渡方案，并在进入切点时开启重叠。
+     * 返回非 null 表示已开启重叠且已产出一轮泵动作。
+     */
+    private suspend fun tryAutoMix(
+        entry: TimelineEntry,
+        laneA: Lane,
+        aGain: Float,
+    ): Boolean {
+        val support = autoMixSupport ?: return false
+        if (!autoMixAllowed(support)) return false
+        val advance = core.timeline.naturalAdvance() as? NaturalAdvance.To ?: return false
+        val bEntry = core.timeline.entries.getOrNull(advance.index) ?: return false
+        if (bEntry.entryKey == entry.entryKey || !support.pairAllowed(entry, bEntry)) return false
+        val pairKey = "${entry.entryKey}>${bEntry.entryKey}"
+        if (rejectedPairKey == pairKey) return false
+
+        val durationAUs = laneA.track.demuxer.info.durationUs ?: return false
+        val sampleRate = laneA.track.decoder.outputSampleRate
+        if (sampleRate <= 0) return false
+        val sinkEndAUs = positionBaseUsProvider() + sink.positionUs() +
+            sink.bufferedFrames() * 1_000_000L / sampleRate
+        if (durationAUs - sinkEndAUs > PREANALYZE_LEAD_US) return false
+
+        support.analyzer.request(entry, bEntry, durationAUs, true)
+        val analysis = support.analyzer.peek(entry, bEntry) ?: return false
+        if (plannedPairKey != pairKey ||
+            sinkEndAUs > (cachedPlan?.outgoingStartUs ?: 0L) + MISSED_START_TOLERANCE_US
+        ) {
+            val computed = try {
+                AutoMixPlanner.plan(
+                    outgoing = analysis.outgoingTail,
+                    incoming = analysis.incomingHead,
+                    outgoingDurationUs = durationAUs,
+                    incomingDurationUs = analysis.incomingDurationUs,
+                    // 用提前窗口基准而不是随缓冲抖动的当前点，保证同一对曲目的切点与重叠长度计算一次即稳定
+                    currentPositionUs = minOf(
+                        positionBaseUsProvider() + sink.positionUs(),
+                        durationAUs - PLAN_ANCHOR_MARGIN_US,
+                    ),
+                )
+            } catch (_: Throwable) {
+                null
+            }
+            plannedPairKey = pairKey
+            cachedPlan = computed
+            if (computed == null) {
+                rejectedPairKey = pairKey
+                return false
+            }
+        }
+        val plan = cachedPlan ?: return false
+        val distanceUs = plan.outgoingStartUs - sinkEndAUs
+        if (distanceUs > START_TOLERANCE_US || distanceUs < -MISSED_START_TOLERANCE_US) return false
+
+        // 接缝对齐到 sink 未播缓冲末尾：既不与已入队音频重叠，也不留空档；偏差过大说明缓冲异常，直接放弃本对过渡
+        val seamAUs = sinkEndAUs
+        if (seamAUs - plan.outgoingStartUs > MAX_SEAM_DRIFT_US) {
+            rejectedPairKey = pairKey
+            return false
+        }
+        val aTailContentEndUs = durationAUs - analysis.outgoingTail.trailingSilenceUs.coerceAtLeast(0L)
+        val effectiveOverlapUs = minOf(plan.overlapDurationUs, aTailContentEndUs - seamAUs)
+        if (effectiveOverlapUs < AutoMixPlanner.MIN_FADE_DURATION_US) {
+            rejectedPairKey = pairKey
+            return false
+        }
+        val adjustedPlan = plan.copy(
+            outgoingStartUs = seamAUs,
+            overlapDurationUs = effectiveOverlapUs,
+        )
+        return startOverlap(entry, laneA, bEntry, adjustedPlan, analysis, aGain, seamAUs)
+    }
+
+    private suspend fun startOverlap(
+        aEntry: TimelineEntry,
+        laneA: Lane,
+        bEntry: TimelineEntry,
+        plan: AutoMixPlan,
+        analysis: AutoMixPairAnalysis,
+        aGain: Float,
+        seamAUs: Long,
+    ): Boolean {
+        val spec = sinkSpec ?: return false
+        val pairKey = "${aEntry.entryKey}>${bEntry.entryKey}"
+        val bTrack = try {
+            opener.open(bEntry)
+        } catch (_: Throwable) {
+            rejectedPairKey = pairKey
+            return false
+        }
+        try {
+            val sr = laneA.track.decoder.outputSampleRate
+            val channels = laneA.track.decoder.channelCount
+            if (bTrack.decoder.outputSampleRate != sr ||
+                bTrack.decoder.channelCount != channels ||
+                channels !in 1..2 ||
+                spec.encoding != laneA.pcmEncoding ||
+                plan.overlapDurationUs <= 0L
+            ) {
+                rejectedPairKey = pairKey
+                ignoreFailure { bTrack.close() }
+                return false
+            }
+            val laneB = newLane(bTrack, bEntry.entryKey, laneA.pcmEncoding)
+            seekLane(laneB, plan.incomingStartUs)
+            // 先确认 B 头在目标位置确有可解码内容，避免叠加到一段静音或损坏流上
+            var probed = false
+            for (i in 0 until PROBE_MAX_PACKETS) {
+                when (fillLaneOnce(laneB)) {
+                    LaneStep.DATA -> {
+                        probed = true
+                        break
+                    }
+
+                    LaneStep.SKIP -> Unit
+                    LaneStep.EOF -> break
+                }
+            }
+            if (!probed) {
+                rejectedPairKey = pairKey
+                ignoreFailure { bTrack.close() }
+                return false
+            }
+
+            seekLane(laneA, seamAUs)
+            val session = AutoMixRenderSession(
+                plan = plan,
+                sampleRate = sr,
+                channels = channels,
+                outgoingGain = aGain,
+                incomingGain = analysis.incomingGain,
+                outgoingSource = laneSource(laneA),
+                incomingSource = laneSource(laneB),
+            )
+            val state = OverlapState(
+                aEntry = aEntry,
+                bEntry = bEntry,
+                laneB = laneB,
+                plan = plan,
+                session = session,
+                sampleRate = sr,
+                channels = channels,
+                encoding = laneA.pcmEncoding,
+                aAnchorPositionUs = seamAUs,
+                renderOut = FloatArray(session.chunkFrames * channels),
+                floatBuffer = ByteBuffer.allocateDirect(session.chunkFrames * channels * 4)
+                    .order(ByteOrder.LITTLE_ENDIAN),
+                packer = PcmGainPacker(),
+            )
+            setOverlapState(state)
+            return true
+        } catch (failure: Throwable) {
+            if (overlap == null) ignoreFailure { bTrack.close() }
+            throw failure
+        }
+    }
+
+    /** 推进一步重叠：重叠写出中、待续写或交接完成都以相应泵结果交回引擎循环 */
+    private suspend fun stepOverlap(state: OverlapState): PumpResult {
+        val pending = state.pendingPacked
+        if (pending != null && pending.hasRemaining()) {
+            val accepted = sink.write(pending, 1f)
+            if (accepted <= 0) return PumpResult.WOULD_BLOCK
+            if (pending.hasRemaining()) return PumpResult.PROGRESS
+            state.pendingPacked = null
+        }
+
+        while (!state.session.finished) {
+            val frames = state.session.renderNext(state.renderOut)
+            if (frames <= 0) break
+            state.floatBuffer.clear()
+            val sampleCount = frames * state.channels
+            for (i in 0 until sampleCount) {
+                state.floatBuffer.putFloat(i * 4, state.renderOut[i])
+            }
+            state.floatBuffer.limit(sampleCount * 4)
+            val packed = state.packer.pack(
+                state.floatBuffer,
+                PcmEncoding.FLOAT,
+                state.encoding,
+                state.channels,
+                1f,
+            )
+            state.pendingPacked = packed
+            val accepted = sink.write(packed, 1f)
+            if (accepted <= 0) return PumpResult.WOULD_BLOCK
+            if (packed.hasRemaining()) return PumpResult.PROGRESS
+            state.pendingPacked = null
+            return PumpResult.PROGRESS
+        }
+
+        if (!state.session.finished) {
+            // B 流异常提前耗尽导致会话卡住时保守回退到 A 当前位置自然播放
+            abortOverlapAndResumeA(state)
+            return PumpResult.PROGRESS
+        }
+        return completeOverlapHandoff(state)
+    }
+
+    /**
+     * 重叠末块已全部交给写出端：B 路重对齐到最后一个混音样本对应的源位置，主 lane 原地换成 B，
+     * 不 flush 不重配写出端；位置基准修正量交给引擎与 NATURAL 条目切换一起应用。
+     */
+    private suspend fun completeOverlapHandoff(state: OverlapState): PumpResult {
+        val advance = core.timeline.naturalAdvance() as? NaturalAdvance.To
+        val targetEntry = advance?.let { core.timeline.entries.getOrNull(it.index) }
+        if (core.current?.entryKey != state.aEntry.entryKey ||
+            targetEntry?.entryKey != state.bEntry.entryKey
+        ) {
+            abortOverlapAndResumeA(state)
+            return PumpResult.PROGRESS
+        }
+
+        val bEndSourceUs = state.plan.incomingStartUs + state.plan.bSourceAdvanceUsAt(
+            state.session.renderedFrames,
+            state.sampleRate,
+            state.plan.overlapDurationUs,
+        )
+        seekLane(state.laneB, bEndSourceUs)
+        val committed = core.advanceNaturally(scope)
+        if (committed == null) {
+            abortOverlapAndResumeA(state)
+            return PumpResult.PROGRESS
+        }
+
+        val oldA = mainLane
+        val laneB = state.laneB
+        mainLane = laneB
+        renderedEntryKey = laneB.entryKey
+        setOverlapState(null)
+        oldA?.let { ignoreFailure { it.track.close() } }
+
+        val bufferedUs = sink.bufferedFrames() * 1_000_000L / state.sampleRate
+        pendingPositionBaseUs = bEndSourceUs - (sink.positionUs() + bufferedUs)
+        onTrackOpened(snapshotOf(laneB))
+        return PumpResult.PROGRESS
+    }
+
+    private fun abortOverlapAndResumeA(state: OverlapState) {
+        val aPositionUs = minOf(
+            state.aAnchorPositionUs +
+                (state.session.renderedFrames * 1_000_000L / state.sampleRate),
+            state.laneB.track.demuxer.info.durationUs ?: Long.MAX_VALUE,
+        )
+        abortOverlap()
+        val laneA = mainLane ?: return
+        ignoreFailure {
+            seekLane(laneA, aPositionUs)
+            sink.flush()
+            pendingPositionBaseUs = aPositionUs
+        }
+    }
+
+    private class Lane(
+        val track: OpenedTrack,
+        val entryKey: String,
+        val pcmEncoding: PcmEncoding,
+        val packetBuffer: PacketBuffer,
+        var trimmer: PcmTrimmer,
+        var packetBytes: ByteArray = ByteArray(0),
+        var pcmScratch: ByteBuffer = ByteBuffer.allocateDirect(0),
+        var pendingPcm: ByteBuffer? = null,
+        var skipUntilUs: Long? = null,
+    )
+
+    private enum class LaneStep { DATA, SKIP, EOF }
+
+    private class OverlapState(
+        val aEntry: TimelineEntry,
+        val bEntry: TimelineEntry,
+        val laneB: Lane,
+        val plan: AutoMixPlan,
+        val session: AutoMixRenderSession,
+        val sampleRate: Int,
+        val channels: Int,
+        val encoding: PcmEncoding,
+        val aAnchorPositionUs: Long,
+        val renderOut: FloatArray,
+        val floatBuffer: ByteBuffer,
+        val packer: PcmGainPacker,
+        var pendingPacked: ByteBuffer? = null,
+    )
 
     private data class SinkSpec(
         val sampleRate: Int,
         val channelCount: Int,
         val encoding: PcmEncoding,
     )
+
+    private companion object {
+        const val PREANALYZE_LEAD_US = 22_000_000L
+        const val START_TOLERANCE_US = 80_000L
+        const val MISSED_START_TOLERANCE_US = 350_000L
+        const val MAX_SEAM_DRIFT_US = 1_000_000L
+        const val PLAN_ANCHOR_MARGIN_US = 6_000_000L
+        const val PROBE_MAX_PACKETS = 64
+    }
 }

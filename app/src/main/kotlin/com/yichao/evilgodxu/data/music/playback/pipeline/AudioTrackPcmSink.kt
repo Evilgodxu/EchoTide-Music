@@ -257,6 +257,13 @@ internal class AudioTrackPcmSink(
 
     override fun positionUs(): Long = output?.positionUs ?: 0L
 
+    override fun bufferedFrames(): Long {
+        val target = output ?: return 0L
+        if (frameBytes <= 0) return 0L
+        val stagedBytes = writtenBytes + (pendingOutput?.remaining()?.toLong() ?: 0L)
+        return (stagedBytes / frameBytes - target.consumedFrames).coerceAtLeast(0L)
+    }
+
     override fun markEndOfStream() {
         val track = output ?: return
         if (frameBytes <= 0 || !dataSinceFlush) return

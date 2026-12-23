@@ -1,5 +1,6 @@
 package com.yichao.evilgodxu.data.settings
 
+import androidx.datastore.preferences.core.mutablePreferencesOf
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -17,7 +18,8 @@ class PlaybackSettingsTest {
         assertEquals(false, settings.scanVideos)
         assertEquals(false, settings.usbExclusiveOutput)
         assertEquals(false, settings.volumeGain)
-            }
+        assertEquals(false, settings.autoTransition)
+    }
 
     @Test
     fun `全部键缺失时回落到默认值`() {
@@ -44,6 +46,7 @@ class PlaybackSettingsTest {
             scanVideos = true,
             usbExclusiveOutput = false,
             volumeGain = true,
+            autoTransition = true,
         )
 
         assertEquals(true, settings.miniPlayerEnabled)
@@ -53,6 +56,18 @@ class PlaybackSettingsTest {
         assertEquals(true, settings.scanVideos)
         assertEquals(false, settings.usbExclusiveOutput)
         assertEquals(true, settings.volumeGain)
+        assertEquals(true, settings.autoTransition)
+    }
+
+    @Test
+    fun `自动混音开关写入后从播放设置读回一致`() {
+        val prefs = mutablePreferencesOf()
+
+        prefs.applyPlaybackSettings { it.copy(autoTransition = true) }
+        assertEquals(true, prefs.toPlaybackSettings().autoTransition)
+
+        prefs.applyPlaybackSettings { it.copy(autoTransition = false) }
+        assertEquals(false, prefs.toPlaybackSettings().autoTransition)
     }
 
     @Test

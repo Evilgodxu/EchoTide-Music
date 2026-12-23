@@ -1,0 +1,504 @@
+package com.yichao.evilgodxu.data.music.playback.automix
+
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.exp
+import kotlin.math.floor
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
+import kotlin.math.sqrt
+
+/**
+ * 纯 Kotlin 声学画像提取：静音边界、频谱通量起音、节拍自相关/梳状网格、小节重音相位、
+ * Krumhansl-Schmuckler 调性与 50ms 频带特征。只持有紧凑特征数组，不保留 PCM。
+ */
+internal object AutoMixSegmentAnalyzer {
+    const val ANALYSIS_SAMPLE_RATE = 22050
+    const val FEATURE_STEP_US = 50_000L
+    const val MIN_KEY_CORRELATION = 0.35f
+
+    private const val ONSET_FFT_SIZE = 1024
+    private const val ONSET_HOP = 256
+    private const val CHROMA_FFT_SIZE = 4096
+
+    private val MAJOR_PROFILE = doubleArrayOf(
+        6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88,
+    )
+    private val MINOR_PROFILE = doubleArrayOf(
+        6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17,
+    )
+
+    fun analyze(mono: FloatArray, sampleRate: Int, startUs: Long): AutoMixSegmentFeatures {
+        require(sampleRate > 0)
+        val durationUs = (mono.size.toDouble() * 1_000_000.0 / sampleRate).roundToLong()
+        if (mono.size < sampleRate / 2) {
+            return emptyFeatures(startUs, durationUs)
+        }
+        val x = if (sampleRate == ANALYSIS_SAMPLE_RATE) mono else resampleLinear(mono, sampleRate, ANALYSIS_SAMPLE_RATE)
+        val sr = ANALYSIS_SAMPLE_RATE
+
+        val silenceFrame = sr / 50 // 20ms
+        val silenceHop = sr / 100 // 10ms
+        val rmsDb20 = FloatArray(max(1, (x.size - silenceFrame) / silenceHop + 1))
+        var peakDb = -120f
+        for (i in rmsDb20.indices) {
+            val offset = i * silenceHop
+            var sumSq = 0.0
+            val end = minOf(offset + silenceFrame, x.size)
+            for (j in offset until end) sumSq += x[j].toDouble() * x[j]
+            val rms = sqrt(sumSq / silenceFrame.coerceAtMost(end - offset).coerceAtLeast(1))
+            val db = (20.0 * ln(max(rms, 1e-7)) / ln(10.0)).toFloat()
+            rmsDb20[i] = db
+            if (db > peakDb) peakDb = db
+        }
+        val silenceThreshold = maxOf(-52f, peakDb - 42f)
+        val firstActive = rmsDb20.indexOfFirst { it >= silenceThreshold }.takeIf { it >= 0 } ?: 0
+        val lastActive = rmsDb20.indexOfLast { it >= silenceThreshold }.takeIf { it >= 0 } ?: (rmsDb20.lastIndex)
+        val leadingSilenceUs = (firstActive.toLong() * 10_000L - 10_000L).coerceIn(0L, durationUs)
+        val contentEndUs = minOf(durationUs, lastActive * 10_000L + 20_000L)
+        val trailingSilenceUs = (durationUs - contentEndUs).coerceAtLeast(0L)
+
+        val window = hann(ONSET_FFT_SIZE)
+        val fft = Radix2Fft(ONSET_FFT_SIZE)
+        val real = FloatArray(ONSET_FFT_SIZE)
+        val imag = FloatArray(ONSET_FFT_SIZE)
+        val prevLogMag = FloatArray(ONSET_FFT_SIZE / 2)
+        val logMag = FloatArray(ONSET_FFT_SIZE / 2)
+        val fluxCount = ((x.size - ONSET_FFT_SIZE) / ONSET_HOP + 1).coerceAtLeast(0)
+        val fluxRaw = FloatArray(fluxCount)
+        val bandBass = FloatArray(fluxCount)
+        val bandMid = FloatArray(fluxCount)
+        val bandTotal = FloatArray(fluxCount)
+        val maxBin = (8000.0 / sr * ONSET_FFT_SIZE).toInt().coerceIn(2, ONSET_FFT_SIZE / 2 - 1)
+        val bassEnd = (200.0 / sr * ONSET_FFT_SIZE).toInt().coerceAtLeast(1)
+        val midEnd = (2500.0 / sr * ONSET_FFT_SIZE).toInt().coerceAtMost(maxBin)
+        for (f in 0 until fluxCount) {
+            val base = f * ONSET_HOP
+            for (n in 0 until ONSET_FFT_SIZE) {
+                real[n] = x[base + n] * window[n]
+                imag[n] = 0f
+            }
+            fft.forward(real, imag)
+            var flux = 0.0
+            var bBass = 0.0
+            var bMid = 0.0
+            var bTotal = 0.0
+            for (k in 1..maxBin) {
+                val power = real[k].toDouble() * real[k] + imag[k].toDouble() * imag[k]
+                bTotal += power
+                when {
+                    k <= bassEnd -> bBass += power
+                    k <= midEnd -> bMid += power
+                }
+                if (k in 2..360) {
+                    val lm = ln(1.0 + sqrt(power))
+                    logMag[k] = lm.toFloat()
+                    val diff = lm - prevLogMag[k]
+                    if (diff > 0.0) flux += diff
+                    prevLogMag[k] = lm.toFloat()
+                }
+            }
+            fluxRaw[f] = flux.toFloat()
+            bandBass[f] = bBass.toFloat()
+            bandMid[f] = bMid.toFloat()
+            bandTotal[f] = bTotal.toFloat()
+        }
+
+        // 自适应局部均值门限，突出比背景更突出的起音峰
+        val prefix = DoubleArray(fluxCount + 1)
+        for (i in 0 until fluxCount) prefix[i + 1] = prefix[i] + fluxRaw[i]
+        val onset = FloatArray(fluxCount)
+        val radius = 14
+        for (i in 0 until fluxCount) {
+            val lo = (i - radius).coerceAtLeast(0)
+            val hi = (i + radius + 1).coerceAtMost(fluxCount)
+            val mean = (prefix[hi] - prefix[lo]) / (hi - lo)
+            onset[i] = max(0.0, fluxRaw[i] - mean * 1.08).toFloat()
+        }
+
+        val fps = sr.toDouble() / ONSET_HOP
+        val tempo = estimateTempoAndPhase(onset, fps, barAccentWeights = bandBass)
+
+        val (chroma, key) = estimateChromaAndKey(x, sr)
+        val featureCount = (durationUs / FEATURE_STEP_US).toInt().coerceIn(1, 2000)
+        val rmsDb = FloatArray(featureCount)
+        val bassRatio = FloatArray(featureCount)
+        val midRatio = FloatArray(featureCount)
+        val hopUs = ONSET_HOP.toDouble() * 1_000_000.0 / sr
+        for (i in 0 until featureCount) {
+            val fromSample = (i * sr.toLong() * FEATURE_STEP_US / 1_000_000L).toInt()
+            val toSample = minOf(x.size, ((i + 1) * sr.toLong() * FEATURE_STEP_US / 1_000_000L).toInt())
+            var sumSq = 0.0
+            for (j in fromSample until toSample) sumSq += x[j].toDouble() * x[j]
+            val rms = if (toSample > fromSample) sqrt(sumSq / (toSample - fromSample)) else 0.0
+            rmsDb[i] = (20.0 * ln(max(rms, 1e-7)) / ln(10.0)).toFloat()
+
+            val frameStart = floor((i * FEATURE_STEP_US - ONSET_FFT_SIZE * 500_000.0 / sr) / hopUs)
+                .toInt().coerceIn(0, (fluxCount - 1).coerceAtLeast(0))
+            val frameEndExclusive = ceil(((i + 1) * FEATURE_STEP_US - ONSET_FFT_SIZE * 500_000.0 / sr) / hopUs)
+                .toInt().coerceIn(frameStart + 1, fluxCount.coerceAtLeast(1))
+            var b = 0.0
+            var m = 0.0
+            var t = 0.0
+            if (fluxCount > 0) {
+                for (f in frameStart until minOf(frameEndExclusive, fluxCount)) {
+                    b += bandBass[f]
+                    m += bandMid[f]
+                    t += bandTotal[f]
+                }
+            }
+            if (t > 1e-12) {
+                bassRatio[i] = (b / t).toFloat()
+                midRatio[i] = (m / t).toFloat()
+            }
+        }
+
+        return AutoMixSegmentFeatures(
+            startUs = startUs,
+            segmentDurationUs = durationUs,
+            leadingSilenceUs = leadingSilenceUs,
+            trailingSilenceUs = trailingSilenceUs,
+            tempoBpm = tempo.bpm,
+            tempoConfidence = tempo.confidence,
+            beatPeriodUs = tempo.beatPeriodUs,
+            beatOffsetUs = tempo.beatOffsetUs,
+            barOffsetUs = tempo.barOffsetUs,
+            key = key,
+            chroma = chroma,
+            featureStepUs = FEATURE_STEP_US,
+            rmsDb = rmsDb,
+            bassRatio = bassRatio,
+            midRatio = midRatio,
+        )
+    }
+
+    private fun emptyFeatures(startUs: Long, durationUs: Long): AutoMixSegmentFeatures =
+        AutoMixSegmentFeatures(
+            startUs = startUs,
+            segmentDurationUs = durationUs,
+            leadingSilenceUs = 0L,
+            trailingSilenceUs = 0L,
+            tempoBpm = 0f,
+            tempoConfidence = 0f,
+            beatPeriodUs = 0L,
+            beatOffsetUs = 0L,
+            barOffsetUs = 0L,
+            key = null,
+            chroma = FloatArray(12),
+            featureStepUs = FEATURE_STEP_US,
+            rmsDb = floatArrayOf(-90f),
+            bassRatio = floatArrayOf(0f),
+            midRatio = floatArrayOf(0f),
+        )
+
+    private data class TempoEstimate(
+        val bpm: Float,
+        val confidence: Float,
+        val beatPeriodUs: Long,
+        val beatOffsetUs: Long,
+        val barOffsetUs: Long,
+    )
+
+    private fun estimateTempoAndPhase(
+        onset: FloatArray,
+        fps: Double,
+        barAccentWeights: FloatArray,
+    ): TempoEstimate {
+        val n = onset.size
+        if (n < 64) return TempoEstimate(0f, 0f, 0L, 0L, 0L)
+        val meanOnset = onset.sum().toDouble() / n
+        if (meanOnset < 1e-7) return TempoEstimate(0f, 0f, 0L, 0L, 0L)
+
+        val minPeriod = (60.0 * fps / 180.0).coerceAtLeast(2.0)
+        val maxPeriod = (60.0 * fps / 68.0).coerceAtMost((n - 8).toDouble() / 3)
+        if (maxPeriod <= minPeriod) return TempoEstimate(0f, 0f, 0L, 0L, 0L)
+
+        var bestP = minPeriod
+        var bestPhase = 0.0
+        var bestScore = -1.0
+        val coarsePhases = 16
+        val periodSteps = ceil((maxPeriod - minPeriod) / 0.1).toInt().coerceAtLeast(1)
+        for (pIdx in 0..periodSteps) {
+            val period = minPeriod + (maxPeriod - minPeriod) * pIdx / periodSteps
+            val bpm = 60.0 * fps / period
+            val prior = 0.88 + 0.12 * exp(-0.5 * (ln(bpm / 120.0) / 0.5).let { it * it })
+            for (step in 0 until coarsePhases) {
+                val phase = period * step.toDouble() / coarsePhases
+                val meanOnGrid = gridPeakMean(onset, phase, period)
+                val score = meanOnGrid * prior
+                if (score > bestScore) {
+                    bestScore = score
+                    bestP = period
+                    bestPhase = phase
+                }
+            }
+        }
+
+        // 细修分数周期与相位，消除剩余量化误差
+        var refinedP = bestP
+        var refinedPhase = bestPhase
+        var refinedGridMean = -1.0
+        for (pIdx in -10..10) {
+            val p = bestP + pIdx * 0.01
+            if (p < minPeriod || p > maxPeriod) continue
+            for (phIdx in -8..8) {
+                val ph = (bestPhase + phIdx * 0.15).mod(p)
+                val gridMean = gridPeakMean(onset, ph, p)
+                if (gridMean > refinedGridMean) {
+                    refinedGridMean = gridMean
+                    refinedP = p
+                    refinedPhase = ph
+                }
+            }
+        }
+
+        // 周期确定后再用线性插值把相位精确收拢到脉冲峰位
+        var exactPhase = refinedPhase
+        var exactPhaseScore = -1.0
+        var stepPhase = refinedPhase - 2.0
+        while (stepPhase <= refinedPhase + 2.0) {
+            val score = gridMean(onset, stepPhase, refinedP)
+            if (score > exactPhaseScore) {
+                exactPhaseScore = score
+                exactPhase = stepPhase.mod(refinedP)
+            }
+            stepPhase += 0.05
+        }
+        val actualGridMean = gridPeakMean(onset, exactPhase, refinedP)
+        val bpm = (60.0 * fps / refinedP).toFloat()
+        val periodUs = (60_000_000.0 / bpm).roundToLong().coerceAtLeast(100_000L)
+        // 能量集中度：网格采样均值相对整段均值越高，说明起音越锁在周期网格上
+        val confidence = (1.0 - meanOnset / actualGridMean.coerceAtLeast(meanOnset)).toFloat().coerceIn(0f, 1f)
+
+        val offsetUs = ((exactPhase / fps) * 1_000_000.0).roundToLong().mod(periodUs)
+        var bestBarResidue = 0
+        var bestAccent = -1.0
+        for (r in 0 until BEATS_PER_BAR.toInt()) {
+            var accent = 0.0
+            var count = 0
+            var pos = exactPhase + r * refinedP
+            while (pos < n) {
+                val frameIndex = pos.roundToInt()
+                if (frameIndex in barAccentWeights.indices) accent += barAccentWeights[frameIndex]
+                count++
+                pos += refinedP * BEATS_PER_BAR
+            }
+            val avg = if (count > 0) accent / count else 0.0
+            if (avg > bestAccent) {
+                bestAccent = avg
+                bestBarResidue = r
+            }
+        }
+        val barUs = ((exactPhase + bestBarResidue * refinedP) / fps * 1_000_000.0)
+            .roundToLong().mod(periodUs * BEATS_PER_BAR)
+        return TempoEstimate(bpm, confidence, periodUs, offsetUs, barUs)
+    }
+
+    private fun gridPeakMean(onset: FloatArray, phase: Double, periodFrames: Double): Double {
+        val n = onset.size
+        if (n < 3 || periodFrames <= 0.0) return 0.0
+        var sum = 0.0
+        var count = 0
+        var pos = phase
+        while (pos < n - 2) {
+            val i = pos.toInt()
+            if (i >= 1 && i + 1 < n) {
+                sum += maxOf(onset[i - 1], onset[i], onset[i + 1])
+                count++
+            }
+            pos += periodFrames
+        }
+        return if (count >= 8) sum / count else 0.0
+    }
+
+    private fun gridMean(onset: FloatArray, phase: Double, periodFrames: Double): Double {
+        val n = onset.size
+        if (n < 2 || periodFrames <= 0.0) return 0.0
+        var sum = 0.0
+        var count = 0
+        var pos = phase
+        while (pos < n - 1) {
+            if (pos >= 0.0) {
+                sum += interpolated(onset, pos)
+                count++
+            }
+            pos += periodFrames
+        }
+        return if (count > 0) sum / count else 0.0
+    }
+
+    private fun estimateChromaAndKey(x: FloatArray, sr: Int): Pair<FloatArray, MusicalKey?> {
+        val fft = Radix2Fft(CHROMA_FFT_SIZE)
+        val window = hann(CHROMA_FFT_SIZE)
+        val real = FloatArray(CHROMA_FFT_SIZE)
+        val imag = FloatArray(CHROMA_FFT_SIZE)
+        val hop = sr / 5
+        val minFreq = 55.0
+        val maxFreq = 1760.0
+        val binPitch = IntArray(CHROMA_FFT_SIZE / 2) { -1 }
+        for (k in 1 until CHROMA_FFT_SIZE / 2) {
+            val f = k.toDouble() * sr / CHROMA_FFT_SIZE
+            if (f in minFreq..maxFreq) {
+                binPitch[k] = (12.0 * ln(f / 440.0) / ln(2.0)).roundToInt().mod(12)
+            }
+        }
+        val chroma = FloatArray(12)
+        var start = 0
+        var windows = 0
+        while (start + CHROMA_FFT_SIZE <= x.size && windows < 240) {
+            for (n in 0 until CHROMA_FFT_SIZE) {
+                real[n] = x[start + n] * window[n]
+                imag[n] = 0f
+            }
+            fft.forward(real, imag)
+            for (k in 1 until CHROMA_FFT_SIZE / 2) {
+                val pc = binPitch[k]
+                if (pc >= 0) {
+                    val mag = sqrt(real[k].toDouble() * real[k] + imag[k].toDouble() * imag[k])
+                    chroma[pc] += sqrt(mag).toFloat()
+                }
+            }
+            start += hop
+            windows++
+        }
+        var normSq = 0.0
+        for (v in chroma) normSq += v.toDouble() * v
+        val norm = sqrt(normSq)
+        if (norm <= 1e-9) return chroma to null
+        for (i in chroma.indices) chroma[i] = (chroma[i] / norm).toFloat()
+
+        var bestCorr = -1.0
+        var bestRoot = 0
+        var bestMinor = false
+        for (minor in listOf(false, true)) {
+            val profile = if (minor) MINOR_PROFILE else MAJOR_PROFILE
+            for (root in 0 until 12) {
+                val rotated = DoubleArray(12) { chroma[(root + it) % 12].toDouble() }
+                val corr = pearson(rotated, profile)
+                if (corr > bestCorr) {
+                    bestCorr = corr
+                    bestRoot = root
+                    bestMinor = minor
+                }
+            }
+        }
+        val key = if (bestCorr >= MIN_KEY_CORRELATION) MusicalKey(bestRoot, bestMinor, bestCorr.toFloat()) else null
+        return chroma to key
+    }
+
+    private fun pearson(a: DoubleArray, b: DoubleArray): Double {
+        val n = a.size
+        var ma = 0.0
+        var mb = 0.0
+        for (i in 0 until n) {
+            ma += a[i]
+            mb += b[i]
+        }
+        ma /= n
+        mb /= n
+        var cov = 0.0
+        var va = 0.0
+        var vb = 0.0
+        for (i in 0 until n) {
+            val da = a[i] - ma
+            val db = b[i] - mb
+            cov += da * db
+            va += da * da
+            vb += db * db
+        }
+        val d = sqrt(va * vb)
+        return if (d > 1e-12) cov / d else 0.0
+    }
+
+    private fun interpolated(arr: FloatArray, pos: Double): Double {
+        val i = pos.toInt()
+        if (i < 0 || i >= arr.size - 1) return 0.0
+        val frac = pos - i
+        return arr[i] * (1.0 - frac) + arr[i + 1] * frac
+    }
+
+    internal fun resampleLinear(input: FloatArray, fromRate: Int, toRate: Int): FloatArray {
+        if (input.isEmpty()) return FloatArray(0)
+        if (fromRate == toRate) return input.copyOf()
+        val outSize = (input.size.toLong() * toRate / fromRate).toInt().coerceAtLeast(1)
+        val out = FloatArray(outSize)
+        val ratio = fromRate.toDouble() / toRate
+        for (i in 0 until outSize) {
+            val src = i * ratio
+            val i0 = src.toInt().coerceIn(0, input.lastIndex)
+            val i1 = (i0 + 1).coerceAtMost(input.lastIndex)
+            val frac = (src - i0).toFloat()
+            out[i] = input[i0] * (1f - frac) + input[i1] * frac
+        }
+        return out
+    }
+
+    private fun hann(size: Int): FloatArray = FloatArray(size) { i ->
+        (0.5 - 0.5 * kotlin.math.cos(2.0 * Math.PI * i / (size - 1))).toFloat()
+    }
+}
+
+/** 迭代式 radix-2 FFT，供后台声学分析使用（与频谱显示链解耦） */
+internal class Radix2Fft(private val size: Int) {
+    private val bitRev = IntArray(size)
+    private val cosTable = FloatArray(size / 2)
+    private val sinTable = FloatArray(size / 2)
+
+    init {
+        require(size > 0 && (size and (size - 1)) == 0) { "FFT 长度须为 2 的幂" }
+        var bits = 0
+        var tmp = size
+        while (tmp > 1) {
+            bits++
+            tmp = tmp shr 1
+        }
+        for (i in 0 until size) {
+            var rev = 0
+            for (b in 0 until bits) if (i and (1 shl b) != 0) rev = rev or (1 shl (bits - 1 - b))
+            bitRev[i] = rev
+        }
+        for (i in 0 until size / 2) {
+            val angle = -2.0 * Math.PI * i / size
+            cosTable[i] = kotlin.math.cos(angle).toFloat()
+            sinTable[i] = kotlin.math.sin(angle).toFloat()
+        }
+    }
+
+    fun forward(real: FloatArray, imag: FloatArray) {
+        for (i in 0 until size) {
+            val j = bitRev[i]
+            if (j > i) {
+                val tr = real[i]
+                real[i] = real[j]
+                real[j] = tr
+                val ti = imag[i]
+                imag[i] = imag[j]
+                imag[j] = ti
+            }
+        }
+        var len = 2
+        while (len <= size) {
+            val half = len / 2
+            val step = size / len
+            var i = 0
+            while (i < size) {
+                var k = 0
+                for (j in i until i + half) {
+                    val wr = cosTable[k]
+                    val wi = sinTable[k]
+                    val xr = real[j + half] * wr - imag[j + half] * wi
+                    val xi = real[j + half] * wi + imag[j + half] * wr
+                    real[j + half] = real[j] - xr
+                    imag[j + half] = imag[j] - xi
+                    real[j] += xr
+                    imag[j] += xi
+                    k += step
+                }
+                i += len
+            }
+            len = len shl 1
+        }
+    }
+}

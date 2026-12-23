@@ -78,6 +78,8 @@ internal class CorePlaybackEngine(
     private val trackOpenedListener: (OpenedTrackSnapshot?) -> Unit = {},
     /** 是否启用切歌/暂停/恢复的淡入淡出；独占路由由写出端自行跳过 */
     private val fadeEnabled: () -> Boolean = { false },
+    autoMixSupport: com.yichao.evilgodxu.data.music.playback.automix.AutoMixSupport? = null,
+    private val onAutoMixActiveChanged: (Boolean) -> Unit = {},
 ) : AutoCloseable {
 
     private val commands = Channel<suspend () -> Unit>(Channel.UNLIMITED)
@@ -131,6 +133,9 @@ internal class CorePlaybackEngine(
         scope = scope,
         onTrackOpened = ::publishTrackOpened,
         fadeInDurationMs = { if (fadeEnabled()) PlaybackFade.IN_MS else 0 },
+        autoMixSupport = autoMixSupport,
+        positionBaseUsProvider = { positionBaseUs },
+        onAutoMixActiveChanged = onAutoMixActiveChanged,
     )
 
     private val loopJob: Job = scope.launch { runLoop() }
@@ -339,6 +344,7 @@ internal class CorePlaybackEngine(
         val positionBefore = positionUs()
         var switched = false
         // 换路全程对外报换路前的位置，拆旧输出与新输出从零计的窗口不被读成 0
+        pump.abortOverlap()
         routeSwitchAnchorUs = positionBefore
         try {
             if (!action()) return false
@@ -470,6 +476,8 @@ internal class CorePlaybackEngine(
         if (entryAfter != null && entryAfter.entryKey != entryBefore) {
             emitEntryChanged(EntryChangeReason.NATURAL)
         }
+        // 自动过渡交接时 B 在重叠里已播的位置包含在未重配的输出缓冲里，须在 NATURAL 归零后覆盖回去
+        pump.consumePositionBaseOverrideUs()?.let { positionBaseUs = it }
         when (result) {
             PumpResult.PROGRESS -> setState(CoreEngineState.READY)
             PumpResult.WOULD_BLOCK -> awaitWritable()

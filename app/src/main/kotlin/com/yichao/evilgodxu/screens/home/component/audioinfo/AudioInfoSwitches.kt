@@ -33,7 +33,7 @@ internal fun AudioInfoSwitchGrid(
     onUsbExclusiveChange: (Boolean) -> Unit,
     onScanVideosChange: (Boolean) -> Unit,
     onVolumeGainChange: (Boolean) -> Unit,
-    onSwipeToChangeTrackChange: (Boolean) -> Unit,
+    onAutoTransitionChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -62,9 +62,9 @@ internal fun AudioInfoSwitchGrid(
                 modifier = Modifier.weight(1f),
             )
             AudioInfoSwitchTile(
-                label = stringResource(R.string.settings_swipe_track_title),
-                checked = settings.swipeToChangeTrack,
-                onCheckedChange = onSwipeToChangeTrackChange,
+                label = stringResource(R.string.audio_info_switch_auto_transition),
+                checked = settings.autoTransition,
+                onCheckedChange = onAutoTransitionChange,
                 modifier = Modifier.weight(1f),
             )
         }

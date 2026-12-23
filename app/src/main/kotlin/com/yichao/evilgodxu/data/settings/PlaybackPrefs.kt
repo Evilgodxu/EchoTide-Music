@@ -65,6 +65,11 @@ private val volumeGainEnabledKey = booleanPreferencesKey("volume_gain_enabled")
 fun Context.volumeGainEnabledFlow(): Flow<Boolean> =
     settingsDataStore.data.map { it[volumeGainEnabledKey] ?: false }.distinctSetting()
 
+private val autoTransitionEnabledKey = booleanPreferencesKey("auto_transition_enabled")
+
+fun Context.autoTransitionEnabledFlow(): Flow<Boolean> =
+    settingsDataStore.data.map { it[autoTransitionEnabledKey] ?: false }.distinctSetting()
+
 fun Context.exclusiveDigitalVolumeUnitsFlow(): Flow<Int?> =
     settingsDataStore.data.map { it[exclusiveDigitalVolumeUnitsKey] }.distinctSetting()
 
@@ -102,6 +107,7 @@ data class PlaybackSettings(
     val scanVideos: Boolean = false,
     val usbExclusiveOutput: Boolean = false,
     val volumeGain: Boolean = false,
+    val autoTransition: Boolean = false,
 )
 
 // 默认值规则集中在此，界面与仓库共用
@@ -113,6 +119,7 @@ internal fun playbackSettingsOf(
     scanVideos: Boolean?,
     usbExclusiveOutput: Boolean?,
     volumeGain: Boolean?,
+    autoTransition: Boolean? = null,
 ): PlaybackSettings = PlaybackSettings(
     miniPlayerEnabled = miniPlayerEnabled ?: false,
     wordByWordRendering = wordByWordRendering ?: true,
@@ -121,6 +128,7 @@ internal fun playbackSettingsOf(
     scanVideos = scanVideos ?: false,
     usbExclusiveOutput = usbExclusiveOutput ?: false,
     volumeGain = volumeGain ?: false,
+    autoTransition = autoTransition ?: false,
 )
 
 internal fun Preferences.toPlaybackSettings(): PlaybackSettings = playbackSettingsOf(
@@ -131,6 +139,7 @@ internal fun Preferences.toPlaybackSettings(): PlaybackSettings = playbackSettin
     scanVideos = this[scanVideosKey],
     usbExclusiveOutput = this[usbExclusiveOutputModeKey],
     volumeGain = this[volumeGainEnabledKey],
+    autoTransition = this[autoTransitionEnabledKey],
 )
 
 // 整组同次落盘，未改项写回原值
@@ -143,4 +152,5 @@ internal fun MutablePreferences.applyPlaybackSettings(transform: (PlaybackSettin
     this[scanVideosKey] = next.scanVideos
     this[usbExclusiveOutputModeKey] = next.usbExclusiveOutput
     this[volumeGainEnabledKey] = next.volumeGain
+    this[autoTransitionEnabledKey] = next.autoTransition
 }

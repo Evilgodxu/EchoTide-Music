@@ -16,6 +16,7 @@ import com.yichao.evilgodxu.ui.component.section.GroupCard
 internal fun PlaybackModePane(
     miniPlayerEnabled: Boolean,
     swipeToChangeTrack: Boolean,
+    autoTransition: Boolean,
     scanVideos: Boolean,
     usbExclusiveOutput: Boolean,
     volumeGain: Boolean,
@@ -23,6 +24,7 @@ internal fun PlaybackModePane(
     innerPadding: PaddingValues,
     onMiniPlayerEnabledChange: (Boolean) -> Unit,
     onSwipeToChangeTrackChange: (Boolean) -> Unit,
+    onAutoTransitionChange: (Boolean) -> Unit,
     onScanVideosChange: (Boolean) -> Unit,
     onUsbExclusiveOutputChange: (Boolean) -> Unit,
     onVolumeGainChange: (Boolean) -> Unit,
@@ -42,6 +44,12 @@ internal fun PlaybackModePane(
                 description = stringResource(R.string.settings_swipe_track_desc),
                 checked = swipeToChangeTrack,
                 onCheckedChange = onSwipeToChangeTrackChange,
+            )
+            SettingsSwitchRow(
+                title = stringResource(R.string.settings_auto_mix_title),
+                description = stringResource(R.string.settings_auto_mix_desc),
+                checked = autoTransition,
+                onCheckedChange = onAutoTransitionChange,
             )
         }
         GroupCard(title = stringResource(R.string.settings_section_library)) {

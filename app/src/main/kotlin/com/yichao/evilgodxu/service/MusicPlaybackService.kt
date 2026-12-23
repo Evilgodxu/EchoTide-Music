@@ -31,6 +31,7 @@ import com.yichao.evilgodxu.data.settings.saveExclusiveDigitalVolumeUnits
 import com.yichao.evilgodxu.data.settings.saveExclusiveHardwareVolumeUnits
 import com.yichao.evilgodxu.data.settings.saveUsbExclusiveHardwareVolumeTouched
 import com.yichao.evilgodxu.data.settings.usbExclusiveOutputModeFlow
+import com.yichao.evilgodxu.data.settings.autoTransitionEnabledFlow
 import com.yichao.evilgodxu.data.settings.volumeGainEnabledFlow
 import com.yichao.evilgodxu.log.CrashLogManager
 import kotlinx.coroutines.CoroutineScope
@@ -140,6 +141,12 @@ class MusicPlaybackService : Service() {
         engine = NativePlaybackEngine(
             context = this,
             gainEnabled = { playbackState.volumeGainSwitchOn },
+            autoTransitionEnabled = { playbackState.autoTransitionSwitchOn },
+            autoTransitionContextAllowed = {
+                !playbackState.sleepTimer.stopAfterCurrentTrack &&
+                    playbackState.pendingQueueStartIndex == null
+            },
+            onAutoMixActiveChanged = { active -> playbackState.setAutoMixingActive(active) },
             trackOf = { mediaId -> playbackState.trackForMediaId(mediaId) },
             exclusiveSession = {
                 if (exclusiveReleasePending) null
@@ -325,6 +332,9 @@ class MusicPlaybackService : Service() {
         // 增益开关落到运行时，施加只在此处
         serviceScope.launch {
             volumeGainEnabledFlow().collect { playbackState.setVolumeGainEnabled(it) }
+        }
+        serviceScope.launch {
+            applicationContext.autoTransitionEnabledFlow().collect { playbackState.setAutoTransitionEnabled(it) }
         }
         // 起播前恢复数字与硬件音量设置；两者独立，互斥由当前输出模式决定
         serviceScope.launch {

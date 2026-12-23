@@ -157,6 +157,8 @@ internal class OutputSinkRouter(
 
     override fun positionUs(): Long = active.positionUs()
 
+    override fun bufferedFrames(): Long = active.bufferedFrames()
+
     override fun markEndOfStream() = active.markEndOfStream()
 
     override fun hasPendingData(): Boolean = active.hasPendingData()

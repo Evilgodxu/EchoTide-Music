@@ -1,0 +1,432 @@
+package com.yichao.evilgodxu.data.music.playback.core
+
+import com.yichao.evilgodxu.data.music.playback.automix.AutoMixPairAnalysis
+import com.yichao.evilgodxu.data.music.playback.automix.AutoMixSegmentFeatures
+import com.yichao.evilgodxu.data.music.playback.automix.AutoMixSupport
+import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
+import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
+import com.yichao.evilgodxu.data.music.playback.container.AudioDemuxer
+import com.yichao.evilgodxu.data.music.playback.container.AudioStreamInfo
+import com.yichao.evilgodxu.data.music.playback.container.DemuxRead
+import com.yichao.evilgodxu.data.music.playback.container.PacketBuffer
+import com.yichao.evilgodxu.data.music.playback.container.PcmSampleFormat
+import com.yichao.evilgodxu.data.music.playback.container.PcmStreamFormat
+import com.yichao.evilgodxu.data.music.playback.container.SeekIndex
+import com.yichao.evilgodxu.data.music.playback.container.SeekTarget
+import com.yichao.evilgodxu.data.music.playback.container.UnseekableIndex
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.abs
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 自动过渡在泵层的双路重叠、原地交接与异常/禁用回退 */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+class PlaybackAutoMixPumpTest {
+
+    private fun entry(id: String) = TimelineEntry(mediaId = id, sourceKey = "file:///music/$id.flac")
+
+    @Test
+    fun `自动过渡重叠完成时原地交接 B 不重配不冲刷写出端且位置连续`() = runTest {
+        val planner = TransitionPlanner(OutputParametersLoader { entry ->
+            OutputParameters(if (entry.mediaId == "a") 0.8f else 0.5f)
+        })
+        val core = PlaybackCore(planner)
+        val sink = FakeSink()
+        val aSpec = trackSpec(sampleRate = 8_000)
+        val bSpec = trackSpec(sampleRate = 8_000)
+        val openedKeys = mutableListOf<String?>()
+        val autoMixEvents = mutableListOf<Boolean>()
+        val support = autoMixSupport(analysis = crossfadeAnalysis())
+        val pump = PlaybackPump(
+            core = core,
+            opener = recordingOpener(mapOf("a" to aSpec, "b" to bSpec)),
+            sink = sink,
+            scope = this,
+            onTrackOpened = { openedKeys += it?.mediaIdKey() },
+            autoMixSupport = support,
+            onAutoMixActiveChanged = { autoMixEvents += it },
+        )
+        core.load(this, listOf(entry("a"), entry("b")))
+        // 把设备侧位置推到重叠起点前 50ms，第一轮拉取即进入重叠
+        sink.positionUsValue = 25_990_000L
+
+        var writesBeforeSwitch = 0
+        var iterations = 0
+        while (core.current?.mediaId != "b" && iterations < 2_000) {
+            pump.pump()
+            sink.positionUsValue += 20_000L
+            if (core.current?.mediaId == "a") writesBeforeSwitch++
+            iterations++
+        }
+
+        assertEquals("b", core.current?.mediaId)
+        assertTrue(writesBeforeSwitch in 20..1_000)
+        // 写出端只配置过一次 A，交接与重叠全程无重配、无 flush、无关闭回调穿插
+        assertEquals(listOf(Triple(8_000, 2, PcmEncoding.INT16)), sink.configures)
+        assertEquals(0, sink.flushCount)
+        assertEquals(listOf("a", "b"), openedKeys)
+        // B lane 先按重叠起点 seek 一次，交接再 seek 到最后混音对应的 B 源位置约 4s
+        assertTrue(bSpec.demuxer.seekCalls.size >= 2)
+        assertTrue(abs(bSpec.demuxer.seekCalls.last() - 4_000_000L) < 200_000L)
+        val baseOverride = pump.consumePositionBaseOverrideUs()
+        assertNotNull(baseOverride)
+        assertTrue(abs((baseOverride!! + sink.positionUs()) - 4_000_000L) < 50_000L)
+        pump.close()
+        assertEquals(listOf(true, false), autoMixEvents)
+    }
+
+    @Test
+    fun `自动过渡开关关闭时按原路自然推进不提前打开下一首`() = runTest {
+        val planner = TransitionPlanner(OutputParametersLoader { OutputParameters(1f) })
+        val core = PlaybackCore(planner)
+        val sink = FakeSink()
+        val aSpec = trackSpec()
+        val bSpec = trackSpec()
+        var aReadsWhenBOpened = -1
+        val baseOpener = recordingOpener(mapOf("a" to aSpec, "b" to bSpec))
+        val opener = TrackOpener { e ->
+            if (e.mediaId == "b" && aReadsWhenBOpened < 0) aReadsWhenBOpened = aSpec.demuxer.readCount
+            baseOpener.open(e)
+        }
+        var enabled = true
+        val support = autoMixSupport(enabled = { enabled }, analysis = crossfadeAnalysis())
+        val pump = PlaybackPump(core, opener, sink, this, autoMixSupport = support)
+        core.load(this, listOf(entry("a"), entry("b")))
+        enabled = false
+        sink.positionUsValue = 25_950_000L
+
+        var iterations = 0
+        while (core.current?.mediaId != "b" && iterations < 2_000) {
+            pump.pump()
+            sink.positionUsValue += 20_000L
+            iterations++
+        }
+
+        assertEquals("b", core.current?.mediaId)
+        assertTrue(aReadsWhenBOpened >= PACKET_COUNT)
+        assertEquals(2, sink.configures.size)
+        assertTrue(supportRequests.isEmpty())
+        pump.close()
+    }
+
+    @Test
+    fun `重叠期间定位中止混音关闭临时 B 路并继续播放 A`() = runTest {
+        val planner = TransitionPlanner(OutputParametersLoader { OutputParameters(1f) })
+        val core = PlaybackCore(planner)
+        val sink = FakeSink()
+        val aSpec = trackSpec()
+        val bSpec = trackSpec()
+        val autoMixEvents = mutableListOf<Boolean>()
+        val pump = PlaybackPump(
+            core,
+            recordingOpener(mapOf("a" to aSpec, "b" to bSpec)),
+            sink,
+            this,
+            autoMixSupport = autoMixSupport(analysis = crossfadeAnalysis()),
+            onAutoMixActiveChanged = { autoMixEvents += it },
+        )
+        core.load(this, listOf(entry("a"), entry("b")))
+        sink.positionUsValue = 25_990_000L
+        repeat(10) { pump.pump() }
+        assertEquals("a", core.current?.mediaId)
+        val bWritesBeforeAbort = bSpec.demuxer.readCount
+        assertTrue(bWritesBeforeAbort > 0)
+
+        assertTrue(pump.seekTo(12_000_000L))
+        sink.positionUsValue = 12_000_000L
+        assertEquals(PumpResult.PROGRESS, pump.pump())
+        assertEquals("a", core.current?.mediaId)
+        assertTrue(bSpec.demuxer.closeCount > 0)
+        assertEquals(1, sink.flushCount)
+        pump.close()
+        assertEquals(listOf(true, false), autoMixEvents)
+    }
+
+    @Test
+    fun `路由不允许自动过渡时不混音并走自然接续`() = runTest {
+        val planner = TransitionPlanner(OutputParametersLoader { OutputParameters(1f) })
+        val core = PlaybackCore(planner)
+        val sink = FakeSink()
+        val aSpec = trackSpec()
+        val bSpec = trackSpec()
+        var aReadsWhenBOpened = -1
+        val baseOpener = recordingOpener(mapOf("a" to aSpec, "b" to bSpec))
+        val opener = TrackOpener { e ->
+            if (e.mediaId == "b" && aReadsWhenBOpened < 0) aReadsWhenBOpened = aSpec.demuxer.readCount
+            baseOpener.open(e)
+        }
+        val pump = PlaybackPump(
+            core,
+            opener,
+            sink,
+            this,
+            autoMixSupport = autoMixSupport(routeAllowed = { false }, analysis = crossfadeAnalysis()),
+        )
+        core.load(this, listOf(entry("a"), entry("b")))
+        sink.positionUsValue = 25_950_000L
+
+        var iterations = 0
+        while (core.current?.mediaId != "b" && iterations < 2_000) {
+            pump.pump()
+            sink.positionUsValue += 20_000L
+            iterations++
+        }
+
+        assertEquals("b", core.current?.mediaId)
+        assertTrue(aReadsWhenBOpened >= PACKET_COUNT)
+        assertEquals(2, sink.configures.size)
+        pump.close()
+    }
+
+    @Test
+    fun `AB 采样率不一致时放弃重叠并在 A 自然播完后换曲`() = runTest {
+        val planner = TransitionPlanner(OutputParametersLoader { OutputParameters(1f) })
+        val core = PlaybackCore(planner)
+        val sink = FakeSink()
+        val aSpec = trackSpec(sampleRate = 8_000)
+        val bSpec = trackSpec(sampleRate = 16_000)
+        val baseOpener = recordingOpener(mapOf("a" to aSpec, "b" to bSpec))
+        val bOpenCount = intArrayOf(0)
+        val opener = TrackOpener { e ->
+            if (e.mediaId == "b") bOpenCount[0]++
+            baseOpener.open(e)
+        }
+        val pump = PlaybackPump(
+            core,
+            opener,
+            sink,
+            this,
+            autoMixSupport = autoMixSupport(analysis = crossfadeAnalysis()),
+        )
+        core.load(this, listOf(entry("a"), entry("b")))
+        sink.positionUsValue = 25_950_000L
+
+        var iterations = 0
+        while (core.current?.mediaId != "b" && iterations < 2_000) {
+            pump.pump()
+            sink.positionUsValue += 20_000L
+            iterations++
+        }
+
+        assertEquals("b", core.current?.mediaId)
+        assertEquals(2, sink.configures.size)
+        assertTrue(bOpenCount[0] >= 2)
+        pump.close()
+    }
+
+    private val supportRequests = mutableListOf<Pair<String, String>>()
+
+    private fun autoMixSupport(
+        enabled: () -> Boolean = { true },
+        routeAllowed: () -> Boolean = { true },
+        analysis: AutoMixPairAnalysis,
+    ): AutoMixSupport {
+        val analyzer = object : com.yichao.evilgodxu.data.music.playback.automix.AutoMixAnalyzer {
+            override fun request(
+                a: TimelineEntry,
+                b: TimelineEntry,
+                durationAUs: Long,
+                enabled: Boolean,
+            ) {
+                if (enabled) supportRequests += a.mediaId to b.mediaId
+            }
+
+            override fun peek(a: TimelineEntry, b: TimelineEntry): AutoMixPairAnalysis = analysis
+
+            override fun close() = Unit
+        }
+        return AutoMixSupport(
+            analyzer = analyzer,
+            enabled = enabled,
+            pairAllowed = { a, b -> a.entryKey != b.entryKey },
+            routeAllowed = routeAllowed,
+        )
+    }
+
+    private fun crossfadeAnalysis(): AutoMixPairAnalysis {
+        val aFeatures = segmentFeatures(durationUs = 30_000_000L)
+        val bFeatures = segmentFeatures(durationUs = 30_000_000L)
+        return AutoMixPairAnalysis(
+            outgoingTail = aFeatures,
+            incomingHead = bFeatures,
+            incomingDurationUs = 30_000_000L,
+            incomingGain = 0.5f,
+        )
+    }
+
+    private fun segmentFeatures(durationUs: Long) = AutoMixSegmentFeatures(
+        startUs = 0L,
+        segmentDurationUs = durationUs,
+        leadingSilenceUs = 0L,
+        trailingSilenceUs = 0L,
+        tempoBpm = 0f,
+        tempoConfidence = 0f,
+        beatPeriodUs = 0L,
+        beatOffsetUs = 0L,
+        barOffsetUs = 0L,
+        key = null,
+        chroma = FloatArray(12),
+        featureStepUs = 50_000L,
+        rmsDb = FloatArray((durationUs / 50_000L).toInt()) { -18f },
+        bassRatio = FloatArray((durationUs / 50_000L).toInt()) { 0.2f },
+        midRatio = FloatArray((durationUs / 50_000L).toInt()) { 0.5f },
+    )
+
+    private class TrackSpec(
+        val demuxer: FakeDemuxer,
+        val channelCount: Int,
+        val sampleRate: Int,
+        val framesPerPacket: Int,
+    )
+
+    private fun trackSpec(channelCount: Int = 2, sampleRate: Int = 8_000): TrackSpec {
+        val durationUs = PACKET_COUNT * PACKET_DURATION_US
+        val info = AudioStreamInfo(
+            format = PcmStreamFormat(PcmSampleFormat.Signed16, sampleRate, channelCount),
+            dataStartOffset = 0L,
+            dataLengthBytes = 0L,
+            durationUs = durationUs,
+            encoderDelaySamples = 0,
+            encoderPaddingSamples = 0,
+        )
+        return TrackSpec(
+            demuxer = FakeDemuxer(info, durationUs, PACKET_COUNT, PACKET_DURATION_US),
+            channelCount = channelCount,
+            sampleRate = sampleRate,
+            framesPerPacket = (PACKET_DURATION_US * sampleRate / 1_000_000L).toInt(),
+        )
+    }
+
+    private fun recordingOpener(specs: Map<String, TrackSpec>): TrackOpener = TrackOpener { entry ->
+        val spec = specs.getValue(entry.mediaId)
+        val channelCount = spec.channelCount
+        val sampleRate = spec.sampleRate
+        val framesPerPacket = spec.framesPerPacket
+        OpenedTrack(
+            demuxer = spec.demuxer,
+            decoder = FakePcmDecoder(channelCount, sampleRate, framesPerPacket),
+            outputEncoding = PcmEncoding.INT16,
+            packetCapacity = 64,
+            decoderFactory = {
+                DecoderAssembly(FakePcmDecoder(channelCount, sampleRate, framesPerPacket), PcmEncoding.INT16)
+            },
+        )
+    }
+
+    private class FakeDemuxer(
+        override val info: AudioStreamInfo,
+        private val totalDurationUs: Long,
+        private val packetCount: Int,
+        private val packetDurationUs: Long,
+    ) : AudioDemuxer {
+        override val seekIndex: SeekIndex = UnseekableIndex(0L)
+        var readCount = 0
+            private set
+        var closeCount = 0
+            private set
+        val seekCalls = mutableListOf<Long>()
+
+        override fun seek(timeUs: Long): SeekTarget {
+            seekCalls += timeUs
+            readCount = (timeUs.coerceAtLeast(0L) / packetDurationUs).toInt().coerceIn(0, packetCount)
+            return SeekTarget(0L, timeUs, true)
+        }
+
+        override fun read(packet: PacketBuffer): DemuxRead {
+            val index = readCount
+            if (index >= packetCount) {
+                packet.payload.clear()
+                packet.payload.limit(0)
+                return DemuxRead.EndOfStream
+            }
+            readCount++
+            packet.payload.clear()
+            val header = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(index).array()
+            packet.payload.put(header)
+            packet.payload.flip()
+            packet.timeUs = index * packetDurationUs
+            packet.durationUs = packetDurationUs
+            return DemuxRead.Packet
+        }
+
+        override fun close() {
+            closeCount++
+        }
+    }
+
+    /** 每个包输出固定幅度的连续 PCM，样本值随包序号变化以便区分来源与定位结果 */
+    private class FakePcmDecoder(
+        override val channelCount: Int,
+        override val sampleRate: Int,
+        private val framesPerPacket: Int,
+    ) : InProcessDecoder {
+        private var currentTag = 0
+        private var pendingBytes = 0
+
+        override val sampleCount: Int
+            get() = framesPerPacket * channelCount
+
+        override fun decode(data: ByteArray, length: Int) {
+            currentTag = if (length >= 4) {
+                (data[0].toInt() and 0xFF) or
+                    ((data[1].toInt() and 0xFF) shl 8) or
+                    ((data[2].toInt() and 0xFF) shl 16) or
+                    ((data[3].toInt() and 0xFF) shl 24)
+            } else {
+                0
+            }
+            pendingBytes = framesPerPacket * channelCount * 2
+        }
+
+        override fun frameByteCount(encoding: PcmEncoding): Int = pendingBytes
+
+        override fun writePcm(out: ByteBuffer, encoding: PcmEncoding): Int {
+            val sampleValue = (200 + currentTag).coerceIn(0, Short.MAX_VALUE.toInt()).toShort()
+            repeat(framesPerPacket) {
+                repeat(channelCount) { out.putShort(sampleValue) }
+            }
+            pendingBytes = 0
+            return framesPerPacket * channelCount * 2
+        }
+
+        override fun close() = Unit
+    }
+
+    private class FakeSink : PcmOutputSink {
+        val configures = mutableListOf<Triple<Int, Int, PcmEncoding>>()
+        var flushCount = 0
+            private set
+        var positionUsValue = 0L
+
+        override fun configure(sampleRate: Int, channelCount: Int, encoding: PcmEncoding) {
+            configures += Triple(sampleRate, channelCount, encoding)
+        }
+
+        override fun write(pcm: ByteBuffer, gain: Float): Int {
+            val count = pcm.remaining()
+            pcm.position(pcm.limit())
+            return count
+        }
+
+        override fun positionUs(): Long = positionUsValue
+
+        override fun play() = Unit
+        override fun pause() = Unit
+        override fun flush() {
+            flushCount++
+        }
+
+        override fun close() = Unit
+    }
+
+    private fun OpenedTrackSnapshot.mediaIdKey(): String = entryKey.substringBefore('|')
+
+    private companion object {
+        const val PACKET_DURATION_US = 100_000L
+        const val PACKET_COUNT = 300
+    }
+}

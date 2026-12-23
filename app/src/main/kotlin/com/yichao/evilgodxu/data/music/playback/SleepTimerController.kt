@@ -33,6 +33,7 @@ internal class SleepTimerController(
     private var countdownJob: Job? = null
 
     /** 到点后播完本曲即停的布防标志 */
+    @Volatile
     var stopAfterCurrentTrack = false
         private set
 

@@ -217,6 +217,25 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `自动混音开关写入仓库并响应外部开关同步`() = runTest(dispatcher) {
+        val repository = FakeSettingsRepository()
+        val viewModel = viewModel(repository = repository)
+
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.playback.autoTransition)
+
+        viewModel.setAutoTransition(true)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.playback.autoTransition)
+        assertTrue(repository.playbackSettings.first().autoTransition)
+
+        // 面板快捷开关等外部写入同一设置时，设置页经仓库流同步回落
+        repository.updatePlaybackSettings { it.copy(autoTransition = false) }
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.playback.autoTransition)
+    }
+
+    @Test
     fun `代理源启停与移除透传到环境`() = runTest(dispatcher) {
         val environment = FakeSettingsEnvironment()
         val viewModel = viewModel(environment = environment)

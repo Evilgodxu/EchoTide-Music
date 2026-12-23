@@ -103,9 +103,17 @@ class MusicPlaybackState(
         engineReadyDeferred = null
         isPlaying = false
         isPrepared = false
+        isAutoMixing = false
     }
 
     var isPlaying by mutableStateOf(false)
+    /** 当前正处于双路重叠混音中（非仅开关开启），供音频信息条切换“混音”态 */
+    var isAutoMixing by mutableStateOf(false)
+        private set
+
+    internal fun setAutoMixingActive(active: Boolean) {
+        isAutoMixing = active
+    }
     var isPrepared by mutableStateOf(false)
     val isPlayerActive: Boolean
         get() = nativeEngine?.let { engine ->
@@ -344,6 +352,15 @@ class MusicPlaybackState(
     @Volatile
     internal var volumeGainSwitchOn = false
 
+    /** 自动过渡内存开关：由服务从 DataStore 同步，播放泵在引擎线程直读，关闭即停止新的重叠 */
+    @Volatile
+    internal var autoTransitionSwitchOn = false
+
+    internal fun setAutoTransitionEnabled(enabled: Boolean) {
+        autoTransitionSwitchOn = enabled
+        nativeEngine?.wake()
+    }
+
     /** 把音量增益开关落到引擎：全量作废已落定参数，当前条目立即按新开关重读标签 */
     internal fun setVolumeGainEnabled(enabled: Boolean) {
         if (volumeGainSwitchOn == enabled) return
@@ -435,6 +452,7 @@ class MusicPlaybackState(
     // 曲目移除交给移除控制器
     internal val playlistRemoval by lazy { PlaylistRemovalController(this) }
     // 待接入队列起播位置，null 为无；等当前曲播完再接
+    @Volatile
     internal var pendingQueueStartIndex: Int? = null
 
     // 曲目是否已在下一首播放队列

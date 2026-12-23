@@ -87,10 +87,10 @@ class HomeViewModel(
     }
 
     // 以下快捷开关与设置页共用同一份播放设置，先更新界面状态再落盘
-    fun setSwipeToChangeTrack(enabled: Boolean) {
-        _state.update { it.copy(playbackSettings = it.playbackSettings.copy(swipeToChangeTrack = enabled)) }
+    fun setAutoTransition(enabled: Boolean) {
+        _state.update { it.copy(playbackSettings = it.playbackSettings.copy(autoTransition = enabled)) }
         viewModelScope.launch {
-            settingsRepository.updatePlaybackSettings { it.copy(swipeToChangeTrack = enabled) }
+            settingsRepository.updatePlaybackSettings { it.copy(autoTransition = enabled) }
         }
     }
 

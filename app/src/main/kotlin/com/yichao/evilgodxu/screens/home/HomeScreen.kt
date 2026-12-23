@@ -98,7 +98,7 @@ fun HomeScreen(
             onUsbExclusiveChange = viewModel::setUsbExclusiveOutput,
             onScanVideosChange = viewModel::setScanVideos,
             onVolumeGainChange = viewModel::setVolumeGain,
-            onSwipeToChangeTrackChange = viewModel::setSwipeToChangeTrack,
+            onAutoTransitionChange = viewModel::setAutoTransition,
         )
     } else {
         CompactAssembly(
@@ -111,7 +111,7 @@ fun HomeScreen(
             onUsbExclusiveChange = viewModel::setUsbExclusiveOutput,
             onScanVideosChange = viewModel::setScanVideos,
             onVolumeGainChange = viewModel::setVolumeGain,
-            onSwipeToChangeTrackChange = viewModel::setSwipeToChangeTrack,
+            onAutoTransitionChange = viewModel::setAutoTransition,
         )
     }
 }

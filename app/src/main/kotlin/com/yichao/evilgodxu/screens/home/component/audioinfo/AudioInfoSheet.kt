@@ -134,7 +134,7 @@ internal fun AudioInfoSheet(
     onUsbExclusiveChange: (Boolean) -> Unit,
     onScanVideosChange: (Boolean) -> Unit,
     onVolumeGainChange: (Boolean) -> Unit,
-    onSwipeToChangeTrackChange: (Boolean) -> Unit,
+    onAutoTransitionChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     // 面板压住首页时接管返回键
@@ -259,7 +259,7 @@ internal fun AudioInfoSheet(
                                 onUsbExclusiveChange = onUsbExclusiveChange,
                                 onScanVideosChange = onScanVideosChange,
                                 onVolumeGainChange = onVolumeGainChange,
-                                onSwipeToChangeTrackChange = onSwipeToChangeTrackChange,
+                                onAutoTransitionChange = onAutoTransitionChange,
                             )
                             Spacer(Modifier.height(AppSpacing.Dialog))
                         }
@@ -285,7 +285,7 @@ internal fun AudioInfoSheet(
                             onUsbExclusiveChange = onUsbExclusiveChange,
                             onScanVideosChange = onScanVideosChange,
                             onVolumeGainChange = onVolumeGainChange,
-                            onSwipeToChangeTrackChange = onSwipeToChangeTrackChange,
+                            onAutoTransitionChange = onAutoTransitionChange,
                         )
                         Spacer(Modifier.height(14.dp))
                         AudioInfoSectionLabel(stringResource(R.string.audio_info_section_chain))
