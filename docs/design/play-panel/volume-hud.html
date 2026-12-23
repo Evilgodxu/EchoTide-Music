@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>播放器左侧竖向音量浮层 · 交互规格</title>
+<style>
+:root{color-scheme:dark;--page:#0e0e10;--bg:#141416;--fg:#f2f2f4;--muted-fg:#9b9ba2;--card:#242428;--muted:#1b1b1e;--border:#3a3a40;--secondary:#4a4a52}
+html[data-theme="light"]{color-scheme:light;--page:#f0f0f3;--bg:#fafafa;--fg:#1b1b1f;--muted-fg:#6b6b72;--card:#ffffff;--muted:#ececef;--border:#d5d5dc;--secondary:#dfdfe6}
+*{box-sizing:border-box}
+body{margin:0;padding:24px 16px;background:var(--page);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Noto Sans SC",sans-serif}
+.wrap{max-width:360px;margin:0 auto}
+.bar{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.seg{display:flex;gap:4px;padding:3px;border:0.5px solid var(--border);border-radius:12px;background:var(--card);flex:1}
+.seg button{flex:1;border:0;border-radius:9px;padding:6px 0;font:400 12px inherit;color:var(--muted-fg);background:transparent;cursor:pointer}
+.seg button.on{background:var(--fg);color:var(--bg);font-weight:500}
+.theme{border:0.5px solid var(--border);background:var(--card);color:var(--muted-fg);border-radius:10px;padding:8px 10px;font:400 12px inherit;cursor:pointer}
+.phone{position:relative;height:700px;background:var(--bg);border:0.5px solid var(--border);border-radius:26px;overflow:hidden;color:var(--fg)}
+.hud-layer{position:absolute;left:16px;top:50%;transform:translateY(-50%);width:48px;height:176px}
+.hud-card{position:absolute;left:0;top:0;width:48px;height:176px;border-radius:12px;background:var(--card);border:0.5px solid var(--border);display:flex;flex-direction:column;align-items:center;padding:10px 0}
+.slot{position:relative;width:44px;height:18px;flex:none;overflow:hidden}
+.slot-glyph,.slot-value{position:absolute;white-space:nowrap}
+.slot-glyph{left:50%;top:50%;transform:translate(-50%,-50%);color:var(--fg);opacity:1}
+.slot-value{inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted-fg);font-size:11px;line-height:14px;font-variant-numeric:tabular-nums;opacity:0}
+@keyframes fade-in{from{opacity:0}to{opacity:1}}
+@keyframes fade-out{from{opacity:1}to{opacity:0}}
+.hud-layer.numbers .slot-value{opacity:1}
+.hud-layer.numbers .slot-glyph{opacity:0}
+.hud-layer.returning .slot-value{animation:fade-out 180ms ease both}
+.hud-layer.returning .slot-glyph{animation:fade-in 180ms ease both}
+.track{position:relative;flex:1;width:14px;margin:6px 0}
+.rail{position:absolute;left:50%;top:0;bottom:0;width:4px;border-radius:2px;background:var(--secondary);transform:translateX(-50%)}
+.fill{position:absolute;left:50%;bottom:0;width:4px;border-radius:2px;background:var(--fg);transform:translateX(-50%);height:0}
+.knob{position:absolute;left:50%;width:14px;height:14px;border-radius:4px;background:var(--fg);transform:translate(-50%,-50%);top:100%}
+.pill{position:absolute;left:50%;min-width:0;max-width:44px;padding:2px;border-radius:2px;background:var(--card);color:var(--fg);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:500;line-height:11px;font-variant-numeric:tabular-nums;white-space:nowrap;transform:translate(-50%,-50%);top:100%;opacity:0}
+@keyframes pill-out{from{transform:translate(-50%,-50%) rotate(0) scale(1);opacity:1}to{transform:translate(-50%,-50%) rotate(-90deg) scale(.8);opacity:0}}
+@keyframes knob-in{from{transform:translate(-50%,-50%) rotate(90deg) scale(.6);opacity:0}to{transform:translate(-50%,-50%) rotate(0) scale(1);opacity:1}}
+.hud-layer.numbers .pill{opacity:1;transform:translate(-50%,-50%)}
+.hud-layer.numbers.at-edge .pill{opacity:0}
+.hud-layer.numbers .knob{display:none}
+.hud-layer.returning .pill{animation:pill-out 180ms ease both}
+.hud-layer.returning .knob{animation:knob-in 180ms ease both}
+.hit{position:absolute;left:16px;top:50%;width:48px;height:176px;transform:translateY(-50%);touch-action:none;cursor:ns-resize;z-index:2}
+.controls{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;z-index:3}
+.controls button{border:0;background:transparent;color:var(--muted-fg);font:400 18px/1 inherit;padding:8px 12px;cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:none}
+.controls button:active{color:var(--fg)}
+.controls .dot{font-size:20px}
+.note{margin:12px 0 0;font-size:12px;line-height:1.6;color:var(--muted-fg)}
+.tokens{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:6px}
+.tokens li{display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px;font-size:12px;line-height:1.5}
+.tokens b{font-weight:400;color:var(--muted-fg)}
+.tokens span{color:var(--fg)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <div class="seg" role="tablist" aria-label="预览链路">
+      <button class="on" type="button" data-mode="media">媒体</button>
+      <button type="button" data-mode="hardware">USB 硬件</button>
+      <button type="button" data-mode="digital">USB 数字</button>
+    </div>
+    <button class="theme" id="themeToggle" type="button">浅色</button>
+  </div>
+  <div class="phone">
+    <div class="hud-layer" id="group">
+      <div class="hud-card" id="card">
+        <div class="slot">
+          <svg class="slot-glyph" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 5v14l-5-4v-6l5-4z" fill="currentColor" stroke="none"/>
+            <path d="M14.5 9a4.5 4.5 0 0 1 0 6"/><path d="M17.2 6.5a8 8 0 0 1 0 11"/>
+          </svg>
+          <span class="slot-value" id="maxVal">15</span>
+        </div>
+        <div class="track" id="track">
+          <div class="rail"></div>
+          <div class="fill" id="fill"></div>
+          <div class="knob" id="knob"></div>
+          <div class="pill" id="pill"><span id="curVal">10</span></div>
+        </div>
+        <div class="slot">
+          <svg class="slot-glyph" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 5v14l-5-4v-6l5-4z" fill="currentColor" stroke="none"/>
+            <path d="M14.5 9a4.5 4.5 0 0 1 0 6"/>
+          </svg>
+          <span class="slot-value" id="minVal">0</span>
+        </div>
+      </div>
+    </div>
+    <div class="hit" id="hit" aria-label="拖动调节音量"></div>
+    <div class="controls" aria-label="预览控制">
+      <button id="dec" type="button" aria-label="降低音量">←</button>
+      <button id="stop" class="dot" type="button" aria-label="停止滑动">•</button>
+      <button id="inc" type="button" aria-label="升高音量">→</button>
+    </div>
+  </div>
+  <p class="note">顶部链路与主题切换仅用于预览。调节期间稳定显示数字：卡片顶部最大值、底部最小值、滑块位置当前值，不切换图标；松手后数字原地淡出、图标原地淡入（位置不变），当前值原地向左旋转渐隐，随后卡片整体向左淡出隐藏。底部控制位于真实播放控制按钮位置。</p>
+  <ul class="tokens">
+    <li><b>配色</b><span>与播放面板同源：卡片 surface 容器色 + outline 细边，图标 / 滑块 / 已填充轨 onSurface，最大值最小值 onSurfaceVariant；当前值直接用 onSurface 文字（卡片底遮罩轨道）；深浅主题自动切换</span></li>
+    <li><b>卡片</b><span>48 × 176 dp，圆角 12 dp；上下槽位高 18 dp，分别放最大/最小音量与喇叭图标</span></li>
+    <li><b>轨道</b><span>宽 4 dp，圆角 2 dp，自下而上填充；滑块 14 × 14 dp；当前值直接显示为文字，不带胶囊底，以卡片色垫底遮住经过的轨道，居中跟随滑块；到最小值或最大值时不再显示当前值（由端点数字代表）</span></li>
+    <li><b>数字</b><span>均不放在卡片外；调节时最大/最小值 11 sp 次要文字替代图标，当前值 11 sp 中等字重文字直接替代滑块；单位随同显示</span></li>
+    <li><b>动画</b><span>调节期间数字保持显示、不出现图标或滑块；停止后数字与图标在原槽位内原地淡出 / 淡入（位置都不移动），当前值文字以中心为轴原地向左旋转渐隐、方块原地旋转恢复，完成后整张卡片再向左位移 48 dp 并淡出（200 ms）</span></li>
+    <li><b>位置</b><span>贴播放器左侧垂直居中，内边距 12 dp（横屏 16 dp）；实际使用时只做展示，不拦截触摸</span></li>
+  </ul>
+</div>
+<script>
+const modes={
+ media:{min:0,max:15,value:10,step:1,unit:''},
+ hardware:{min:-48,max:0,value:-21,step:0.5,unit:' dB'},
+ digital:{min:-80,max:0,value:-30,step:0.5,unit:' dB'}
+};
+let mode='media',hidden=false,exiting=false,dragId=null,hideToken=0,morphTimer=null,anims=[];
+const root=document.documentElement,themeToggle=document.getElementById('themeToggle');
+const group=document.getElementById('group'),card=document.getElementById('card'),track=document.getElementById('track'),hit=document.getElementById('hit'),fill=document.getElementById('fill'),knob=document.getElementById('knob'),pill=document.getElementById('pill'),curEl=document.getElementById('curVal'),maxEl=document.getElementById('maxVal'),minEl=document.getElementById('minVal');
+const fmt=v=>{const s=Number.isInteger(v)?v.toFixed(0):v.toFixed(1);return s+modes[mode].unit;};
+function render(){
+ const m=modes[mode],f=Math.min(1,Math.max(0,(m.value-m.min)/(m.max-m.min)));
+ fill.style.height=(f*100)+'%';
+ knob.style.top=((1-f)*100)+'%';
+ pill.style.top=((1-f)*100)+'%';
+ curEl.textContent=fmt(m.value);
+ maxEl.textContent=fmt(m.max);
+ minEl.textContent=fmt(m.min);
+ group.classList.toggle('at-edge', m.value <= m.min || m.value >= m.max);
+}
+function cancelAnimations(){
+ anims.forEach(a=>{try{a.cancel();}catch(_){}});
+ anims=[];
+ if(morphTimer){clearTimeout(morphTimer);morphTimer=null;}
+}
+function reveal(){
+ hideToken++;
+ exiting=false;
+ hidden=false;
+ cancelAnimations();
+ group.style.display='';
+ group.classList.remove('returning');
+ card.style.transform='';card.style.opacity='';
+ group.classList.add('numbers');
+ render();
+}
+function stopSlide(){
+ if(hidden||exiting)return;
+ exiting=true;
+ const token=++hideToken;
+ cancelAnimations();
+ card.style.transform='';card.style.opacity='';
+ group.classList.remove('numbers');
+ group.classList.add('returning');
+ morphTimer=setTimeout(()=>{
+  morphTimer=null;
+  if(token!==hideToken)return;
+  group.classList.remove('returning');
+  const slideCard=card.animate(
+   [{transform:'translateX(0)',opacity:1},{transform:'translateX(-48px)',opacity:0}],
+   {duration:200,easing:'cubic-bezier(.2,.7,.3,1)',fill:'forwards'}
+  );
+  anims.push(slideCard);
+  slideCard.finished.then(()=>{
+   if(token!==hideToken)return;
+   hidden=true;exiting=false;
+   group.style.display='none';
+  }).catch(()=>{});
+ },180);
+}
+function step(dir){
+ const m=modes[mode];
+ m.value=Math.min(m.max,Math.max(m.min,Number((m.value+dir*m.step).toFixed(2))));
+ render();
+}
+function setFromY(clientY){
+ if(hidden)reveal();
+ const m=modes[mode],tr=track.getBoundingClientRect();
+ if(tr.height<=0)return;
+ const f=Math.min(1,Math.max(0,1-(clientY-tr.top)/tr.height));
+ const raw=m.min+f*(m.max-m.min);
+ const snapped=m.min+Math.round((raw-m.min)/m.step)*m.step;
+ m.value=Math.min(m.max,Math.max(m.min,Number(snapped.toFixed(2))));
+ render();
+}
+hit.addEventListener('pointerdown',e=>{
+ e.preventDefault();
+ reveal();
+ try{hit.setPointerCapture(e.pointerId);}catch(_){}
+ dragId=e.pointerId;
+ setFromY(e.clientY);
+});
+hit.addEventListener('pointermove',e=>{
+ if(dragId!==e.pointerId)return;
+ setFromY(e.clientY);
+});
+function endDrag(e){
+ if(dragId!==e.pointerId)return;
+ dragId=null;
+ stopSlide();
+}
+hit.addEventListener('pointerup',endDrag);
+hit.addEventListener('pointercancel',endDrag);
+function bindHold(btn,dir){
+ let delayTimer=null,repeatTimer=null,activeId=null;
+ const stop=()=>{
+  if(delayTimer)clearTimeout(delayTimer);
+  if(repeatTimer)clearInterval(repeatTimer);
+  delayTimer=repeatTimer=null;activeId=null;
+ };
+ btn.addEventListener('pointerdown',e=>{
+  e.preventDefault();
+  stop();
+  activeId=e.pointerId;
+  try{btn.setPointerCapture(e.pointerId);}catch(_){}
+  reveal();
+  step(dir);
+  delayTimer=setTimeout(()=>{
+   repeatTimer=setInterval(()=>step(dir),50);
+  },280);
+ });
+ const release=e=>{
+  if(activeId===null||e.pointerId!==activeId)return;
+  stop();
+ };
+ btn.addEventListener('pointerup',release);
+ btn.addEventListener('pointercancel',release);
+ btn.addEventListener('lostpointercapture',stop);
+}
+bindHold(document.getElementById('dec'),-1);
+bindHold(document.getElementById('inc'),1);
+document.getElementById('stop').addEventListener('click',()=>{
+ if(hidden)return;
+ stopSlide();
+});
+document.querySelectorAll('.seg button').forEach(b=>b.addEventListener('click',()=>{
+ mode=b.dataset.mode;
+ document.querySelectorAll('.seg button').forEach(x=>x.classList.toggle('on',x===b));
+ reveal();
+}));
+themeToggle.addEventListener('click',()=>{
+ const light=root.dataset.theme!=='light';
+ root.dataset.theme=light?'light':'dark';
+ themeToggle.textContent=light?'深色':'浅色';
+});
+render();
+group.classList.add('numbers');
+</script>
+</body>
+</html>

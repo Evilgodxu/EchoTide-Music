@@ -45,6 +45,8 @@ import com.yichao.evilgodxu.data.persistence.StoragePaths
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.utils.ignoreFailure
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
@@ -277,6 +279,7 @@ internal data class CachedOpenedAudio(val audioUri: String, val path: String?)
 /**
  * 应用外部打开的音频复制到在线缓存目录，命名沿用「标题 - 艺术家.扩展名」。
  * 同目录同名已发布文件直接复用，不重复复制；失败返回 null。
+ * onProgress 在 IO 线程回调，进度按百分比取整去重，大小未知时回调 null。
  */
 internal suspend fun cacheOpenedAudioToDownloads(
     context: Context,
@@ -284,6 +287,7 @@ internal suspend fun cacheOpenedAudioToDownloads(
     title: String,
     artist: String,
     extension: String,
+    onProgress: (Float?) -> Unit = {},
 ): CachedOpenedAudio? = withContext(Dispatchers.IO) {
     try {
         val fileName = audioFileName(title, artist, extension)
@@ -293,9 +297,28 @@ internal suspend fun cacheOpenedAudioToDownloads(
         }
         cleanupStaleTempFiles(context)
         val tempFile = File.createTempFile("download", ".$extension", context.cacheDir)
+        // 源与落盘两段复制等量计权，大小已知时整段进度可算
+        val sourceBytes = resolveAudioSize(context, sourceUri).takeIf { it > 0L }
+        val totalWork = sourceBytes?.times(2) ?: -1L
+        var lastPercent = Int.MIN_VALUE
+        val reportProgress: (Float?) -> Unit = { progress ->
+            val percent = progress?.let { (it * 100).toInt() } ?: -1
+            if (percent != lastPercent) {
+                lastPercent = percent
+                onProgress(progress)
+            }
+        }
         val audioUri = try {
             val copied = context.contentResolver.openInputStream(sourceUri)?.use { input ->
-                tempFile.outputStream().use { output -> input.copyTo(output, STREAM_BUFFER_SIZE) }
+                tempFile.outputStream().use { output ->
+                    copyWithProgress(
+                        input,
+                        output,
+                        offsetBytes = 0L,
+                        totalBytes = totalWork,
+                        onProgress = reportProgress,
+                    )
+                }
                 tempFile.length() > 0L
             } ?: false
             if (!copied) return@withContext null
@@ -312,7 +335,15 @@ internal suspend fun cacheOpenedAudioToDownloads(
             ) ?: return@withContext null
             try {
                 context.contentResolver.openOutputStream(uri)?.use { os ->
-                    tempFile.inputStream().use { input -> input.copyTo(os, STREAM_BUFFER_SIZE) }
+                    tempFile.inputStream().use { input ->
+                        copyWithProgress(
+                            input,
+                            os,
+                            offsetBytes = sourceBytes ?: 0L,
+                            totalBytes = totalWork,
+                            onProgress = reportProgress,
+                        )
+                    }
                 } ?: throw IllegalStateException("无法打开下载条目输出流: $uri")
                 context.contentResolver.update(
                     uri,
@@ -337,6 +368,52 @@ internal suspend fun cacheOpenedAudioToDownloads(
         CrashLogManager.logException("MusicDownloader", "外部打开音频复制缓存失败: $sourceUri", e)
         null
     }
+}
+
+/**
+ * 复制流并按累计字节上报整体进度；totalBytes ≤ 0 表示总量未知，回调传入 null。
+ * offsetBytes 供分阶段复制把本段字节接到整体进度上。
+ */
+internal fun copyWithProgress(
+    input: InputStream,
+    output: OutputStream,
+    offsetBytes: Long,
+    totalBytes: Long,
+    onProgress: (Float?) -> Unit,
+): Long {
+    val buffer = ByteArray(STREAM_BUFFER_SIZE)
+    var copied = 0L
+    while (true) {
+        val read = input.read(buffer)
+        if (read <= 0) break
+        output.write(buffer, 0, read)
+        copied += read
+        val progress = if (totalBytes > 0L) {
+            ((offsetBytes + copied).toFloat() / totalBytes).coerceIn(0f, 1f)
+        } else {
+            null
+        }
+        onProgress(progress)
+    }
+    return copied
+}
+
+// 源音频大小，供复制进度换算；读取不到时返回 -1
+internal fun resolveAudioSize(context: Context, uri: Uri): Long {
+    val queried = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            if (!cursor.moveToFirst()) return@use null
+            val index = cursor.getColumnIndex(OpenableColumns.SIZE)
+            if (index < 0 || cursor.isNull(index)) null else cursor.getLong(index)
+        }
+    }.getOrNull()
+    if (queried != null && queried > 0L) return queried
+    // file 协议不经 ContentProvider，退回文件长度
+    if (uri.scheme == "file") {
+        val length = runCatching { File(uri.path.orEmpty()).length() }.getOrNull()
+        if (length != null && length > 0L) return length
+    }
+    return -1L
 }
 
 private val MIME_TO_AUDIO_EXTENSION = mapOf(

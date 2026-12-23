@@ -3,10 +3,12 @@ package com.yichao.evilgodxu.screens.home
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.yichao.evilgodxu.App
 import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
 import com.yichao.evilgodxu.data.music.MusicScanner
 import com.yichao.evilgodxu.data.music.PlaylistRefresher
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
+import com.yichao.evilgodxu.data.repository.SettingsRepository
 import com.yichao.evilgodxu.permission.PermissionMonitor
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +21,7 @@ class HomeViewModel(
     private val playbackState: MusicPlaybackState,
     private val playlistRefresher: PlaylistRefresher,
     private val metadataEnricher: MetadataEnricher,
+    private val settingsRepository: SettingsRepository,
 ) : AndroidViewModel(application) {
 
     private val permissionMonitor = PermissionMonitor(getApplication())
@@ -28,6 +31,11 @@ class HomeViewModel(
 
     init {
         refreshPermissions()
+        viewModelScope.launch {
+            settingsRepository.playbackSettings.collect { settings ->
+                _state.update { it.copy(playbackSettings = settings) }
+            }
+        }
     }
 
     // 只核对音频访问；弹窗回调与回前台都走这里
@@ -75,6 +83,37 @@ class HomeViewModel(
                 // 无需重扫，扫描态由刷新器的收尾负责，这里自行撤下
                 state.isScanning = false
             }
+        }
+    }
+
+    // 以下快捷开关与设置页共用同一份播放设置，先更新界面状态再落盘
+    fun setSwipeToChangeTrack(enabled: Boolean) {
+        _state.update { it.copy(playbackSettings = it.playbackSettings.copy(swipeToChangeTrack = enabled)) }
+        viewModelScope.launch {
+            settingsRepository.updatePlaybackSettings { it.copy(swipeToChangeTrack = enabled) }
+        }
+    }
+
+    fun setVolumeGain(enabled: Boolean) {
+        _state.update { it.copy(playbackSettings = it.playbackSettings.copy(volumeGain = enabled)) }
+        viewModelScope.launch {
+            settingsRepository.updatePlaybackSettings { it.copy(volumeGain = enabled) }
+        }
+    }
+
+    fun setUsbExclusiveOutput(enabled: Boolean) {
+        _state.update { it.copy(playbackSettings = it.playbackSettings.copy(usbExclusiveOutput = enabled)) }
+        viewModelScope.launch {
+            settingsRepository.setUsbExclusiveOutput(enabled)
+        }
+    }
+
+    // 扫描范围变化后重建曲库，任务放应用作用域不随页面销毁取消
+    fun setScanVideos(enabled: Boolean) {
+        _state.update { it.copy(playbackSettings = it.playbackSettings.copy(scanVideos = enabled)) }
+        viewModelScope.launch {
+            settingsRepository.updatePlaybackSettings { it.copy(scanVideos = enabled) }
+            (getApplication<Application>() as? App)?.container?.refreshLibrary()
         }
     }
 

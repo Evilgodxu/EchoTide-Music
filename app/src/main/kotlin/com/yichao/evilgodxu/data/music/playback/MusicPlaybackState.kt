@@ -151,6 +151,9 @@ class MusicPlaybackState(
     var isScanning by mutableStateOf(false)
     // 元数据补全进行中，曲库分析据此让路
     var isEnrichingMetadata by mutableStateOf(false)
+    // 外部打开/分享音频的导入进度，界面据此弹出进度对话框
+    var externalImportState by mutableStateOf<ExternalImportState>(ExternalImportState.Idle)
+        internal set
 
     // 搜索态转发 SearchPanelState
     internal val searchPanel = SearchPanelState()
@@ -276,6 +279,7 @@ class MusicPlaybackState(
     var setExclusiveVolumeStep by audioSignal::setExclusiveVolumeStep
     var exclusiveVolumeMinStep by audioSignal::exclusiveVolumeMinStep
     var exclusiveVolumeMaxStep by audioSignal::exclusiveVolumeMaxStep
+    internal var exclusiveVolumeScale by audioSignal::exclusiveVolumeScale
 
     var likedIds by mutableStateOf<Set<Long>>(emptySet())
 

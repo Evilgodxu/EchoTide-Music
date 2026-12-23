@@ -17,7 +17,6 @@ import com.yichao.evilgodxu.permission.bringAppToFront
 import com.yichao.evilgodxu.utils.selfPackageInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 
@@ -134,16 +133,7 @@ class AndroidSettingsEnvironment(
 
     override fun refreshLibrary() {
         val app = context.applicationContext as? App ?: return
-        val container = app.container
-        container.appScope.launch {
-            container.playlistRefresher.refresh(
-                context = app,
-                state = container.playbackState,
-                restoreCurrent = true,
-            ) {
-                container.metadataEnricher.enrichAndCleanup(app, container.playbackState)
-            }
-        }
+        app.container.refreshLibrary()
     }
 
     private fun fetchText(url: String): String? {

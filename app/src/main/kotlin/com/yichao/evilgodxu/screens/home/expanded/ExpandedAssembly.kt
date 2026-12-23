@@ -45,6 +45,10 @@ internal fun ExpandedAssembly(
     onOpenSpectrum: (Long) -> Unit,
     onOpenMetadata: (Long) -> Unit,
     onToggleLandscape: () -> Unit,
+    onUsbExclusiveChange: (Boolean) -> Unit,
+    onScanVideosChange: (Boolean) -> Unit,
+    onVolumeGainChange: (Boolean) -> Unit,
+    onSwipeToChangeTrackChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val playbackState = panelState.playbackState
@@ -164,6 +168,11 @@ internal fun ExpandedAssembly(
         AudioInfoSheet(
             visible = panelState.audioInfoVisible,
             playbackState = playbackState,
+            playbackSettings = uiState.playbackSettings,
+            onUsbExclusiveChange = onUsbExclusiveChange,
+            onScanVideosChange = onScanVideosChange,
+            onVolumeGainChange = onVolumeGainChange,
+            onSwipeToChangeTrackChange = onSwipeToChangeTrackChange,
             onDismiss = { panelState.audioInfoVisible = false },
         )
     }

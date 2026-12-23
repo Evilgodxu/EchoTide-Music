@@ -20,8 +20,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.data.music.playback.ExternalImportState
 import com.yichao.evilgodxu.navigation.AppRoot
 import com.yichao.evilgodxu.theme.MyApplicationTheme
+import com.yichao.evilgodxu.ui.component.ExternalImportDialog
 import com.yichao.evilgodxu.floatingwindow.LocalMiniPlayerController
 import com.yichao.evilgodxu.update.LocalUpdateViewModel
 import com.yichao.evilgodxu.update.UpdateDialog
@@ -36,6 +38,7 @@ fun AppContent() {
     val activity = LocalActivity.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val miniPlayerController = LocalMiniPlayerController.current
+    val playbackState = LocalPlaybackState.current
 
     // 回前台自动检查更新，每日一次由仓库判定
     DisposableEffect(lifecycleOwner) {
@@ -68,6 +71,7 @@ fun AppContent() {
     val updateInfo by updateViewModel.updateInfo.collectAsStateWithLifecycle()
     val showUpdateDialog by updateViewModel.showUpdateDialog.collectAsStateWithLifecycle()
     val downloadState by updateViewModel.downloadState.collectAsStateWithLifecycle()
+    val externalImportState = playbackState.externalImportState
 
     // 手动检查提示；以文案为键重建收集以跟随语言
     val upToDateText = stringResource(R.string.update_toast_up_to_date)
@@ -109,6 +113,13 @@ fun AppContent() {
                     },
                     onDismiss = { updateViewModel.dismissUpdateDialog() }
                 )
+            }
+            // 外部音频导入进度压在最上层，导入中不可关闭
+            when (val importState = externalImportState) {
+                ExternalImportState.Idle -> Unit
+                is ExternalImportState.Preparing,
+                is ExternalImportState.Copying,
+                -> ExternalImportDialog(importState)
             }
         }
     }

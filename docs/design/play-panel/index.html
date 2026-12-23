@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>播放面板 · UI 设计稿</title>
+<style>
+:root{color-scheme:dark;--page:#0e0e10;--bg:#141416;--fg:#f2f2f4;--muted-fg:#9b9ba2;--card:#242428;--muted:#1b1b1e;--border:#3a3a40;--secondary:#4a4a52}
+html[data-theme="light"]{color-scheme:light;--page:#f0f0f3;--bg:#fafafa;--fg:#1b1b1f;--muted-fg:#6b6b72;--card:#ffffff;--muted:#ececef;--border:#d5d5dc;--secondary:#dfdfe6}
+*{box-sizing:border-box}
+body{margin:0;padding:24px 16px;background:var(--page);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Noto Sans SC",sans-serif}
+.wrap{max-width:360px;margin:0 auto}
+.bar{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.seg{display:flex;gap:4px;padding:3px;border:0.5px solid var(--border);border-radius:12px;background:var(--card);flex:1}
+.seg button{flex:1;border:0;border-radius:9px;padding:6px 0;font:400 12px inherit;color:var(--muted-fg);background:transparent;cursor:pointer}
+.seg button.on{background:var(--fg);color:var(--bg);font-weight:500}
+.theme{border:0.5px solid var(--border);background:var(--card);color:var(--muted-fg);border-radius:10px;padding:8px 10px;font:400 12px inherit;cursor:pointer}
+.phone{position:relative;height:700px;background:var(--bg);border:0.5px solid var(--border);border-radius:26px;overflow:hidden;color:var(--fg)}
+.phone-top{position:absolute;inset:0 0 50% 0;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--muted-fg)}
+.sheet{position:absolute;left:0;right:0;bottom:0;height:50%;display:flex;flex-direction:column;background:var(--muted);border-top:0.5px solid var(--border);border-radius:18px 18px 0 0;overflow:hidden}
+.head{display:flex;justify-content:space-between;align-items:center;padding:14px 14px 0}
+.body{flex:1;overflow-y:auto;padding:12px 14px 14px;scrollbar-width:thin}
+.sec{font-size:11px;color:var(--muted-fg);margin:0 0 6px 2px}
+.card{background:var(--card);border:0.5px solid var(--border);border-radius:12px}
+.vol{display:flex;align-items:center;gap:10px;padding:10px 14px}
+.vol-icon{flex:none;display:flex;align-items:center;color:var(--fg)}
+.ept{flex:none;font-size:11px;line-height:1;color:var(--muted-fg);font-variant-numeric:tabular-nums;white-space:nowrap}
+.slider{position:relative;flex:1;min-width:0;height:22px;touch-action:none;cursor:pointer;outline:none}
+.rail{position:absolute;left:0;right:0;top:9px;height:4px;border-radius:2px;background:var(--secondary)}
+.fill{position:absolute;left:0;top:9px;height:4px;border-radius:2px;background:var(--fg)}
+.thumb{position:absolute;top:4px;width:14px;height:14px;border-radius:4px;background:var(--fg);transform:translateX(-50%)}
+.bubble{position:absolute;top:-18px;height:18px;line-height:18px;padding:0 6px;border-radius:5px;background:var(--fg);color:var(--bg);font-size:11px;font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums;pointer-events:none}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.tile{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:11px 12px;font-size:12px;cursor:pointer;user-select:none}
+.sw{position:relative;width:34px;height:20px;border-radius:10px;background:var(--secondary);flex:none;transition:background .15s}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:var(--muted-fg);transition:left .15s}
+.sw.on{background:var(--fg)}
+.sw.on::after{left:17px;background:var(--bg)}
+.irow{display:grid;grid-template-columns:58px minmax(0,1fr);column-gap:10px;align-items:start;padding:8px 12px;font-size:12px;line-height:1.4}
+.il{color:var(--muted-fg)}
+.iv{color:var(--fg);text-align:right;word-break:break-word}
+.gap{display:flex;flex-direction:column;gap:6px}
+.note{max-width:360px;margin:12px auto 0;font-size:12px;line-height:1.6;color:var(--muted-fg)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <div class="seg" role="tablist" aria-label="预览当前播放链路">
+      <button class="on" type="button" role="tab" aria-selected="true" data-mode="media">媒体</button>
+      <button type="button" role="tab" aria-selected="false" data-mode="hardware">USB 硬件</button>
+      <button type="button" role="tab" aria-selected="false" data-mode="digital">USB 数字</button>
+    </div>
+    <button class="theme" id="themeToggle" type="button">浅色</button>
+  </div>
+  <div class="phone">
+    <div class="phone-top">播放页</div>
+    <div class="sheet">
+      <div class="head">
+        <span>播放面板</span>
+        <span aria-hidden="true">&times;</span>
+      </div>
+      <div class="body" id="body">
+        <div class="sec">快捷控制</div>
+        <div class="card vol">
+          <span class="vol-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 9.5v5h3.5L12 18V6L7.5 9.5H4z" fill="currentColor" stroke="none"/>
+              <path d="M15.5 9a4.5 4.5 0 0 1 0 6"/>
+              <path d="M18.2 6.5a8 8 0 0 1 0 11"/>
+            </svg>
+          </span>
+          <span id="minLbl" class="ept">0</span>
+          <div id="slider" class="slider" role="slider" tabindex="0" aria-label="音量" aria-valuemin="0" aria-valuemax="15" aria-valuenow="10">
+            <div class="rail"></div>
+            <div id="fill" class="fill"></div>
+            <div id="thumb" class="thumb"></div>
+            <div id="bubble" class="bubble">10</div>
+          </div>
+          <span id="maxLbl" class="ept">15</span>
+        </div>
+        <div class="grid">
+          <div class="card tile" role="switch" tabindex="0" aria-checked="false"><span>独占模式</span><span class="sw" aria-hidden="true"></span></div>
+          <div class="card tile" role="switch" tabindex="0" aria-checked="false"><span>音轨扫描</span><span class="sw" aria-hidden="true"></span></div>
+          <div class="card tile" role="switch" tabindex="0" aria-checked="false"><span>响度均衡</span><span class="sw" aria-hidden="true"></span></div>
+          <div class="card tile on" role="switch" tabindex="0" aria-checked="true"><span>滑动切歌</span><span class="sw on" aria-hidden="true"></span></div>
+        </div>
+        <div class="sec" style="margin-top:14px">音频链路</div>
+        <div id="infoRows" class="gap"></div>
+      </div>
+    </div>
+  </div>
+  <p class="note">设计稿仅用于预览：顶部链路切换器不在真实面板中出现。拖动滑条、点击滑块、点击轨道其他位置可预览数值气泡与 500ms 自动消失；面板内容可上下滚动。本页可按 CC0-1.0 随意复用。</p>
+</div>
+<script>
+const modes={
+ media:{min:0,max:15,step:1,unit:'',rows:[['解码器','自研 FLAC'],['原始','FLAC · 44.1 kHz · 24 bit · 2 ch'],['解码','PCM · 44.1 kHz · 24 bit · 2 ch'],['输出','PCM · 48 kHz · 16 bit · 2 ch'],['输出模式','共享模式'],['位完美','未成立 · 共享输出'],['播放状态','播放中'],['异常状态','无']]},
+ hardware:{min:-48,max:0,step:0.5,unit:' dB',rows:[['解码器','自研 FLAC'],['原始','FLAC · 44.1 kHz · 24 bit · 2 ch'],['解码','PCM · 44.1 kHz · 24 bit · 2 ch'],['输出','PCM · 44.1 kHz · 24 bit · 2 ch'],['输出模式','独占模式'],['位完美','已核验'],['时钟核验','已通过（回读 44100 Hz）'],['负载审计','已通过'],['传输丢失','无丢帧（短包0·零包0·错误0）'],['播放状态','播放中'],['异常状态','无']]},
+ digital:{min:-80,max:0,step:0.5,unit:' dB',rows:[['解码器','自研 FLAC'],['原始','FLAC · 44.1 kHz · 24 bit · 2 ch'],['解码','PCM · 44.1 kHz · 24 bit · 2 ch'],['输出','PCM · 44.1 kHz · 24 bit · 2 ch'],['输出模式','独占模式'],['位完美','未成立 · 软件数字音量'],['时钟核验','已通过（回读 44100 Hz）'],['负载审计','已通过'],['传输丢失','无丢帧（短包0·零包0·错误0）'],['播放状态','播放中'],['异常状态','无']]}
+};
+const state={media:{value:10},hardware:{value:-21},digital:{value:-30}};
+let mode='media',dragging=false,downThumb=false,activeId=null,downX=0,bubbleVisible=true,hideTimer=null;
+const slider=document.getElementById('slider'),fill=document.getElementById('fill'),thumb=document.getElementById('thumb'),bubble=document.getElementById('bubble'),minLbl=document.getElementById('minLbl'),maxLbl=document.getElementById('maxLbl'),infoRows=document.getElementById('infoRows');
+function m(){return modes[mode];}
+const fmt=v=>{const s=Number.isInteger(v)?v.toFixed(0):v.toFixed(1);return s+m().unit;};
+const ratio=()=>{const x=m();return (state[mode].value-x.min)/(x.max-x.min);};
+function render(){
+ const x=m(),r=ratio()*100;
+ fill.style.width=r+'%';
+ thumb.style.left=r+'%';
+ bubble.style.display=bubbleVisible?'block':'none';
+ bubble.textContent=fmt(state[mode].value);
+ minLbl.textContent=fmt(x.min);
+ maxLbl.textContent=fmt(x.max);
+ if(bubbleVisible){const w=slider.clientWidth,px=ratio()*w,bw=bubble.offsetWidth;bubble.style.left=Math.min(Math.max(px-bw/2,0),Math.max(0,w-bw))+'px';}
+ slider.setAttribute('aria-valuemin',String(x.min));slider.setAttribute('aria-valuemax',String(x.max));slider.setAttribute('aria-valuenow',String(state[mode].value));slider.setAttribute('aria-valuetext',fmt(state[mode].value));
+ infoRows.innerHTML=x.rows.map(([k,v])=>'<div class="card irow"><span class="il">'+k+'</span><span class="iv">'+v+'</span></div>').join('');
+}
+function showBubble(){if(hideTimer){clearTimeout(hideTimer);hideTimer=null;}bubbleVisible=true;render();}
+function hideSoon(){if(hideTimer)clearTimeout(hideTimer);hideTimer=setTimeout(()=>{hideTimer=null;bubbleVisible=false;render();},500);}
+function setFromX(clientX){
+ const x=m(),rect=slider.getBoundingClientRect();
+ const f=Math.min(1,Math.max(0,(clientX-rect.left)/rect.width));
+ const raw=x.min+f*(x.max-x.min);
+ const snapped=x.min+Math.round((raw-x.min)/x.step)*x.step;
+ const next=Math.min(x.max,Math.max(x.min,Number(snapped.toFixed(2))));
+ if(next!==state[mode].value){state[mode].value=next;render();}
+}
+slider.addEventListener('pointerdown',e=>{
+ e.preventDefault();
+ activeId=e.pointerId;slider.setPointerCapture(e.pointerId);
+ const rect=slider.getBoundingClientRect(),px=e.clientX-rect.left,thumbX=ratio()*rect.width;
+ downX=e.clientX;downThumb=Math.abs(px-thumbX)<=16;dragging=false;
+ if(downThumb){showBubble();}
+ else{dragging=true;showBubble();setFromX(e.clientX);}
+});
+slider.addEventListener('pointermove',e=>{
+ if(activeId!==e.pointerId)return;
+ if(!dragging){
+  if(Math.abs(e.clientX-downX)>4){dragging=true;showBubble();setFromX(e.clientX);}
+ }else{setFromX(e.clientX);}
+});
+function end(e){
+ if(activeId!==e.pointerId)return;
+ activeId=null;
+ if(dragging||downThumb)hideSoon();
+ dragging=false;downThumb=false;
+}
+slider.addEventListener('pointerup',end);
+slider.addEventListener('pointercancel',end);
+slider.addEventListener('keydown',e=>{
+ if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;
+ e.preventDefault();
+ const x=m(),next=Math.min(x.max,Math.max(x.min,Number((state[mode].value+(e.key==='ArrowRight'?1:-1)*x.step).toFixed(2))));
+ if(next!==state[mode].value){state[mode].value=next;showBubble();hideSoon();}
+});
+document.querySelectorAll('.seg button').forEach(b=>b.addEventListener('click',()=>{
+ mode=b.dataset.mode;
+ document.querySelectorAll('.seg button').forEach(x=>{const on=x===b;x.classList.toggle('on',on);x.setAttribute('aria-selected',String(on));});
+ showBubble();hideSoon();
+}));
+document.querySelectorAll('.tile').forEach(t=>{
+ const toggle=()=>{const on=t.getAttribute('aria-checked')!=='true';t.setAttribute('aria-checked',String(on));t.classList.toggle('on',on);t.querySelector('.sw').classList.toggle('on',on);};
+ t.addEventListener('click',toggle);
+ t.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggle();}});
+});
+const root=document.documentElement,toggle=document.getElementById('themeToggle');
+toggle.addEventListener('click',()=>{
+ const light=root.dataset.theme!=='light';
+ root.dataset.theme=light?'light':'dark';
+ toggle.textContent=light?'深色':'浅色';
+});
+window.addEventListener('resize',render);
+render();
+</script>
+</body>
+</html>

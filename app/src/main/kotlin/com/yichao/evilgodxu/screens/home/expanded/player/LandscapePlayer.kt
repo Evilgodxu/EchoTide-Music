@@ -48,6 +48,8 @@ import com.yichao.evilgodxu.navigation.LocalIsTopLayer
 import com.yichao.evilgodxu.screens.home.component.dialog.LosslessUpgradeDialog
 import com.yichao.evilgodxu.screens.home.component.player.HomeBlendedCover
 import com.yichao.evilgodxu.screens.home.component.player.PlayerControls
+import com.yichao.evilgodxu.screens.home.component.player.VolumeSwipeHud
+import com.yichao.evilgodxu.screens.home.component.player.rememberVolumeSwipeState
 import com.yichao.evilgodxu.screens.home.component.queue.PlaylistSheet
 import com.yichao.evilgodxu.ui.component.PlayModeSelectionScrim
 import com.yichao.evilgodxu.ui.component.player.currentTrackNeedsLosslessUpgrade
@@ -86,6 +88,8 @@ fun LandscapePlayer(
     onVerticalFling: ((next: Boolean) -> Unit)? = null,
 ) {
     var showLosslessUpgrade by remember { mutableStateOf(false) }
+    // 播放键横向滑动调音量，浮层贴左侧竖向显示
+    val volumeSwipe = rememberVolumeSwipeState(playbackState)
     // 点击层与封面的窗口坐标，判定是否命中
     var tapBounds by remember { mutableStateOf<Rect?>(null) }
     var coverBounds by remember { mutableStateOf<Rect?>(null) }
@@ -183,6 +187,7 @@ fun LandscapePlayer(
                 )
                 PlayerControls(
                     playbackState = playbackState,
+                    volumeSwipe = volumeSwipe,
                     modeSelectorExpanded = modeSelectorExpanded,
                     onModeSelectorExpandedChange = onModeSelectorExpandedChange,
                     onPlaylistClick = { onPlaylistVisibilityChange(true) },
@@ -194,6 +199,13 @@ fun LandscapePlayer(
                 )
             }
         }
+
+        VolumeSwipeHud(
+            state = volumeSwipe,
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 16.dp),
+        )
 
         PlaylistSheet(
             visible = playlistVisible,

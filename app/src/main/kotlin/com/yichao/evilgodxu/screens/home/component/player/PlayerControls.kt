@@ -42,12 +42,14 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun PlayerControls(
     playbackState: MusicPlaybackState,
+    // 音量手势状态由宿主持有，浮层画在播放器左侧
+    volumeSwipe: VolumeSwipeState,
     // 模式展开态；展开时中间按钮换成模式选项
     modeSelectorExpanded: Boolean,
     onModeSelectorExpandedChange: (Boolean) -> Unit,
     onPlaylistClick: () -> Unit,
     onPlaylistLongClick: () -> Unit = {},
-    // 上滑唤出音频信息；null 时只响应点击与横向音量
+    // 上滑唤出播放面板；null 时只响应点击与横向音量
     onPlayPauseSwipeUp: (() -> Unit)? = null,
     // 上滑打开播放列表；null 时只响应点击
     onPlaylistSwipeUp: (() -> Unit)? = null,
@@ -56,8 +58,6 @@ internal fun PlayerControls(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    // 播放键左右滑动调音量，浮层跟随
-    val volumeSwipe = rememberVolumeSwipeState(playbackState)
     // 手势协程只建一次，回调读最新值
     val currentOnVolumeAdjusting = rememberUpdatedState(onVolumeAdjustingChange)
     Box(modifier = Modifier.fillMaxWidth()) {
@@ -155,11 +155,6 @@ internal fun PlayerControls(
                 toggleExpanded = modeSelectorExpanded,
             )
         }
-        // 浮层画在上方，容器 0 高，不影响避让
-        VolumeSwipeHud(
-            state = volumeSwipe,
-            modifier = Modifier.align(Alignment.TopStart),
-        )
     }
 }
 

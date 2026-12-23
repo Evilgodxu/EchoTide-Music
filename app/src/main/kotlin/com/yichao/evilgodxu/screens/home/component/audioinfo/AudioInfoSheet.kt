@@ -15,13 +15,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,12 +45,13 @@ import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.music.playback.AudioFault
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.playback.usb.BitPerfectReason
+import com.yichao.evilgodxu.data.music.playback.usb.BitPerfectStatus
 import com.yichao.evilgodxu.data.music.playback.usb.ClockVerification
 import com.yichao.evilgodxu.data.music.playback.usb.ClockVerificationMethod
 import com.yichao.evilgodxu.data.music.playback.usb.PayloadAudit
 import com.yichao.evilgodxu.data.music.playback.usb.TransportLoss
+import com.yichao.evilgodxu.data.settings.PlaybackSettings
 import com.yichao.evilgodxu.navigation.LocalIsTopLayer
-import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.theme.AppSpacing
 import com.yichao.evilgodxu.ui.component.player.audioStreamLabel
@@ -59,11 +64,19 @@ private const val VALUE_MAX_LINES = 2
 // 与播放列表弹层同时长
 private const val SLIDE_DURATION_MS = 300
 
-/** 音频信息面板：上滑播放键唤出，点击遮罩或关闭按钮收起 */
+// 面板固定占屏幕一半高度，快捷控制与链路信息在内部滚动
+private const val SHEET_HEIGHT_FRACTION = 0.5f
+
+/** 播放面板：上滑播放键唤出，点击遮罩或关闭按钮收起 */
 @Composable
 internal fun AudioInfoSheet(
     visible: Boolean,
     playbackState: MusicPlaybackState,
+    playbackSettings: PlaybackSettings,
+    onUsbExclusiveChange: (Boolean) -> Unit,
+    onScanVideosChange: (Boolean) -> Unit,
+    onVolumeGainChange: (Boolean) -> Unit,
+    onSwipeToChangeTrackChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     // 面板压住首页时接管返回键
@@ -94,16 +107,18 @@ internal fun AudioInfoSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .fillMaxHeight(SHEET_HEIGHT_FRACTION)
                     .background(
                         color = MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
                     )
-                    // 内边距只给左右与顶部，底部由导航栏避让接管
-                    .padding(start = 12.dp, end = 12.dp, top = 10.dp)
                     .navigationBarsPadding(),
             ) {
+                // 标题固定，下方内容整体滚动
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, top = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -121,12 +136,45 @@ internal fun AudioInfoSheet(
                         )
                     }
                 }
-                Spacer(Modifier.height(AppSpacing.Gap))
-                AudioInfoRows(playbackState)
-                Spacer(Modifier.height(12.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp),
+                ) {
+                    Spacer(Modifier.height(AppSpacing.Gap))
+                    AudioInfoSectionLabel(stringResource(R.string.audio_info_section_controls))
+                    AudioInfoVolumeCard(
+                        playbackState = playbackState,
+                        visible = visible,
+                    )
+                    Spacer(Modifier.height(AppSpacing.Gap))
+                    AudioInfoSwitchGrid(
+                        settings = playbackSettings,
+                        onUsbExclusiveChange = onUsbExclusiveChange,
+                        onScanVideosChange = onScanVideosChange,
+                        onVolumeGainChange = onVolumeGainChange,
+                        onSwipeToChangeTrackChange = onSwipeToChangeTrackChange,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    AudioInfoSectionLabel(stringResource(R.string.audio_info_section_chain))
+                    AudioInfoRows(playbackState)
+                    Spacer(Modifier.height(14.dp))
+                }
             }
         }
     }
+}
+
+@Composable
+private fun AudioInfoSectionLabel(text: String) {
+    Text(
+        text = text,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontSize = 11.sp,
+        modifier = Modifier.padding(start = 2.dp, bottom = 6.dp),
+    )
 }
 
 @Composable
@@ -137,6 +185,7 @@ private fun AudioInfoRows(playbackState: MusicPlaybackState) {
         ?.takeIf { playbackState.isAudioSignalPathCurrent }
         ?.toStreamSpec()
     val bitPerfect = playbackState.bitPerfectStatus
+    val bitPerfectValue = bitPerfectLabel(bitPerfect)
     val rows = buildList {
         add(
             stringResource(R.string.audio_info_decoder) to
@@ -161,18 +210,8 @@ private fun AudioInfoRows(playbackState: MusicPlaybackState) {
             ),
         )
         add(
-            stringResource(R.string.audio_info_bit_perfect) to stringResource(
-                if (bitPerfect.verified) R.string.audio_info_bit_perfect_verified
-                else R.string.audio_info_bit_perfect_unverified
-            ),
+            stringResource(R.string.audio_info_bit_perfect) to bitPerfectValue,
         )
-        // 核验通过即没有阻断原因，整行不出现
-        reasonRes(bitPerfect.reason)?.let { reason ->
-            add(
-                stringResource(R.string.audio_info_bit_perfect_reason) to
-                    stringResource(reason),
-            )
-        }
         if (playbackState.usbExclusiveRoute) {
             add(stringResource(R.string.audio_info_clock_verify) to clockLabel(bitPerfect.clock))
             add(stringResource(R.string.audio_info_payload_audit) to payloadLabel(bitPerfect.payloadAudit))
@@ -180,12 +219,6 @@ private fun AudioInfoRows(playbackState: MusicPlaybackState) {
         }
         add(
             stringResource(R.string.audio_info_play_state) to stringResource(playStateRes(playbackState)),
-        )
-        add(
-            stringResource(R.string.audio_info_ready_state) to stringResource(
-                if (playbackState.isPrepared) R.string.audio_info_ready_ready
-                else R.string.audio_info_ready_pending
-            ),
         )
         add(
             stringResource(R.string.audio_info_fault_state) to stringResource(
@@ -198,36 +231,49 @@ private fun AudioInfoRows(playbackState: MusicPlaybackState) {
     }
 }
 
-// 字段行：左标签弱化，右取值
+// 位完美结论与阻断原因合成一句，未通过且无原因时只报状态
+@Composable
+private fun bitPerfectLabel(status: BitPerfectStatus): String {
+    if (status.verified) return stringResource(R.string.audio_info_bit_perfect_verified)
+    val reason = reasonRes(status.reason)
+    return if (reason != null) {
+        stringResource(R.string.audio_info_bit_perfect_unverified_reason, stringResource(reason))
+    } else {
+        stringResource(R.string.audio_info_bit_perfect_unverified)
+    }
+}
+
+// 字段行：标签列收窄、数值列放宽，长规格尽量一行显示
 @Composable
 private fun AudioInfoRow(label: String, value: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                color = MaterialTheme.colorScheme.primary.copy(alpha = AppAlpha.Selected),
-                shape = AppShape.Control,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = AppShape.Option,
             )
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Text(
             text = label,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 12.sp,
-            maxLines = VALUE_MAX_LINES,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(0.9f),
+            modifier = Modifier.width(58.dp),
         )
         Text(
             text = value,
             color = MaterialTheme.colorScheme.onSurface,
             fontSize = 12.sp,
+            lineHeight = 17.sp,
             textAlign = TextAlign.End,
             maxLines = VALUE_MAX_LINES,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
-                .weight(1.3f)
+                .weight(1f)
                 .padding(start = 8.dp),
         )
     }

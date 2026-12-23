@@ -187,6 +187,7 @@ class MusicPlaybackService : Service() {
         playbackState.setExclusiveVolumeStep = { step -> applyExclusiveStep(step) }
         playbackState.exclusiveVolumeMinStep = { exclusiveVolume.currentMinStep }
         playbackState.exclusiveVolumeMaxStep = { exclusiveVolume.currentMaxStep }
+        playbackState.exclusiveVolumeScale = { exclusiveVolume.scale() }
         engine.addListener(object : EngineListener {
             override fun onPlayWhenReadyChanged(
                 playWhenReady: Boolean,
@@ -697,6 +698,7 @@ class MusicPlaybackService : Service() {
         playbackState.setExclusiveVolumeStep = null
         playbackState.exclusiveVolumeMinStep = null
         playbackState.exclusiveVolumeMaxStep = null
+        playbackState.exclusiveVolumeScale = null
         if (::notification.isInitialized) notification.clear()
         mediaSession?.release()
         mediaSession = null

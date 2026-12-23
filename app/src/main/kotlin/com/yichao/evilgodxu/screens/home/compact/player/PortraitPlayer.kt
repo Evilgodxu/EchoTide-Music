@@ -54,6 +54,8 @@ import com.yichao.evilgodxu.screens.home.component.analysis.LibraryAnalysisContr
 import com.yichao.evilgodxu.screens.home.component.analysis.LibraryAnalysisSheet
 import com.yichao.evilgodxu.screens.home.component.queue.PlaylistSheet
 import com.yichao.evilgodxu.screens.home.component.player.PlayerControls
+import com.yichao.evilgodxu.screens.home.component.player.VolumeSwipeHud
+import com.yichao.evilgodxu.screens.home.component.player.rememberVolumeSwipeState
 import com.yichao.evilgodxu.ui.component.player.currentTrackNeedsLosslessUpgrade
 import com.yichao.evilgodxu.ui.component.player.MusicErrorBanner
 import com.yichao.evilgodxu.ui.component.player.ProgressSection
@@ -134,6 +136,8 @@ internal fun PortraitPlayer(
     var showLosslessUpgrade by remember { mutableStateOf(false) }
     // 模式展开态；点其它区域或选定后收起
     var playModeSelectorExpanded by remember { mutableStateOf(false) }
+    // 播放键横向滑动调音量，浮层贴左侧竖向显示
+    val volumeSwipe = rememberVolumeSwipeState(playbackState)
     // 控制栏实测高度，遮罩据此剔除该区域
     var controlsHeightPx by remember { mutableIntStateOf(0) }
 
@@ -232,6 +236,7 @@ internal fun PortraitPlayer(
                 Box(modifier = Modifier.onGloballyPositioned { controlsHeightPx = it.size.height }) {
                     PlayerControls(
                         playbackState = playbackState,
+                        volumeSwipe = volumeSwipe,
                         modeSelectorExpanded = playModeSelectorExpanded,
                         onModeSelectorExpandedChange = { playModeSelectorExpanded = it },
                         onPlaylistClick = { onPlaylistVisibilityChange(!playlistVisible) },
@@ -250,6 +255,13 @@ internal fun PortraitPlayer(
             modifier = Modifier.padding(
                 bottom = bottomClearance + with(LocalDensity.current) { controlsHeightPx.toDp() },
             ),
+        )
+
+        VolumeSwipeHud(
+            state = volumeSwipe,
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 12.dp),
         )
 
         PlaylistSheet(

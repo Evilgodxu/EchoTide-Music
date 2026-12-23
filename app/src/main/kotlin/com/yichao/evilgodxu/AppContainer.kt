@@ -23,6 +23,7 @@ import com.yichao.evilgodxu.update.UpdateViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /** 应用级依赖容器：只构造持有单例 */
 class AppContainer(val application: Application) {
@@ -79,6 +80,15 @@ class AppContainer(val application: Application) {
 
     val updateViewModel: UpdateViewModel by lazy {
         UpdateViewModel(application, updateStore)
+    }
+
+    // 扫描范围变化后重建曲库；任务放应用作用域，不随发起页面销毁取消
+    fun refreshLibrary() {
+        appScope.launch {
+            playlistRefresher.refresh(application, playbackState, restoreCurrent = true) {
+                metadataEnricher.enrichAndCleanup(application, playbackState)
+            }
+        }
     }
 }
 

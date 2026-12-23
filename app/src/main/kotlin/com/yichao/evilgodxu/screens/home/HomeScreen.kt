@@ -17,6 +17,7 @@ import com.yichao.evilgodxu.LocalApplication
 import com.yichao.evilgodxu.LocalMetadataEnricher
 import com.yichao.evilgodxu.LocalPlaybackState
 import com.yichao.evilgodxu.LocalPlaylistRefresher
+import com.yichao.evilgodxu.LocalSettingsRepository
 import com.yichao.evilgodxu.navigation.LocalIsTopLayer
 import com.yichao.evilgodxu.screens.home.compact.CompactAssembly
 import com.yichao.evilgodxu.screens.home.component.panel.HomePage
@@ -45,6 +46,7 @@ fun HomeScreen(
     val playbackState = LocalPlaybackState.current
     val playlistRefresher = LocalPlaylistRefresher.current
     val metadataEnricher = LocalMetadataEnricher.current
+    val settingsRepository = LocalSettingsRepository.current
     val viewModel: HomeViewModel = viewModel(
         factory = viewModelFactory {
             initializer {
@@ -53,6 +55,7 @@ fun HomeScreen(
                     playbackState = playbackState,
                     playlistRefresher = playlistRefresher,
                     metadataEnricher = metadataEnricher,
+                    settingsRepository = settingsRepository,
                 )
             }
         },
@@ -92,6 +95,10 @@ fun HomeScreen(
             onOpenSpectrum = onOpenSpectrum,
             onOpenMetadata = onOpenMetadata,
             onToggleLandscape = onToggleLandscape,
+            onUsbExclusiveChange = viewModel::setUsbExclusiveOutput,
+            onScanVideosChange = viewModel::setScanVideos,
+            onVolumeGainChange = viewModel::setVolumeGain,
+            onSwipeToChangeTrackChange = viewModel::setSwipeToChangeTrack,
         )
     } else {
         CompactAssembly(
@@ -101,6 +108,10 @@ fun HomeScreen(
             onOpenSpectrum = onOpenSpectrum,
             onOpenMetadata = onOpenMetadata,
             onToggleLandscape = onToggleLandscape,
+            onUsbExclusiveChange = viewModel::setUsbExclusiveOutput,
+            onScanVideosChange = viewModel::setScanVideos,
+            onVolumeGainChange = viewModel::setVolumeGain,
+            onSwipeToChangeTrackChange = viewModel::setSwipeToChangeTrack,
         )
     }
 }

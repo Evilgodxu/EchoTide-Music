@@ -131,23 +131,27 @@
     <string name="audio_info_value_bit" tools:ignore="PluralsCandidate">%d 位</string>
     <string name="audio_info_value_kbps">%d kbps</string>
 
-    <!-- 音频信息面板：上滑播放键唤出 -->
-    <string name="audio_info_title">音频信息</string>
-    <string name="audio_info_close">关闭音频信息</string>
+    <!-- 播放面板：上滑播放键唤出 -->
+    <string name="audio_info_title">播放面板</string>
+    <string name="audio_info_close">关闭播放面板</string>
+    <string name="audio_info_section_controls">快捷控制</string>
+    <string name="audio_info_section_chain">音频链路</string>
+    <string name="audio_info_volume">音量</string>
+    <string name="audio_info_switch_exclusive">独占模式</string>
+    <string name="audio_info_switch_scan">音轨扫描</string>
     <string name="audio_info_decoder">解码器</string>
     <string name="audio_info_source">原始</string>
     <string name="audio_info_decoded">解码</string>
     <string name="audio_info_output">输出</string>
     <string name="audio_info_output_mode">输出模式</string>
     <string name="audio_info_play_state">播放状态</string>
-    <string name="audio_info_ready_state">就绪状态</string>
     <string name="audio_info_fault_state">异常状态</string>
     <string name="audio_info_mode_shared">共享模式</string>
     <string name="audio_info_mode_exclusive">独占模式</string>
     <string name="audio_info_bit_perfect">位完美</string>
     <string name="audio_info_bit_perfect_verified">已核验</string>
     <string name="audio_info_bit_perfect_unverified">未成立</string>
-    <string name="audio_info_bit_perfect_reason">阻断原因</string>
+    <string name="audio_info_bit_perfect_unverified_reason">未成立 · %1$s</string>
     <string name="audio_info_reason_shared">共享输出</string>
     <string name="audio_info_reason_stream_inactive">独占流未运行</string>
     <string name="audio_info_reason_clock">时钟未核验</string>
@@ -172,8 +176,6 @@
     <string name="audio_info_play_idle">空闲</string>
     <string name="audio_info_play_paused">已暂停</string>
     <string name="audio_info_play_playing">播放中</string>
-    <string name="audio_info_ready_pending">未就绪</string>
-    <string name="audio_info_ready_ready">已就绪</string>
     <string name="audio_info_fault_none">无</string>
     <string name="audio_info_fault_file">文件异常</string>
     <string name="audio_info_fault_decode">解码异常</string>
@@ -555,6 +557,11 @@
 
     <!-- 通用 -->
     <string name="copy_success_toast">已复制: %1$s</string>
+
+    <!-- 外部音频导入 -->
+    <string name="external_import_dialog_title">正在导入音频</string>
+    <string name="external_import_preparing">正在准备…</string>
+    <string name="external_import_copying">正在复制文件…</string>
 
     <!-- 更新 -->
     <string name="update_dialog_title">发现新版本</string>

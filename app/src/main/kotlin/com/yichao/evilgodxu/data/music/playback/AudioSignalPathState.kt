@@ -136,6 +136,9 @@ internal class AudioSignalPathState(
     var exclusiveVolumeMinStep: (() -> Int)? = null
     var exclusiveVolumeMaxStep: (() -> Int)? = null
 
+    /** 独占音量当前刻度快照入口，由播放服务装配；与档位读写同生命周期 */
+    var exclusiveVolumeScale: (() -> ExclusiveVolumeScale)? = null
+
     /** 格式信息是否对应当前曲目与音源 */
     val isCurrentForCurrentTrack: Boolean
         get() = currentTrack()?.let(::isSourceCurrent) == true

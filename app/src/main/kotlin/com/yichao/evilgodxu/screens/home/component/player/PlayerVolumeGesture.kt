@@ -2,19 +2,28 @@ package com.yichao.evilgodxu.screens.home.component.player
 
 import android.content.Context
 import android.media.AudioManager
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,14 +32,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.data.music.playback.EXCLUSIVE_VOLUME_STEPS
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
+import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -41,65 +52,107 @@ import kotlinx.coroutines.launch
 
 // 横拖 160dp 覆盖整个量程
 private val VOLUME_SWIPE_RANGE = 160.dp
-// 浮层宽上限 200dp 或可用宽 80%
-private val VOLUME_OVERLAY_MAX_WIDTH = 200.dp
-private const val VOLUME_OVERLAY_MAX_WIDTH_FRACTION = 0.8f
-// 松手后浮层停留 600ms
-private const val VOLUME_OVERLAY_LINGER_MS = 600L
+// 左侧竖向浮层：与播放面板同口径的卡片、槽位、轨道与退场距离
+private val VOLUME_OVERLAY_WIDTH = 48.dp
+private val VOLUME_OVERLAY_HEIGHT = 176.dp
+private val VOLUME_SLOT_WIDTH = 44.dp
+private val VOLUME_SLOT_HEIGHT = 18.dp
+private val VOLUME_TRACK_WIDTH = 4.dp
+private val VOLUME_THUMB_SIZE = 14.dp
+private val VOLUME_EXIT_OFFSET = 48.dp
+// 数字回到图标、整卡退出两段动画时长，状态持有者与界面共用
+internal const val VOLUME_HUD_MORPH_MS = 180L
+internal const val VOLUME_HUD_EXIT_MS = 200L
 // 下限 1%：部分 ROM 音量为 0 会杀进程
 private const val MIN_VOLUME_FRACTION = 0.01f
 
-/** 档位与上下限，百分比按可用区间折算 */
-internal data class VolumeOverlay(val level: Int, val min: Int, val max: Int) {
-    val percent: Int
-        get() = if (max <= min) 0 else ((level - min) * 100f / (max - min)).roundToInt().coerceIn(0, 100)
+/** 档位、上下限与展示文本；达到上下限时当前值不再单独显示 */
+internal data class VolumeOverlay(
+    val level: Int,
+    val min: Int,
+    val max: Int,
+    val label: String,
+    val minLabel: String,
+    val maxLabel: String,
+) {
+    val fraction: Float
+        get() = if (max <= min) 0f else ((level - min).toFloat() / (max - min)).coerceIn(0f, 1f)
+
+    val atEdge: Boolean
+        get() = level >= max || level <= maxOf(min, minVolumeLevel(max))
 }
 
-/** 音量滑动状态：起手记档位，拖动换算写回，松手停留后收起 */
+/** 浮层生命周期：调节中显示数字，停止后先回到图标再整卡退场 */
+internal sealed interface VolumeHudState {
+    data object Hidden : VolumeHudState
+
+    data class Adjusting(val overlay: VolumeOverlay) : VolumeHudState
+
+    data class Returning(val overlay: VolumeOverlay) : VolumeHudState
+
+    data class Exiting(val overlay: VolumeOverlay) : VolumeHudState
+}
+
+/** 音量滑动状态：起手记档位，拖动换算写回，松手按两段时长收起 */
 @Stable
 internal class VolumeSwipeState(
-    private val controller: OutputVolumeController,
+    private val controller: VolumeScaleIo,
     private val scope: CoroutineScope,
     private val rangePx: Float,
 ) {
-    var overlay by mutableStateOf<VolumeOverlay?>(null)
+    var hud by mutableStateOf<VolumeHudState>(VolumeHudState.Hidden)
         private set
 
     private var startFraction = 0f
-    private var minLevel = 0
-    private var maxLevel = 0
-    private var hideJob: Job? = null
+    private var scale: VolumeScale? = null
+    private var finishJob: Job? = null
 
     fun begin() {
-        hideJob?.cancel()
-        val start = controller.current()
-        startFraction = start.fraction
-        minLevel = start.min
-        maxLevel = start.max
-        overlay = VolumeOverlay(level = start.level, min = start.min, max = start.max)
+        finishJob?.cancel()
+        val current = controller.read()
+        scale = current
+        startFraction = current.fraction
+        hud = VolumeHudState.Adjusting(current.toOverlay())
     }
 
     fun drag(dragPx: Float) {
-        if (maxLevel <= minLevel) return
+        val current = scale ?: return
+        if (current.max <= current.min) return
         val level = volumeLevelForDrag(
             startedFraction = startFraction,
             dragPx = dragPx,
             rangePx = rangePx,
-            maxLevel = maxLevel,
-            minLevel = minLevel,
+            maxLevel = current.max,
+            minLevel = current.min,
         )
-        controller.set(level)
-        overlay = VolumeOverlay(level = level, min = minLevel, max = maxLevel)
+        controller.write(level)
+        val updated = controller.read()
+        scale = updated
+        hud = VolumeHudState.Adjusting(updated.toOverlay())
     }
 
     fun end() {
-        hideJob?.cancel()
-        hideJob = scope.launch {
-            delay(VOLUME_OVERLAY_LINGER_MS)
-            overlay = null
+        val adjusting = hud as? VolumeHudState.Adjusting ?: return
+        val overlay = adjusting.overlay
+        finishJob?.cancel()
+        hud = VolumeHudState.Returning(overlay)
+        finishJob = scope.launch {
+            delay(VOLUME_HUD_MORPH_MS)
+            hud = VolumeHudState.Exiting(overlay)
+            delay(VOLUME_HUD_EXIT_MS)
+            hud = VolumeHudState.Hidden
         }
     }
 }
+
+private fun VolumeScale.toOverlay(): VolumeOverlay = VolumeOverlay(
+    level = level,
+    min = min,
+    max = max,
+    label = label(level),
+    minLabel = label(min),
+    maxLabel = label(max),
+)
 
 @Composable
 internal fun rememberVolumeSwipeState(playbackState: MusicPlaybackState): VolumeSwipeState {
@@ -108,87 +161,209 @@ internal fun rememberVolumeSwipeState(playbackState: MusicPlaybackState): Volume
     val rangePx = with(LocalDensity.current) { VOLUME_SWIPE_RANGE.toPx() }
     return remember(context, playbackState, scope, rangePx) {
         VolumeSwipeState(
-            controller = OutputVolumeController(context, playbackState),
+            controller = VolumeScaleController(context, playbackState),
             scope = scope,
             rangePx = rangePx,
         )
     }
 }
 
-/**
- * 音量浮层：不跟手，居中贴住控制栏上缘。
- * 容器报 0 高，卡片画在上方但不参与控制栏测高。
- */
+/** 左侧竖向音量浮层：贴宿主左侧居中摆放，配色与播放面板同源 */
 @Composable
 internal fun VolumeSwipeHud(state: VolumeSwipeState, modifier: Modifier = Modifier) {
-    val current = state.overlay ?: return
-    val density = LocalDensity.current
-    val gapPx = with(density) { 8.dp.toPx() }
-    Layout(
-        modifier = modifier.fillMaxWidth(),
-        content = {
-            VolumeOverlayCard(overlay = current)
-        },
-    ) { measurables, constraints ->
-        val maxWidth = minOf(
-            VOLUME_OVERLAY_MAX_WIDTH.roundToPx(),
-            (constraints.maxWidth * VOLUME_OVERLAY_MAX_WIDTH_FRACTION).roundToInt(),
-        )
-        val card = measurables.first().measure(
-            constraints.copy(
-                minWidth = maxWidth,
-                maxWidth = maxWidth,
-                minHeight = 0,
-                maxHeight = Constraints.Infinity,
-            ),
-        )
-        layout(constraints.maxWidth, 0) {
-            card.place(
-                x = (constraints.maxWidth - card.width) / 2,
-                y = -(card.height + gapPx.roundToInt()),
+    val current = state.hud
+    val overlay = when (current) {
+        VolumeHudState.Hidden -> return
+        is VolumeHudState.Adjusting -> current.overlay
+        is VolumeHudState.Returning -> current.overlay
+        is VolumeHudState.Exiting -> current.overlay
+    }
+    val adjusting = current is VolumeHudState.Adjusting
+    val exiting = current is VolumeHudState.Exiting
+    // 1 为数字态，0 为图标态；调节期间直接保持 1，停止后才向 0 过渡
+    val morph = remember { Animatable(1f) }
+    val exitProgress = remember { Animatable(0f) }
+    LaunchedEffect(adjusting) {
+        if (adjusting) {
+            morph.snapTo(1f)
+        } else {
+            morph.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(
+                    durationMillis = VOLUME_HUD_MORPH_MS.toInt(),
+                    easing = FastOutSlowInEasing,
+                ),
             )
         }
+    }
+    LaunchedEffect(exiting) {
+        if (exiting) {
+            exitProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = VOLUME_HUD_EXIT_MS.toInt(),
+                    easing = FastOutSlowInEasing,
+                ),
+            )
+        } else {
+            exitProgress.snapTo(0f)
+        }
+    }
+    VolumeOverlayCard(
+        overlay = overlay,
+        morph = morph.value,
+        exitProgress = exitProgress.value,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun VolumeOverlayCard(
+    overlay: VolumeOverlay,
+    morph: Float,
+    exitProgress: Float,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    val exitOffsetPx = with(density) { VOLUME_EXIT_OFFSET.toPx() }
+    val knobPx = with(density) { VOLUME_THUMB_SIZE.toPx() }
+    val fade = exitProgress.coerceIn(0f, 1f)
+    Column(
+        modifier = modifier
+            .graphicsLayer {
+                translationX = -exitOffsetPx * fade
+                alpha = 1f - fade
+            }
+            .width(VOLUME_OVERLAY_WIDTH)
+            .height(VOLUME_OVERLAY_HEIGHT)
+            .background(colors.surfaceContainerHigh, AppShape.Option)
+            .border(0.5.dp, colors.outlineVariant, AppShape.Option)
+            .padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        VolumeSlot(
+            value = overlay.maxLabel,
+            icon = AppIcons.VolumeUp,
+            morph = morph,
+        )
+        Spacer(Modifier.height(6.dp))
+        BoxWithConstraints(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) {
+            val fraction = overlay.fraction
+            val centerYPx = with(density) { (maxHeight * (1f - fraction)).toPx() }
+            val numberMorph = morph.coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .width(VOLUME_TRACK_WIDTH)
+                    .fillMaxHeight()
+                    .background(colors.outlineVariant, AppShape.Micro),
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .width(VOLUME_TRACK_WIDTH)
+                    .fillMaxHeight(fraction)
+                    .background(colors.onSurface, AppShape.Micro),
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .graphicsLayer {
+                        translationY = centerYPx - knobPx / 2f
+                        val visible = 1f - numberMorph
+                        alpha = visible
+                        rotationZ = 90f * numberMorph
+                        val scale = 0.6f + 0.4f * visible
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .size(VOLUME_THUMB_SIZE)
+                    .background(colors.onSurface, AppShape.Thumb),
+            )
+            // 当前值直接盖在轨道上，卡片底遮断经过的轨道；到上下限时由端点数字代表，不再重复显示
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .graphicsLayer {
+                        translationY = centerYPx - size.height / 2f
+                        val visible = if (overlay.atEdge) 0f else numberMorph
+                        alpha = visible
+                        rotationZ = -90f * (1f - numberMorph)
+                        val scale = 0.8f + 0.2f * numberMorph
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .background(colors.surfaceContainerHigh, AppShape.Mask)
+                    .padding(horizontal = 2.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    text = overlay.label,
+                    color = colors.onSurface,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        VolumeSlot(
+            value = overlay.minLabel,
+            icon = AppIcons.VolumeDown,
+            morph = morph,
+        )
     }
 }
 
 @Composable
-private fun VolumeOverlayCard(overlay: VolumeOverlay, modifier: Modifier = Modifier) {
-    val percent = overlay.percent
-    // 两端音量图标只作示意，不随音量变化
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+private fun VolumeSlot(
+    value: String,
+    icon: ImageVector,
+    morph: Float,
+) {
+    val colors = MaterialTheme.colorScheme
+    val numberMorph = morph.coerceIn(0f, 1f)
+    Box(
+        modifier = Modifier
+            .width(VOLUME_SLOT_WIDTH)
+            .height(VOLUME_SLOT_HEIGHT),
     ) {
-        Icon(
-            imageVector = AppIcons.VolumeDown,
-            contentDescription = null,
-            tint = Color.White.copy(alpha = 0.8f),
-            modifier = Modifier.size(18.dp),
-        )
-        Spacer(Modifier.width(10.dp))
         Box(
             modifier = Modifier
-                .weight(1f)
-                .height(3.dp)
-                .background(Color.White.copy(alpha = 0.22f), RoundedCornerShape(1.5.dp)),
+                .fillMaxSize()
+                .graphicsLayer { alpha = numberMorph },
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(percent / 100f)
-                    .fillMaxHeight()
-                    .background(Color.White, RoundedCornerShape(1.5.dp)),
+            Text(
+                text = value,
+                color = colors.onSurfaceVariant,
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
+                maxLines = 1,
+                softWrap = false,
+                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
             )
         }
-        Spacer(Modifier.width(10.dp))
-        Icon(
-            imageVector = AppIcons.VolumeUp,
-            contentDescription = null,
-            tint = Color.White.copy(alpha = 0.8f),
-            modifier = Modifier.size(18.dp),
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = 1f - numberMorph },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = colors.onSurface,
+                modifier = Modifier.size(16.dp),
+            )
+        }
     }
 }
 

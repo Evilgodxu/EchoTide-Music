@@ -17,6 +17,12 @@ object AppShape {
 
     /** 极小标记，如迷你播放器里的小封面 */
     val Micro = RoundedCornerShape(6.dp)
+
+    /** 音量滑块的小圆角方块 */
+    val Thumb = RoundedCornerShape(4.dp)
+
+    /** 贴在轨道上的数值遮罩 */
+    val Mask = RoundedCornerShape(2.dp)
 }
 
 // 间距以 4dp 为基准；6/10/14 仅行内微调

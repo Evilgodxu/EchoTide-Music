@@ -9,10 +9,10 @@ import kotlin.math.pow
 internal const val EXCLUSIVE_VOLUME_STEPS = 160
 
 /** 基准步长，单位 1/256 dB：0.5dB × 256 */
-private const val BASE_STEP_UNITS = 128
+internal const val EXCLUSIVE_VOLUME_STEP_UNITS = 128
 
 /** 软件衰减下限 -80dB，单位 1/256 dB */
-private const val MIN_VOLUME_UNITS = -80 * 256
+internal const val EXCLUSIVE_VOLUME_MIN_UNITS = -80 * 256
 
 /** 数字音量默认 -30dB，单位 1/256 dB */
 internal const val EXCLUSIVE_VOLUME_DEFAULT_UNITS = -30 * 256
@@ -22,6 +22,14 @@ internal const val EXCLUSIVE_VOLUME_DEFAULT_UNITS = -30 * 256
  * res 为设备能分辨的最小步进，0 视为连续。
  */
 internal data class HardwareVolumeRange(val min: Int, val max: Int, val res: Int)
+
+/** 独占音量当前生效刻度快照，供界面展示分贝范围与当前值 */
+internal data class ExclusiveVolumeScale(
+    val currentUnits: Int,
+    val minUnits: Int,
+    val maxUnits: Int,
+    val stepUnits: Int,
+)
 
 /**
  * 硬件音量的默认档与归还目标：区间自下而上的 25%，并按设备步进对齐。
@@ -46,7 +54,7 @@ internal fun defaultHardwareVolume(range: HardwareVolumeRange): Int {
 internal class ExclusiveVolume(initialDigitalUnits: Int = EXCLUSIVE_VOLUME_DEFAULT_UNITS) {
 
     @Volatile
-    private var digitalUnits = initialDigitalUnits.coerceIn(MIN_VOLUME_UNITS, 0)
+    private var digitalUnits = initialDigitalUnits.coerceIn(EXCLUSIVE_VOLUME_MIN_UNITS, 0)
 
     @Volatile
     private var digitalGain = gainOf(digitalUnits)
@@ -68,19 +76,27 @@ internal class ExclusiveVolume(initialDigitalUnits: Int = EXCLUSIVE_VOLUME_DEFAU
 
     /** 当前生效区间的下限与上限、步长，单位 1/256 dB */
     @Volatile
-    private var minUnits = MIN_VOLUME_UNITS
+    private var minUnits = EXCLUSIVE_VOLUME_MIN_UNITS
 
     @Volatile
     private var maxUnits = 0
 
     @Volatile
-    private var stepUnits = BASE_STEP_UNITS
+    private var stepUnits = EXCLUSIVE_VOLUME_STEP_UNITS
 
     /** 当前是否由硬件音量控制输出；此时数字音量不生效 */
     val isHardwareControlled: Boolean get() = hardware != null
 
     /** 当前生效的音量：硬件接管时为硬件值，否则为数字值，单位 1/256 dB */
     val currentVolumeUnits: Int get() = if (hardware != null) hardwareUnits else digitalUnits
+
+    /** 当前生效刻度与底座步长，跨线程读取；界面按此换算分贝文本 */
+    fun scale(): ExclusiveVolumeScale = ExclusiveVolumeScale(
+        currentUnits = currentVolumeUnits,
+        minUnits = minUnits,
+        maxUnits = maxUnits,
+        stepUnits = stepUnits,
+    )
 
     /** 当前档位序号，0 为区间下限 */
     val currentStep: Int get() = (currentVolumeUnits - minUnits) / stepUnits
@@ -101,9 +117,9 @@ internal class ExclusiveVolume(initialDigitalUnits: Int = EXCLUSIVE_VOLUME_DEFAU
         val previous = currentVolumeUnits
         if (range == null) {
             hardware = null
-            minUnits = MIN_VOLUME_UNITS
+            minUnits = EXCLUSIVE_VOLUME_MIN_UNITS
             maxUnits = 0
-            stepUnits = BASE_STEP_UNITS
+            stepUnits = EXCLUSIVE_VOLUME_STEP_UNITS
         } else {
             val grid = gridOf(range)
             val target = resolveHardwareTarget(range, grid)
@@ -149,7 +165,7 @@ internal class ExclusiveVolume(initialDigitalUnits: Int = EXCLUSIVE_VOLUME_DEFAU
             hardwareSettingUnits = next
             return true
         }
-        val next = MIN_VOLUME_UNITS + value.coerceIn(0, EXCLUSIVE_VOLUME_STEPS) * BASE_STEP_UNITS
+        val next = EXCLUSIVE_VOLUME_MIN_UNITS + value.coerceIn(0, EXCLUSIVE_VOLUME_STEPS) * EXCLUSIVE_VOLUME_STEP_UNITS
         if (next == digitalUnits) return false
         digitalUnits = next
         digitalGain = gainOf(next)
@@ -158,8 +174,8 @@ internal class ExclusiveVolume(initialDigitalUnits: Int = EXCLUSIVE_VOLUME_DEFAU
 
     /** 恢复持久化的数字音量，单位 1/256 dB；落不上数字栅格时取最近档 */
     fun restoreDigitalVolume(units: Int): Boolean {
-        val next = snapToGrid(units.coerceIn(MIN_VOLUME_UNITS, 0), MIN_VOLUME_UNITS, BASE_STEP_UNITS)
-            .coerceIn(MIN_VOLUME_UNITS, 0)
+        val next = snapToGrid(units.coerceIn(EXCLUSIVE_VOLUME_MIN_UNITS, 0), EXCLUSIVE_VOLUME_MIN_UNITS, EXCLUSIVE_VOLUME_STEP_UNITS)
+            .coerceIn(EXCLUSIVE_VOLUME_MIN_UNITS, 0)
         if (next == digitalUnits) return false
         digitalUnits = next
         digitalGain = gainOf(next)
@@ -194,7 +210,7 @@ internal class ExclusiveVolume(initialDigitalUnits: Int = EXCLUSIVE_VOLUME_DEFAU
      * 上限向内对齐到步长栅格，写入永不越过设备声明。
      */
     private fun gridOf(range: HardwareVolumeRange): VolumeGrid {
-        val min = range.min.coerceIn(MIN_VOLUME_UNITS, 0)
+        val min = range.min.coerceIn(EXCLUSIVE_VOLUME_MIN_UNITS, 0)
         val step = stepUnitsFor(range.res)
         val max = min + (range.max.coerceIn(min, 0) - min) / step * step
         return VolumeGrid(min, max, step)
@@ -209,9 +225,9 @@ internal class ExclusiveVolume(initialDigitalUnits: Int = EXCLUSIVE_VOLUME_DEFAU
      */
     private fun stepUnitsFor(res: Int): Int = when {
         // 连续设备可写任意 1/256 dB 值
-        res <= 0 -> BASE_STEP_UNITS
-        res >= BASE_STEP_UNITS -> res
-        else -> res * ceilDiv(BASE_STEP_UNITS, res)
+        res <= 0 -> EXCLUSIVE_VOLUME_STEP_UNITS
+        res >= EXCLUSIVE_VOLUME_STEP_UNITS -> res
+        else -> res * ceilDiv(EXCLUSIVE_VOLUME_STEP_UNITS, res)
     }
 
     private companion object {
