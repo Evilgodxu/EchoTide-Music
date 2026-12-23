@@ -1,5 +1,11 @@
 package com.yichao.evilgodxu.screens.metadata.component
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.KeyboardActionHandler
@@ -27,17 +32,20 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -55,25 +63,28 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.theme.AppMotion
+import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.ui.component.rememberSyncedTextFieldState
 import com.yichao.evilgodxu.utils.ignoreFailure
+import kotlinx.coroutines.delay
 
 // 行水平内边距 10dp，与行底色对齐
 internal val ROW_HORIZONTAL_PADDING = 10.dp
 
-// 细边框：聚焦与否同宽
-private val ENTRY_FIELD_SHAPE = RoundedCornerShape(8.dp)
+// 细边框：聚焦与否同宽，圆角同播放面板条目
+private val ENTRY_FIELD_SHAPE = AppShape.Option
 private val ENTRY_FIELD_BORDER_WIDTH = 1.dp
 private val ENTRY_FIELD_CONTENT_PADDING = 10.dp
 
 // 值字号，编辑与展示一致
 private val ENTRY_VALUE_FONT_SIZE = 15.sp
 
-// 行/块圆角，同播放列表当前曲目
-private val ROW_SHAPE = RoundedCornerShape(10.dp)
+// 反馈浮层停留时长：浮在页面之上，任何滚动位置都能看到
+private const val FEEDBACK_LINGER_MS = 2600L
 
 // 动作按钮点击区圆角
-private val ACTION_SHAPE = RoundedCornerShape(8.dp)
+private val ACTION_SHAPE = AppShape.Option
 
 // 动作按钮触控 28dp，图标 16dp
 private val ACTION_TOUCH_SIZE = 28.dp
@@ -152,7 +163,7 @@ internal fun MetadataRowContainer(
 ) {
     val base = modifier
         .fillMaxWidth()
-        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f), ROW_SHAPE)
+        .background(MaterialTheme.colorScheme.surfaceContainerHigh, AppShape.Option)
     val interactive = when {
         onLongClick != null -> base.combinedClickable(
             enabled = enabled,
@@ -180,7 +191,7 @@ internal fun MetadataBlockContainer(
 ) {
     val base = modifier
         .fillMaxWidth()
-        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f), ROW_SHAPE)
+        .background(MaterialTheme.colorScheme.surfaceContainerHigh, AppShape.Option)
     val interactive = when {
         onLongClick != null -> base.combinedClickable(
             enabled = enabled,
@@ -356,24 +367,54 @@ internal fun MetadataFormHint(text: String) {
     )
 }
 
-// 保存提示：固定单行高度，避免表单跳动
+/** 反馈浮层：从右侧滑入，停留后自动滑出，不随表单滚动移出视野 */
 @Composable
-internal fun MetadataStatusText(
+internal fun MetadataFeedbackOverlay(
     message: String?,
     messageIsError: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    Text(
-        text = message.orEmpty(),
-        fontSize = 12.sp,
-        color = when {
-            message == null -> Color.Transparent
-            messageIsError -> MaterialTheme.colorScheme.error
-            else -> MaterialTheme.colorScheme.primary
-        },
-        fontWeight = if (message != null && !messageIsError) FontWeight.Medium else FontWeight.Normal,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier.padding(top = 12.dp),
-    )
+    // 退场动画期间沿用最后一条文案
+    var lastMessage by remember { mutableStateOf(message.orEmpty()) }
+    var lastIsError by remember { mutableStateOf(messageIsError) }
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(message, messageIsError) {
+        if (message == null) {
+            visible = false
+            return@LaunchedEffect
+        }
+        lastMessage = message
+        lastIsError = messageIsError
+        visible = true
+        delay(FEEDBACK_LINGER_MS)
+        visible = false
+    }
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInHorizontally(animationSpec = tween(AppMotion.Standard)) { it } +
+            fadeIn(animationSpec = tween(AppMotion.Standard)),
+        exit = slideOutHorizontally(animationSpec = tween(AppMotion.Standard)) { it } +
+            fadeOut(animationSpec = tween(AppMotion.Standard)),
+        modifier = modifier,
+    ) {
+        Surface(
+            shape = AppShape.Option,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = 4.dp,
+        ) {
+            Text(
+                text = lastMessage,
+                color = if (lastIsError) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            )
+        }
+    }
 }

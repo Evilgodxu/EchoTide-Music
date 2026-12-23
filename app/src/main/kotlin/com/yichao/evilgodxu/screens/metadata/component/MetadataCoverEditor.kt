@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.ui.component.AppDialog
 import com.yichao.evilgodxu.ui.component.DialogOption
 import com.yichao.evilgodxu.ui.icons.AppIcons
@@ -81,8 +81,8 @@ internal fun MetadataCoverEditor(
             .fillMaxWidth()
             .padding(top = 16.dp)
             .height(COVER_CARD_HEIGHT)
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .clip(AppShape.Container)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
         if (bitmap != null) {
             // 压暗大图 + 渐深蒙层，保证文字可读
@@ -100,8 +100,8 @@ internal fun MetadataCoverEditor(
                         Brush.verticalGradient(
                             listOf(
                                 Color.Transparent,
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.96f),
+                                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
+                                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
                             ),
                         ),
                     ),
@@ -218,8 +218,8 @@ private fun CoverThumbnail(
     Box(
         modifier = Modifier
             .size(COVER_THUMB_SIZE)
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+            .clip(AppShape.Container)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -260,7 +260,7 @@ private fun CoverThumbnail(
 private fun CoverBadge(text: String, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
-            .background(BADGE_BACKGROUND, RoundedCornerShape(4.dp))
+            .background(BADGE_BACKGROUND, AppShape.Thumb)
             .padding(horizontal = 6.dp, vertical = 2.dp),
     ) {
         Text(text = text, color = BADGE_TEXT, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -289,8 +289,8 @@ internal fun SameAlbumCoverItem(
         modifier = Modifier
             .width(84.dp)
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+            .clip(AppShape.Option)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

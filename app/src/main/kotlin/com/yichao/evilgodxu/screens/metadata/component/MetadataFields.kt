@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -42,6 +41,7 @@ import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.music.model.LyricLine
 import com.yichao.evilgodxu.screens.metadata.MetadataEditTarget
 import com.yichao.evilgodxu.theme.AppAlpha
+import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.ui.component.menuEdgePositionProvider
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import kotlin.math.roundToInt
@@ -391,8 +391,8 @@ private fun LyricsPopupMenu(
         popupPositionProvider = menuEdgePositionProvider(atTop = atTop),
     ) {
         Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
+            shape = AppShape.Option,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 4.dp,
             modifier = Modifier.padding(top = 2.dp),
         ) {
@@ -409,7 +409,7 @@ private fun LyricsPopupMenu(
 @Composable
 private fun LyricMenuItem(text: String, onClick: () -> Unit) {
     Surface(
-        shape = RoundedCornerShape(6.dp),
+        shape = AppShape.Micro,
         color = Color.Transparent,
         onClick = onClick,
     ) {

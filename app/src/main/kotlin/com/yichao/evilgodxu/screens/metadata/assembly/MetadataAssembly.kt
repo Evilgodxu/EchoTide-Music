@@ -1,10 +1,13 @@
 package com.yichao.evilgodxu.screens.metadata.assembly
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -15,6 +18,7 @@ import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.screens.metadata.MetadataEditTarget
 import com.yichao.evilgodxu.screens.metadata.MetadataUiState
+import com.yichao.evilgodxu.screens.metadata.component.MetadataFeedbackOverlay
 import com.yichao.evilgodxu.screens.metadata.component.MetadataForm
 import com.yichao.evilgodxu.ui.component.PageTopBar
 import com.yichao.evilgodxu.windowsize.WindowSizeClass
@@ -64,47 +68,59 @@ internal fun MetadataAssembly(
         EXPANDED_HORIZONTAL_PADDING
     }
     Scaffold(
-        modifier = modifier,
+        modifier = modifier.fillMaxSize(),
         topBar = {
             PageTopBar(title = stringResource(R.string.metadata_screen_title), onBack = onBack)
         },
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { innerPadding ->
-        MetadataForm(
-            uiState = uiState,
-            playbackState = LocalPlaybackState.current,
-            onEditStart = onEditStart,
-            onEditEnd = onEditEnd,
-            onFieldChange = onFieldChange,
-            onLyricRawChange = onLyricRawChange,
-            onLyricTranslationChange = onLyricTranslationChange,
-            onLyricsWholeModeToggle = onLyricsWholeModeToggle,
-            onCoverSelected = onCoverSelected,
-            onCoverRemoved = onCoverRemoved,
-            onCoverExport = onCoverExport,
-            onSameAlbumRequest = onSameAlbumRequest,
-            onSameAlbumDismiss = onSameAlbumDismiss,
-            onCoverRefreshOpen = onCoverRefreshOpen,
-            onCoverRefreshSourceSelected = onCoverRefreshSourceSelected,
-            onCoverRefreshReload = onCoverRefreshReload,
-            onCoverRefreshCandidateSelected = onCoverRefreshCandidateSelected,
-            onCoverRefreshConfirm = onCoverRefreshConfirm,
-            onCoverRefreshCancel = onCoverRefreshCancel,
-            onFillOpen = onFillOpen,
-            onFillSourceSelected = onFillSourceSelected,
-            onFillReload = onFillReload,
-            onFillCandidateSelected = onFillCandidateSelected,
-            onFillOverwriteChange = onFillOverwriteChange,
-            onFillConfirm = onFillConfirm,
-            onFillApply = onFillApply,
-            onFillModeDismiss = onFillModeDismiss,
-            onFillCancel = onFillCancel,
-            onReplayGainCompute = onReplayGainCompute,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                // 仅留左右白边，底缘留空避免键盘空隙
-                .padding(horizontal = horizontalPadding),
-        )
+        Box(Modifier.fillMaxSize()) {
+            MetadataForm(
+                uiState = uiState,
+                playbackState = LocalPlaybackState.current,
+                onEditStart = onEditStart,
+                onEditEnd = onEditEnd,
+                onFieldChange = onFieldChange,
+                onLyricRawChange = onLyricRawChange,
+                onLyricTranslationChange = onLyricTranslationChange,
+                onLyricsWholeModeToggle = onLyricsWholeModeToggle,
+                onCoverSelected = onCoverSelected,
+                onCoverRemoved = onCoverRemoved,
+                onCoverExport = onCoverExport,
+                onSameAlbumRequest = onSameAlbumRequest,
+                onSameAlbumDismiss = onSameAlbumDismiss,
+                onCoverRefreshOpen = onCoverRefreshOpen,
+                onCoverRefreshSourceSelected = onCoverRefreshSourceSelected,
+                onCoverRefreshReload = onCoverRefreshReload,
+                onCoverRefreshCandidateSelected = onCoverRefreshCandidateSelected,
+                onCoverRefreshConfirm = onCoverRefreshConfirm,
+                onCoverRefreshCancel = onCoverRefreshCancel,
+                onFillOpen = onFillOpen,
+                onFillSourceSelected = onFillSourceSelected,
+                onFillReload = onFillReload,
+                onFillCandidateSelected = onFillCandidateSelected,
+                onFillOverwriteChange = onFillOverwriteChange,
+                onFillConfirm = onFillConfirm,
+                onFillApply = onFillApply,
+                onFillModeDismiss = onFillModeDismiss,
+                onFillCancel = onFillCancel,
+                onReplayGainCompute = onReplayGainCompute,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    // 仅留左右白边，底缘留空避免键盘空隙
+                    .padding(horizontal = horizontalPadding),
+            )
+            // 反馈浮层贴在标题区下方的右上角，滚动与键盘都不影响可见
+            MetadataFeedbackOverlay(
+                message = uiState.message,
+                messageIsError = uiState.messageIsError,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = innerPadding.calculateTopPadding())
+                    .navigationBarsPadding()
+                    .padding(top = 4.dp, end = 12.dp),
+            )
+        }
     }
 }

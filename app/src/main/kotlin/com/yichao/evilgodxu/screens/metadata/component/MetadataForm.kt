@@ -214,11 +214,6 @@ internal fun MetadataForm(
             onRemoveCover = onCoverRemoved,
         )
         MetadataFormHint(stringResource(R.string.metadata_edit_hint))
-        MetadataStatusText(
-            message = uiState.message,
-            messageIsError = uiState.messageIsError,
-            modifier = Modifier.fillMaxWidth(),
-        )
         // 补全入口放在基本信息标题右侧
         MetadataSection(
             title = stringResource(R.string.metadata_section_basic),
