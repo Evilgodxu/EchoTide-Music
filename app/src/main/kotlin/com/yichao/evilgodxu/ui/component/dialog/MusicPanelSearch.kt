@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -56,7 +57,10 @@ import com.yichao.evilgodxu.data.music.panel.loadMoreSearchResults
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.ui.component.LIST_COVER_FADE_IN_MS
+import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
+import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_TOP_DP
 import com.yichao.evilgodxu.ui.component.RemoteCover
+import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import kotlinx.coroutines.delay
 
@@ -242,8 +246,13 @@ internal fun SearchResultsLazyList(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                .verticalListEdgeFade()
                 // 提示行占多高，列表上移多少
                 .graphicsLayer { translationY = -expandHeight },
+            contentPadding = PaddingValues(
+                top = LIST_EDGE_FADE_TOP_DP,
+                bottom = LIST_EDGE_FADE_BOTTOM_PADDING_DP,
+            ),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             itemsIndexed(

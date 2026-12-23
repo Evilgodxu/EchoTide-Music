@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,8 +52,10 @@ import com.yichao.evilgodxu.data.playlist.Playlist
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.LocalPlaylistStore
 import com.yichao.evilgodxu.ui.component.DialogCard
+import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import com.yichao.evilgodxu.ui.component.PlaylistArt
+import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
 import kotlinx.coroutines.launch
 
 // 新建歌单弹窗，创建成功后回调返回新歌单
@@ -400,7 +403,13 @@ internal fun AddSongsPicker(
                     }
                 } else {
                     LazyColumn(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalListEdgeFade(top = ADD_SONGS_TOP_FADE_DP),
+                        contentPadding = PaddingValues(
+                            top = ADD_SONGS_TOP_FADE_DP,
+                            bottom = LIST_EDGE_FADE_BOTTOM_PADDING_DP,
+                        ),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         items(filtered, key = { it.audioUri }) { track ->
@@ -450,6 +459,9 @@ internal fun AddSongsPicker(
         }
     }
 }
+
+// 弹窗高度较紧凑，顶部渐隐带收窄，避免吞掉可视行数
+private val ADD_SONGS_TOP_FADE_DP = 14.dp
 
 // 紧凑文字操作：无固定触控高度，避免撑高底栏
 @Composable
