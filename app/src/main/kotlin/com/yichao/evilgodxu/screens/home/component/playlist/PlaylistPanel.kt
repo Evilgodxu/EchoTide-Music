@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -66,6 +67,9 @@ import com.yichao.evilgodxu.LocalPlaylistStore
 import com.yichao.evilgodxu.navigation.LocalIsTopLayer
 import com.yichao.evilgodxu.theme.AppMotion
 import com.yichao.evilgodxu.ui.component.CoverPrefetch
+import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_DP
+import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_TOP_DP
+import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
 import com.yichao.evilgodxu.ui.component.ExpandDirection
 import com.yichao.evilgodxu.ui.component.ExpandPicker
 import com.yichao.evilgodxu.ui.component.PlaylistArt
@@ -421,7 +425,12 @@ private fun PlaylistOverview(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 12.dp)
+            .verticalListEdgeFade(),
+        contentPadding = PaddingValues(
+            top = LIST_EDGE_FADE_TOP_DP,
+            bottom = LIST_EDGE_FADE_BOTTOM_DP,
+        ),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         item {

@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -30,6 +31,9 @@ import com.yichao.evilgodxu.data.playlist.resolveTracks
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.LocalArtistOrderStore
 import com.yichao.evilgodxu.ui.component.CoverPrefetch
+import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_DP
+import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_TOP_DP
+import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
 import com.yichao.evilgodxu.ui.component.SongImmersiveBackground
 import com.yichao.evilgodxu.ui.gesture.swipeBack
 import com.yichao.evilgodxu.ui.icons.AppIcons
@@ -149,7 +153,12 @@ private fun ArtistAlbumList(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 12.dp)
+            .verticalListEdgeFade(),
+        contentPadding = PaddingValues(
+            top = LIST_EDGE_FADE_TOP_DP,
+            bottom = LIST_EDGE_FADE_BOTTOM_DP,
+        ),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         items(albums, key = { it.key }) { album ->

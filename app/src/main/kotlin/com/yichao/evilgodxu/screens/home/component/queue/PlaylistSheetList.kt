@@ -13,11 +13,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,13 +34,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -63,24 +55,23 @@ import com.yichao.evilgodxu.data.music.playback.playTrackAt
 import com.yichao.evilgodxu.data.music.playback.switchToPlaylistQueue
 import com.yichao.evilgodxu.data.music.playback.togglePlayPause
 import com.yichao.evilgodxu.ui.component.CoverPrefetch
+import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_TOP_DP
 import com.yichao.evilgodxu.ui.component.SEARCH_ACTION_GAP_DP
 import com.yichao.evilgodxu.ui.component.SearchInputBar
-import com.yichao.evilgodxu.ui.component.coverFadeBrush
-import com.yichao.evilgodxu.ui.component.edgeFadeInBrush
 import com.yichao.evilgodxu.ui.component.player.PlaylistRow
 import com.yichao.evilgodxu.ui.component.scrollPlaylistTo
+import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import kotlinx.coroutines.launch
 
 // 顶部下拉 64dp 累计即收起面板
 private val PLAYLIST_DISMISS_OVERSCROLL_DP = 64.dp
-// 搜索框右上角操作按钮的直径
+// 悬浮操作按钮的直径
 private val SEARCH_ACTION_BUTTON_DP = 32.dp
 // 首项距顶超过 10 项即直接跳转
 private const val SEARCH_ACTION_SCROLL_RANGE = 10
-// 上下渐隐带宽：静止时首末行停在带外，滚动进出时平滑淡入淡出
-private val LIST_TOP_FADE_DP = 20.dp
-private val LIST_BOTTOM_FADE_DP = 28.dp
+// 底部渐隐带与悬浮按钮（32dp 高 + 8dp 底距）等高，按钮隐藏时也不多占底部留白
+private val PLAYLIST_BOTTOM_FADE_DP = 40.dp
 
 // 列表区：搜索过滤、歌词命中、滚动定位与行内操作
 @Composable
@@ -173,10 +164,10 @@ internal fun PlaylistSheetList(
                     modifier = Modifier
                         .fillMaxSize()
                         .nestedScroll(dismissNestedScroll)
-                        .verticalListEdgeFade(),
+                        .verticalListEdgeFade(bottom = PLAYLIST_BOTTOM_FADE_DP),
                     contentPadding = PaddingValues(
-                        top = LIST_TOP_FADE_DP,
-                        bottom = LIST_BOTTOM_FADE_DP,
+                        top = LIST_EDGE_FADE_TOP_DP,
+                        bottom = PLAYLIST_BOTTOM_FADE_DP,
                     ),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
@@ -257,61 +248,42 @@ internal fun PlaylistSheetList(
                     pendingLocate = false
                 }
             }
+            // 置顶与定位按钮悬浮于渐隐带上层，不占布局高度，搜索时隐藏
+            PlaylistFloatingActions(
+                visible = !searchFocused,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 4.dp, bottom = 8.dp),
+                atListTop = atListTop,
+                locateEnabled = tracks.any { it.id == playbackState.currentTrack?.id },
+                onScrollToTop = {
+                    scope.launch {
+                        // 距顶较远直接跳转，避免长动画消耗
+                        if (listState.firstVisibleItemIndex > SEARCH_ACTION_SCROLL_RANGE) {
+                            listState.scrollToItem(0)
+                        } else {
+                            listState.animateScrollToItem(0)
+                        }
+                    }
+                },
+                onLocate = {
+                    // 被过滤掉则先清空关键词，否则定位不到
+                    val playingIndex = tracks.indexOfFirst {
+                        it.id == playbackState.currentTrack?.id
+                    }
+                    if (!filteredIndices.contains(playingIndex)) {
+                        searchQuery = ""
+                    }
+                    pendingLocate = true
+                },
+            )
         }
         // 搜索栏独立置于列表下方，保持透明底且不悬浮遮挡列表
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 6.dp, bottom = 10.dp),
+                .padding(top = 4.dp, bottom = 10.dp),
         ) {
-            AnimatedVisibility(
-                visible = !searchFocused,
-                enter = fadeIn(animationSpec = tween(120)) +
-                    slideInVertically(animationSpec = tween(120)) { it },
-                exit = fadeOut(animationSpec = tween(120)) +
-                    slideOutVertically(animationSpec = tween(120)) { it },
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = SEARCH_ACTION_GAP_DP),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SearchActionButton(
-                        icon = AppIcons.VerticalAlignTop,
-                        contentDescription = stringResource(R.string.playlist_scroll_to_top),
-                        enabled = !atListTop,
-                        onClick = {
-                            scope.launch {
-                                // 距顶较远直接跳转，避免长动画消耗
-                                if (listState.firstVisibleItemIndex > SEARCH_ACTION_SCROLL_RANGE) {
-                                    listState.scrollToItem(0)
-                                } else {
-                                    listState.animateScrollToItem(0)
-                                }
-                            }
-                        },
-                    )
-                    Spacer(Modifier.width(SEARCH_ACTION_GAP_DP))
-                    SearchActionButton(
-                        icon = AppIcons.MyLocation,
-                        contentDescription = stringResource(R.string.playlist_locate_playing),
-                        // 当前曲目不在展示列表内时无从定位
-                        enabled = tracks.any { it.id == playbackState.currentTrack?.id },
-                        onClick = {
-                            // 被过滤掉则先清空关键词，否则定位不到
-                            val playingIndex = tracks.indexOfFirst {
-                                it.id == playbackState.currentTrack?.id
-                            }
-                            if (!filteredIndices.contains(playingIndex)) {
-                                searchQuery = ""
-                            }
-                            pendingLocate = true
-                        },
-                    )
-                }
-            }
             SearchInputBar(
                 placeholder = stringResource(R.string.playlist_search_placeholder),
                 query = searchQuery,
@@ -322,32 +294,37 @@ internal fun PlaylistSheetList(
     }
 }
 
-// 上下边缘平滑渐隐：五次方缓动 DstIn 蒙层只调透明度，深浅主题均不叠色带
-private fun Modifier.verticalListEdgeFade(): Modifier = drawWithCache {
-    val topPx = LIST_TOP_FADE_DP.toPx()
-    val bottomPx = LIST_BOTTOM_FADE_DP.toPx()
-    onDrawWithContent {
-        drawIntoCanvas { canvas -> canvas.saveLayer(Rect(Offset.Zero, size), Paint()) }
-        drawContent()
-        if (size.height > 0f) {
-            val topEnd = (topPx / size.height).coerceIn(0f, 0.5f)
-            val bottomStart = (1f - bottomPx / size.height).coerceIn(0.5f, 1f)
-            if (topEnd > 0f) {
-                drawRect(
-                    brush = edgeFadeInBrush(Color.Black, topEnd),
-                    size = size,
-                    blendMode = BlendMode.DstIn,
-                )
-            }
-            if (bottomStart < 1f) {
-                drawRect(
-                    brush = coverFadeBrush(Color.Black, bottomStart, 1f),
-                    size = size,
-                    blendMode = BlendMode.DstIn,
-                )
-            }
+@Composable
+private fun PlaylistFloatingActions(
+    visible: Boolean,
+    modifier: Modifier,
+    atListTop: Boolean,
+    locateEnabled: Boolean,
+    onScrollToTop: () -> Unit,
+    onLocate: () -> Unit,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = fadeIn(animationSpec = tween(120)) +
+            slideInVertically(animationSpec = tween(120)) { it },
+        exit = fadeOut(animationSpec = tween(120)) +
+            slideOutVertically(animationSpec = tween(120)) { it },
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(SEARCH_ACTION_GAP_DP)) {
+            SearchActionButton(
+                icon = AppIcons.VerticalAlignTop,
+                contentDescription = stringResource(R.string.playlist_scroll_to_top),
+                enabled = !atListTop,
+                onClick = onScrollToTop,
+            )
+            SearchActionButton(
+                icon = AppIcons.MyLocation,
+                contentDescription = stringResource(R.string.playlist_locate_playing),
+                enabled = locateEnabled,
+                onClick = onLocate,
+            )
         }
-        drawIntoCanvas { canvas -> canvas.restore() }
     }
 }
 

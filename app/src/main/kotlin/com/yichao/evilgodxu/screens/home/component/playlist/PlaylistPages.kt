@@ -68,13 +68,14 @@ import com.yichao.evilgodxu.LocalFavoriteOrderStore
 import com.yichao.evilgodxu.LocalPlaylistStore
 import com.yichao.evilgodxu.ui.component.BottomSearchBarOverlay
 import com.yichao.evilgodxu.ui.component.CoverPrefetch
-import com.yichao.evilgodxu.ui.component.fadeUnderBottomSearchBar
+import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_DP
+import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_TOP_DP
+import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import com.yichao.evilgodxu.ui.component.PlaylistArt
 import com.yichao.evilgodxu.ui.component.RemoveTrackDialog
 import com.yichao.evilgodxu.ui.component.SEARCH_BAR_BORDER_ALPHA
 import com.yichao.evilgodxu.ui.component.SEARCH_BAR_FILL_ALPHA
-import com.yichao.evilgodxu.ui.component.SEARCH_BAR_LIST_FADE_FEATHER_DP
 import com.yichao.evilgodxu.ui.component.SEARCH_BAR_REGION_DP
 import com.yichao.evilgodxu.ui.component.smartTypeLabel
 import kotlinx.coroutines.launch
@@ -160,9 +161,12 @@ internal fun PlaylistGroupsPage(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 12.dp)
-                        .fadeUnderBottomSearchBar(SEARCH_BAR_LIST_FADE_FEATHER_DP),
-                    // 底部留白只取搜索框占高
-                    contentPadding = PaddingValues(bottom = SEARCH_BAR_REGION_DP),
+                        .verticalListEdgeFade(bottom = SEARCH_BAR_REGION_DP),
+                    // 底部留白同渐隐带高度，静止时末项停在搜索框上方
+                    contentPadding = PaddingValues(
+                        top = LIST_EDGE_FADE_TOP_DP,
+                        bottom = SEARCH_BAR_REGION_DP,
+                    ),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     items(visibleGroups, key = { it.key }) { group ->
@@ -443,7 +447,13 @@ internal fun TracksContent(
         } else {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalListEdgeFade(),
+                contentPadding = PaddingValues(
+                    top = LIST_EDGE_FADE_TOP_DP,
+                    bottom = LIST_EDGE_FADE_BOTTOM_DP,
+                ),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 itemsIndexed(orderedTracks, key = { _, track -> track.audioUri }) { index, track ->
