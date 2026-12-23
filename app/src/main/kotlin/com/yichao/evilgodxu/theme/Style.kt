@@ -12,6 +12,9 @@ object AppShape {
     /** 列表行、快捷开关与播放面板内的紧凑条目卡片 */
     val Option = RoundedCornerShape(8.dp)
 
+    /** 底部弹层上缘两角的小圆角矩形，底边贴合屏幕保持直角 */
+    val SheetTop = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
+
     /** 搜索框、输入框与按钮控件，保持矩形比例不取半高胶囊 */
     val Control = RoundedCornerShape(10.dp)
 

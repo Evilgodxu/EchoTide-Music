@@ -178,7 +178,6 @@ internal fun PlaylistSheetList(
                             // 片段内高亮关键词，非歌词命中不高亮
                             subtitleHighlight = lyricSnippets[index]?.let { searchQuery.trim() },
                             isActive = isActive,
-                            isPlaying = isActive && playbackState.isPlaying,
                             isQueued = playbackState.isInPlayNext(track.id),
                             onClick = {
                                 keyboardController?.hide()

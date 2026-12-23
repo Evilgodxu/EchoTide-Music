@@ -1,51 +1,43 @@
 package com.yichao.evilgodxu.ui.component.player
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.ui.icons.AppIcons
+import com.yichao.evilgodxu.data.music.model.MusicTrack
+import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.ui.component.PlaylistArt
+import com.yichao.evilgodxu.ui.icons.AppIcons
 
 @Composable
 internal fun PlaylistRow(
     track: MusicTrack,
     isActive: Boolean,
-    isPlaying: Boolean,
     isQueued: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -70,7 +62,7 @@ internal fun PlaylistRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(AppShape.Option)
             .background(bg)
             .combinedClickable(
                 onClick = onClick,
@@ -80,40 +72,12 @@ internal fun PlaylistRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box(
+        PlaylistArt(
+            track = track,
             modifier = Modifier
                 .size(28.dp)
-                .clip(RoundedCornerShape(6.dp))
-        ) {
-            PlaylistArt(track = track, modifier = Modifier.fillMaxSize())
-            if (isActive && isPlaying) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.5f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        repeat(3) { i ->
-                            val height by animateFloatAsState(
-                                targetValue = 0.4f + kotlin.random.Random.nextFloat() * 0.5f,
-                                animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy),
-                                label = "wave_$i"
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .width(2.dp)
-                                    .height((height * 10).dp)
-                                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(1.dp))
-                            )
-                        }
-                    }
-                }
-            }
-        }
+                .clip(AppShape.Micro),
+        )
 
         Column(
             modifier = Modifier.weight(1f),

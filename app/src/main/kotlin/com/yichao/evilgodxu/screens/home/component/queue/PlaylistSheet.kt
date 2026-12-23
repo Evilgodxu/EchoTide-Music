@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -53,6 +52,7 @@ import com.yichao.evilgodxu.data.playlist.resolveSourceTracks
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.permission.ensureTrackFileWritable
 import com.yichao.evilgodxu.permission.rememberAllFilesAccessRequest
+import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.screens.home.component.player.libraryEmptyHint
 import com.yichao.evilgodxu.screens.home.component.player.textRes
 import com.yichao.evilgodxu.ui.component.RemoveTrackDialog
@@ -186,7 +186,7 @@ internal fun PlaylistSheet(
                     .fillMaxHeight(sheetHeightFraction)
                     .background(
                         color = MaterialTheme.colorScheme.surface,
-                        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                        shape = AppShape.SheetTop,
                     )
                     // 内边距只给左右与顶部，底部留白会露出色带
                     .padding(start = 12.dp, end = 12.dp, top = 10.dp)

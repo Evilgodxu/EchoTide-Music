@@ -1,11 +1,22 @@
 package com.yichao.evilgodxu.screens.home.component.audioinfo
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 播放面板顶部继续下拉收起的累计判定 */
 class AudioInfoSheetTest {
+
+    @Test
+    fun `横屏播放面板占满全屏高度`() {
+        assertEquals(1f, audioInfoSheetHeightFraction(isLandscape = true))
+    }
+
+    @Test
+    fun `竖屏播放面板保持半屏高度`() {
+        assertEquals(0.5f, audioInfoSheetHeightFraction(isLandscape = false))
+    }
 
     @Test
     fun `到顶后继续下拉越过阈值触发收起`() {

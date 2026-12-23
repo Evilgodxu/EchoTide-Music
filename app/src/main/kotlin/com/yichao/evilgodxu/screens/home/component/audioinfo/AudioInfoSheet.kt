@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -22,9 +23,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -64,6 +66,7 @@ import com.yichao.evilgodxu.theme.AppSpacing
 import com.yichao.evilgodxu.ui.component.player.audioStreamLabel
 import com.yichao.evilgodxu.ui.component.player.toStreamSpec
 import com.yichao.evilgodxu.ui.icons.AppIcons
+import com.yichao.evilgodxu.windowsize.rememberWindowLandscape
 
 // 取值最多 2 行，超出省略
 private const val VALUE_MAX_LINES = 2
@@ -71,8 +74,12 @@ private const val VALUE_MAX_LINES = 2
 // 与播放列表弹层同时长
 private const val SLIDE_DURATION_MS = 300
 
-// 面板固定占屏幕一半高度，快捷控制与链路信息在内部滚动
-private const val SHEET_HEIGHT_FRACTION = 0.5f
+// 竖屏半屏、横屏满高；横屏分双栏后各列独立滚动
+private const val PORTRAIT_SHEET_HEIGHT_FRACTION = 0.5f
+private const val LANDSCAPE_SHEET_HEIGHT_FRACTION = 1f
+
+internal fun audioInfoSheetHeightFraction(isLandscape: Boolean): Float =
+    if (isLandscape) LANDSCAPE_SHEET_HEIGHT_FRACTION else PORTRAIT_SHEET_HEIGHT_FRACTION
 
 // 内容到顶后继续下拉 64dp 累计即收起，与播放列表弹层一致
 private val SHEET_DISMISS_OVERSCROLL = 64.dp
@@ -102,6 +109,20 @@ internal class SheetPullDismiss(private val thresholdPx: Float) {
     }
 }
 
+private fun sheetDismissConnection(
+    scrollState: ScrollState,
+    pullDismiss: SheetPullDismiss,
+    latestOnDismiss: State<() -> Unit>,
+): NestedScrollConnection = object : NestedScrollConnection {
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        if (source != NestedScrollSource.UserInput) return Offset.Zero
+        if (pullDismiss.onDrag(available.y, atTop = scrollState.value == 0)) {
+            latestOnDismiss.value()
+        }
+        return Offset.Zero
+    }
+}
+
 /** 播放面板：上滑播放键唤出，点击遮罩或关闭按钮收起 */
 @Composable
 internal fun AudioInfoSheet(
@@ -116,25 +137,30 @@ internal fun AudioInfoSheet(
 ) {
     // 面板压住首页时接管返回键
     BackHandler(enabled = visible && LocalIsTopLayer.current, onBack = onDismiss)
+    val isLandscape = rememberWindowLandscape()
     val scrollState = rememberScrollState()
+    val chainScrollState = rememberScrollState()
+    val controlScrollState = rememberScrollState()
     val dismissOverscrollPx = with(LocalDensity.current) { SHEET_DISMISS_OVERSCROLL.toPx() }
     val latestOnDismiss = rememberUpdatedState(onDismiss)
-    val pullDismiss = remember(scrollState, dismissOverscrollPx) {
-        SheetPullDismiss(dismissOverscrollPx)
-    }
+    val pullDismiss = remember(dismissOverscrollPx) { SheetPullDismiss(dismissOverscrollPx) }
+    val chainPullDismiss = remember(dismissOverscrollPx) { SheetPullDismiss(dismissOverscrollPx) }
+    val controlPullDismiss = remember(dismissOverscrollPx) { SheetPullDismiss(dismissOverscrollPx) }
     LaunchedEffect(visible) {
-        if (visible) pullDismiss.reset()
-    }
-    val dismissNestedScroll = remember(pullDismiss) {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source != NestedScrollSource.UserInput) return Offset.Zero
-                if (pullDismiss.onDrag(available.y, atTop = scrollState.value == 0)) {
-                    latestOnDismiss.value()
-                }
-                return Offset.Zero
-            }
+        if (visible) {
+            pullDismiss.reset()
+            chainPullDismiss.reset()
+            controlPullDismiss.reset()
         }
+    }
+    val dismissNestedScroll = remember(scrollState, pullDismiss) {
+        sheetDismissConnection(scrollState, pullDismiss, latestOnDismiss)
+    }
+    val chainDismissNestedScroll = remember(chainScrollState, chainPullDismiss) {
+        sheetDismissConnection(chainScrollState, chainPullDismiss, latestOnDismiss)
+    }
+    val controlDismissNestedScroll = remember(controlScrollState, controlPullDismiss) {
+        sheetDismissConnection(controlScrollState, controlPullDismiss, latestOnDismiss)
     }
     Box(Modifier.fillMaxSize()) {
         AnimatedVisibility(
@@ -162,14 +188,15 @@ internal fun AudioInfoSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(SHEET_HEIGHT_FRACTION)
+                    .fillMaxHeight(audioInfoSheetHeightFraction(isLandscape))
                     .background(
                         color = MaterialTheme.colorScheme.surface,
-                        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                        shape = AppShape.SheetTop,
                     )
+                    .then(if (isLandscape) Modifier.statusBarsPadding() else Modifier)
                     .navigationBarsPadding(),
             ) {
-                // 标题固定，下方内容整体滚动
+                // 标题固定；竖屏内容整体滚动，横屏左右两栏各自独立滚动
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -191,32 +218,78 @@ internal fun AudioInfoSheet(
                         )
                     }
                 }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .nestedScroll(dismissNestedScroll)
-                        .verticalScroll(scrollState)
-                        .padding(horizontal = 12.dp),
-                ) {
-                    Spacer(Modifier.height(AppSpacing.Gap))
-                    AudioInfoSectionLabel(stringResource(R.string.audio_info_section_controls))
-                    AudioInfoVolumeCard(
-                        playbackState = playbackState,
-                        visible = visible,
-                    )
-                    Spacer(Modifier.height(AppSpacing.Gap))
-                    AudioInfoSwitchGrid(
-                        settings = playbackSettings,
-                        onUsbExclusiveChange = onUsbExclusiveChange,
-                        onScanVideosChange = onScanVideosChange,
-                        onVolumeGainChange = onVolumeGainChange,
-                        onSwipeToChangeTrackChange = onSwipeToChangeTrackChange,
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    AudioInfoSectionLabel(stringResource(R.string.audio_info_section_chain))
-                    AudioInfoRows(playbackState)
-                    Spacer(Modifier.height(14.dp))
+                if (isLandscape) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.Dialog),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .nestedScroll(chainDismissNestedScroll)
+                                .verticalScroll(chainScrollState),
+                        ) {
+                            Spacer(Modifier.height(AppSpacing.Gap))
+                            AudioInfoSectionLabel(stringResource(R.string.audio_info_section_chain))
+                            AudioInfoRows(playbackState)
+                            Spacer(Modifier.height(AppSpacing.Dialog))
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .nestedScroll(controlDismissNestedScroll)
+                                .verticalScroll(controlScrollState),
+                        ) {
+                            Spacer(Modifier.height(AppSpacing.Gap))
+                            AudioInfoSectionLabel(stringResource(R.string.audio_info_section_controls))
+                            AudioInfoVolumeCard(
+                                playbackState = playbackState,
+                                visible = visible,
+                            )
+                            Spacer(Modifier.height(AppSpacing.Gap))
+                            AudioInfoSwitchGrid(
+                                settings = playbackSettings,
+                                onUsbExclusiveChange = onUsbExclusiveChange,
+                                onScanVideosChange = onScanVideosChange,
+                                onVolumeGainChange = onVolumeGainChange,
+                                onSwipeToChangeTrackChange = onSwipeToChangeTrackChange,
+                            )
+                            Spacer(Modifier.height(AppSpacing.Dialog))
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .nestedScroll(dismissNestedScroll)
+                            .verticalScroll(scrollState)
+                            .padding(horizontal = 12.dp),
+                    ) {
+                        Spacer(Modifier.height(AppSpacing.Gap))
+                        AudioInfoSectionLabel(stringResource(R.string.audio_info_section_controls))
+                        AudioInfoVolumeCard(
+                            playbackState = playbackState,
+                            visible = visible,
+                        )
+                        Spacer(Modifier.height(AppSpacing.Gap))
+                        AudioInfoSwitchGrid(
+                            settings = playbackSettings,
+                            onUsbExclusiveChange = onUsbExclusiveChange,
+                            onScanVideosChange = onScanVideosChange,
+                            onVolumeGainChange = onVolumeGainChange,
+                            onSwipeToChangeTrackChange = onSwipeToChangeTrackChange,
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        AudioInfoSectionLabel(stringResource(R.string.audio_info_section_chain))
+                        AudioInfoRows(playbackState)
+                        Spacer(Modifier.height(14.dp))
+                    }
                 }
             }
         }
