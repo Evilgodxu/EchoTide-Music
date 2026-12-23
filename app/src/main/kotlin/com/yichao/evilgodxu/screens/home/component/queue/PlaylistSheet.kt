@@ -2,6 +2,7 @@ package com.yichao.evilgodxu.screens.home.component.queue
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -60,6 +63,13 @@ import com.yichao.evilgodxu.windowsize.rememberWindowLandscape
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+// 竖屏半屏、横屏满高；竖屏搜索输入时扩展满高
+private const val PORTRAIT_SHEET_HEIGHT_FRACTION = 0.5f
+private const val FULL_SHEET_HEIGHT_FRACTION = 1f
+
+internal fun playlistSheetHeightFraction(isLandscape: Boolean, searchExpanded: Boolean): Float =
+    if (isLandscape || searchExpanded) FULL_SHEET_HEIGHT_FRACTION else PORTRAIT_SHEET_HEIGHT_FRACTION
+
 // 播放列表面板：点击遮罩或关闭按钮收起
 @Composable
 internal fun PlaylistSheet(
@@ -77,13 +87,29 @@ internal fun PlaylistSheet(
     val scope = rememberCoroutineScope()
     val requestAllFilesAccess = rememberAllFilesAccessRequest()
     val metadataEnricher = LocalMetadataEnricher.current
-    // 竖屏播放列表高度减半，横屏全高显示
+    // 竖屏半屏，搜索输入时与键盘同步扩展全屏；横屏恒全高
     val isPortrait = !rememberWindowLandscape()
-    val sheetHeightFraction = if (isPortrait) 0.5f else 1f
+    var searchFocused by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val targetHeightFraction = playlistSheetHeightFraction(
+        isLandscape = !isPortrait,
+        searchExpanded = isPortrait && searchFocused,
+    )
+    val sheetHeightFraction by animateFloatAsState(
+        targetValue = targetHeightFraction,
+        animationSpec = tween(300),
+        label = "playlist_sheet_height",
+    )
+    LaunchedEffect(visible, isPortrait) {
+        if (!visible || !isPortrait) {
+            searchFocused = false
+            if (!visible) focusManager.clearFocus()
+        }
+    }
     // 菜单高上限＝面板高 × 80%，超出在菜单内滚动。
     // 组件还会按锚点下方空间再收紧，避免翻转。
     val sortMenuMaxHeight =
-        LocalWindowInfo.current.containerDpSize.height * sheetHeightFraction * 0.8f
+        LocalWindowInfo.current.containerDpSize.height * targetHeightFraction * 0.8f
     // 歌单副标题点击后的快捷切换弹层
     var showSwitcher by remember { mutableStateOf(false) }
     // 曲目：跟随队列时取队列，浏览态按来源解析，不动播放器
@@ -183,6 +209,8 @@ internal fun PlaylistSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    // 竖屏扩展全屏时避开状态栏，状态栏区域仍透出压暗背景保证图标可读
+                    .then(if (isPortrait) Modifier.statusBarsPadding() else Modifier)
                     .fillMaxHeight(sheetHeightFraction)
                     .background(
                         color = MaterialTheme.colorScheme.surface,
@@ -238,6 +266,8 @@ internal fun PlaylistSheet(
                         viewedSource = viewedSource,
                         playlistSettled = playlistSettled,
                         playlistTrackIds = playlistTrackIds,
+                        searchFocused = searchFocused,
+                        onSearchFocusChanged = { searchFocused = it },
                         onDismiss = onDismiss,
                         onLongPressTrack = { track ->
                             // 删文件需权限，无权限先申请再弹框
