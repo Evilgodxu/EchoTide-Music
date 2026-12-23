@@ -44,4 +44,12 @@ class AudioInfoSheetTest {
         assertTrue(dismiss.onDrag(120f, atTop = true))
         assertFalse(dismiss.onDrag(120f, atTop = true))
     }
+
+    @Test
+    fun `面板重新打开复位后可再次下拉收起`() {
+        val dismiss = SheetPullDismiss(thresholdPx = 100f)
+        assertTrue(dismiss.onDrag(120f, atTop = true))
+        dismiss.reset()
+        assertTrue(dismiss.onDrag(120f, atTop = true))
+    }
 }

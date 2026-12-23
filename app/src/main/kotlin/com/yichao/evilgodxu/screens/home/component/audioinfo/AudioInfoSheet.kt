@@ -31,6 +31,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -93,6 +94,12 @@ internal class SheetPullDismiss(private val thresholdPx: Float) {
         dismissed = true
         return true
     }
+
+    /** 面板重新打开时复位：状态随面板常驻，否则一次收起后永久失效 */
+    fun reset() {
+        accumulated = 0f
+        dismissed = false
+    }
 }
 
 /** 播放面板：上滑播放键唤出，点击遮罩或关闭按钮收起 */
@@ -112,8 +119,13 @@ internal fun AudioInfoSheet(
     val scrollState = rememberScrollState()
     val dismissOverscrollPx = with(LocalDensity.current) { SHEET_DISMISS_OVERSCROLL.toPx() }
     val latestOnDismiss = rememberUpdatedState(onDismiss)
-    val dismissNestedScroll = remember(scrollState, dismissOverscrollPx) {
-        val pullDismiss = SheetPullDismiss(dismissOverscrollPx)
+    val pullDismiss = remember(scrollState, dismissOverscrollPx) {
+        SheetPullDismiss(dismissOverscrollPx)
+    }
+    LaunchedEffect(visible) {
+        if (visible) pullDismiss.reset()
+    }
+    val dismissNestedScroll = remember(pullDismiss) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source != NestedScrollSource.UserInput) return Offset.Zero
