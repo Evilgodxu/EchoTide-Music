@@ -14,6 +14,11 @@ internal data class WindowPoint(
     val y: Int,
 )
 
+internal data class DockSnapResult(
+    val edge: HorizontalEdge,
+    val position: WindowPoint,
+)
+
 internal enum class HorizontalEdge {
     LEFT,
     RIGHT,
@@ -91,7 +96,7 @@ internal object MiniPlayerPositionSolver {
         area = area,
     )
 
-    /** 贴近边缘时向边缘收拢；离边缘较远时保留自由位置 */
+    /** 贴近任一边缘时按原轴磁吸；四边都够不着的中间区域松手回默认位置 */
     fun snapPosition(
         x: Float,
         y: Float,
@@ -99,17 +104,26 @@ internal object MiniPlayerPositionSolver {
         windowHeight: Int,
         area: SafeDisplayArea,
         snapDistancePx: Int,
-        enabled: Boolean,
+        defaultPosition: WindowPoint,
     ): WindowPoint {
         val clamped = clampedPosition(x, y, windowWidth, windowHeight, area)
-        if (!enabled) return clamped
-
         val xRange = xRange(windowWidth, area)
         val yRange = yRange(windowHeight, area)
         val leftDistance = clamped.x - xRange.first
         val rightDistance = xRange.second - clamped.x
         val topDistance = clamped.y - yRange.first
         val bottomDistance = yRange.second - clamped.y
+        val nearAnyEdge = leftDistance <= snapDistancePx || rightDistance <= snapDistancePx ||
+            topDistance <= snapDistancePx || bottomDistance <= snapDistancePx
+        if (!nearAnyEdge) {
+            return clampedPosition(
+                defaultPosition.x.toFloat(),
+                defaultPosition.y.toFloat(),
+                windowWidth,
+                windowHeight,
+                area,
+            )
+        }
 
         val targetX = when {
             leftDistance <= snapDistancePx && leftDistance <= rightDistance -> xRange.first
@@ -122,6 +136,26 @@ internal object MiniPlayerPositionSolver {
             else -> clamped.y
         }
         return WindowPoint(targetX, targetY)
+    }
+
+    /** 收纳圆钮松手吸附到最近的左或右边缘，保留当前纵向位置 */
+    fun dockEdgeSnapPosition(
+        x: Float,
+        y: Float,
+        windowWidth: Int,
+        windowHeight: Int,
+        area: SafeDisplayArea,
+    ): DockSnapResult {
+        val edge = nearestHorizontalEdge(x, windowWidth, area)
+        val clamped = clampedPosition(x, y, windowWidth, windowHeight, area)
+        val xRange = xRange(windowWidth, area)
+        return DockSnapResult(
+            edge = edge,
+            position = WindowPoint(
+                x = if (edge == HorizontalEdge.LEFT) xRange.first else xRange.second,
+                y = clamped.y,
+            ),
+        )
     }
 
     /** 优先向不越界的一侧展开；两侧都放不下时给列表更大的一侧 */
@@ -160,5 +194,4 @@ internal object MiniPlayerPositionSolver {
 internal fun shouldDockOnVerticalSwipe(
     totalDy: Float,
     verticalThresholdPx: Float,
-    positionLocked: Boolean,
-): Boolean = !positionLocked && totalDy.isFinite() && totalDy > verticalThresholdPx
+): Boolean = totalDy.isFinite() && totalDy > verticalThresholdPx

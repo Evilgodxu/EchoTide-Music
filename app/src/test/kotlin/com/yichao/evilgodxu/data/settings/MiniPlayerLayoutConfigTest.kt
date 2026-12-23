@@ -19,8 +19,6 @@ class MiniPlayerLayoutConfigTest {
         val original = MiniPlayerLayoutConfig(
             xRatio = 0.875f,
             yRatio = 0.42f,
-            edgeSnapEnabled = false,
-            positionLocked = true,
         )
         val output = ByteArrayOutputStream()
         serializer.writeTo(original, output)
@@ -28,6 +26,15 @@ class MiniPlayerLayoutConfigTest {
         val restored = serializer.readFrom(ByteArrayInputStream(output.toByteArray()))
 
         assertEquals(original, restored)
+    }
+
+    @Test
+    fun `旧版存档携带已废弃开关字段时仍能读出位置比例`() = runTest {
+        val legacyJson = """{"xRatio":0.25,"yRatio":0.75,"edgeSnapEnabled":false,"positionLocked":true}"""
+
+        val restored = serializer.readFrom(ByteArrayInputStream(legacyJson.toByteArray()))
+
+        assertEquals(MiniPlayerLayoutConfig(xRatio = 0.25f, yRatio = 0.75f), restored)
     }
 
     @Test

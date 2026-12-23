@@ -85,7 +85,6 @@ internal fun MiniPlayerBar(
     playbackState: MusicPlaybackState,
     barHeight: Dp,
     playlistExpanded: Boolean,
-    positionLocked: Boolean,
     onTogglePlaylist: () -> Unit,
     onOpenApp: () -> Unit,
     onDismissRequest: () -> Unit,
@@ -207,8 +206,7 @@ internal fun MiniPlayerBar(
             .fillMaxWidth()
             .height(barHeight)
             // 非封面区域只识别竖向下拉收纳；横向滑动不触发切歌
-            .pointerInput(positionLocked) {
-                if (positionLocked) return@pointerInput
+            .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (down.position.x < coverTouchEndPx) return@awaitEachGesture
@@ -242,15 +240,13 @@ internal fun MiniPlayerBar(
                     if (gestureEnded && shouldDockOnVerticalSwipe(
                             totalDy = totalDy,
                             verticalThresholdPx = verticalSwipeThresholdPx,
-                            positionLocked = positionLocked,
                         )
                     ) {
                         onDockToEdge()
                     }
                 }
             }
-            .pointerInput(positionLocked) {
-                if (positionLocked) return@pointerInput
+            .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (down.position.x < coverTouchEndPx) return@awaitEachGesture
@@ -278,8 +274,7 @@ internal fun MiniPlayerBar(
         Box(
             modifier = Modifier
                 .size(MINI_COVER_DP.dp)
-                .pointerInput(positionLocked) {
-                    if (positionLocked) return@pointerInput
+                .pointerInput(Unit) {
                     detectDragGestures(
                         onDragStart = { onDragStart() },
                         onDragEnd = onDragEnd,

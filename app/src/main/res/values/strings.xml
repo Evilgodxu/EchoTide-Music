@@ -214,12 +214,6 @@
     <string name="settings_section_interaction">交互</string>
     <string name="settings_mini_player_title">悬浮播放</string>
     <string name="settings_mini_player_desc">后台播放显示；拖动封面或长按条身移动，下滑收纳到侧边</string>
-    <string name="settings_mini_player_edge_snap">边缘磁吸</string>
-    <string name="settings_mini_player_edge_snap_desc">松手靠近屏幕边缘时自动贴合</string>
-    <string name="settings_mini_player_position_lock">锁定悬浮位置</string>
-    <string name="settings_mini_player_position_lock_desc">锁定后不能拖动或下滑收纳，横滑切歌仍可用</string>
-    <string name="settings_mini_player_position_reset">恢复悬浮默认位置</string>
-    <string name="settings_mini_player_position_reset_desc">回到顶部居中，并退出贴边收纳</string>
     <string name="mini_player_close">隐藏悬浮播放器</string>
     <string name="mini_player_restore">恢复悬浮播放器</string>
     <string name="cache_category_mini_player_layout">悬浮播放器位置</string>

@@ -17,8 +17,6 @@ internal val MINI_PLAYER_LAYOUT_STORE =
 data class MiniPlayerLayoutConfig(
     val xRatio: Float = DEFAULT_X_RATIO,
     val yRatio: Float = DEFAULT_Y_RATIO,
-    val edgeSnapEnabled: Boolean = true,
-    val positionLocked: Boolean = false,
 ) {
     fun sanitized(): MiniPlayerLayoutConfig = copy(
         xRatio = if (xRatio.isFinite()) xRatio.coerceIn(0f, 1f) else DEFAULT_X_RATIO,

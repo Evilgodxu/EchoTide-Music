@@ -2,7 +2,6 @@ package com.yichao.evilgodxu.screens.settings
 
 import com.yichao.evilgodxu.data.music.analysis.GainBatchState
 import com.yichao.evilgodxu.data.music.proxy.ProxySourceSpec
-import com.yichao.evilgodxu.data.settings.MiniPlayerLayoutConfig
 import com.yichao.evilgodxu.data.settings.PlaybackSettings
 import com.yichao.evilgodxu.data.settings.ThemeMode
 
@@ -22,7 +21,6 @@ data class SettingsUiState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     // 播放设置整组入状态
     val playback: PlaybackSettings = PlaybackSettings(),
-    val miniPlayerLayout: MiniPlayerLayoutConfig = MiniPlayerLayoutConfig(),
     // 等待用户从悬浮窗授权页返回
     val overlayPermissionPending: Boolean = false,
     val version: String = "",

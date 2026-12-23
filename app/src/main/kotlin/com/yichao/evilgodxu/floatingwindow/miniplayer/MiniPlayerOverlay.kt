@@ -51,7 +51,6 @@ internal fun MiniPlayerOverlay(
     expansionUp: Boolean,
     dockedEdge: HorizontalEdge?,
     isDragging: Boolean,
-    positionLocked: Boolean,
     onTogglePlaylist: () -> Unit,
     onOpenApp: () -> Unit,
     onDismissRequest: () -> Unit,
@@ -108,7 +107,6 @@ internal fun MiniPlayerOverlay(
                     MiniPlayerDockHandle(
                         playbackState = playbackState,
                         edge = dockedEdge,
-                        positionLocked = positionLocked,
                         onRestore = onRestoreFromDock,
                         onDragStart = onDragStart,
                         onDragMove = onDragMove,
@@ -127,7 +125,6 @@ internal fun MiniPlayerOverlay(
                         playbackState = playbackState,
                         barHeight = barHeight,
                         playlistExpanded = playlistExpanded,
-                        positionLocked = positionLocked,
                         onTogglePlaylist = onTogglePlaylist,
                         onOpenApp = onOpenApp,
                         onDismissRequest = onDismissRequest,
@@ -154,7 +151,6 @@ internal fun MiniPlayerOverlay(
 private fun MiniPlayerDockHandle(
     playbackState: MusicPlaybackState,
     edge: HorizontalEdge,
-    positionLocked: Boolean,
     onRestore: () -> Unit,
     onDragStart: () -> Unit,
     onDragMove: () -> Unit,
@@ -163,8 +159,7 @@ private fun MiniPlayerDockHandle(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(positionLocked) {
-                if (positionLocked) return@pointerInput
+            .pointerInput(Unit) {
                 detectVerticalDragGestures(
                     onDragStart = { onDragStart() },
                     onDragEnd = onDragEnd,

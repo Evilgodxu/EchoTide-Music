@@ -94,41 +94,6 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `悬浮磁吸与位置锁定写入经仓库回流`() = runTest(dispatcher) {
-        val repository = FakeSettingsRepository()
-        val viewModel = viewModel(repository)
-
-        viewModel.setMiniPlayerEdgeSnap(false)
-        viewModel.setMiniPlayerPositionLocked(true)
-        advanceUntilIdle()
-
-        assertFalse(viewModel.uiState.value.miniPlayerLayout.edgeSnapEnabled)
-        assertTrue(viewModel.uiState.value.miniPlayerLayout.positionLocked)
-        assertEquals(repository.miniPlayerLayout.first(), viewModel.uiState.value.miniPlayerLayout)
-    }
-
-    @Test
-    fun `恢复默认悬浮位置不清除磁吸偏好`() = runTest(dispatcher) {
-        val repository = FakeSettingsRepository(
-            miniPlayerLayout = com.yichao.evilgodxu.data.settings.MiniPlayerLayoutConfig(
-                xRatio = 0.2f,
-                yRatio = 0.8f,
-                edgeSnapEnabled = false,
-            ),
-        )
-        val viewModel = viewModel(repository)
-        advanceUntilIdle()
-
-        viewModel.resetMiniPlayerPosition()
-        advanceUntilIdle()
-
-        val layout = viewModel.uiState.value.miniPlayerLayout
-        assertEquals(0.5f, layout.xRatio, 0f)
-        assertEquals(0f, layout.yRatio, 0f)
-        assertFalse(layout.edgeSnapEnabled)
-    }
-
-    @Test
     fun `音量增益写入经仓库回流更新状态`() = runTest(dispatcher) {
         val repository = FakeSettingsRepository()
         val viewModel = viewModel(repository)

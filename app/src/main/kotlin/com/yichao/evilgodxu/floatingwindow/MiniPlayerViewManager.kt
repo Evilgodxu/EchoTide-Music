@@ -166,7 +166,6 @@ class MiniPlayerViewManager(
 
         val contentView = ComposeView(context).apply {
             setContent {
-                val layoutConfig = layoutConfigState.value
                 val dockedEdge = dockedEdgeState.value
                 val playlistExpanded = playlistExpandedState.value
                 ProvideAppDependencies(app().container) {
@@ -178,7 +177,6 @@ class MiniPlayerViewManager(
                         expansionUp = expansionUpState.value,
                         dockedEdge = dockedEdge,
                         isDragging = isDraggingState.value,
-                        positionLocked = layoutConfig.positionLocked,
                         onTogglePlaylist = { togglePlaylist() },
                         onOpenApp = onOpenApp,
                         onDismissRequest = { temporaryDismiss() },
@@ -257,9 +255,6 @@ class MiniPlayerViewManager(
 
     fun updateLayoutConfig(config: MiniPlayerLayoutConfig) {
         val clean = config.sanitized()
-        if (layoutConfigState.value.positionLocked != clean.positionLocked && clean.positionLocked && isDraggingState.value) {
-            finishDrag(snap = true)
-        }
         layoutConfigState.value = clean
 
         val localEchoIndex = pendingLocalRatios.indexOfFirst { submitted ->
@@ -343,7 +338,7 @@ class MiniPlayerViewManager(
     }
 
     private fun beginDrag() {
-        if (layoutConfigState.value.positionLocked || isDismissing) return
+        if (isDismissing) return
         positionAnimator?.cancel()
         positionAnimator = null
         if (playlistExpandedState.value || extraHeightState.intValue != 0) {
@@ -355,7 +350,7 @@ class MiniPlayerViewManager(
     }
 
     private fun dragToRawPointer() {
-        if (layoutConfigState.value.positionLocked || !isDraggingState.value) return
+        if (!isDraggingState.value) return
         if (!rawPointerScreenX.isFinite() || !rawPointerScreenY.isFinite()) return
         // 抓取偏移只在首个移动样本建立一次，触点与窗口解耦
         if (!hasGrabAnchor) {
@@ -393,7 +388,8 @@ class MiniPlayerViewManager(
             windowHeight = barHeightPx(),
             area = safeArea,
         )
-        if (!docked) contentX = target.x.toFloat()
+        // 收纳圆钮同样允许脱离原边缘横向移动
+        contentX = target.x.toFloat()
         contentY = target.y.toFloat()
         currentRatios = MiniPlayerPositionSolver.ratiosForPosition(
             contentX, contentY, width, barHeightPx(), safeArea,
@@ -403,28 +399,52 @@ class MiniPlayerViewManager(
 
     private fun endDrag() {
         if (!isDraggingState.value) return
-        finishDrag(snap = layoutConfigState.value.edgeSnapEnabled)
+        finishDrag()
     }
 
-    private fun finishDrag(snap: Boolean) {
+    private fun finishDrag() {
         composeView?.removeCallbacks(dragFrameRunnable)
         flushPendingDrag()
         isDraggingState.value = false
 
-        val width = if (dockedEdgeState.value != null) dockHandleWidthPx() else barWidthPx()
+        if (dockedEdgeState.value != null) {
+            val dockTarget = MiniPlayerPositionSolver.dockEdgeSnapPosition(
+                x = contentX,
+                y = contentY,
+                windowWidth = dockHandleWidthPx(),
+                windowHeight = barHeightPx(),
+                area = safeArea,
+            )
+            animatePositionTo(
+                targetX = dockTarget.position.x.toFloat(),
+                targetY = dockTarget.position.y.toFloat(),
+                persistOnEnd = true,
+                settledDockEdge = dockTarget.edge,
+            )
+            return
+        }
+
         val target = MiniPlayerPositionSolver.snapPosition(
             x = contentX,
             y = contentY,
-            windowWidth = width,
+            windowWidth = barWidthPx(),
             windowHeight = barHeightPx(),
             area = safeArea,
             snapDistancePx = dpToPx(EDGE_SNAP_DISTANCE_DP),
-            enabled = snap,
+            defaultPosition = positionForBar(
+                MiniPlayerLayoutConfig.DEFAULT_X_RATIO,
+                MiniPlayerLayoutConfig.DEFAULT_Y_RATIO,
+            ),
         )
         animatePositionTo(target.x.toFloat(), target.y.toFloat(), persistOnEnd = true)
     }
 
-    private fun animatePositionTo(targetX: Float, targetY: Float, persistOnEnd: Boolean) {
+    private fun animatePositionTo(
+        targetX: Float,
+        targetY: Float,
+        persistOnEnd: Boolean,
+        settledDockEdge: HorizontalEdge? = null,
+    ) {
         positionAnimator?.cancel()
         val startX = contentX
         val startY = contentY
@@ -432,6 +452,7 @@ class MiniPlayerViewManager(
             contentX = targetX
             contentY = targetY
             currentRatios = currentContentRatios()
+            if (settledDockEdge != null) dockedEdgeState.value = settledDockEdge
             applyWindowFrame()
             if (persistOnEnd) persistBarPosition()
             return
@@ -457,6 +478,7 @@ class MiniPlayerViewManager(
                     if (positionAnimator !== animation) return
                     positionAnimator = null
                     if (!cancelled) {
+                        if (settledDockEdge != null) dockedEdgeState.value = settledDockEdge
                         applyWindowFrame()
                         if (persistOnEnd) persistBarPosition()
                     }
@@ -496,7 +518,7 @@ class MiniPlayerViewManager(
     }
 
     private fun dockToNearestEdge() {
-        if (layoutConfigState.value.positionLocked || dockedEdgeState.value != null || isDismissing) return
+        if (dockedEdgeState.value != null || isDismissing) return
         positionAnimator?.cancel()
         positionAnimator = null
         collapsePlaylistImmediately()
@@ -571,12 +593,8 @@ class MiniPlayerViewManager(
         val targetWidth = if (docked != null) dockHandleWidthPx() else barWidthPx()
         val extraHeight = if (docked != null) 0 else extraHeightState.intValue
         val targetHeight = barHeightPx() + extraHeight
-        val targetX = when (docked) {
-            HorizontalEdge.LEFT -> safeArea.left.toFloat()
-            HorizontalEdge.RIGHT -> (safeArea.right - targetWidth).toFloat()
-            null -> contentX
-        }
-        contentX = targetX
+        // 圆钮拖动和向边缘收敛期间都使用实时 contentX，由调用方决定目标横向位置
+        val targetX = contentX
         val targetY = contentY - if (docked == null && expansionUpState.value) extraHeight else 0
         val targetXInt = targetX.roundToInt()
         val targetYInt = targetY.roundToInt()

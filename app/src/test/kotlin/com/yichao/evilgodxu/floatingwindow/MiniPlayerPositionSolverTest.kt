@@ -82,7 +82,8 @@ class MiniPlayerPositionSolverTest {
     }
 
     @Test
-    fun `靠近左右边缘松手会磁吸贴合`() {
+    fun `靠近左右边缘松手磁吸贴边并保留纵向位置`() {
+        val defaultPosition = WindowPoint(422, 80)
         val left = MiniPlayerPositionSolver.snapPosition(
             x = area.left + 30f,
             y = 500f,
@@ -90,7 +91,7 @@ class MiniPlayerPositionSolverTest {
             windowHeight = 32,
             area = area,
             snapDistancePx = 40,
-            enabled = true,
+            defaultPosition = defaultPosition,
         )
         val right = MiniPlayerPositionSolver.snapPosition(
             x = area.right - 196 - 30f,
@@ -99,41 +100,31 @@ class MiniPlayerPositionSolverTest {
             windowHeight = 32,
             area = area,
             snapDistancePx = 40,
-            enabled = true,
+            defaultPosition = defaultPosition,
         )
 
-        assertEquals(20, left.x)
-        assertEquals(824, right.x)
+        assertEquals(WindowPoint(20, 500), left)
+        assertEquals(WindowPoint(824, 500), right)
     }
 
     @Test
-    fun `关闭磁吸或远离阈值时保留自由位置`() {
-        val disabled = MiniPlayerPositionSolver.snapPosition(
-            x = 45f,
+    fun `远离四边时回到默认位置`() {
+        val defaultPosition = WindowPoint(422, 80)
+        val middle = MiniPlayerPositionSolver.snapPosition(
+            x = 300f,
             y = 500f,
             windowWidth = 196,
             windowHeight = 32,
             area = area,
             snapDistancePx = 40,
-            enabled = false,
-        )
-        val far = MiniPlayerPositionSolver.snapPosition(
-            x = 100f,
-            y = 500f,
-            windowWidth = 196,
-            windowHeight = 32,
-            area = area,
-            snapDistancePx = 40,
-            enabled = true,
+            defaultPosition = defaultPosition,
         )
 
-        assertEquals(45, disabled.x)
-        assertEquals(100, far.x)
-        assertEquals(500, far.y)
+        assertEquals(defaultPosition, middle)
     }
 
     @Test
-    fun `靠近顶部或底部边缘同样支持磁吸`() {
+    fun `靠近顶部或底部边缘磁吸且水平位置保持`() {
         val bottom = MiniPlayerPositionSolver.snapPosition(
             x = 500f,
             y = 1750f,
@@ -141,10 +132,41 @@ class MiniPlayerPositionSolverTest {
             windowHeight = 32,
             area = area,
             snapDistancePx = 40,
-            enabled = true,
+            defaultPosition = WindowPoint(422, 80),
         )
 
-        assertEquals(1768, bottom.y)
+        assertEquals(WindowPoint(500, 1768), bottom)
+    }
+
+    @Test
+    fun `默认位置在横竖屏安全区中都为顶部水平居中`() {
+        val landscapeArea = SafeDisplayArea(left = 20, top = 20, right = 1820, bottom = 1020)
+        val portraitDefault = MiniPlayerPositionSolver.positionForRatios(0.5f, 0f, 196, 32, area)
+        val landscapeDefault = MiniPlayerPositionSolver.positionForRatios(0.5f, 0f, 196, 32, landscapeArea)
+
+        assertEquals(WindowPoint(422, 80), portraitDefault)
+        assertEquals(WindowPoint(822, 20), landscapeDefault)
+    }
+
+    @Test
+    fun `收纳圆钮松手吸附最近左右边缘且可换边`() {
+        val toRight = MiniPlayerPositionSolver.dockEdgeSnapPosition(
+            x = 700f,
+            y = 500f,
+            windowWidth = 32,
+            windowHeight = 32,
+            area = area,
+        )
+        val toLeftNearTop = MiniPlayerPositionSolver.dockEdgeSnapPosition(
+            x = 30f,
+            y = 85f,
+            windowWidth = 32,
+            windowHeight = 32,
+            area = area,
+        )
+
+        assertEquals(DockSnapResult(HorizontalEdge.RIGHT, WindowPoint(988, 500)), toRight)
+        assertEquals(DockSnapResult(HorizontalEdge.LEFT, WindowPoint(20, 85)), toLeftNearTop)
     }
 
     @Test
@@ -174,11 +196,11 @@ class MiniPlayerPositionSolverTest {
     }
 
     @Test
-    fun `下滑收纳只在未锁定且超过垂直阈值时触发`() {
-        assertEquals(true, shouldDockOnVerticalSwipe(70f, 56f, positionLocked = false))
-        assertEquals(false, shouldDockOnVerticalSwipe(70f, 56f, positionLocked = true))
-        assertEquals(false, shouldDockOnVerticalSwipe(-80f, 56f, positionLocked = false))
-        assertEquals(false, shouldDockOnVerticalSwipe(Float.NaN, 56f, positionLocked = false))
+    fun `下滑超过垂直阈值时触发收纳`() {
+        assertEquals(true, shouldDockOnVerticalSwipe(70f, 56f))
+        assertEquals(false, shouldDockOnVerticalSwipe(40f, 56f))
+        assertEquals(false, shouldDockOnVerticalSwipe(-80f, 56f))
+        assertEquals(false, shouldDockOnVerticalSwipe(Float.NaN, 56f))
     }
 
     @Test
