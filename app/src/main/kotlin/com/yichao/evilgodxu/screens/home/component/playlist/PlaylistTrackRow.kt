@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -88,8 +89,10 @@ internal fun PlaylistTrackRow(
         ) {
             Text(
                 text = track.title,
-                color = if (isDragging) fg else if (isActive) MaterialTheme.colorScheme.primary else Color.White,
+                // 沉浸背景恒暗，选中态不取浅色主题下近黑的 primary，改用字重区分
+                color = fg,
                 fontSize = 12.sp,
+                fontWeight = if (isActive && !isDragging) FontWeight.SemiBold else FontWeight.Normal,
                 lineHeight = 15.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
