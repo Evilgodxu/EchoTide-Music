@@ -45,7 +45,9 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -373,6 +375,14 @@ private fun bitPerfectLabel(status: BitPerfectStatus): String {
 }
 
 // 字段行：标签列收窄、数值列放宽，长规格尽量一行显示
+// 标签沿用主题默认行高以维持整行高度，数值保持紧凑行高；整行垂直居中并用居中行高样式对齐两侧字形
+private val INFO_LABEL_LINE_HEIGHT = 24.sp
+private val INFO_VALUE_LINE_HEIGHT = 17.sp
+private val INFO_ROW_LINE_HEIGHT_STYLE = LineHeightStyle(
+    alignment = LineHeightStyle.Alignment.Center,
+    trim = LineHeightStyle.Trim.None,
+)
+
 @Composable
 private fun AudioInfoRow(label: String, value: String) {
     Row(
@@ -383,12 +393,14 @@ private fun AudioInfoRow(label: String, value: String) {
                 shape = AppShape.Option,
             )
             .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.Top,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = label,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 12.sp,
+            lineHeight = INFO_LABEL_LINE_HEIGHT,
+            style = TextStyle(lineHeightStyle = INFO_ROW_LINE_HEIGHT_STYLE),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.width(58.dp),
@@ -397,7 +409,8 @@ private fun AudioInfoRow(label: String, value: String) {
             text = value,
             color = MaterialTheme.colorScheme.onSurface,
             fontSize = 12.sp,
-            lineHeight = 17.sp,
+            lineHeight = INFO_VALUE_LINE_HEIGHT,
+            style = TextStyle(lineHeightStyle = INFO_ROW_LINE_HEIGHT_STYLE),
             textAlign = TextAlign.End,
             maxLines = VALUE_MAX_LINES,
             overflow = TextOverflow.Ellipsis,
