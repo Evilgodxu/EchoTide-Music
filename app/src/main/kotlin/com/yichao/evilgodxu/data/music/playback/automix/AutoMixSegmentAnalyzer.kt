@@ -133,53 +133,16 @@ internal object AutoMixSegmentAnalyzer {
         val rmsDb = FloatArray(featureCount)
         val bassRatio = FloatArray(featureCount)
         val midRatio = FloatArray(featureCount)
-        val sideRatio = FloatArray(featureCount)
-        val acfScore = FloatArray(featureCount)
         val hopUs = ONSET_HOP.toDouble() * 1_000_000.0 / sr
-        // 基频自相关在 1/2 采样率上做，降低长窗自相关的计算量
-        val acfRate = sr / 2
-        val acfWin = acfRate * 90 / 1000 // 90ms 窗
-        val lagMin = (acfRate / 690.0).toInt().coerceAtLeast(2)
-        val lagMax = (acfRate / 130.0).toInt().coerceAtMost(acfWin - 8)
-        val acfBuf = DoubleArray(acfWin)
         val sideAvailable = side != null && side.size >= x.size
         for (i in 0 until featureCount) {
             val fromSample = (i * sr.toLong() * FEATURE_STEP_US / 1_000_000L).toInt()
             val toSample = minOf(x.size, ((i + 1) * sr.toLong() * FEATURE_STEP_US / 1_000_000L).toInt())
             var sumSq = 0.0
-            var sideSq = 0.0
-            for (j in fromSample until toSample) {
-                sumSq += x[j].toDouble() * x[j]
-                if (sideAvailable) sideSq += side[j].toDouble() * side[j]
-            }
+            for (j in fromSample until toSample) sumSq += x[j].toDouble() * x[j]
             val countSamples = (toSample - fromSample).coerceAtLeast(1)
             val rms = if (toSample > fromSample) sqrt(sumSq / countSamples) else 0.0
             rmsDb[i] = (20.0 * ln(max(rms, 1e-7)) / ln(10.0)).toFloat()
-            sideRatio[i] = if (sideAvailable && sumSq > 1e-12) (sideSq / sumSq).toFloat() else -1f
-
-            val centerSample = (fromSample + toSample) / 2
-            val baseDec = (centerSample - (acfWin * 2) / 2).coerceAtLeast(0)
-            if (baseDec + acfWin * 2 < x.size) {
-                var mean = 0.0
-                for (j in 0 until acfWin) mean += x[(baseDec + j * 2).coerceIn(0, x.lastIndex)]
-                mean /= acfWin
-                var energy = 0.0
-                for (j in 0 until acfWin) {
-                    val v = x[(baseDec + j * 2).coerceIn(0, x.lastIndex)] - mean
-                    acfBuf[j] = v
-                    energy += v * v
-                }
-                var bestAcf = 0.0
-                if (energy > 1e-7) {
-                    for (lag in lagMin..lagMax) {
-                        var c = 0.0
-                        for (j in 0 until acfWin - lag) c += acfBuf[j] * acfBuf[j + lag]
-                        val norm = c / energy
-                        if (norm > bestAcf) bestAcf = norm
-                    }
-                }
-                acfScore[i] = bestAcf.toFloat().coerceIn(0f, 1f)
-            }
 
             val frameStart = floor((i * FEATURE_STEP_US - ONSET_FFT_SIZE * 500_000.0 / sr) / hopUs)
                 .toInt().coerceIn(0, (fluxCount - 1).coerceAtLeast(0))
@@ -202,11 +165,9 @@ internal object AutoMixSegmentAnalyzer {
         }
 
         val referenceDb = computeReferenceDb(rmsDb, featureCount, FEATURE_STEP_US)
+        val vocalBand = computeVocalBandStats(x, if (sideAvailable) side else null, featureCount)
         val (firstVocalOnsetUs, vocalConfidence) = findFirstVocalOnset(
-            rmsDb,
-            acfScore,
-            sideRatio,
-            referenceDb,
+            vocalBand,
             startUs,
             leadingSilenceUs,
         )
@@ -268,49 +229,224 @@ internal object AutoMixSegmentAnalyzer {
         return if (power <= 1e-14) -120.0 else 10.0 * ln(power / (hi - lo)) / ln(10.0)
     }
 
+    private class VocalBandStats(
+        val db: FloatArray,
+        val power: DoubleArray,
+        val sideRatio: FloatArray,
+        val acf: FloatArray,
+    )
+
     /**
-     * 首句人声起点：能量接近参照响度 + 中置占比（立体声）+ 基频周期性（自相关）三特征投票，
-     * 并要求持续约一秒不塌落，以排除前奏中的打击乐重拍或单声部短句。
+     * 轻量人声前端分离：用 210Hz–3400Hz 带通把贝斯/底鼓等低频伴奏滤出中侧信号，
+     * 在人声频段内计算能量、立体声侧中比与 110–500Hz 基频自相关，避免全频能量被低频重音带偏。
+     */
+    private fun computeVocalBandStats(x: FloatArray, side: FloatArray?, featureCount: Int): VocalBandStats {
+        val sr = ANALYSIS_SAMPLE_RATE
+        val vbMid = bandpassVocalBand(x)
+        val vbSide = if (side != null && side.size >= x.size) bandpassVocalBand(side) else null
+        val db = FloatArray(featureCount)
+        val power = DoubleArray(featureCount)
+        val sideRatio = FloatArray(featureCount) { -1f }
+        val acf = FloatArray(featureCount)
+        val acfRate = sr / 2
+        val acfWin = acfRate * 90 / 1000
+        val lagMin = (acfRate / 500.0).toInt().coerceAtLeast(2)
+        val lagMax = (acfRate / 110.0).toInt().coerceAtMost(acfWin - 8)
+        val acfBuf = DoubleArray(acfWin)
+        for (i in 0 until featureCount) {
+            val fromSample = (i * sr.toLong() * FEATURE_STEP_US / 1_000_000L).toInt().coerceIn(0, x.size)
+            val toSample = minOf(x.size, ((i + 1) * sr.toLong() * FEATURE_STEP_US / 1_000_000L).toInt())
+            var sumSq = 0.0
+            var sideSq = 0.0
+            for (j in fromSample until toSample) {
+                sumSq += vbMid[j].toDouble() * vbMid[j]
+                if (vbSide != null) sideSq += vbSide[j].toDouble() * vbSide[j]
+            }
+            val countSamples = (toSample - fromSample).coerceAtLeast(1)
+            val p = if (toSample > fromSample) sumSq / countSamples else 0.0
+            power[i] = p
+            db[i] = (10.0 * ln(max(p, 1e-12)) / ln(10.0)).toFloat()
+            sideRatio[i] = if (vbSide != null && sumSq > 1e-12) (sideSq / sumSq).toFloat() else -1f
+
+            val centerSample = (fromSample + toSample) / 2
+            val baseDec = (centerSample - acfWin).coerceAtLeast(0)
+            if (baseDec + acfWin * 2 < x.size) {
+                var mean = 0.0
+                for (j in 0 until acfWin) mean += vbMid[(baseDec + j * 2).coerceIn(0, vbMid.lastIndex)]
+                mean /= acfWin
+                var energy = 0.0
+                for (j in 0 until acfWin) {
+                    val v = vbMid[(baseDec + j * 2).coerceIn(0, vbMid.lastIndex)] - mean
+                    acfBuf[j] = v
+                    energy += v * v
+                }
+                var bestAcf = 0.0
+                if (energy > 1e-10) {
+                    for (lag in lagMin..lagMax) {
+                        var c = 0.0
+                        for (j in 0 until acfWin - lag) c += acfBuf[j] * acfBuf[j + lag]
+                        val norm = c / energy
+                        if (norm > bestAcf) bestAcf = norm
+                    }
+                }
+                acf[i] = bestAcf.toFloat().coerceIn(0f, 1f)
+            }
+        }
+        return VocalBandStats(db, power, sideRatio, acf)
+    }
+
+    private fun bandpassVocalBand(input: FloatArray): FloatArray {
+        val sr = ANALYSIS_SAMPLE_RATE.toDouble()
+        return applyBiquad(applyBiquad(input, biquadCoeffs(sr, 210.0, highPass = true)), biquadCoeffs(sr, 3400.0, highPass = false))
+    }
+
+    private fun biquadCoeffs(sr: Double, f0: Double, highPass: Boolean): DoubleArray {
+        val w0 = 2.0 * Math.PI * f0 / sr
+        val cosw = kotlin.math.cos(w0)
+        val alpha = kotlin.math.sin(w0) / sqrt(2.0)
+        val a0 = 1.0 + alpha
+        val b0: Double
+        val b1: Double
+        if (highPass) {
+            b0 = (1.0 + cosw) / 2.0
+            b1 = -(1.0 + cosw)
+        } else {
+            b0 = (1.0 - cosw) / 2.0
+            b1 = 1.0 - cosw
+        }
+        val b2 = b0
+        return doubleArrayOf(b0 / a0, b1 / a0, b2 / a0, (-2.0 * cosw) / a0, (1.0 - alpha) / a0)
+    }
+
+    private fun applyBiquad(input: FloatArray, c: DoubleArray): FloatArray {
+        val out = FloatArray(input.size)
+        var x1 = 0.0
+        var x2 = 0.0
+        var y1 = 0.0
+        var y2 = 0.0
+        for (i in input.indices) {
+            val x0 = input[i].toDouble()
+            val y0 = c[0] * x0 + c[1] * x1 + c[2] * x2 - c[3] * y1 - c[4] * y2
+            x2 = x1
+            x1 = x0
+            y2 = y1
+            y1 = y0
+            out[i] = y0.toFloat()
+        }
+        return out
+    }
+
+    /**
+     * 首句人声起点：基于人声频段特征的局部抬升（相对前 4 秒底噪 >=7dB）+ 人声频段能量接近峰值
+     * + 人声频段中置度 + 110–500Hz 谐波周期性联合判定，并要求随后持续约一秒不塌落。
+     * 可滤除前奏中低基频贝斯/合成器重音与宽立体声间奏，只对真正的开唱抬升触发。
      */
     private fun findFirstVocalOnset(
-        rmsDb: FloatArray,
-        acfScore: FloatArray,
-        sideRatio: FloatArray,
-        referenceDb: Float,
+        vb: VocalBandStats,
         startUs: Long,
         leadingSilenceUs: Long,
     ): Pair<Long, Float> {
-        val n = rmsDb.size
-        if (n < 24) return -1L to 0f
-        val scores = FloatArray(n) { i ->
-            val energyScore = ((rmsDb[i] - (referenceDb - 15f)) / 8f).coerceIn(0f, 1f)
-            val centerScore = if (sideRatio[i] >= 0f) ((0.28f - sideRatio[i]) / 0.20f).coerceIn(0f, 1f) else 0.6f
-            val harmScore = ((acfScore[i] - 0.35f) / 0.30f).coerceIn(0f, 1f)
-            energyScore * 0.45f + centerScore * 0.25f + harmScore * 0.30f
-        }
-        val minIdx = (leadingSilenceUs / FEATURE_STEP_US).toInt().coerceIn(0, n - 1)
-        val maxIdx = minOf(n - 20, ((30_000_000L) / FEATURE_STEP_US).toInt())
-        for (i in minIdx..maxIdx) {
-            if (scores[i] < 0.52f || acfScore[i] < 0.42f) continue
-            val winEnd = (i + 18).coerceAtMost(n)
-            var good = 0
-            for (j in i until winEnd) if (scores[j] >= 0.50f) good++
-            if (winEnd - i < 12 || good < (winEnd - i) * 0.75f) continue
+        val n = vb.db.size
+        if (n < 48) return -1L to 0f
+        val minIdx = (leadingSilenceUs / FEATURE_STEP_US).toInt().coerceIn(0, n - 24)
+        val maxIdx = minOf(n - 30, (30_000_000L / FEATURE_STEP_US).toInt(), n - 24)
+        if (maxIdx <= minIdx) return -1L to 0f
 
-            val blockStartUs = i * FEATURE_STEP_US
-            val baseDb = meanDbFrames(rmsDb, (i - 16).coerceAtLeast(minIdx), i)
-            var onsetRelUs = blockStartUs
+        val powerPrefix = DoubleArray(n + 1)
+        for (i in 0 until n) powerPrefix[i + 1] = powerPrefix[i] + vb.power[i]
+
+        val refSearchStart = minIdx.coerceAtLeast(1)
+        var refPower = 0.0
+        for (s in refSearchStart..(maxIdx - 10).coerceAtLeast(refSearchStart)) {
+            val avg = (powerPrefix[s + 10] - powerPrefix[s]) / 10.0
+            if (avg > refPower) refPower = avg
+        }
+        if (refPower <= 1e-14) return -1L to 0f
+        val refDb = 10.0 * ln(refPower) / ln(10.0)
+
+        val scores = FloatArray(n)
+        val windowFrames = 24
+        val sideScratch = FloatArray(windowFrames)
+        val acfScratch = FloatArray(windowFrames)
+        // 先完整预计算逐帧得分，避免首帧命中早退时读不到后续乐句成熟帧的得分
+        for (i in minIdx..maxIdx) {
+            val nW = minOf(windowFrames, n - i)
+            var sideCount = 0
+            for (j in i until i + nW) {
+                val srVal = vb.sideRatio[j]
+                if (srVal >= 0f) sideScratch[sideCount++] = srVal
+            }
+            val meanSr = if (sideCount > 0) {
+                var s = 0f
+                for (k in 0 until sideCount) s += sideScratch[k]
+                (s / sideCount).toDouble()
+            } else {
+                0.3
+            }
+            val energyScore = ((vb.db[i] - (refDb - 12.0)) / 5.0).coerceIn(0.0, 1.0)
+            val centerScore = if (sideCount > 0) ((0.45 - meanSr) / 0.30).coerceIn(0.0, 1.0) else 0.55
+            val harmScore = ((vb.acf[i] - 0.35) / 0.30).coerceIn(0.0, 1.0)
+            scores[i] = (energyScore * 0.40 + centerScore * 0.30 + harmScore * 0.30).toFloat()
+        }
+
+        for (i in minIdx..maxIdx) {
+            val nW = minOf(windowFrames, n - i)
+            val winPower = (powerPrefix[i + nW] - powerPrefix[i]) / nW
+            val winDb = 10.0 * ln(max(winPower, 1e-12)) / ln(10.0)
+            val relWin = winDb - refDb
+
+            val baseLo = maxOf(minIdx, i - 80)
+            var base: Double? = null
+            var lift = Double.POSITIVE_INFINITY
+            if (i - baseLo >= 16) {
+                val hist = DoubleArray(i - baseLo) { k -> vb.db[baseLo + k].toDouble() }
+                hist.sort()
+                val floorDb = hist[(hist.size * 0.3).toInt()]
+                base = floorDb
+                lift = winDb - floorDb
+            }
+
+            var sideCount = 0
+            for (j in i until i + nW) {
+                val srVal = vb.sideRatio[j]
+                if (srVal >= 0f) sideScratch[sideCount++] = srVal
+            }
+            val meanSr = if (sideCount > 0) {
+                var s = 0f
+                for (k in 0 until sideCount) s += sideScratch[k]
+                (s / sideCount).toDouble()
+            } else {
+                0.3
+            }
+
+            for (j in 0 until nW) acfScratch[j] = vb.acf[i + j]
+            val sortedAcf = acfScratch.copyOf(nW).apply { sort() }
+            val medAcf = sortedAcf[nW / 2]
+
+            val fScore = scores[i]
+            val hasLift = if (base != null) lift >= 7.0 else relWin >= -6.5
+            if (relWin < -10.0 || !hasLift || meanSr > 0.45 || medAcf < 0.45 || fScore < 0.50f) continue
+
+            var goodNext = 0
+            val nextEnd = minOf(maxIdx, i + 18)
+            for (j in i until nextEnd) {
+                if (vb.db[j] >= refDb - 15.0 && vb.acf[j] >= 0.35) goodNext++
+            }
+            if (goodNext < 13) continue
+
+            val floorRef = if (base != null) base + 4.0 else refDb - 9.0
+            var bIdx = i
             var k = i
-            while (k > minIdx && blockStartUs - k * FEATURE_STEP_US < 800_000L) {
-                if (rmsDb[k - 1] < baseDb + 4.0 || scores[k - 1] < 0.40f) {
-                    onsetRelUs = k * FEATURE_STEP_US
-                    break
-                }
-                onsetRelUs = (k - 1) * FEATURE_STEP_US
+            val stopIdx = maxOf(minIdx, i - 16)
+            while (k > stopIdx && vb.db[k - 1] >= floorRef) {
+                bIdx = k - 1
                 k--
             }
-            val confidence = scores[i].coerceIn(0f, 1f)
-            return (startUs + onsetRelUs) to confidence
+            var confidence = scores[i]
+            for (j in i + 1 until minOf(n, i + 12)) {
+                if (scores[j] > confidence) confidence = scores[j]
+            }
+            return (startUs + bIdx * FEATURE_STEP_US) to confidence.coerceIn(0f, 1f)
         }
         return -1L to 0f
     }

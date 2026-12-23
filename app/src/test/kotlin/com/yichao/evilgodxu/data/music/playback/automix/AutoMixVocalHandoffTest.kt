@@ -25,6 +25,40 @@ class AutoMixVocalHandoffTest {
     }
 
     @Test
+    fun `前奏含中置低贝斯重音时不误判首句人声而是检出后段开唱`() {
+        val count = sr * 24
+        val l = FloatArray(count)
+        val r = FloatArray(count)
+        for (i in 0 until count) {
+            val t = i.toDouble() / sr
+            if (t < 15.5) {
+                // 模仿低频贝斯每拍重音（含二次谐波）叠加宽立体声和弦铺底
+                val beatPhase = (t % 0.65)
+                val bassEnv = if (beatPhase < 0.28) 1.0 - beatPhase / 0.35 else 0.0
+                val bass = (0.32 * bassEnv * sin(2.0 * PI * 118.0 * t) + 0.14 * bassEnv * sin(2.0 * PI * 236.0 * t))
+                l[i] = (bass + 0.07 * sin(2.0 * PI * 392.0 * t)).toFloat()
+                r[i] = (bass + 0.07 * sin(2.0 * PI * 554.0 * t)).toFloat()
+            } else {
+                val v = 0.22 * sin(2.0 * PI * 233.0 * t) + 0.12 * sin(2.0 * PI * 466.0 * t) + 0.08 * sin(2.0 * PI * 699.0 * t)
+                l[i] = v.toFloat()
+                r[i] = v.toFloat()
+            }
+        }
+        val mono = FloatArray(count)
+        val side = FloatArray(count)
+        for (i in 0 until count) {
+            mono[i] = (l[i] + r[i]) * 0.5f
+            side[i] = (l[i] - r[i]) * 0.5f
+        }
+        val features = AutoMixSegmentAnalyzer.analyze(mono, sr, 0L, side)
+        assertTrue(
+            "低贝斯前奏后的人声起点=${features.firstVocalOnsetUs} 置信度=${features.firstVocalCueConfidence}",
+            features.firstVocalOnsetUs in 14_900_000L..16_300_000L,
+        )
+        assertTrue(features.firstVocalCueConfidence >= 0.55f)
+    }
+
+    @Test
     fun `非 22050Hz 采样率的立体声侧信号与人声时间轴保持一致`() {
         val srIn = 44_100
         val count = srIn * 18
