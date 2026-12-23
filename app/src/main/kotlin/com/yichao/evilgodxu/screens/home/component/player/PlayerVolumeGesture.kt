@@ -261,14 +261,14 @@ private fun VolumeOverlayCard(
                     .align(Alignment.Center)
                     .width(VOLUME_TRACK_WIDTH)
                     .fillMaxHeight()
-                    .background(colors.outlineVariant, AppShape.Micro),
+                    .background(colors.outline, AppShape.Micro),
             )
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .width(VOLUME_TRACK_WIDTH)
                     .fillMaxHeight(fraction)
-                    .background(colors.onSurface, AppShape.Micro),
+                    .background(colors.onSurfaceVariant, AppShape.Micro),
             )
             Box(
                 modifier = Modifier

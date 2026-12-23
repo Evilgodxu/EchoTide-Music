@@ -56,7 +56,7 @@ import kotlinx.coroutines.launch
 // 数值气泡点击后停留时长
 internal const val VOLUME_BUBBLE_LINGER_MS = 500L
 
-private val VOLUME_THUMB_SIZE = 14.dp
+private val VOLUME_THUMB_SIZE = 16.dp
 private val VOLUME_RAIL_HEIGHT = 4.dp
 private val VOLUME_THUMB_HIT_RADIUS = 20.dp
 private val VOLUME_BUBBLE_GAP = 2.dp
@@ -229,21 +229,21 @@ private fun AudioInfoVolumeSlider(
                     .fillMaxWidth()
                     .height(VOLUME_RAIL_HEIGHT)
                     .align(Alignment.Center)
-                    .background(colors.outlineVariant, AppShape.Micro),
+                    .background(colors.outline, AppShape.Micro),
             )
             Box(
                 modifier = Modifier
                     .fillMaxWidth(fraction)
                     .height(VOLUME_RAIL_HEIGHT)
                     .align(Alignment.CenterStart)
-                    .background(colors.onSurface, AppShape.Micro),
+                    .background(colors.onSurfaceVariant, AppShape.Micro),
             )
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .offset(x = thumbOffset)
                     .size(VOLUME_THUMB_SIZE)
-                    .background(colors.onSurface, AppShape.Micro),
+                    .background(colors.onSurface, AppShape.Thumb),
             )
             if (bubble.visible) {
                 Layout(

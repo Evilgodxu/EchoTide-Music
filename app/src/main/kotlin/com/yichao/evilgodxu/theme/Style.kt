@@ -18,7 +18,7 @@ object AppShape {
     /** 极小标记，如迷你播放器里的小封面 */
     val Micro = RoundedCornerShape(6.dp)
 
-    /** 音量滑块的小圆角方块 */
+    /** 滑条、开关与音量浮层的圆角矩形滑块 */
     val Thumb = RoundedCornerShape(4.dp)
 
     /** 贴在轨道上的数值遮罩 */
@@ -65,4 +65,7 @@ object AppAlpha {
 object AppMotion {
     /** 标准转场：整宽位移需更长时间 */
     const val Standard = 350
+
+    /** 开关滑块位移与颜色过渡 */
+    const val SwitchToggle = 180
 }
