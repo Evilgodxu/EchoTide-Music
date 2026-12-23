@@ -40,6 +40,9 @@ internal fun SettingsAssembly(
     onOpenPage: (SettingsPage) -> Unit,
     onThemeClick: (Offset) -> Unit,
     onMiniPlayerEnabledChange: (Boolean) -> Unit,
+    onMiniPlayerEdgeSnapChange: (Boolean) -> Unit,
+    onMiniPlayerPositionLockChange: (Boolean) -> Unit,
+    onMiniPlayerPositionReset: () -> Unit,
     onWordByWordRenderingChange: (Boolean) -> Unit,
     onSwipeToChangeTrackChange: (Boolean) -> Unit,
     onScanVideosChange: (Boolean) -> Unit,
@@ -118,6 +121,7 @@ internal fun SettingsAssembly(
 
                         SettingsPage.PLAYBACK_MODE -> PlaybackModePane(
                             miniPlayerEnabled = uiState.playback.miniPlayerEnabled,
+                            miniPlayerLayout = uiState.miniPlayerLayout,
                             swipeToChangeTrack = uiState.playback.swipeToChangeTrack,
                             scanVideos = uiState.playback.scanVideos,
                             usbExclusiveOutput = uiState.playback.usbExclusiveOutput,
@@ -125,6 +129,9 @@ internal fun SettingsAssembly(
                             gainBatch = uiState.gainBatch,
                             innerPadding = innerPadding,
                             onMiniPlayerEnabledChange = onMiniPlayerEnabledChange,
+                            onMiniPlayerEdgeSnapChange = onMiniPlayerEdgeSnapChange,
+                            onMiniPlayerPositionLockChange = onMiniPlayerPositionLockChange,
+                            onMiniPlayerPositionReset = onMiniPlayerPositionReset,
                             onSwipeToChangeTrackChange = onSwipeToChangeTrackChange,
                             onScanVideosChange = onScanVideosChange,
                             onUsbExclusiveOutputChange = onUsbExclusiveOutputChange,

@@ -99,6 +99,9 @@ fun SettingsScreen(
             showThemeDialog = true
         },
         onMiniPlayerEnabledChange = viewModel::setMiniPlayerEnabled,
+        onMiniPlayerEdgeSnapChange = viewModel::setMiniPlayerEdgeSnap,
+        onMiniPlayerPositionLockChange = viewModel::setMiniPlayerPositionLocked,
+        onMiniPlayerPositionReset = viewModel::resetMiniPlayerPosition,
         onWordByWordRenderingChange = viewModel::setWordByWordRendering,
         onSwipeToChangeTrackChange = viewModel::setSwipeToChangeTrack,
         onScanVideosChange = viewModel::setScanVideos,

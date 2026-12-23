@@ -10,6 +10,8 @@ import com.yichao.evilgodxu.data.music.PlaylistRefresher
 import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
 import com.yichao.evilgodxu.data.music.playback.ExternalPlaybackLoader
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
+import com.yichao.evilgodxu.data.repository.SettingsRepository
+import com.yichao.evilgodxu.data.settings.MiniPlayerLayoutConfig
 import com.yichao.evilgodxu.data.settings.miniPlayerEnabledFlow
 import com.yichao.evilgodxu.permission.bringAppToFront
 import com.yichao.evilgodxu.service.MusicPlaybackService
@@ -28,6 +30,7 @@ class MiniPlayerController(
     private val playbackState: MusicPlaybackState,
     private val playlistRefresher: PlaylistRefresher,
     private val metadataEnricher: MetadataEnricher,
+    private val settingsRepository: SettingsRepository,
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -43,15 +46,22 @@ class MiniPlayerController(
     private var miniPlayerManager: MiniPlayerViewManager? = null
     private var miniPlayerTemporarilyHidden = false
     private var miniPlayerEnabled = true
+    private var miniPlayerLayout = MiniPlayerLayoutConfig()
     private var appInForeground = true
-    private var prefsJob: Job? = null
+    private val prefsJobs = mutableListOf<Job>()
 
     init {
         // 悬浮播放开关关闭时移除迷你播放器
-        prefsJob = scope.launch {
+        prefsJobs += scope.launch {
             context.miniPlayerEnabledFlow().collect { enabled ->
                 miniPlayerEnabled = enabled
                 if (!enabled) dismissMiniPlayer()
+            }
+        }
+        prefsJobs += scope.launch {
+            settingsRepository.miniPlayerLayout.collect { config ->
+                miniPlayerLayout = config
+                miniPlayerManager?.updateLayoutConfig(config)
             }
         }
         // 定时关闭到点且曲目播毕后结束应用
@@ -70,11 +80,19 @@ class MiniPlayerController(
         miniPlayerManager = MiniPlayerViewManager(
             context = context,
             playbackState = playbackState,
+            initialLayoutConfig = miniPlayerLayout,
             onOpenApp = { openApp() },
             onSwipedDismiss = {
                 miniPlayerTemporarilyHidden = true
                 miniPlayerManager = null
-            }
+            },
+            onPositionSettled = { xRatio, yRatio ->
+                scope.launch {
+                    settingsRepository.updateMiniPlayerLayout { current ->
+                        current.copy(xRatio = xRatio, yRatio = yRatio)
+                    }
+                }
+            },
         ).also { it.show() }
     }
 
@@ -95,7 +113,7 @@ class MiniPlayerController(
     // 回前台重置隐藏并移除迷你播放器
     fun onAppForegrounded() {
         appInForeground = true
-        // 重置滑动隐藏状态，下次后台可再唤起
+        // 重置临时隐藏状态，下次后台可再唤起
         miniPlayerTemporarilyHidden = false
         dismissMiniPlayer()
         // 回前台校正音频信息与当前曲目一致
@@ -103,7 +121,8 @@ class MiniPlayerController(
     }
 
     fun release() {
-        prefsJob?.cancel()
+        prefsJobs.forEach { it.cancel() }
+        prefsJobs.clear()
         scope.cancel()
         dismissMiniPlayer()
         externalPlaybackLoader.release()

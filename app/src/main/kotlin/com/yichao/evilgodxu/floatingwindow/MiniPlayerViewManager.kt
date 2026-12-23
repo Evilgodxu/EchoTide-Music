@@ -1,24 +1,26 @@
 package com.yichao.evilgodxu.floatingwindow
 
-import android.annotation.SuppressLint
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
-import android.content.BroadcastReceiver
+import android.annotation.SuppressLint
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
-import android.os.PowerManager
 import android.view.Display
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -33,7 +35,7 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.yichao.evilgodxu.App
 import com.yichao.evilgodxu.ProvideAppDependencies
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
-import com.yichao.evilgodxu.log.CrashLogManager
+import com.yichao.evilgodxu.data.settings.MiniPlayerLayoutConfig
 import com.yichao.evilgodxu.floatingwindow.miniplayer.MINI_BUTTON_COUNT
 import com.yichao.evilgodxu.floatingwindow.miniplayer.MINI_BUTTON_DP
 import com.yichao.evilgodxu.floatingwindow.miniplayer.MINI_COVER_DP
@@ -44,46 +46,50 @@ import com.yichao.evilgodxu.floatingwindow.miniplayer.MINI_PLAYLIST_ROW_HEIGHT_D
 import com.yichao.evilgodxu.floatingwindow.miniplayer.MINI_PLAYLIST_ROW_SPACING_DP
 import com.yichao.evilgodxu.floatingwindow.miniplayer.MINI_PLAYLIST_VISIBLE_ROWS
 import com.yichao.evilgodxu.floatingwindow.miniplayer.MiniPlayerOverlay
+import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.utils.ignoreFailure
-import kotlin.math.max
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 class MiniPlayerViewManager(
     private val context: Context,
     private val playbackState: MusicPlaybackState,
+    initialLayoutConfig: MiniPlayerLayoutConfig,
     private val onOpenApp: () -> Unit,
     private val onSwipedDismiss: () -> Unit,
+    private val onPositionSettled: (xRatio: Float, yRatio: Float) -> Unit,
 ) {
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-    private val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-    private var composeView: ComposeView? = null
+    private val displayManager = context.getSystemService(DisplayManager::class.java)
+    private var composeView: View? = null
     private var isDismissing = false
 
-    /** 轮询顶部状态栏 inset 以贴合位置；息屏时挂起 */
-    private val statusBarWatcher = object : Runnable {
-        override fun run() {
-            val view = composeView ?: return
-            if (!powerManager.isInteractive) return
-            applyWindowLayout()
-            view.postDelayed(this, STATUS_BAR_POLL_MS)
-        }
-    }
+    private val layoutConfigState = mutableStateOf(initialLayoutConfig.sanitized())
+    private val playlistExpandedState = mutableStateOf(false)
+    private val expansionUpState = mutableStateOf(false)
+    private val extraHeightState = mutableIntStateOf(0)
+    private val dockedEdgeState = mutableStateOf<HorizontalEdge?>(null)
+    private val isDraggingState = mutableStateOf(false)
+    // MotionEvent.rawX/rawY 是显示屏绝对坐标，不随悬浮窗自身位置改变
+    private var rawPointerScreenX = Float.NaN
+    private var rawPointerScreenY = Float.NaN
 
-    private val screenOnReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            val view = composeView ?: return
-            view.removeCallbacks(statusBarWatcher)
-            view.post(statusBarWatcher)
-        }
-    }
+    private var safeArea = computeSafeArea()
+    private var contentX = 0f
+    private var contentY = 0f
+    private var currentRatios = initialLayoutConfig.sanitized().let { it.xRatio to it.yRatio }
+    private var lastPersistedRatios = currentRatios
+    private val pendingLocalRatios = ArrayDeque<Pair<Float, Float>>()
 
-    // 播放列表展开态：窗口高度随之动画
-    private val playlistExpanded = mutableStateOf(false)
     private var heightAnimator: ValueAnimator? = null
-
-    // 悬浮窗组合树经 Application 取单例
-    private fun app(): App =
-        context.applicationContext as App
+    private var positionAnimator: ValueAnimator? = null
+    private var pendingPointerX = 0f
+    private var pendingPointerY = 0f
+    private var hasPendingPointer = false
+    private var grabOffsetX = 0f
+    private var grabOffsetY = 0f
+    private var hasGrabAnchor = false
+    private var dragFramePosted = false
 
     private val lifecycleOwner = object : LifecycleOwner {
         private val lifecycleRegistry = LifecycleRegistry(this)
@@ -104,55 +110,117 @@ class MiniPlayerViewManager(
         fun performRestore() = controller.performRestore(null)
     }
 
-    // 触摸监听只消费窗口外按下以收起列表，不接管 Compose 内部点击
+    private val reconcileRunnable = Runnable { reconcileSafeArea() }
+
+    private val dragFrameRunnable = Runnable {
+        dragFramePosted = false
+        flushPendingDrag()
+    }
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+
+        override fun onDisplayRemoved(displayId: Int) = Unit
+
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId == Display.DEFAULT_DISPLAY) scheduleSafeAreaReconcile()
+        }
+    }
+
+    private fun app(): App = context.applicationContext as App
+
+    init {
+        val initial = positionForBar(initialLayoutConfig.xRatio, initialLayoutConfig.yRatio)
+        contentX = initial.x.toFloat()
+        contentY = initial.y.toFloat()
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     fun show() {
         if (composeView != null) return
 
+        safeArea = computeSafeArea()
+        val initial = positionForBar(currentRatios.first, currentRatios.second)
+        contentX = initial.x.toFloat()
+        contentY = initial.y.toFloat()
+
         val barH = barHeightPx()
         val flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                // 窗口外触摸用于收起列表
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
 
         val params = WindowManager.LayoutParams(
             barWidthPx(),
             barH,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             flags,
-            PixelFormat.TRANSLUCENT
+            PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = topOffsetPx()
-            // 悬浮窗不投票时系统按默认帧率供给 vsync，旋转封面与歌词会被截到 60Hz
+            gravity = Gravity.TOP or Gravity.START
+            fitInsetsTypes = 0
+            x = contentX.roundToInt()
+            y = contentY.roundToInt()
             preferredRefreshRate = peakRefreshRate()
         }
 
-        val view = ComposeView(context).apply {
-            translationY = (-barH).toFloat()
+        val contentView = ComposeView(context).apply {
             setContent {
-                // 悬浮窗须自备应用级依赖，否则读取局部会崩溃
+                val layoutConfig = layoutConfigState.value
+                val dockedEdge = dockedEdgeState.value
+                val playlistExpanded = playlistExpandedState.value
                 ProvideAppDependencies(app().container) {
                     MiniPlayerOverlay(
                         playbackState = playbackState,
                         barHeightPx = barHeightPx(),
-                        barWidthPx = barWidthPx(),
-                        playlistExpanded = playlistExpanded.value,
+                        contentWidthPx = if (dockedEdge != null) dockHandleWidthPx() else barWidthPx(),
+                        playlistExpanded = playlistExpanded,
+                        expansionUp = expansionUpState.value,
+                        dockedEdge = dockedEdge,
+                        isDragging = isDraggingState.value,
+                        positionLocked = layoutConfig.positionLocked,
                         onTogglePlaylist = { togglePlaylist() },
                         onOpenApp = onOpenApp,
-                        onSwipeDismiss = { temporaryDismiss() }
+                        onDismissRequest = { temporaryDismiss() },
+                        onDockToEdge = { dockToNearestEdge() },
+                        onRestoreFromDock = { restoreFromDock() },
+                        onDragStart = { beginDrag() },
+                        onDragMove = { dragToRawPointer() },
+                        onDragEnd = { endDrag() },
                     )
                 }
             }
         }
-        // 消费窗口外触摸，不流进 Compose
-        view.setOnTouchListener { _, event ->
-            if (event.action == MotionEvent.ACTION_OUTSIDE) {
-                if (playlistExpanded.value) togglePlaylist()
-                true
-            } else {
-                false
+        // 根容器只旁路读取显示屏原始触点坐标，事件仍原样交给 Compose 手势处理
+        val view = object : FrameLayout(context) {
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                if (event.pointerCount > 0) {
+                    rawPointerScreenX = event.getRawX(0)
+                    rawPointerScreenY = event.getRawY(0)
+                }
+                return super.dispatchTouchEvent(event)
+            }
+        }.apply {
+            addView(
+                contentView,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
+            translationY = (-barH).toFloat()
+            // ACTION_OUTSIDE 与下层应用的触摸并行：这里只负责收起列表，不再拦截下层点击
+            setOnTouchListener { _, event ->
+                if (event.action == MotionEvent.ACTION_OUTSIDE && playlistExpandedState.value) {
+                    togglePlaylist(forceExpand = false)
+                    true
+                } else {
+                    false
+                }
+            }
+            setOnApplyWindowInsetsListener { _, insets ->
+                scheduleSafeAreaReconcile()
+                insets
             }
         }
 
@@ -176,13 +244,8 @@ class MiniPlayerViewManager(
         }
         lifecycleOwner.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         lifecycleOwner.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
-        ContextCompat.registerReceiver(
-            context,
-            screenOnReceiver,
-            IntentFilter(Intent.ACTION_SCREEN_ON),
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
-        view.postDelayed(statusBarWatcher, STATUS_BAR_POLL_MS)
+        displayManager?.registerDisplayListener(displayListener, null)
+        view.postOnAnimation(reconcileRunnable)
 
         view.animate()
             .translationY(0f)
@@ -192,68 +255,376 @@ class MiniPlayerViewManager(
             .start()
     }
 
-    // 贴合状态栏重算位置与高度；展开动画中不动高度
-    private fun applyWindowLayout() {
+    fun updateLayoutConfig(config: MiniPlayerLayoutConfig) {
+        val clean = config.sanitized()
+        if (layoutConfigState.value.positionLocked != clean.positionLocked && clean.positionLocked && isDraggingState.value) {
+            finishDrag(snap = true)
+        }
+        layoutConfigState.value = clean
+
+        val localEchoIndex = pendingLocalRatios.indexOfFirst { submitted ->
+            abs(clean.xRatio - submitted.first) <= RATIO_EPSILON &&
+                abs(clean.yRatio - submitted.second) <= RATIO_EPSILON
+        }
+        if (localEchoIndex >= 0) {
+            repeat(localEchoIndex + 1) { pendingLocalRatios.removeFirst() }
+            return
+        }
+
+        val positionChanged = abs(clean.xRatio - lastPersistedRatios.first) > RATIO_EPSILON ||
+            abs(clean.yRatio - lastPersistedRatios.second) > RATIO_EPSILON
+        if (positionChanged) {
+            lastPersistedRatios = clean.xRatio to clean.yRatio
+            currentRatios = clean.xRatio to clean.yRatio
+            if (dockedEdgeState.value != null) {
+                heightAnimator?.cancel()
+                heightAnimator = null
+                extraHeightState.intValue = 0
+                playlistExpandedState.value = false
+                dockedEdgeState.value = null
+            }
+            val target = positionForBar(clean.xRatio, clean.yRatio)
+            animatePositionTo(target.x.toFloat(), target.y.toFloat(), persistOnEnd = false)
+        }
+    }
+
+    private fun togglePlaylist(forceExpand: Boolean? = null) {
+        if (composeView == null || dockedEdgeState.value != null || isDismissing) return
+        val expand = forceExpand ?: !playlistExpandedState.value
+        if (expand && playlistExpandedState.value && heightAnimator?.isRunning != true) return
+
+        heightAnimator?.cancel()
+        val targetExtra = if (expand) expandedExtraHeightPx() else 0
+        if (expand) {
+            expansionUpState.value = MiniPlayerPositionSolver.expansionDirection(
+                barY = contentY.roundToInt(),
+                barHeight = barHeightPx(),
+                expandedHeight = barHeightPx() + targetExtra,
+                area = safeArea,
+            ) == ExpansionDirection.UP
+            playlistExpandedState.value = true
+        }
+
+        val animator = ValueAnimator.ofInt(extraHeightState.intValue, targetExtra).apply {
+            duration = MINI_PLAYLIST_ANIM_MS
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { animation ->
+                extraHeightState.intValue = animation.animatedValue as Int
+                applyWindowFrame()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                private var cancelled = false
+
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    if (heightAnimator !== animation) return
+                    heightAnimator = null
+                    if (!cancelled && !expand) {
+                        extraHeightState.intValue = 0
+                        playlistExpandedState.value = false
+                        applyWindowFrame()
+                    }
+                }
+            })
+        }
+        heightAnimator = animator
+        animator.start()
+    }
+
+    private fun collapsePlaylistImmediately() {
+        heightAnimator?.cancel()
+        heightAnimator = null
+        extraHeightState.intValue = 0
+        playlistExpandedState.value = false
+        applyWindowFrame()
+    }
+
+    private fun beginDrag() {
+        if (layoutConfigState.value.positionLocked || isDismissing) return
+        positionAnimator?.cancel()
+        positionAnimator = null
+        if (playlistExpandedState.value || extraHeightState.intValue != 0) {
+            collapsePlaylistImmediately()
+        }
+        hasGrabAnchor = false
+        hasPendingPointer = false
+        isDraggingState.value = true
+    }
+
+    private fun dragToRawPointer() {
+        if (layoutConfigState.value.positionLocked || !isDraggingState.value) return
+        if (!rawPointerScreenX.isFinite() || !rawPointerScreenY.isFinite()) return
+        // 抓取偏移只在首个移动样本建立一次，触点与窗口解耦
+        if (!hasGrabAnchor) {
+            grabOffsetX = contentX - rawPointerScreenX
+            grabOffsetY = contentY - rawPointerScreenY
+            hasGrabAnchor = true
+        }
+        pendingPointerX = rawPointerScreenX
+        pendingPointerY = rawPointerScreenY
+        hasPendingPointer = true
+        val view = composeView ?: return
+        if (!dragFramePosted) {
+            dragFramePosted = true
+            view.postOnAnimation(dragFrameRunnable)
+        }
+    }
+
+    private fun flushPendingDrag() {
+        val view = composeView
+        view?.removeCallbacks(dragFrameRunnable)
+        dragFramePosted = false
+        if (!hasPendingPointer) return
+        val pointerX = pendingPointerX
+        val pointerY = pendingPointerY
+        hasPendingPointer = false
+
+        val docked = dockedEdgeState.value != null
+        val width = if (docked) dockHandleWidthPx() else barWidthPx()
+        val target = MiniPlayerPositionSolver.positionForPointer(
+            pointerScreenX = pointerX,
+            pointerScreenY = pointerY,
+            grabOffsetX = grabOffsetX,
+            grabOffsetY = grabOffsetY,
+            windowWidth = width,
+            windowHeight = barHeightPx(),
+            area = safeArea,
+        )
+        if (!docked) contentX = target.x.toFloat()
+        contentY = target.y.toFloat()
+        currentRatios = MiniPlayerPositionSolver.ratiosForPosition(
+            contentX, contentY, width, barHeightPx(), safeArea,
+        )
+        applyWindowFrame()
+    }
+
+    private fun endDrag() {
+        if (!isDraggingState.value) return
+        finishDrag(snap = layoutConfigState.value.edgeSnapEnabled)
+    }
+
+    private fun finishDrag(snap: Boolean) {
+        composeView?.removeCallbacks(dragFrameRunnable)
+        flushPendingDrag()
+        isDraggingState.value = false
+
+        val width = if (dockedEdgeState.value != null) dockHandleWidthPx() else barWidthPx()
+        val target = MiniPlayerPositionSolver.snapPosition(
+            x = contentX,
+            y = contentY,
+            windowWidth = width,
+            windowHeight = barHeightPx(),
+            area = safeArea,
+            snapDistancePx = dpToPx(EDGE_SNAP_DISTANCE_DP),
+            enabled = snap,
+        )
+        animatePositionTo(target.x.toFloat(), target.y.toFloat(), persistOnEnd = true)
+    }
+
+    private fun animatePositionTo(targetX: Float, targetY: Float, persistOnEnd: Boolean) {
+        positionAnimator?.cancel()
+        val startX = contentX
+        val startY = contentY
+        if (abs(startX - targetX) < 0.5f && abs(startY - targetY) < 0.5f) {
+            contentX = targetX
+            contentY = targetY
+            currentRatios = currentContentRatios()
+            applyWindowFrame()
+            if (persistOnEnd) persistBarPosition()
+            return
+        }
+        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = POSITION_SETTLE_MS
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { animation ->
+                val fraction = animation.animatedValue as Float
+                contentX = startX + (targetX - startX) * fraction
+                contentY = startY + (targetY - startY) * fraction
+                currentRatios = currentContentRatios()
+                applyWindowFrame()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                private var cancelled = false
+
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    if (positionAnimator !== animation) return
+                    positionAnimator = null
+                    if (!cancelled) {
+                        applyWindowFrame()
+                        if (persistOnEnd) persistBarPosition()
+                    }
+                }
+            })
+        }
+        positionAnimator = animator
+        animator.start()
+    }
+
+    private fun persistBarPosition() {
+        val barW = barWidthPx()
+        val barX = when (dockedEdgeState.value) {
+            HorizontalEdge.LEFT -> safeArea.left.toFloat()
+            HorizontalEdge.RIGHT -> (safeArea.right - barW).toFloat()
+            null -> contentX
+        }
+        val ratios = MiniPlayerPositionSolver.ratiosForPosition(
+            barX, contentY, barW, barHeightPx(), safeArea,
+        )
+        currentRatios = ratios
+        val changed = abs(ratios.first - lastPersistedRatios.first) > RATIO_EPSILON ||
+            abs(ratios.second - lastPersistedRatios.second) > RATIO_EPSILON
+        lastPersistedRatios = ratios
+        if (changed) {
+            if (pendingLocalRatios.size >= MAX_PENDING_LOCAL_POSITIONS) pendingLocalRatios.removeFirst()
+            pendingLocalRatios.addLast(ratios)
+            onPositionSettled(ratios.first, ratios.second)
+        }
+    }
+
+    private fun currentContentRatios(): Pair<Float, Float> {
+        val width = if (dockedEdgeState.value != null) dockHandleWidthPx() else barWidthPx()
+        return MiniPlayerPositionSolver.ratiosForPosition(
+            contentX, contentY, width, barHeightPx(), safeArea,
+        )
+    }
+
+    private fun dockToNearestEdge() {
+        if (layoutConfigState.value.positionLocked || dockedEdgeState.value != null || isDismissing) return
+        positionAnimator?.cancel()
+        positionAnimator = null
+        collapsePlaylistImmediately()
+        val edge = MiniPlayerPositionSolver.nearestHorizontalEdge(contentX, barWidthPx(), safeArea)
+        val handleW = dockHandleWidthPx()
+        dockedEdgeState.value = edge
+        contentX = if (edge == HorizontalEdge.LEFT) {
+            safeArea.left.toFloat()
+        } else {
+            (safeArea.right - handleW).toFloat()
+        }
+        contentY = MiniPlayerPositionSolver.clampedPosition(
+            contentX, contentY, handleW, barHeightPx(), safeArea,
+        ).y.toFloat()
+        applyWindowFrame()
+        persistBarPosition()
+        composeView?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    }
+
+    private fun restoreFromDock() {
+        if (dockedEdgeState.value == null) return
+        positionAnimator?.cancel()
+        positionAnimator = null
+        dockedEdgeState.value = null
+        val position = positionForBar(currentRatios.first, currentRatios.second)
+        contentX = position.x.toFloat()
+        contentY = position.y.toFloat()
+        applyWindowFrame()
+    }
+
+    private fun positionForBar(xRatio: Float, yRatio: Float): WindowPoint =
+        MiniPlayerPositionSolver.positionForRatios(
+            xRatio, yRatio, barWidthPx(), barHeightPx(), safeArea,
+        )
+
+    private fun scheduleSafeAreaReconcile() {
+        val view = composeView ?: return
+        view.removeCallbacks(reconcileRunnable)
+        view.postOnAnimation(reconcileRunnable)
+    }
+
+    private fun reconcileSafeArea() {
+        if (isDismissing) return
+        val newArea = computeSafeArea()
+        if (newArea == safeArea) return
+        if (positionAnimator?.isRunning == true) {
+            positionAnimator?.cancel()
+            positionAnimator = null
+            persistBarPosition()
+        }
+        safeArea = newArea
+        // 拖动中只更新安全边界，不按旧比例重算位置，避免打断触点连续性
+        if (isDraggingState.value) {
+            applyWindowFrame()
+            return
+        }
+        val position = positionForBar(currentRatios.first, currentRatios.second)
+        contentY = position.y.toFloat()
+        val edge = dockedEdgeState.value
+        contentX = when (edge) {
+            HorizontalEdge.LEFT -> newArea.left.toFloat()
+            HorizontalEdge.RIGHT -> (newArea.right - dockHandleWidthPx()).toFloat()
+            null -> position.x.toFloat()
+        }
+        applyWindowFrame()
+    }
+
+    private fun applyWindowFrame() {
         val view = composeView ?: return
         val params = view.layoutParams as? WindowManager.LayoutParams ?: return
-        val targetY = topOffsetPx()
-        val targetHeight = when {
-            heightAnimator?.isRunning == true -> params.height
-            playlistExpanded.value -> expandedHeightPx()
-            else -> barHeightPx()
+        val docked = dockedEdgeState.value
+        val targetWidth = if (docked != null) dockHandleWidthPx() else barWidthPx()
+        val extraHeight = if (docked != null) 0 else extraHeightState.intValue
+        val targetHeight = barHeightPx() + extraHeight
+        val targetX = when (docked) {
+            HorizontalEdge.LEFT -> safeArea.left.toFloat()
+            HorizontalEdge.RIGHT -> (safeArea.right - targetWidth).toFloat()
+            null -> contentX
         }
-        if (targetY == params.y && targetHeight == params.height) return
-        params.y = targetY
+        contentX = targetX
+        val targetY = contentY - if (docked == null && expansionUpState.value) extraHeight else 0
+        val targetXInt = targetX.roundToInt()
+        val targetYInt = targetY.roundToInt()
+        if (params.width == targetWidth && params.height == targetHeight &&
+            params.x == targetXInt && params.y == targetYInt
+        ) {
+            return
+        }
+        params.width = targetWidth
         params.height = targetHeight
+        params.x = targetXInt
+        params.y = targetYInt
         ignoreFailure { windowManager.updateViewLayout(view, params) }
     }
 
-    /** 展开/收起播放列表：对窗口高度做补间 */
-    private fun togglePlaylist() {
-        val view = composeView ?: return
-        val params = view.layoutParams as? WindowManager.LayoutParams ?: return
-        val expand = !playlistExpanded.value
-        val targetHeight = if (expand) expandedHeightPx() else barHeightPx()
-        playlistExpanded.value = expand
-
-        heightAnimator?.cancel()
-        heightAnimator = ValueAnimator.ofInt(params.height, targetHeight).apply {
-            duration = MINI_PLAYLIST_ANIM_MS
-            interpolator = DecelerateInterpolator()
-            addUpdateListener { animator ->
-                params.height = animator.animatedValue as Int
-                ignoreFailure { windowManager.updateViewLayout(view, params) }
-            }
-            start()
-        }
+    private fun computeSafeArea(): SafeDisplayArea {
+        val metrics = windowManager.currentWindowMetrics
+        val bounds = metrics.bounds
+        val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+            WindowInsets.Type.statusBars() or
+                WindowInsets.Type.navigationBars() or
+                WindowInsets.Type.displayCutout(),
+        )
+        val margin = dpToPx(SAFE_AREA_MARGIN_DP)
+        return SafeDisplayArea(
+            left = bounds.left + insets.left + margin,
+            top = bounds.top + insets.top + margin,
+            right = bounds.right - insets.right - margin,
+            bottom = bounds.bottom - insets.bottom - margin,
+        )
     }
 
-    // 展开高度 = 紧凑条 + 五行列表高度
-    private fun expandedHeightPx(): Int = barHeightPx() + dpToPx(
+    private fun expandedExtraHeightPx(): Int = dpToPx(
         MINI_PLAYLIST_VISIBLE_ROWS * MINI_PLAYLIST_ROW_HEIGHT_DP +
             (MINI_PLAYLIST_VISIBLE_ROWS - 1) * MINI_PLAYLIST_ROW_SPACING_DP +
-            MINI_PLAYLIST_CONTENT_PADDING_V_DP * 2
+            MINI_PLAYLIST_CONTENT_PADDING_V_DP * 2,
     )
 
     private fun barHeightPx(): Int = dpToPx(BAR_HEIGHT_DP)
 
-    // 宽度 = 内边距 + 封面 + 按钮
+    // 紧凑条宽高沿用既有公式，不随交互模式改变
     private fun barWidthPx(): Int =
         dpToPx(MINI_PADDING_H_DP * 2 + MINI_COVER_DP + MINI_BUTTON_COUNT * MINI_BUTTON_DP)
 
-    /** 顶部纵坐标：贴状态栏 inset，最低 1dp；不按朝向判断 */
-    private fun topOffsetPx(): Int {
-        val topInset = runCatching {
-            windowManager.currentWindowMetrics.windowInsets
-                .getInsets(WindowInsets.Type.statusBars()).top
-        }.getOrDefault(0)
-        return max(topInset, dpToPx(MIN_TOP_GAP_DP))
-    }
+    private fun dockHandleWidthPx(): Int = barHeightPx()
 
-    // 屏幕峰值帧率；取不到时返回 0，交由系统决定
     private fun peakRefreshRate(): Float {
-        val display = context.getSystemService(DisplayManager::class.java)
-            ?.getDisplay(Display.DEFAULT_DISPLAY) ?: return 0f
+        val display = displayManager?.getDisplay(Display.DEFAULT_DISPLAY) ?: return 0f
         return display.supportedModes.maxOfOrNull { it.refreshRate } ?: 0f
     }
 
@@ -267,11 +638,14 @@ class MiniPlayerViewManager(
         val view = composeView ?: return
         if (isDismissing) return
         isDismissing = true
-        // 先停高度动画，避免争用窗口参数
+        if (notifySwiped) onSwipedDismiss()
         heightAnimator?.cancel()
         heightAnimator = null
-        view.removeCallbacks(statusBarWatcher)
-        context.unregisterReceiver(screenOnReceiver)
+        positionAnimator?.cancel()
+        positionAnimator = null
+        view.removeCallbacks(reconcileRunnable)
+        view.removeCallbacks(dragFrameRunnable)
+        displayManager?.unregisterDisplayListener(displayListener)
 
         lifecycleOwner.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
         view.animate()
@@ -289,7 +663,6 @@ class MiniPlayerViewManager(
                 }
                 composeView = null
                 isDismissing = false
-                if (notifySwiped) onSwipedDismiss()
             }
             .start()
     }
@@ -297,9 +670,10 @@ class MiniPlayerViewManager(
     companion object {
         // 紧凑容纳两行文本与最小触控热区
         private const val BAR_HEIGHT_DP = 32
-        // 状态栏不占顶部时的最小间距
-        private const val MIN_TOP_GAP_DP = 1
-        // 轮询间隔：兼顾延迟隐藏与开销
-        private const val STATUS_BAR_POLL_MS = 500L
+        private const val SAFE_AREA_MARGIN_DP = 4
+        private const val EDGE_SNAP_DISTANCE_DP = 28
+        private const val POSITION_SETTLE_MS = 220L
+        private const val RATIO_EPSILON = 0.0005f
+        private const val MAX_PENDING_LOCAL_POSITIONS = 32
     }
 }

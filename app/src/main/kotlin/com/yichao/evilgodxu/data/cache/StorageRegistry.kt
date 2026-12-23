@@ -16,6 +16,7 @@ import com.yichao.evilgodxu.data.playlist.ALBUM_ORDER_STORE
 import com.yichao.evilgodxu.data.playlist.ARTIST_ORDER_STORE
 import com.yichao.evilgodxu.data.playlist.FAVORITE_ORDER_STORE
 import com.yichao.evilgodxu.data.playlist.PLAYLISTS_STORE
+import com.yichao.evilgodxu.data.settings.MINI_PLAYER_LAYOUT_STORE
 import com.yichao.evilgodxu.data.settings.SETTINGS_STORE
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.update.UPDATE_STORE
@@ -106,6 +107,9 @@ enum class StorageCategory(val group: StorageGroup, val clearable: Boolean) {
 
     /** 设置与播放状态及背景取色 */
     SETTINGS(StorageGroup.SETTINGS, false),
+
+    /** 悬浮播放器的位置与交互偏好 */
+    MINI_PLAYER_LAYOUT(StorageGroup.SETTINGS, false),
 
     /** 待更新信息 */
     UPDATE_INFO(StorageGroup.SETTINGS, false),
@@ -205,6 +209,7 @@ internal object StorageRegistry {
         persisted(StorageCategory.PROXY_SOURCE, PROXY_SOURCE_STORE),
         // 设置与播放状态同一文件
         persisted(StorageCategory.SETTINGS, SETTINGS_STORE),
+        persisted(StorageCategory.MINI_PLAYER_LAYOUT, MINI_PLAYER_LAYOUT_STORE),
         persisted(StorageCategory.UPDATE_INFO, UPDATE_STORE),
     )
 

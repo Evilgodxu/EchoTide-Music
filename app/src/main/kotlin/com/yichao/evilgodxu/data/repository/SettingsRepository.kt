@@ -2,14 +2,19 @@ package com.yichao.evilgodxu.data.repository
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
+import com.yichao.evilgodxu.data.persistence.catchPersistenceIo
+import com.yichao.evilgodxu.data.settings.MiniPlayerLayoutConfig
 import com.yichao.evilgodxu.data.settings.PlaybackSettings
 import com.yichao.evilgodxu.data.settings.applyPlaybackSettings
+import com.yichao.evilgodxu.data.settings.miniPlayerLayoutStore
 import com.yichao.evilgodxu.data.settings.saveUsbExclusiveOutputMode
 import com.yichao.evilgodxu.data.settings.settingsDataStore
 import com.yichao.evilgodxu.data.settings.SettingsKeys
 import com.yichao.evilgodxu.data.settings.SettingsState
 import com.yichao.evilgodxu.data.settings.ThemeMode
 import com.yichao.evilgodxu.data.settings.toPlaybackSettings
+import com.yichao.evilgodxu.log.CrashLogManager
+import java.io.IOException
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -23,10 +28,15 @@ interface SettingsRepository {
     // 播放设置流
     val playbackSettings: Flow<PlaybackSettings>
 
+    // 悬浮播放器位置与交互偏好
+    val miniPlayerLayout: Flow<MiniPlayerLayoutConfig>
+
     suspend fun saveThemeMode(mode: ThemeMode)
 
     // 整组编辑落盘，调用方只改所需字段
     suspend fun updatePlaybackSettings(transform: (PlaybackSettings) -> PlaybackSettings)
+
+    suspend fun updateMiniPlayerLayout(transform: (MiniPlayerLayoutConfig) -> MiniPlayerLayoutConfig)
 
     suspend fun setUsbExclusiveOutput(enabled: Boolean)
 }
@@ -46,6 +56,11 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
         preferences.toPlaybackSettings()
     }.distinctUntilChanged()
 
+    override val miniPlayerLayout: Flow<MiniPlayerLayoutConfig> = context.miniPlayerLayoutStore.data
+        .catchPersistenceIo("MiniPlayerLayout") { MiniPlayerLayoutConfig() }
+        .map { it.sanitized() }
+        .distinctUntilChanged()
+
     override suspend fun saveThemeMode(mode: ThemeMode) {
         context.settingsDataStore.edit { preferences ->
             preferences[SettingsKeys.THEME_MODE] = mode.value
@@ -54,6 +69,18 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
 
     override suspend fun updatePlaybackSettings(transform: (PlaybackSettings) -> PlaybackSettings) {
         context.settingsDataStore.edit { preferences -> preferences.applyPlaybackSettings(transform) }
+    }
+
+    override suspend fun updateMiniPlayerLayout(
+        transform: (MiniPlayerLayoutConfig) -> MiniPlayerLayoutConfig,
+    ) {
+        try {
+            context.miniPlayerLayoutStore.updateData { current ->
+                transform(current.sanitized()).sanitized()
+            }
+        } catch (e: IOException) {
+            CrashLogManager.logException("SettingsRepository", "悬浮播放器配置写入失败", e)
+        }
     }
 
     override suspend fun setUsbExclusiveOutput(enabled: Boolean) {

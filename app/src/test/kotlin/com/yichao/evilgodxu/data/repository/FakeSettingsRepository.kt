@@ -1,5 +1,6 @@
 package com.yichao.evilgodxu.data.repository
 
+import com.yichao.evilgodxu.data.settings.MiniPlayerLayoutConfig
 import com.yichao.evilgodxu.data.settings.PlaybackSettings
 import com.yichao.evilgodxu.data.settings.SettingsState
 import com.yichao.evilgodxu.data.settings.ThemeMode
@@ -10,14 +11,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 class FakeSettingsRepository(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     playback: PlaybackSettings = PlaybackSettings(),
+    miniPlayerLayout: MiniPlayerLayoutConfig = MiniPlayerLayoutConfig(),
 ) : SettingsRepository {
 
     private val settingsState = MutableStateFlow(SettingsState(themeMode = themeMode))
     private val playbackState = MutableStateFlow(playback)
+    private val miniPlayerLayoutState = MutableStateFlow(miniPlayerLayout)
 
     override val settings: Flow<SettingsState> = settingsState
 
     override val playbackSettings: Flow<PlaybackSettings> = playbackState
+
+    override val miniPlayerLayout: Flow<MiniPlayerLayoutConfig> = miniPlayerLayoutState
 
     override suspend fun saveThemeMode(mode: ThemeMode) {
         settingsState.value = settingsState.value.copy(themeMode = mode)
@@ -25,6 +30,12 @@ class FakeSettingsRepository(
 
     override suspend fun updatePlaybackSettings(transform: (PlaybackSettings) -> PlaybackSettings) {
         playbackState.value = transform(playbackState.value)
+    }
+
+    override suspend fun updateMiniPlayerLayout(
+        transform: (MiniPlayerLayoutConfig) -> MiniPlayerLayoutConfig,
+    ) {
+        miniPlayerLayoutState.value = transform(miniPlayerLayoutState.value).sanitized()
     }
 
     override suspend fun setUsbExclusiveOutput(enabled: Boolean) {

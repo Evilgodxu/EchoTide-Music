@@ -600,6 +600,7 @@ private val StorageCategory.labelRes: Int
         StorageCategory.ALBUM_ORDER -> R.string.cache_category_album_order
         StorageCategory.PROXY_SOURCE -> R.string.cache_category_proxy_source
         StorageCategory.SETTINGS -> R.string.cache_category_settings
+        StorageCategory.MINI_PLAYER_LAYOUT -> R.string.cache_category_mini_player_layout
         StorageCategory.UPDATE_INFO -> R.string.cache_category_update_info
         StorageCategory.RESIDUE_CACHE -> R.string.cache_category_residue_cache
         StorageCategory.RESIDUE_PRIVATE -> R.string.cache_category_residue_private

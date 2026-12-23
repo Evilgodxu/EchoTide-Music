@@ -62,7 +62,13 @@ class AppContainer(val application: Application) {
 
     // 迷你播放器单例：应用级悬浮窗生命周期
     val miniPlayerController: MiniPlayerController by lazy {
-        MiniPlayerController(application, playbackState, playlistRefresher, metadataEnricher)
+        MiniPlayerController(
+            context = application,
+            playbackState = playbackState,
+            playlistRefresher = playlistRefresher,
+            metadataEnricher = metadataEnricher,
+            settingsRepository = settingsRepository,
+        )
     }
 
     // 更新检查单例：主页与设置页共享状态

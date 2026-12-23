@@ -3,6 +3,7 @@ package com.yichao.evilgodxu.screens.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yichao.evilgodxu.data.repository.SettingsRepository
+import com.yichao.evilgodxu.data.settings.MiniPlayerLayoutConfig
 import com.yichao.evilgodxu.data.settings.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,6 +31,11 @@ class SettingsViewModel(
         viewModelScope.launch {
             settingsRepository.playbackSettings.collect { playback ->
                 _uiState.update { it.copy(playback = playback) }
+            }
+        }
+        viewModelScope.launch {
+            settingsRepository.miniPlayerLayout.collect { layout ->
+                _uiState.update { it.copy(miniPlayerLayout = layout) }
             }
         }
         // 音源列表由存储状态流驱动
@@ -72,6 +78,39 @@ class SettingsViewModel(
             viewModelScope.launch {
                 settingsRepository.updatePlaybackSettings { it.copy(miniPlayerEnabled = false) }
                 _uiState.update { it.copy(playback = it.playback.copy(miniPlayerEnabled = false)) }
+            }
+        }
+    }
+
+    fun setMiniPlayerEdgeSnap(enabled: Boolean) {
+        _uiState.update {
+            it.copy(miniPlayerLayout = it.miniPlayerLayout.copy(edgeSnapEnabled = enabled))
+        }
+        viewModelScope.launch {
+            settingsRepository.updateMiniPlayerLayout { current ->
+                current.copy(edgeSnapEnabled = enabled)
+            }
+        }
+    }
+
+    fun setMiniPlayerPositionLocked(locked: Boolean) {
+        _uiState.update {
+            it.copy(miniPlayerLayout = it.miniPlayerLayout.copy(positionLocked = locked))
+        }
+        viewModelScope.launch {
+            settingsRepository.updateMiniPlayerLayout { current ->
+                current.copy(positionLocked = locked)
+            }
+        }
+    }
+
+    fun resetMiniPlayerPosition() {
+        viewModelScope.launch {
+            settingsRepository.updateMiniPlayerLayout { current ->
+                current.copy(
+                    xRatio = MiniPlayerLayoutConfig.DEFAULT_X_RATIO,
+                    yRatio = MiniPlayerLayoutConfig.DEFAULT_Y_RATIO,
+                )
             }
         }
     }

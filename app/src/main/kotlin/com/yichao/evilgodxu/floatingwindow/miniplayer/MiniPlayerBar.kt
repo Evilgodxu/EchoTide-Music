@@ -3,7 +3,9 @@ package com.yichao.evilgodxu.floatingwindow.miniplayer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,6 +59,7 @@ import com.yichao.evilgodxu.data.music.playback.TrackSwitchKind
 import com.yichao.evilgodxu.data.music.playback.playTrackAt
 import com.yichao.evilgodxu.data.music.playback.togglePlayPause
 import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.floatingwindow.shouldDockOnVerticalSwipe
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import com.yichao.evilgodxu.ui.component.MarqueeText
 import com.yichao.evilgodxu.ui.component.playModeMenuOrder
@@ -71,6 +74,7 @@ import com.yichao.evilgodxu.ui.component.player.DiscArt
 import com.yichao.evilgodxu.ui.component.player.lyricEndLeadMs
 import com.yichao.evilgodxu.ui.component.player.lyricWordEnds
 import com.yichao.evilgodxu.ui.component.player.lyricWordFillFraction
+import kotlin.math.abs
 import kotlin.math.min
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -81,12 +85,14 @@ internal fun MiniPlayerBar(
     playbackState: MusicPlaybackState,
     barHeight: Dp,
     playlistExpanded: Boolean,
+    positionLocked: Boolean,
     onTogglePlaylist: () -> Unit,
     onOpenApp: () -> Unit,
-    swipeTrackThreshold: Float,
-    onSwipeOffsetChange: (Float) -> Unit,
-    onSwipeCancel: () -> Unit,
-    onSwipeDown: () -> Unit,
+    onDismissRequest: () -> Unit,
+    onDockToEdge: () -> Unit,
+    onDragStart: () -> Unit,
+    onDragMove: () -> Unit,
+    onDragEnd: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -173,8 +179,15 @@ internal fun MiniPlayerBar(
         }
     }
 
-    // 左右滑切歌，下滑隐藏
+    LaunchedEffect(playlistExpanded) {
+        if (playlistExpanded) playModeSelectorExpanded = false
+    }
+
+    // 触点统一走窗口原始屏幕坐标，避免局部坐标随窗口位置变化产生反馈
     val verticalSwipeThresholdPx = with(LocalDensity.current) { MINI_SWIPE_VERTICAL_THRESHOLD_DP.dp.toPx() }
+    val coverTouchEndPx = with(LocalDensity.current) {
+        (MINI_PADDING_H_DP + MINI_COVER_DP).dp.toPx()
+    }
 
     // 展开时才挂的兜底点击：点空隙收起选择
     val dismissSelectorModifier = if (playModeSelectorExpanded) {
@@ -193,61 +206,67 @@ internal fun MiniPlayerBar(
         modifier = Modifier
             .fillMaxWidth()
             .height(barHeight)
-            // 按首个越过阈值的轴向锁定；轻点才还原控制栏
-            .pointerInput(Unit) {
-                var totalDx = 0f
-                var totalDy = 0f
+            // 非封面区域只识别竖向下拉收纳；横向滑动不触发切歌
+            .pointerInput(positionLocked) {
+                if (positionLocked) return@pointerInput
                 awaitEachGesture {
-                    // 0=未锁定, 1=水平(切歌), 2=垂直(下滑隐藏)
-                    var axis = 0
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    if (down.position.x < coverTouchEndPx) return@awaitEachGesture
+                    var directionDecided = false
+                    var axisVertical = false
+                    var totalDy = 0f
                     val drag = awaitTouchSlopOrCancellation(down.id) { change, over ->
-                        axis = if (kotlin.math.abs(over.x) > kotlin.math.abs(over.y)) 1 else 2
-                        change.consume()
+                        if (!directionDecided) {
+                            directionDecided = true
+                            axisVertical = abs(over.y) >= abs(over.x)
+                            totalDy = over.y
+                            if (axisVertical) change.consume()
+                        }
                     }
-                    if (drag == null) {
-                        // 未越过阈值视为轻点，还原控制栏
+                    if (drag == null || !axisVertical) {
                         resetAutoHide()
                         return@awaitEachGesture
                     }
                     drag.consume()
-                    // 只累计锁定轴向的位移，直到抬手或手势被取消
                     var gestureEnded = false
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        val delta = change.position - change.previousPosition
-                        if (axis == 1) {
-                            totalDx += delta.x
-                            onSwipeOffsetChange(totalDx)
-                        } else {
-                            totalDy += delta.y
-                        }
-                        change.consume()
                         if (!change.pressed) {
-                            // 仅正常抬起才执行，取消时不触发
                             gestureEnded = event.type == PointerEventType.Release
                             break
                         }
+                        totalDy += (change.position - change.previousPosition).y
+                        change.consume()
                     }
-                    if (gestureEnded) {
-                        when (axis) {
-                            // 右滑上一曲、左滑下一曲
-                            1 -> if (kotlin.math.abs(totalDx) >= swipeTrackThreshold) {
-                                val index = if (totalDx > 0f) {
-                                    playbackState.previousIndex()
-                                } else {
-                                    playbackState.nextIndex()
-                                }
-                                if (index >= 0) scope.launch { playTrackAt(context, playbackState, index) }
-                            }
-                            // 垂直：下滑隐藏播放器
-                            2 -> if (totalDy > verticalSwipeThresholdPx) onSwipeDown()
+                    if (gestureEnded && shouldDockOnVerticalSwipe(
+                            totalDy = totalDy,
+                            verticalThresholdPx = verticalSwipeThresholdPx,
+                            positionLocked = positionLocked,
+                        )
+                    ) {
+                        onDockToEdge()
+                    }
+                }
+            }
+            .pointerInput(positionLocked) {
+                if (positionLocked) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (down.position.x < coverTouchEndPx) return@awaitEachGesture
+                    if (awaitLongPressOrCancellation(down.id) == null) return@awaitEachGesture
+                    onDragStart()
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            change.consume()
+                            onDragMove()
                         }
+                    } finally {
+                        onDragEnd()
                     }
-                    onSwipeCancel()
-                    totalDx = 0f
-                    totalDy = 0f
                 }
             }
             .then(dismissSelectorModifier)
@@ -259,6 +278,18 @@ internal fun MiniPlayerBar(
         Box(
             modifier = Modifier
                 .size(MINI_COVER_DP.dp)
+                .pointerInput(positionLocked) {
+                    if (positionLocked) return@pointerInput
+                    detectDragGestures(
+                        onDragStart = { onDragStart() },
+                        onDragEnd = onDragEnd,
+                        onDragCancel = onDragEnd,
+                        onDrag = { change, _ ->
+                            change.consume()
+                            onDragMove()
+                        },
+                    )
+                }
                 .clip(CircleShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -279,18 +310,28 @@ internal fun MiniPlayerBar(
         }
 
         if (controlsVisible) {
-            // 按下后图标转向，按钮让位给模式
-            PlayModeToggleButton(
-                playMode = playbackState.playMode,
-                expanded = playModeSelectorExpanded,
-                onExpandedChange = { expanded ->
-                    playModeSelectorExpanded = expanded
-                    resetAutoHide()
-                },
-                size = MINI_BUTTON_DP.dp,
-                iconSize = 20.dp,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (playlistExpanded) {
+                MiniControlButton(
+                    icon = AppIcons.Close,
+                    contentDescription = stringResource(R.string.mini_player_close),
+                    onClick = {
+                        playModeSelectorExpanded = false
+                        onDismissRequest()
+                    },
+                )
+            } else {
+                PlayModeToggleButton(
+                    playMode = playbackState.playMode,
+                    expanded = playModeSelectorExpanded,
+                    onExpandedChange = { expanded ->
+                        playModeSelectorExpanded = expanded
+                        resetAutoHide()
+                    },
+                    size = MINI_BUTTON_DP.dp,
+                    iconSize = 20.dp,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (playModeSelectorExpanded) {
                 // 选中即切换模式并收起
                 playModeMenuOrder.forEach { mode ->
@@ -353,12 +394,13 @@ internal fun MiniPlayerBar(
                     if (playModeSelectorExpanded) {
                         playModeSelectorExpanded = false
                         resetAutoHide()
+                        onTogglePlaylist()
                     } else {
                         onTogglePlaylist()
                     }
                 },
-                tint = if (!playModeSelectorExpanded && playlistExpanded) MaterialTheme.colorScheme.primary else null,
-                toggleExpanded = playModeSelectorExpanded,
+                tint = if (playlistExpanded) MaterialTheme.colorScheme.primary else null,
+                toggleExpanded = playlistExpanded || playModeSelectorExpanded,
             )
         } else {
             // 隐藏控件：展示歌曲名与当前歌词
