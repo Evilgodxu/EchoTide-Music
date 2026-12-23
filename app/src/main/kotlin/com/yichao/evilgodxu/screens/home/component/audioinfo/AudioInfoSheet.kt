@@ -32,9 +32,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -67,6 +73,28 @@ private const val SLIDE_DURATION_MS = 300
 // 面板固定占屏幕一半高度，快捷控制与链路信息在内部滚动
 private const val SHEET_HEIGHT_FRACTION = 0.5f
 
+// 内容到顶后继续下拉 64dp 累计即收起，与播放列表弹层一致
+private val SHEET_DISMISS_OVERSCROLL = 64.dp
+
+/** 内容到顶后继续下拉的累计器：越过阈值只触发一次 */
+internal class SheetPullDismiss(private val thresholdPx: Float) {
+    private var accumulated = 0f
+    private var dismissed = false
+
+    fun onDrag(deltaY: Float, atTop: Boolean): Boolean {
+        if (dismissed) return false
+        if (!atTop || deltaY < 0f) {
+            accumulated = 0f
+            return false
+        }
+        if (deltaY == 0f) return false
+        accumulated += deltaY
+        if (accumulated <= thresholdPx) return false
+        dismissed = true
+        return true
+    }
+}
+
 /** 播放面板：上滑播放键唤出，点击遮罩或关闭按钮收起 */
 @Composable
 internal fun AudioInfoSheet(
@@ -81,6 +109,21 @@ internal fun AudioInfoSheet(
 ) {
     // 面板压住首页时接管返回键
     BackHandler(enabled = visible && LocalIsTopLayer.current, onBack = onDismiss)
+    val scrollState = rememberScrollState()
+    val dismissOverscrollPx = with(LocalDensity.current) { SHEET_DISMISS_OVERSCROLL.toPx() }
+    val latestOnDismiss = rememberUpdatedState(onDismiss)
+    val dismissNestedScroll = remember(scrollState, dismissOverscrollPx) {
+        val pullDismiss = SheetPullDismiss(dismissOverscrollPx)
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                if (pullDismiss.onDrag(available.y, atTop = scrollState.value == 0)) {
+                    latestOnDismiss.value()
+                }
+                return Offset.Zero
+            }
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = visible,
@@ -140,7 +183,8 @@ internal fun AudioInfoSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .verticalScroll(rememberScrollState())
+                        .nestedScroll(dismissNestedScroll)
+                        .verticalScroll(scrollState)
                         .padding(horizontal = 12.dp),
                 ) {
                     Spacer(Modifier.height(AppSpacing.Gap))
