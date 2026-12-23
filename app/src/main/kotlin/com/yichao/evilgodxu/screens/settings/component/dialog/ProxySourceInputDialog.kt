@@ -3,7 +3,7 @@ package com.yichao.evilgodxu.screens.settings.component.dialog
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import com.yichao.evilgodxu.theme.AppShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -41,7 +41,7 @@ fun ProxySourceInputDialog(
         buttons = {
             Surface(
                 modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(10.dp),
+                shape = AppShape.Control,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
                 onClick = onDismiss,
             ) {
@@ -56,7 +56,7 @@ fun ProxySourceInputDialog(
             }
             Surface(
                 modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(10.dp),
+                shape = AppShape.Control,
                 color = if (canConfirm) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
                 enabled = canConfirm,

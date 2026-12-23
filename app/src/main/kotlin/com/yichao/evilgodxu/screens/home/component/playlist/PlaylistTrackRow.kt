@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import com.yichao.evilgodxu.theme.AppShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,11 +49,11 @@ internal fun PlaylistTrackRow(
     Row(
         modifier = modifier
             .then(
-                if (isDragging) Modifier.background(Color.White, RoundedCornerShape(8.dp))
+                if (isDragging) Modifier.background(Color.White, AppShape.Option)
                 else Modifier
             )
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(AppShape.Option)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -62,7 +62,7 @@ internal fun PlaylistTrackRow(
         Box(
             modifier = Modifier
                 .size(28.dp)
-                .clip(RoundedCornerShape(6.dp))
+                .clip(AppShape.Micro)
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         ) {
             PlaylistArt(track = track, modifier = Modifier.fillMaxSize())

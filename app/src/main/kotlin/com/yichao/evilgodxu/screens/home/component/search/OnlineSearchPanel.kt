@@ -25,7 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import com.yichao.evilgodxu.theme.AppShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.KeyboardActionHandler
@@ -81,9 +81,9 @@ import com.yichao.evilgodxu.ui.component.dialog.SearchResultsLazyList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-// 搜索条 44dp 胶囊，白填充与描边不依赖封面
+// 搜索条 44dp 圆角矩形，白填充与描边不依赖封面
 private val SearchBarHeight = 44.dp
-private val SearchBarShape = RoundedCornerShape(22.dp)
+private val SearchBarShape = AppShape.Control
 private val SearchBarFill = Color.White.copy(alpha = SEARCH_BAR_FILL_ALPHA)
 private val SearchBarBorder = Color.White.copy(alpha = SEARCH_BAR_BORDER_ALPHA)
 

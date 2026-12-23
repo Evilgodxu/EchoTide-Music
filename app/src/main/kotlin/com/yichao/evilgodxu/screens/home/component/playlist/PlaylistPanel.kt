@@ -24,7 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import com.yichao.evilgodxu.theme.AppShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -513,11 +513,11 @@ private fun SmartPlaylistCard(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(24.dp))
+            .clip(AppShape.Container)
             .border(
                 width = 1.dp,
                 color = Color.White.copy(alpha = 0.45f),
-                shape = RoundedCornerShape(24.dp),
+                shape = AppShape.Container,
             )
             .clickable(onClick = onClick)
             .padding(14.dp),
@@ -526,7 +526,7 @@ private fun SmartPlaylistCard(
             Box(
                 modifier = Modifier
                     .size(22.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(AppShape.Micro)
             ) {
                 PlaylistArt(track = coverTrack, modifier = Modifier.fillMaxSize())
             }
@@ -575,7 +575,7 @@ internal fun PlaylistListRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(AppShape.Option)
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -584,7 +584,7 @@ internal fun PlaylistListRow(
         Box(
             modifier = Modifier
                 .size(28.dp)
-                .clip(RoundedCornerShape(6.dp))
+                .clip(AppShape.Micro)
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
@@ -663,11 +663,11 @@ internal fun CreatePlaylistRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(AppShape.Option)
             .border(
                 width = 1.dp,
                 color = Color.White.copy(alpha = 0.45f),
-                shape = RoundedCornerShape(24.dp),
+                shape = AppShape.Option,
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 12.dp),

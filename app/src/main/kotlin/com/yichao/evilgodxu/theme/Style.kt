@@ -6,13 +6,13 @@ import androidx.compose.ui.unit.dp
 // 界面尺度令牌：形状、间距、透明度与动效统一取值
 // 圆角按容器层级分档
 object AppShape {
-    /** 卡片与对话框容器 */
-    val Container = RoundedCornerShape(20.dp)
+    /** 设置分组卡片、对话框与歌单卡片等外层容器 */
+    val Container = RoundedCornerShape(12.dp)
 
-    /** 浮层内的可点选项行 */
-    val Option = RoundedCornerShape(12.dp)
+    /** 列表行、快捷开关与播放面板内的紧凑条目卡片 */
+    val Option = RoundedCornerShape(8.dp)
 
-    /** 页面内联的输入框、标签、紧凑按钮 */
+    /** 搜索框、输入框与按钮控件，保持矩形比例不取半高胶囊 */
     val Control = RoundedCornerShape(10.dp)
 
     /** 极小标记，如迷你播放器里的小封面 */

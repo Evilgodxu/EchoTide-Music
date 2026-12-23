@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import com.yichao.evilgodxu.theme.AppShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -93,7 +93,7 @@ internal fun CreatePlaylistDialog(
             ) {
                 Surface(
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = AppShape.Control,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
                     onClick = onDismiss,
                 ) {
@@ -108,7 +108,7 @@ internal fun CreatePlaylistDialog(
                 }
                 Surface(
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = AppShape.Control,
                     color = MaterialTheme.colorScheme.primary,
                     onClick = {
                         val trimmed = name.trim()
@@ -170,7 +170,7 @@ internal fun RenamePlaylistDialog(
             ) {
                 Surface(
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = AppShape.Control,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
                     onClick = onDismiss,
                 ) {
@@ -185,7 +185,7 @@ internal fun RenamePlaylistDialog(
                 }
                 Surface(
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = AppShape.Control,
                     color = MaterialTheme.colorScheme.primary,
                     onClick = {
                         val trimmed = name.trim()
@@ -244,7 +244,7 @@ internal fun DeletePlaylistDialog(
             ) {
                 Surface(
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = AppShape.Control,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
                     onClick = onDismiss,
                 ) {
@@ -259,7 +259,7 @@ internal fun DeletePlaylistDialog(
                 }
                 Surface(
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = AppShape.Control,
                     color = MaterialTheme.colorScheme.error,
                     onClick = {
                         scope.launch { playlistStore.delete(playlist.id) }
@@ -306,7 +306,7 @@ internal fun AddSongsPicker(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.425f)
-                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp))
+                .background(MaterialTheme.colorScheme.surface, AppShape.Container)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
             Text(
@@ -333,12 +333,12 @@ internal fun AddSongsPicker(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(36.dp)
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(AppShape.Option)
                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
                         .border(
                             width = 1.dp,
                             color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
-                            shape = RoundedCornerShape(18.dp)
+                            shape = AppShape.Option
                         ),
                     contentAlignment = Alignment.CenterStart
                 ) {
@@ -460,7 +460,7 @@ private fun PickerAction(
 ) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(AppShape.Option)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
@@ -485,7 +485,7 @@ private fun SelectableTrackRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(AppShape.Option)
             .clickable { onToggle(!checked) }
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -495,7 +495,7 @@ private fun SelectableTrackRow(
             track = track,
             modifier = Modifier
                 .size(28.dp)
-                .clip(RoundedCornerShape(6.dp)),
+                .clip(AppShape.Micro),
         )
         Column(
             modifier = Modifier.weight(1f),

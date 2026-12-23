@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import com.yichao.evilgodxu.theme.AppShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -233,7 +233,7 @@ private fun EditAlbumDialog(
             ) {
                 Surface(
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = AppShape.Control,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
                     onClick = onDismiss,
                 ) {
@@ -248,7 +248,7 @@ private fun EditAlbumDialog(
                 }
                 Surface(
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = AppShape.Control,
                     color = MaterialTheme.colorScheme.primary,
                     onClick = {
                         val trimmed = value.trim()

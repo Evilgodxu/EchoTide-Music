@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import com.yichao.evilgodxu.theme.AppShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.KeyboardActionHandler
@@ -116,7 +116,7 @@ internal fun BoxScope.BottomSearchBarOverlay(
     }
 }
 
-// 胶囊搜索框；深色面板可传入浅色填充
+// 圆角矩形搜索框；深色面板可传入浅色填充
 @Composable
 internal fun SearchInputBar(
     placeholder: String,
@@ -154,12 +154,12 @@ internal fun SearchInputBar(
         modifier = modifier
             .fillMaxWidth()
             .height(44.dp)
-            .clip(RoundedCornerShape(22.dp))
+            .clip(AppShape.Control)
             .background(fillColor ?: Color.Transparent)
             .border(
                 width = 1.dp,
                 color = borderColor,
-                shape = RoundedCornerShape(22.dp),
+                shape = AppShape.Control,
             ),
         contentAlignment = Alignment.CenterStart,
     ) {

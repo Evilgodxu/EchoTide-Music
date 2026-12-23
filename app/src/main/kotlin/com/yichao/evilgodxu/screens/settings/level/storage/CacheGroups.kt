@@ -199,6 +199,7 @@ private fun CacheSummary(
             Button(
                 onClick = onClear,
                 enabled = quickClearBytes > 0 && !clearing,
+                shape = AppShape.Control,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 12.dp),
