@@ -14,6 +14,9 @@ import androidx.compose.ui.unit.dp
 internal val LIST_EDGE_FADE_TOP_DP = 20.dp
 internal val LIST_EDGE_FADE_BOTTOM_DP = 24.dp
 
+// 对话框内列表顶部渐隐收窄，少占紧凑列表行空间
+internal val LIST_EDGE_FADE_DIALOG_TOP_DP = 14.dp
+
 // 底部 contentPadding 只留小边距，滚到底时末行本体进入渐隐带收尾，不留下整条空白
 internal val LIST_EDGE_FADE_BOTTOM_PADDING_DP = 6.dp
 

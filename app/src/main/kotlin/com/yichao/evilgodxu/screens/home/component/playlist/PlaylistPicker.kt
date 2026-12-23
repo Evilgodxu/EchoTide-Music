@@ -53,6 +53,7 @@ import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.LocalPlaylistStore
 import com.yichao.evilgodxu.ui.component.DialogCard
 import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
+import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_DIALOG_TOP_DP
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import com.yichao.evilgodxu.ui.component.PlaylistArt
 import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
@@ -405,9 +406,9 @@ internal fun AddSongsPicker(
                     LazyColumn(
                         modifier = Modifier
                             .weight(1f)
-                            .verticalListEdgeFade(top = ADD_SONGS_TOP_FADE_DP),
+                            .verticalListEdgeFade(top = LIST_EDGE_FADE_DIALOG_TOP_DP),
                         contentPadding = PaddingValues(
-                            top = ADD_SONGS_TOP_FADE_DP,
+                            top = LIST_EDGE_FADE_DIALOG_TOP_DP,
                             bottom = LIST_EDGE_FADE_BOTTOM_PADDING_DP,
                         ),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -459,9 +460,6 @@ internal fun AddSongsPicker(
         }
     }
 }
-
-// 弹窗高度较紧凑，顶部渐隐带收窄，避免吞掉可视行数
-private val ADD_SONGS_TOP_FADE_DP = 14.dp
 
 // 紧凑文字操作：无固定触控高度，避免撑高底栏
 @Composable

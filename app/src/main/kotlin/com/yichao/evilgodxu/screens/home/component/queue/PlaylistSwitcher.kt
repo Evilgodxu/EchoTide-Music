@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -51,8 +52,11 @@ import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import com.yichao.evilgodxu.ui.component.AppDialog
 import com.yichao.evilgodxu.ui.component.DIALOG_LIST_HEIGHT_FRACTION
+import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
+import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_DIALOG_TOP_DP
 import com.yichao.evilgodxu.ui.component.PlaylistArt
 import com.yichao.evilgodxu.ui.component.smartTypeLabel
+import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
 
 // 歌单切换弹层：默认/系统/自定义，专辑与艺术家可分组
 @Composable
@@ -117,7 +121,13 @@ private fun PlaylistSwitchList(
     val recentLabel = stringResource(R.string.playlist_smart_recent)
     val favoriteLabel = stringResource(R.string.playlist_smart_favorite)
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalListEdgeFade(top = LIST_EDGE_FADE_DIALOG_TOP_DP),
+        contentPadding = PaddingValues(
+            top = LIST_EDGE_FADE_DIALOG_TOP_DP,
+            bottom = LIST_EDGE_FADE_BOTTOM_PADDING_DP,
+        ),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         item {
@@ -202,7 +212,6 @@ private fun PlaylistSwitchList(
                 },
             )
         }
-        item { Spacer(modifier = Modifier.height(12.dp)) }
     }
 }
 
@@ -232,7 +241,13 @@ private fun PlaylistSwitchGroups(
     }
     val icon: ImageVector = if (type == SmartPlaylistType.ALBUM) AppIcons.Album else AppIcons.Person
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalListEdgeFade(top = LIST_EDGE_FADE_DIALOG_TOP_DP),
+        contentPadding = PaddingValues(
+            top = LIST_EDGE_FADE_DIALOG_TOP_DP,
+            bottom = LIST_EDGE_FADE_BOTTOM_PADDING_DP,
+        ),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         items(groups, key = { it.key }) { group ->

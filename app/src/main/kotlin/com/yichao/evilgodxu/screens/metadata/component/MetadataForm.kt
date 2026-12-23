@@ -46,9 +46,12 @@ import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
 import com.yichao.evilgodxu.screens.metadata.MetadataEditTarget
 import com.yichao.evilgodxu.screens.metadata.MetadataUiState
 import com.yichao.evilgodxu.ui.component.FillModeDialog
+import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
+import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_TOP_DP
 import com.yichao.evilgodxu.ui.component.MetadataFillDialog
 import com.yichao.evilgodxu.ui.component.player.LocalCoverDialog
 import com.yichao.evilgodxu.ui.component.player.loadRecentCovers
+import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
 import com.yichao.evilgodxu.ui.copyToClipboard
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import kotlinx.coroutines.Dispatchers
@@ -183,7 +186,10 @@ internal fun MetadataForm(
             .pointerInput(Unit) { detectTapGestures(onTap = { onEditEnd() }) }
             // 底部让出键盘/导航栏，取并集不叠加
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
-            .verticalScroll(rememberScrollState()),
+            .verticalListEdgeFade()
+            .verticalScroll(rememberScrollState())
+            // 放在 verticalScroll 之后作为可随内容滚动的首尾留白
+            .padding(top = LIST_EDGE_FADE_TOP_DP, bottom = LIST_EDGE_FADE_BOTTOM_PADDING_DP),
     ) {
         // 读取期间不展示表单
         if (uiState.loading) {
@@ -286,7 +292,6 @@ internal fun MetadataForm(
             onStartEdit = onEditStart,
             onEditDone = onEditEnd,
         )
-        Spacer(Modifier.height(24.dp))
     }
 }
 

@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -52,14 +53,18 @@ import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.playback.PlaylistSource
 import com.yichao.evilgodxu.data.music.playback.switchToPlaylistQueue
 import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-// 导航行高 30dp，可见 3 行，超出才滚动
+// 导航行高 30dp，可见 3 行，超出才滚动；小列表窄渐隐并按带宽补偿高度不挤行
 private val FormatListRowHeight = 30.dp
 private const val FormatListVisibleRows = 3
+private val FormatListTopFade = 8.dp
+private val FormatListBottomFade = 14.dp
+private val FormatListBottomPadding = 4.dp
 
 // 曲库分析：圆环统计格式占比，可按格式定位
 @Composable
@@ -212,7 +217,18 @@ internal fun LibraryAnalysisSheet(
                 } else {
                     LazyColumn(
                         modifier = Modifier
-                            .height(FormatListRowHeight * FormatListVisibleRows),
+                            .height(
+                                FormatListRowHeight * FormatListVisibleRows +
+                                    FormatListTopFade + FormatListBottomPadding,
+                            )
+                            .verticalListEdgeFade(
+                                top = FormatListTopFade,
+                                bottom = FormatListBottomFade,
+                            ),
+                        contentPadding = PaddingValues(
+                            top = FormatListTopFade,
+                            bottom = FormatListBottomPadding,
+                        ),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         itemsIndexed(stats, key = { _, stat -> stat.key }) { index, stat ->
