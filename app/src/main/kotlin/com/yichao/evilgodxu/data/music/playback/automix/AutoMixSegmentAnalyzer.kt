@@ -30,13 +30,20 @@ internal object AutoMixSegmentAnalyzer {
         6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17,
     )
 
-    fun analyze(mono: FloatArray, sampleRate: Int, startUs: Long): AutoMixSegmentFeatures {
+    fun analyze(mono: FloatArray, sampleRate: Int, startUs: Long, sideMono: FloatArray? = null): AutoMixSegmentFeatures {
         require(sampleRate > 0)
         val durationUs = (mono.size.toDouble() * 1_000_000.0 / sampleRate).roundToLong()
         if (mono.size < sampleRate / 2) {
             return emptyFeatures(startUs, durationUs)
         }
         val x = if (sampleRate == ANALYSIS_SAMPLE_RATE) mono else resampleLinear(mono, sampleRate, ANALYSIS_SAMPLE_RATE)
+        // 侧信号与主信号走同一重采样路径，保证 rms/自相关帧索引与 sideRatio 严格同一时间戳
+        val side: FloatArray? = if (sideMono != null && sideMono.size >= mono.size) {
+            val trimmedSide = if (sideMono.size == mono.size) sideMono else sideMono.copyOf(mono.size)
+            if (sampleRate == ANALYSIS_SAMPLE_RATE) trimmedSide else resampleLinear(trimmedSide, sampleRate, ANALYSIS_SAMPLE_RATE)
+        } else {
+            null
+        }
         val sr = ANALYSIS_SAMPLE_RATE
 
         val silenceFrame = sr / 50 // 20ms
@@ -126,14 +133,53 @@ internal object AutoMixSegmentAnalyzer {
         val rmsDb = FloatArray(featureCount)
         val bassRatio = FloatArray(featureCount)
         val midRatio = FloatArray(featureCount)
+        val sideRatio = FloatArray(featureCount)
+        val acfScore = FloatArray(featureCount)
         val hopUs = ONSET_HOP.toDouble() * 1_000_000.0 / sr
+        // 基频自相关在 1/2 采样率上做，降低长窗自相关的计算量
+        val acfRate = sr / 2
+        val acfWin = acfRate * 90 / 1000 // 90ms 窗
+        val lagMin = (acfRate / 690.0).toInt().coerceAtLeast(2)
+        val lagMax = (acfRate / 130.0).toInt().coerceAtMost(acfWin - 8)
+        val acfBuf = DoubleArray(acfWin)
+        val sideAvailable = side != null && side.size >= x.size
         for (i in 0 until featureCount) {
             val fromSample = (i * sr.toLong() * FEATURE_STEP_US / 1_000_000L).toInt()
             val toSample = minOf(x.size, ((i + 1) * sr.toLong() * FEATURE_STEP_US / 1_000_000L).toInt())
             var sumSq = 0.0
-            for (j in fromSample until toSample) sumSq += x[j].toDouble() * x[j]
-            val rms = if (toSample > fromSample) sqrt(sumSq / (toSample - fromSample)) else 0.0
+            var sideSq = 0.0
+            for (j in fromSample until toSample) {
+                sumSq += x[j].toDouble() * x[j]
+                if (sideAvailable) sideSq += side[j].toDouble() * side[j]
+            }
+            val countSamples = (toSample - fromSample).coerceAtLeast(1)
+            val rms = if (toSample > fromSample) sqrt(sumSq / countSamples) else 0.0
             rmsDb[i] = (20.0 * ln(max(rms, 1e-7)) / ln(10.0)).toFloat()
+            sideRatio[i] = if (sideAvailable && sumSq > 1e-12) (sideSq / sumSq).toFloat() else -1f
+
+            val centerSample = (fromSample + toSample) / 2
+            val baseDec = (centerSample - (acfWin * 2) / 2).coerceAtLeast(0)
+            if (baseDec + acfWin * 2 < x.size) {
+                var mean = 0.0
+                for (j in 0 until acfWin) mean += x[(baseDec + j * 2).coerceIn(0, x.lastIndex)]
+                mean /= acfWin
+                var energy = 0.0
+                for (j in 0 until acfWin) {
+                    val v = x[(baseDec + j * 2).coerceIn(0, x.lastIndex)] - mean
+                    acfBuf[j] = v
+                    energy += v * v
+                }
+                var bestAcf = 0.0
+                if (energy > 1e-7) {
+                    for (lag in lagMin..lagMax) {
+                        var c = 0.0
+                        for (j in 0 until acfWin - lag) c += acfBuf[j] * acfBuf[j + lag]
+                        val norm = c / energy
+                        if (norm > bestAcf) bestAcf = norm
+                    }
+                }
+                acfScore[i] = bestAcf.toFloat().coerceIn(0f, 1f)
+            }
 
             val frameStart = floor((i * FEATURE_STEP_US - ONSET_FFT_SIZE * 500_000.0 / sr) / hopUs)
                 .toInt().coerceIn(0, (fluxCount - 1).coerceAtLeast(0))
@@ -155,6 +201,22 @@ internal object AutoMixSegmentAnalyzer {
             }
         }
 
+        val referenceDb = computeReferenceDb(rmsDb, featureCount, FEATURE_STEP_US)
+        val (firstVocalOnsetUs, vocalConfidence) = findFirstVocalOnset(
+            rmsDb,
+            acfScore,
+            sideRatio,
+            referenceDb,
+            startUs,
+            leadingSilenceUs,
+        )
+        val lastPhraseEndUs = findLastPhraseEnd(
+            rmsDb,
+            referenceDb,
+            startUs,
+            durationUs,
+            trailingSilenceUs,
+        )
         return AutoMixSegmentFeatures(
             startUs = startUs,
             segmentDurationUs = durationUs,
@@ -171,7 +233,116 @@ internal object AutoMixSegmentAnalyzer {
             rmsDb = rmsDb,
             bassRatio = bassRatio,
             midRatio = midRatio,
+            firstVocalOnsetUs = firstVocalOnsetUs,
+            lastPhraseEndUs = lastPhraseEndUs,
+            firstVocalCueConfidence = vocalConfidence,
         )
+    }
+
+    private fun computeReferenceDb(rmsDb: FloatArray, featureCount: Int, stepUs: Long): Float {
+        if (featureCount <= 0) return -90f
+        val windowFrames = (2_000_000L / stepUs).toInt().coerceIn(1, featureCount)
+        var bestPower = 0.0
+        val prefix = DoubleArray(featureCount + 1)
+        for (i in 0 until featureCount) {
+            val db = rmsDb[i]
+            prefix[i + 1] = prefix[i] + (if (db <= -120f) 0.0 else Math.pow(10.0, db.toDouble() / 10.0))
+        }
+        for (s in 0..featureCount - windowFrames) {
+            val avg = (prefix[s + windowFrames] - prefix[s]) / windowFrames
+            if (avg > bestPower) bestPower = avg
+        }
+        val db = if (bestPower <= 1e-13) -120.0 else 10.0 * ln(bestPower) / ln(10.0)
+        return if (db <= -89.0) rmsDb.maxOrNull() ?: -90f else db.toFloat()
+    }
+
+    private fun meanDbFrames(rmsDb: FloatArray, fromIdx: Int, toIdxExclusive: Int): Double {
+        val lo = fromIdx.coerceIn(0, rmsDb.size)
+        val hi = toIdxExclusive.coerceIn(lo, rmsDb.size)
+        if (hi <= lo) return -120.0
+        var power = 0.0
+        for (i in lo until hi) {
+            val db = rmsDb[i]
+            if (db > -120f) power += Math.pow(10.0, db.toDouble() / 10.0)
+        }
+        return if (power <= 1e-14) -120.0 else 10.0 * ln(power / (hi - lo)) / ln(10.0)
+    }
+
+    /**
+     * 首句人声起点：能量接近参照响度 + 中置占比（立体声）+ 基频周期性（自相关）三特征投票，
+     * 并要求持续约一秒不塌落，以排除前奏中的打击乐重拍或单声部短句。
+     */
+    private fun findFirstVocalOnset(
+        rmsDb: FloatArray,
+        acfScore: FloatArray,
+        sideRatio: FloatArray,
+        referenceDb: Float,
+        startUs: Long,
+        leadingSilenceUs: Long,
+    ): Pair<Long, Float> {
+        val n = rmsDb.size
+        if (n < 24) return -1L to 0f
+        val scores = FloatArray(n) { i ->
+            val energyScore = ((rmsDb[i] - (referenceDb - 15f)) / 8f).coerceIn(0f, 1f)
+            val centerScore = if (sideRatio[i] >= 0f) ((0.28f - sideRatio[i]) / 0.20f).coerceIn(0f, 1f) else 0.6f
+            val harmScore = ((acfScore[i] - 0.35f) / 0.30f).coerceIn(0f, 1f)
+            energyScore * 0.45f + centerScore * 0.25f + harmScore * 0.30f
+        }
+        val minIdx = (leadingSilenceUs / FEATURE_STEP_US).toInt().coerceIn(0, n - 1)
+        val maxIdx = minOf(n - 20, ((30_000_000L) / FEATURE_STEP_US).toInt())
+        for (i in minIdx..maxIdx) {
+            if (scores[i] < 0.52f || acfScore[i] < 0.42f) continue
+            val winEnd = (i + 18).coerceAtMost(n)
+            var good = 0
+            for (j in i until winEnd) if (scores[j] >= 0.50f) good++
+            if (winEnd - i < 12 || good < (winEnd - i) * 0.75f) continue
+
+            val blockStartUs = i * FEATURE_STEP_US
+            val baseDb = meanDbFrames(rmsDb, (i - 16).coerceAtLeast(minIdx), i)
+            var onsetRelUs = blockStartUs
+            var k = i
+            while (k > minIdx && blockStartUs - k * FEATURE_STEP_US < 800_000L) {
+                if (rmsDb[k - 1] < baseDb + 4.0 || scores[k - 1] < 0.40f) {
+                    onsetRelUs = k * FEATURE_STEP_US
+                    break
+                }
+                onsetRelUs = (k - 1) * FEATURE_STEP_US
+                k--
+            }
+            val confidence = scores[i].coerceIn(0f, 1f)
+            return (startUs + onsetRelUs) to confidence
+        }
+        return -1L to 0f
+    }
+
+    /** 末句唱词收尾：最后一段高能量乐句跌入随后 1.2 秒不再回升的尾混响前的最后一个强帧 */
+    private fun findLastPhraseEnd(
+        rmsDb: FloatArray,
+        referenceDb: Float,
+        startUs: Long,
+        segmentDurationUs: Long,
+        trailingSilenceUs: Long,
+    ): Long {
+        val n = rmsDb.size
+        if (n < 30) return -1L
+        val peakDb = rmsDb.maxOrNull() ?: return -1L
+        val strongThreshold = maxOf(peakDb - 15f, referenceDb - 12f)
+        val minIdx = 16
+        val contentEndIdx = ((segmentDurationUs - trailingSilenceUs) / FEATURE_STEP_US).toInt()
+            .coerceIn(minIdx, n - 1)
+        // 只要求唱词结束后至少留有一段低能量尾（混响衰减或静音），尾部太近没有观测窗时不强行判
+        val searchEndIdx = minOf(contentEndIdx + 10, n - 12).coerceAtLeast(minIdx)
+        var lastStrongIdx = -1
+        for (i in minIdx until searchEndIdx) {
+            if (rmsDb[i] >= strongThreshold) lastStrongIdx = i
+        }
+        if (lastStrongIdx < minIdx) return -1L
+        val framesAfter = minOf(24, n - lastStrongIdx - 1)
+        if (framesAfter < 16) return -1L
+        val beforeDb = meanDbFrames(rmsDb, (lastStrongIdx - 16).coerceAtLeast(0), lastStrongIdx + 1)
+        val afterDb = meanDbFrames(rmsDb, lastStrongIdx + 1, lastStrongIdx + 1 + framesAfter)
+        if (beforeDb - afterDb < 12.0) return -1L
+        return startUs + (lastStrongIdx + 1) * FEATURE_STEP_US
     }
 
     private fun emptyFeatures(startUs: Long, durationUs: Long): AutoMixSegmentFeatures =

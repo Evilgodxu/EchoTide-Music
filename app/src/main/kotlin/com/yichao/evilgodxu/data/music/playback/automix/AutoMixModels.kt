@@ -12,6 +12,12 @@ internal enum class AutoMixMode {
     CROSSFADE,
 }
 
+/** 交叉淡化增益曲线：普通等功率，或人声交接（A 唱完末句再交接给 B 人声起点） */
+internal enum class AutoMixFadeCurve {
+    EQUAL_POWER,
+    VOCAL_HANDOFF,
+}
+
 /** 大小调估计：pitchClass 0=C，minor 区分小调，confidence 为调式模板相关系数 */
 internal data class MusicalKey(
     val pitchClass: Int,
@@ -41,6 +47,12 @@ internal data class AutoMixSegmentFeatures(
     val rmsDb: FloatArray,
     val bassRatio: FloatArray,
     val midRatio: FloatArray,
+    /** 头段检出的首句人声起点（曲目绝对微秒），未检出为 -1 */
+    val firstVocalOnsetUs: Long = -1L,
+    /** 尾段检出的末句唱词收尾位置（曲目绝对微秒），未检出为 -1 */
+    val lastPhraseEndUs: Long = -1L,
+    /** 首句人声起点置信度 0..1，供规划器决定是否裁掉前奏 */
+    val firstVocalCueConfidence: Float = 0f,
 ) {
     val maxRmsDb: Float by lazy { rmsDb.maxOrNull() ?: -90f }
 
@@ -174,6 +186,13 @@ internal data class AutoMixPlan(
     val matchSourceRate: Float,
     /** B 相对自身 ReplayGain 的响度补偿线性增益，交接时平滑回到 1 */
     val gainTrimB: Float,
+    val fadeCurve: AutoMixFadeCurve = AutoMixFadeCurve.EQUAL_POWER,
+    /** VOCAL_HANDOFF 下 A 保持满音量到该进度比例（对应末句唱完时刻） */
+    val outgoingHoldFraction: Float = 0f,
+    /** VOCAL_HANDOFF 下 A 淡到 0 的进度比例；A 尾段余量短时提前淡完以免文件末尾硬切 */
+    val outgoingFadeEndFraction: Float = 1f,
+    /** VOCAL_HANDOFF 下 B 在该进度比例前平滑升到满音量 */
+    val incomingFullFraction: Float = 1f,
 ) {
     /**
      * B 源媒体时间推进速率（每 1 秒重叠输出消耗的 B 源秒数）。

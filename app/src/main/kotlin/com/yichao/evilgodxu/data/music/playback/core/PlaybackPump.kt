@@ -5,6 +5,7 @@ import com.yichao.evilgodxu.data.music.playback.automix.AutoMixPairAnalysis
 import com.yichao.evilgodxu.data.music.playback.automix.AutoMixPlan
 import com.yichao.evilgodxu.data.music.playback.automix.AutoMixPlanner
 import com.yichao.evilgodxu.data.music.playback.automix.AutoMixRenderSession
+import com.yichao.evilgodxu.data.music.playback.automix.AutoMixMode
 import com.yichao.evilgodxu.data.music.playback.automix.AutoMixSupport
 import com.yichao.evilgodxu.data.music.playback.automix.FloatFrameSource
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
@@ -526,7 +527,12 @@ internal class PlaybackPump(
             return false
         }
         val aTailContentEndUs = durationAUs - analysis.outgoingTail.trailingSilenceUs.coerceAtLeast(0L)
-        val effectiveOverlapUs = minOf(plan.overlapDurationUs, aTailContentEndUs - seamAUs)
+        // CROSSFADE 由渲染器在 A 唱完/播到 EOF 后补零直至会话结束，长度固定且由规划器限定，无需按 A 尾段提前截断
+        val effectiveOverlapUs = if (plan.mode == AutoMixMode.CROSSFADE) {
+            plan.overlapDurationUs
+        } else {
+            minOf(plan.overlapDurationUs, aTailContentEndUs - seamAUs)
+        }
         if (effectiveOverlapUs < AutoMixPlanner.MIN_FADE_DURATION_US) {
             rejectedPairKey = pairKey
             return false

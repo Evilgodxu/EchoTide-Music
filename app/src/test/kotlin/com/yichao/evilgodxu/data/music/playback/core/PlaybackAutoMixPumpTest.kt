@@ -247,6 +247,110 @@ class PlaybackAutoMixPumpTest {
         )
     }
 
+    @Test
+    fun `人声交接重叠越过 A 静音边界裁切仍能完成交接`() = runTest {
+        val planner = TransitionPlanner(OutputParametersLoader { entry ->
+            OutputParameters(if (entry.mediaId == "a") 0.8f else 0.5f)
+        })
+        val core = PlaybackCore(planner)
+        val sink = FakeSink()
+        val aSpec = trackSpec(sampleRate = 8_000)
+        val bSpec = trackSpec(sampleRate = 8_000)
+        val openedKeys = mutableListOf<String?>()
+        val autoMixEvents = mutableListOf<Boolean>()
+        val baseA = segmentFeatures(durationUs = 30_000_000L)
+        val baseB = segmentFeatures(durationUs = 30_000_000L)
+        // A 尾段后 4s 为低能量混响尾，末句在 25.7s 结束；B 人声在 0.15s 开口
+        // 人声交接重叠会延伸到 25.7s + 3.8s = 29.5s，远超 26s 的 -45dB 静音边界
+        val analysis = AutoMixPairAnalysis(
+            outgoingTail = baseA.copy(trailingSilenceUs = 4_000_000L, lastPhraseEndUs = 25_700_000L),
+            incomingHead = baseB.copy(firstVocalOnsetUs = 150_000L, firstVocalCueConfidence = 0.8f),
+            incomingDurationUs = 30_000_000L,
+            incomingGain = 0.5f,
+        )
+        val pump = PlaybackPump(
+            core = core,
+            opener = recordingOpener(mapOf("a" to aSpec, "b" to bSpec)),
+            sink = sink,
+            scope = this,
+            onTrackOpened = { openedKeys += it?.mediaIdKey() },
+            autoMixSupport = autoMixSupport(analysis = analysis),
+            onAutoMixActiveChanged = { autoMixEvents += it },
+        )
+        core.load(this, listOf(entry("a"), entry("b")))
+        // 先在预分析窗口内算出并缓存过渡计划（重叠起点约 25.55s），再推进 sink 时钟到切点触发重叠
+        sink.positionUsValue = 8_000_000L
+        pump.pump()
+        pump.pump()
+        sink.positionUsValue = 25_500_000L
+
+        var iterations = 0
+        while (core.current?.mediaId != "b" && iterations < 2_000) {
+            pump.pump()
+            sink.positionUsValue += 20_000L
+            iterations++
+        }
+
+        assertEquals("b", core.current?.mediaId)
+        assertEquals(0, sink.flushCount)
+        assertEquals(listOf("a", "b"), openedKeys)
+        assertEquals(listOf(true, false), autoMixEvents)
+        assertTrue(bSpec.demuxer.seekCalls.isNotEmpty())
+        assertTrue(abs(bSpec.demuxer.seekCalls.last() - 3_950_000L) < 300_000L)
+        pump.close()
+    }
+
+    @Test
+    fun `人声交接重叠略过 A 文件末尾仍由补零完成交接`() = runTest {
+        val planner = TransitionPlanner(OutputParametersLoader { entry ->
+            OutputParameters(if (entry.mediaId == "a") 0.8f else 0.5f)
+        })
+        val core = PlaybackCore(planner)
+        val sink = FakeSink()
+        val aSpec = trackSpec(sampleRate = 8_000)
+        val bSpec = trackSpec(sampleRate = 8_000)
+        val openedKeys = mutableListOf<String?>()
+        val autoMixEvents = mutableListOf<Boolean>()
+        val baseA = segmentFeatures(durationUs = 30_000_000L)
+        val baseB = segmentFeatures(durationUs = 30_000_000L)
+        // A 末句 28.8s 唱完、文件 30s 结束；重叠计划 2.2s 会延伸到约 30.85s 越过文件末尾
+        val analysis = AutoMixPairAnalysis(
+            outgoingTail = baseA.copy(trailingSilenceUs = 600_000L, lastPhraseEndUs = 28_800_000L),
+            incomingHead = baseB.copy(firstVocalOnsetUs = 150_000L, firstVocalCueConfidence = 0.8f),
+            incomingDurationUs = 30_000_000L,
+            incomingGain = 0.5f,
+        )
+        val pump = PlaybackPump(
+            core = core,
+            opener = recordingOpener(mapOf("a" to aSpec, "b" to bSpec)),
+            sink = sink,
+            scope = this,
+            onTrackOpened = { openedKeys += it?.mediaIdKey() },
+            autoMixSupport = autoMixSupport(analysis = analysis),
+            onAutoMixActiveChanged = { autoMixEvents += it },
+        )
+        core.load(this, listOf(entry("a"), entry("b")))
+        sink.positionUsValue = 8_000_000L
+        pump.pump()
+        pump.pump()
+        sink.positionUsValue = 28_600_000L
+
+        var iterations = 0
+        while (core.current?.mediaId != "b" && iterations < 2_000) {
+            pump.pump()
+            sink.positionUsValue += 20_000L
+            iterations++
+        }
+
+        assertEquals("b", core.current?.mediaId)
+        assertEquals(0, sink.flushCount)
+        assertEquals(listOf("a", "b"), openedKeys)
+        assertEquals(listOf(true, false), autoMixEvents)
+        assertTrue(bSpec.demuxer.seekCalls.isNotEmpty())
+        assertTrue(abs(bSpec.demuxer.seekCalls.last() - 2_200_000L) < 300_000L)
+        pump.close()
+    }
+
     private fun crossfadeAnalysis(): AutoMixPairAnalysis {
         val aFeatures = segmentFeatures(durationUs = 30_000_000L)
         val bFeatures = segmentFeatures(durationUs = 30_000_000L)

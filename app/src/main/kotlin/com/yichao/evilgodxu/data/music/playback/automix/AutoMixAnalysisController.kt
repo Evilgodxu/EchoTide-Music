@@ -85,8 +85,8 @@ internal class BackgroundAutoMixAnalyzer(
             } catch (_: Throwable) {
                 1f
             }.takeIf { it.isFinite() && it > 0f } ?: 1f
-            val tailFeatures = AutoMixSegmentAnalyzer.analyze(tail.mono, tail.sampleRate, tail.startUs)
-            val headFeatures = AutoMixSegmentAnalyzer.analyze(head.mono, head.sampleRate, head.startUs)
+            val tailFeatures = AutoMixSegmentAnalyzer.analyze(tail.mono, tail.sampleRate, tail.startUs, tail.side)
+            val headFeatures = AutoMixSegmentAnalyzer.analyze(head.mono, head.sampleRate, head.startUs, head.side)
             val analysis = AutoMixPairAnalysis(tailFeatures, headFeatures, durationBUs, gainB)
             synchronized(lock) {
                 if (closed) return
@@ -137,6 +137,8 @@ internal class BackgroundAutoMixAnalyzer(
             )
             var packetBytes = ByteArray(track.packetCapacity.coerceAtLeast(64 * 1024))
             val mono = FloatArray((windowUs * sr / 1_000_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+            // 立体声额外保留侧信号 (L-R)/2：人声多居中而前奏声部较宽，侧/中比可区分前奏与人声
+            val side = if (channels == 2) FloatArray(mono.size) else null
             var filled = 0
             var skipUntilUs: Long? = segmentStartUs.coerceAtLeast(0L)
             var actualStartUs: Long? = null
@@ -182,6 +184,17 @@ internal class BackgroundAutoMixAnalyzer(
                                     ((trimmed.get(idx + 3).toInt() and 0xFF) shl 24)
                                 sum += java.lang.Float.intBitsToFloat(bits).toDouble()
                             }
+                            if (side != null) {
+                                val lBits = (trimmed.get(offset).toInt() and 0xFF) or
+                                    ((trimmed.get(offset + 1).toInt() and 0xFF) shl 8) or
+                                    ((trimmed.get(offset + 2).toInt() and 0xFF) shl 16) or
+                                    ((trimmed.get(offset + 3).toInt() and 0xFF) shl 24)
+                                val rBits = (trimmed.get(offset + 4).toInt() and 0xFF) or
+                                    ((trimmed.get(offset + 5).toInt() and 0xFF) shl 8) or
+                                    ((trimmed.get(offset + 6).toInt() and 0xFF) shl 16) or
+                                    ((trimmed.get(offset + 7).toInt() and 0xFF) shl 24)
+                                side[filled] = (java.lang.Float.intBitsToFloat(lBits) - java.lang.Float.intBitsToFloat(rBits)) * 0.5f
+                            }
                             mono[filled++] = (sum / channels).toFloat()
                             offset += bytesPerFrame
                         }
@@ -192,7 +205,7 @@ internal class BackgroundAutoMixAnalyzer(
             }
             if (filled < sr / 2) return null
             val startUs = actualStartUs ?: segmentStartUs.coerceAtLeast(0L)
-            return SegmentPcm(mono.copyOf(filled), sr, startUs, trackDurationUs)
+            return SegmentPcm(mono.copyOf(filled), side?.copyOf(filled), sr, startUs, trackDurationUs)
         } catch (c: CancellationException) {
             throw c
         } catch (_: Throwable) {
@@ -207,6 +220,7 @@ internal class BackgroundAutoMixAnalyzer(
 
     private class SegmentPcm(
         val mono: FloatArray,
+        val side: FloatArray?,
         val sampleRate: Int,
         val startUs: Long,
         val trackDurationUs: Long,

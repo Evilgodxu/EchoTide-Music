@@ -18,6 +18,13 @@ internal object AutoMixPlanner {
     const val MIN_FADE_DURATION_US = 2_000_000L
     const val CROSSFADE_DURATION_US = 4_000_000L
 
+    private const val MIN_VOCAL_CUE_CONFIDENCE = 0.55f
+    private const val VOCAL_GRID_MIN_CONFIDENCE = 0.5f
+    private const val MIN_PICKUP_BREATH_US = 120_000L
+    private const val MAX_PICKUP_LEAD_US = 1_200_000L
+    private const val VOCAL_TAIL_FADE_US = 3_800_000L
+    private const val VOCAL_BLOOM_US = 350_000L
+
     fun plan(
         outgoing: AutoMixSegmentFeatures,
         incoming: AutoMixSegmentFeatures,
@@ -33,7 +40,7 @@ internal object AutoMixPlanner {
         beatMatchPlan(outgoing, incoming, outgoingDurationUs, incomingDurationUs, currentPositionUs, aEndUs)?.let {
             return it
         }
-        return crossfadePlan(outgoing, incoming, incomingDurationUs, aEndUs, currentPositionUs)
+        return crossfadePlan(outgoing, incoming, outgoingDurationUs, incomingDurationUs, aEndUs, currentPositionUs)
     }
 
     /** 源 B 节拍折叠到 A 节拍后所需的源/出采样速率比（m 为 B 半速/原速/倍速折叠系数） */
@@ -98,10 +105,15 @@ internal object AutoMixPlanner {
             val originB = b.startUs + b.barOffsetUs
             val minBarIdx = ceil((minBStart - originB).toDouble() / b.barPeriodUs).toLong()
             val maxBarIdx = ((maxBStart - originB).toDouble() / b.barPeriodUs).toLong()
+            val bFirstVocalUs = b.firstVocalOnsetUs.takeIf {
+                it >= bContentStartUs && b.firstVocalCueConfidence >= MIN_VOCAL_CUE_CONFIDENCE
+            }
             if (maxBStart < minBStart || b.barPeriodUs <= 0L) continue
             for (barIdx in minBarIdx..maxBarIdx) {
                 val bStart = originB + barIdx * b.barPeriodUs
                 if (bStart < bContentStartUs || bStart < b.startUs) continue
+                // 重叠结束早于 B 首句人声会把交接点留在纯前奏里，直接排除该候选
+                if (bFirstVocalUs != null && bStart + overlapUs < bFirstVocalUs) continue
                 val bSectionDb = b.meanRmsDb(bStart, bStart + overlapUs)
                 // 新异度/响度规则：避免把 B 的极弱氛围引子直接抬进来盖过 A 的副歌尾
                 if (bSectionDb < b.referenceRmsDb - 10f) continue
@@ -143,10 +155,12 @@ internal object AutoMixPlanner {
     private fun crossfadePlan(
         a: AutoMixSegmentFeatures,
         b: AutoMixSegmentFeatures,
+        durationAUs: Long,
         durationBUs: Long,
         aEndUs: Long,
         currentPositionUs: Long,
     ): AutoMixPlan? {
+        vocalHandoffCrossfadePlan(a, b, durationAUs, durationBUs, aEndUs, currentPositionUs)?.let { return it }
         val maxOverlap = minOf(CROSSFADE_DURATION_US, aEndUs - currentPositionUs - 500_000L)
         if (maxOverlap < MIN_FADE_DURATION_US) return null
         val overlapUs = maxOverlap
@@ -168,6 +182,83 @@ internal object AutoMixPlanner {
             switchFraction = 0.5f,
             matchSourceRate = 1f,
             gainTrimB = expDb(trimDb),
+        )
+    }
+
+    /**
+     * 人声交接交叉淡化：B 跳过前奏从首句人声前的节拍呼吸点起播，重叠起点前移到
+     * 「A 末句唱完时刻 - B 呼吸提前量」，使 A 唱完末字的瞬间恰好是 B 开唱的时刻。
+     */
+    private fun vocalHandoffCrossfadePlan(
+        a: AutoMixSegmentFeatures,
+        b: AutoMixSegmentFeatures,
+        durationAUs: Long,
+        durationBUs: Long,
+        aEndUs: Long,
+        currentPositionUs: Long,
+    ): AutoMixPlan? {
+        if (b.firstVocalCueConfidence < MIN_VOCAL_CUE_CONFIDENCE) return null
+        val bVocalStartUs = b.firstVocalOnsetUs
+        val bContentStartUs = (b.startUs + b.leadingSilenceUs).coerceIn(0L, durationBUs)
+        if (bVocalStartUs < bContentStartUs) return null
+        val aPhraseEndRaw = a.lastPhraseEndUs
+        if (aPhraseEndRaw <= a.startUs) return null
+        val aPhraseEndUs = minOf(aPhraseEndRaw, aEndUs)
+        if (aPhraseEndUs - currentPositionUs < MIN_FADE_DURATION_US + 500_000L) return null
+
+        val bCueStartUs = if (b.beatPeriodUs > 0L && b.tempoConfidence >= VOCAL_GRID_MIN_CONFIDENCE) {
+            val originB = b.startUs + b.beatOffsetUs
+            val targetUs = (bVocalStartUs - MIN_PICKUP_BREATH_US).coerceAtLeast(bContentStartUs)
+            val k = kotlin.math.floor((targetUs - originB).toDouble() / b.beatPeriodUs).toLong()
+            val gridUs = originB + k * b.beatPeriodUs
+            val cue = maxOf(bContentStartUs, gridUs)
+            if (bVocalStartUs - cue > MAX_PICKUP_LEAD_US) {
+                maxOf(bContentStartUs, bVocalStartUs - 500_000L)
+            } else {
+                cue
+            }
+        } else {
+            maxOf(bContentStartUs, bVocalStartUs - 400_000L)
+        }
+
+        val pickupLeadUs = (bVocalStartUs - bCueStartUs).coerceIn(0L, MAX_PICKUP_LEAD_US)
+        val aStartUs = aPhraseEndUs - pickupLeadUs
+        if (aStartUs < currentPositionUs + 400_000L) return null
+        if (aStartUs < a.startUs || aStartUs >= durationAUs - 500_000L) return null
+
+        // A 末句后文件余量较短时缩短重叠，让 B 在 A 唱完后独唱一小段，不把重叠拖进过长纯静音
+        val maxDInTrackUs = durationAUs - aStartUs
+        val overlapUs = maxOf(
+            minOf(pickupLeadUs + VOCAL_TAIL_FADE_US, maxDInTrackUs),
+            MIN_FADE_DURATION_US + 200_000L,
+        )
+        if (bCueStartUs < 0L || bCueStartUs + overlapUs > durationBUs - 500_000L) return null
+
+        val holdFraction = (pickupLeadUs.toFloat() / overlapUs.toFloat()).coerceIn(0f, 0.6f)
+        // A 的淡出长度受限于唱完后到文件尾的实际余量，保证 A 在 EOF 前恰好淡到 0
+        val fadeUs = minOf(VOCAL_TAIL_FADE_US, (durationAUs - aPhraseEndUs - 80_000L).coerceAtLeast(0L))
+        val fadeEndFraction = ((holdFraction * overlapUs + fadeUs) / overlapUs)
+            .coerceIn(holdFraction, 1f)
+        val fullFraction = ((pickupLeadUs + VOCAL_BLOOM_US).toFloat() / overlapUs.toFloat())
+            .coerceIn(holdFraction + 0.03f, 1f)
+        val aRefDb = a.meanRmsDb((aPhraseEndUs - 4_000_000L).coerceAtLeast(a.startUs), aPhraseEndUs)
+        val bRefDb = b.meanRmsDb(
+            bVocalStartUs,
+            minOf(b.startUs + b.segmentDurationUs, bVocalStartUs + 4_000_000L),
+        )
+        val trimDb = if (aRefDb > -85f && bRefDb > -85f) (aRefDb - bRefDb).toDouble().coerceIn(-4.0, 4.0) else 0.0
+        return AutoMixPlan(
+            mode = AutoMixMode.CROSSFADE,
+            outgoingStartUs = aStartUs,
+            incomingStartUs = bCueStartUs,
+            overlapDurationUs = overlapUs,
+            switchFraction = holdFraction.coerceIn(0.05f, 0.95f),
+            matchSourceRate = 1f,
+            gainTrimB = expDb(trimDb),
+            fadeCurve = AutoMixFadeCurve.VOCAL_HANDOFF,
+            outgoingHoldFraction = holdFraction,
+            outgoingFadeEndFraction = fadeEndFraction,
+            incomingFullFraction = fullFraction,
         )
     }
 
