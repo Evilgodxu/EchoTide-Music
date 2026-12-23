@@ -45,12 +45,6 @@ internal fun PlaybackModePane(
                 checked = swipeToChangeTrack,
                 onCheckedChange = onSwipeToChangeTrackChange,
             )
-            SettingsSwitchRow(
-                title = stringResource(R.string.settings_auto_mix_title),
-                description = stringResource(R.string.settings_auto_mix_desc),
-                checked = autoTransition,
-                onCheckedChange = onAutoTransitionChange,
-            )
         }
         GroupCard(title = stringResource(R.string.settings_section_library)) {
             SettingsSwitchRow(
@@ -61,6 +55,12 @@ internal fun PlaybackModePane(
             )
         }
         GroupCard(title = stringResource(R.string.settings_section_output)) {
+            SettingsSwitchRow(
+                title = stringResource(R.string.settings_auto_mix_title),
+                description = stringResource(R.string.settings_auto_mix_desc),
+                checked = autoTransition,
+                onCheckedChange = onAutoTransitionChange,
+            )
             SettingsSwitchRow(
                 title = stringResource(R.string.settings_volume_gain_title),
                 description = stringResource(R.string.settings_volume_gain_desc),
