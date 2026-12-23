@@ -1,6 +1,7 @@
 package com.yichao.evilgodxu.screens.home.component.queue
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -55,6 +56,8 @@ import com.yichao.evilgodxu.data.music.playback.playTrackAt
 import com.yichao.evilgodxu.data.music.playback.switchToPlaylistQueue
 import com.yichao.evilgodxu.data.music.playback.togglePlayPause
 import com.yichao.evilgodxu.ui.component.CoverPrefetch
+import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_DP
+import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
 import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_TOP_DP
 import com.yichao.evilgodxu.ui.component.SEARCH_ACTION_GAP_DP
 import com.yichao.evilgodxu.ui.component.SearchInputBar
@@ -70,8 +73,8 @@ private val PLAYLIST_DISMISS_OVERSCROLL_DP = 64.dp
 private val SEARCH_ACTION_BUTTON_DP = 32.dp
 // 首项距顶超过 10 项即直接跳转
 private const val SEARCH_ACTION_SCROLL_RANGE = 10
-// 底部渐隐带与悬浮按钮（32dp 高 + 8dp 底距）等高，按钮隐藏时也不多占底部留白
-private val PLAYLIST_BOTTOM_FADE_DP = 40.dp
+// 非搜索态悬浮按钮占位：32dp 高 + 8dp 底距；搜索隐藏后底部只留小边距
+private val PLAYLIST_ACTIONS_BOTTOM_SPACE_DP = 40.dp
 
 // 列表区：搜索过滤、歌词命中、滚动定位与行内操作
 @Composable
@@ -148,6 +151,17 @@ internal fun PlaylistSheetList(
             }
         }
     }
+    // 非搜索态底部给悬浮按钮留位，键盘搜索隐藏按钮后只留小边距避免底部空白
+    val bottomFadeDp by animateDpAsState(
+        targetValue = if (searchFocused) LIST_EDGE_FADE_BOTTOM_DP else PLAYLIST_ACTIONS_BOTTOM_SPACE_DP,
+        animationSpec = tween(150),
+        label = "playlist_bottom_fade",
+    )
+    val bottomPaddingDp by animateDpAsState(
+        targetValue = if (searchFocused) LIST_EDGE_FADE_BOTTOM_PADDING_DP else PLAYLIST_ACTIONS_BOTTOM_SPACE_DP,
+        animationSpec = tween(150),
+        label = "playlist_bottom_padding",
+    )
     Column(modifier = modifier.fillMaxSize()) {
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (searchQuery.isNotBlank() && filteredIndices.isEmpty()) {
@@ -164,10 +178,10 @@ internal fun PlaylistSheetList(
                     modifier = Modifier
                         .fillMaxSize()
                         .nestedScroll(dismissNestedScroll)
-                        .verticalListEdgeFade(bottom = PLAYLIST_BOTTOM_FADE_DP),
+                        .verticalListEdgeFade(bottom = bottomFadeDp),
                     contentPadding = PaddingValues(
                         top = LIST_EDGE_FADE_TOP_DP,
-                        bottom = PLAYLIST_BOTTOM_FADE_DP,
+                        bottom = bottomPaddingDp,
                     ),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {

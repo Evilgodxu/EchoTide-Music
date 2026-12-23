@@ -12,11 +12,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 internal val LIST_EDGE_FADE_TOP_DP = 20.dp
-internal val LIST_EDGE_FADE_BOTTOM_DP = 28.dp
+internal val LIST_EDGE_FADE_BOTTOM_DP = 24.dp
+
+// 底部 contentPadding 只留小边距，滚到底时末行本体进入渐隐带收尾，不留下整条空白
+internal val LIST_EDGE_FADE_BOTTOM_PADDING_DP = 6.dp
 
 /**
  * 列表上下边缘平滑渐隐：五次方缓动 DstIn 蒙层只调内容透明度，深浅主题均不叠色带。
- * 调用方给列表配置对应上下的 contentPadding，静止时首末条目停在渐隐带外，滚动进出时才渐隐。
+ * 调用方底部 contentPadding 宜取小值（如 LIST_EDGE_FADE_BOTTOM_PADDING_DP），避免静止时末行下方留出空白带。
  */
 internal fun Modifier.verticalListEdgeFade(
     top: Dp = LIST_EDGE_FADE_TOP_DP,

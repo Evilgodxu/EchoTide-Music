@@ -66,9 +66,8 @@ import com.yichao.evilgodxu.LocalAlbumOrderStore
 import com.yichao.evilgodxu.LocalArtistOrderStore
 import com.yichao.evilgodxu.LocalFavoriteOrderStore
 import com.yichao.evilgodxu.LocalPlaylistStore
-import com.yichao.evilgodxu.ui.component.BottomSearchBarOverlay
 import com.yichao.evilgodxu.ui.component.CoverPrefetch
-import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_DP
+import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
 import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_TOP_DP
 import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
 import com.yichao.evilgodxu.ui.icons.AppIcons
@@ -76,7 +75,7 @@ import com.yichao.evilgodxu.ui.component.PlaylistArt
 import com.yichao.evilgodxu.ui.component.RemoveTrackDialog
 import com.yichao.evilgodxu.ui.component.SEARCH_BAR_BORDER_ALPHA
 import com.yichao.evilgodxu.ui.component.SEARCH_BAR_FILL_ALPHA
-import com.yichao.evilgodxu.ui.component.SEARCH_BAR_REGION_DP
+import com.yichao.evilgodxu.ui.component.SearchInputBar
 import com.yichao.evilgodxu.ui.component.smartTypeLabel
 import kotlinx.coroutines.launch
 
@@ -139,64 +138,71 @@ internal fun PlaylistGroupsPage(
             visibleGroups.getOrNull(index)?.let { coverTracks[it.key] }
         }
         // 底部 inset 取 ime ∪ 导航栏，键盘只压缩列表
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
         ) {
-            if (searchQuery.isNotBlank() && visibleGroups.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = stringResource(
-                            if (type == SmartPlaylistType.ALBUM) R.string.playlist_search_no_album_results
-                            else R.string.playlist_search_no_artist_results
-                        ),
-                        color = Color.White.copy(alpha = 0.6f),
-                        fontSize = 12.sp,
-                    )
-                }
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 12.dp)
-                        .verticalListEdgeFade(bottom = SEARCH_BAR_REGION_DP),
-                    // 底部留白同渐隐带高度，静止时末项停在搜索框上方
-                    contentPadding = PaddingValues(
-                        top = LIST_EDGE_FADE_TOP_DP,
-                        bottom = SEARCH_BAR_REGION_DP,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    items(visibleGroups, key = { it.key }) { group ->
-                        PlaylistGroupRow(
-                            group = group,
-                            // 与自定义歌单同口径，取当前首曲封面
-                            coverTrack = coverTracks[group.key],
-                            fallbackIcon = icon,
-                            onClick = {
-                                keyboardController?.hide()
-                                onOpenGroup(group)
-                            },
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                if (searchQuery.isNotBlank() && visibleGroups.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = stringResource(
+                                if (type == SmartPlaylistType.ALBUM) R.string.playlist_search_no_album_results
+                                else R.string.playlist_search_no_artist_results
+                            ),
+                            color = Color.White.copy(alpha = 0.6f),
+                            fontSize = 12.sp,
                         )
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 12.dp)
+                            .verticalListEdgeFade(),
+                        contentPadding = PaddingValues(
+                            top = LIST_EDGE_FADE_TOP_DP,
+                            bottom = LIST_EDGE_FADE_BOTTOM_PADDING_DP,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        items(visibleGroups, key = { it.key }) { group ->
+                            PlaylistGroupRow(
+                                group = group,
+                                // 与自定义歌单同口径，取当前首曲封面
+                                coverTrack = coverTracks[group.key],
+                                fallbackIcon = icon,
+                                onClick = {
+                                    keyboardController?.hide()
+                                    onOpenGroup(group)
+                                },
+                            )
+                        }
                     }
                 }
             }
-            // 搜索框常驻；深色背景下统一白色系
-            BottomSearchBarOverlay(
-                placeholder = stringResource(
-                    if (type == SmartPlaylistType.ALBUM) R.string.playlist_search_album_placeholder
-                    else R.string.playlist_search_artist_placeholder
-                ),
-                query = searchQuery,
-                onQueryChange = { searchQuery = it },
-                onFocusChanged = {},
-                fillColor = Color.White.copy(alpha = SEARCH_BAR_FILL_ALPHA),
-                borderColor = Color.White.copy(alpha = SEARCH_BAR_BORDER_ALPHA),
-                textColor = Color.White,
-                hintColor = Color.White.copy(alpha = 0.6f),
-            )
+            // 搜索框常驻列表下方，不遮挡末项；深色背景下统一白色系
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+            ) {
+                SearchInputBar(
+                    placeholder = stringResource(
+                        if (type == SmartPlaylistType.ALBUM) R.string.playlist_search_album_placeholder
+                        else R.string.playlist_search_artist_placeholder
+                    ),
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    onFocusChanged = {},
+                    fillColor = Color.White.copy(alpha = SEARCH_BAR_FILL_ALPHA),
+                    borderColor = Color.White.copy(alpha = SEARCH_BAR_BORDER_ALPHA),
+                    textColor = Color.White,
+                    hintColor = Color.White.copy(alpha = 0.6f),
+                )
+            }
         }
     }
 }
@@ -452,7 +458,7 @@ internal fun TracksContent(
                     .verticalListEdgeFade(),
                 contentPadding = PaddingValues(
                     top = LIST_EDGE_FADE_TOP_DP,
-                    bottom = LIST_EDGE_FADE_BOTTOM_DP,
+                    bottom = LIST_EDGE_FADE_BOTTOM_PADDING_DP,
                 ),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {

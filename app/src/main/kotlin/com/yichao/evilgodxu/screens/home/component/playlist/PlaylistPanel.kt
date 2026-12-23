@@ -67,7 +67,7 @@ import com.yichao.evilgodxu.LocalPlaylistStore
 import com.yichao.evilgodxu.navigation.LocalIsTopLayer
 import com.yichao.evilgodxu.theme.AppMotion
 import com.yichao.evilgodxu.ui.component.CoverPrefetch
-import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_DP
+import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
 import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_TOP_DP
 import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
 import com.yichao.evilgodxu.ui.component.ExpandDirection
@@ -429,7 +429,7 @@ private fun PlaylistOverview(
             .verticalListEdgeFade(),
         contentPadding = PaddingValues(
             top = LIST_EDGE_FADE_TOP_DP,
-            bottom = LIST_EDGE_FADE_BOTTOM_DP,
+            bottom = LIST_EDGE_FADE_BOTTOM_PADDING_DP,
         ),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {

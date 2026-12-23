@@ -31,7 +31,7 @@ import com.yichao.evilgodxu.data.playlist.resolveTracks
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.LocalArtistOrderStore
 import com.yichao.evilgodxu.ui.component.CoverPrefetch
-import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_DP
+import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
 import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_TOP_DP
 import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
 import com.yichao.evilgodxu.ui.component.SongImmersiveBackground
@@ -157,7 +157,7 @@ private fun ArtistAlbumList(
             .verticalListEdgeFade(),
         contentPadding = PaddingValues(
             top = LIST_EDGE_FADE_TOP_DP,
-            bottom = LIST_EDGE_FADE_BOTTOM_DP,
+            bottom = LIST_EDGE_FADE_BOTTOM_PADDING_DP,
         ),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {

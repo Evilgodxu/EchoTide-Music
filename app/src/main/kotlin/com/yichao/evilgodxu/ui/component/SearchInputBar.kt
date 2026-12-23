@@ -1,17 +1,8 @@
 package com.yichao.evilgodxu.ui.component
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -49,9 +40,6 @@ import android.graphics.Rect
 import android.view.ViewTreeObserver
 import com.yichao.evilgodxu.ui.icons.AppIcons
 
-// 搜索框占位 54dp，供列表底部留白
-internal val SEARCH_BAR_REGION_DP = 54.dp
-
 // 操作区与搜索框间距
 internal val SEARCH_ACTION_GAP_DP = 6.dp
 
@@ -61,60 +49,6 @@ internal const val SEARCH_BAR_BORDER_ALPHA = 0.22f
 
 // 可见区缩减超 15% 视为键盘弹出
 private const val KEYBOARD_VISIBLE_RATIO = 0.15f
-
-// 底部常驻搜索框，列表底部按占位留白
-@Composable
-internal fun BoxScope.BottomSearchBarOverlay(
-    placeholder: String,
-    query: String,
-    onQueryChange: (String) -> Unit,
-    onFocusChanged: (Boolean) -> Unit,
-    fillColor: Color? = null,
-    borderColor: Color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-    textColor: Color = MaterialTheme.colorScheme.onSurface,
-    hintColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    actions: (@Composable () -> Unit)? = null,
-    // 输入态隐藏操作按钮，释放高度
-    actionsVisible: Boolean = true,
-) {
-    Column(
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
-    ) {
-        if (actions != null) {
-            // 操作区右对齐，输入态整组隐藏
-            AnimatedVisibility(
-                visible = actionsVisible,
-                enter = fadeIn(animationSpec = tween(120)) +
-                    slideInVertically(animationSpec = tween(120)) { it },
-                exit = fadeOut(animationSpec = tween(120)) +
-                    slideOutVertically(animationSpec = tween(120)) { it },
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = SEARCH_ACTION_GAP_DP),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    actions()
-                }
-            }
-        }
-        SearchInputBar(
-            placeholder = placeholder,
-            query = query,
-            onQueryChange = onQueryChange,
-            onFocusChanged = onFocusChanged,
-            fillColor = fillColor,
-            borderColor = borderColor,
-            textColor = textColor,
-            hintColor = hintColor,
-        )
-    }
-}
 
 // 圆角矩形搜索框；深色面板可传入浅色填充
 @Composable
