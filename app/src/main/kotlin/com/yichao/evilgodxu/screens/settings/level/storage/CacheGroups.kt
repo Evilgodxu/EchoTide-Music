@@ -59,7 +59,9 @@ import com.yichao.evilgodxu.theme.AppSpacing
 import com.yichao.evilgodxu.theme.MyApplicationTheme
 import com.yichao.evilgodxu.ui.component.AppDialog
 import com.yichao.evilgodxu.ui.component.DialogOption
+import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
 import com.yichao.evilgodxu.ui.icons.AppIcons
+import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
 import com.yichao.evilgodxu.utils.formatBytes
 
 // 提示行展开后高度 40dp
@@ -102,7 +104,10 @@ internal fun CacheUsageGroups(
                     // 无底部栏代管，末项避让导航栏
                     .navigationBarsPadding()
                     .padding(horizontal = 16.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalListEdgeFade()
+                    .verticalScroll(rememberScrollState())
+                    // 顶部沿用首卡 20dp 上边距，底部小边距让末卡底缘入渐隐收尾
+                    .padding(bottom = LIST_EDGE_FADE_BOTTOM_PADDING_DP),
             ) {
                 CacheSummary(
                     totalBytes = state.totalBytes,
