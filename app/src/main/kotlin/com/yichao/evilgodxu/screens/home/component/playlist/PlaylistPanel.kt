@@ -4,9 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,7 +42,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.data.music.model.MusicTrack
@@ -73,6 +69,7 @@ import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
 import com.yichao.evilgodxu.ui.component.ExpandDirection
 import com.yichao.evilgodxu.ui.component.ExpandPicker
 import com.yichao.evilgodxu.ui.component.PlaylistArt
+import com.yichao.evilgodxu.ui.component.pageDissolveTransform
 import com.yichao.evilgodxu.ui.component.smartTypeLabel
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import kotlinx.coroutines.delay
@@ -224,7 +221,7 @@ private fun PlaylistStackedPanel(
         onForward = onOpenSettings,
     )
 
-    // 下钻右入左让，回退右出左补；两页同速整宽，不叠放
+    // 下钻与回退一律原地叠化，与切歌同一套过渡
     AnimatedContent(
         targetState = backStack,
         transitionSpec = {
@@ -232,15 +229,7 @@ private fun PlaylistStackedPanel(
             if (stackResetting) {
                 EnterTransition.None togetherWith ExitTransition.None
             } else {
-                val forward = targetState.size > initialState.size
-                val spec = tween<IntOffset>(AppMotion.Standard)
-                if (forward) {
-                    slideInHorizontally(animationSpec = spec) { it } togetherWith
-                        slideOutHorizontally(animationSpec = spec) { -it }
-                } else {
-                    slideInHorizontally(animationSpec = spec) { -it } togetherWith
-                        slideOutHorizontally(animationSpec = spec) { it }
-                }
+                pageDissolveTransform()
             }
         },
         modifier = Modifier.fillMaxSize(),

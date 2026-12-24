@@ -85,6 +85,7 @@ internal fun SettingsAssembly(
         ) {
             AnimatedContent(
                 targetState = page,
+                // 设置层级保持整宽滑入滑出，与右滑返回手势方向一致
                 transitionSpec = {
                     // 去向非根页即为前进
                     val spec = tween<IntOffset>(AppMotion.Standard)

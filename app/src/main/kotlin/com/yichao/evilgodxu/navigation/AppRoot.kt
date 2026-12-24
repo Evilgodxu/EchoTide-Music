@@ -5,12 +5,6 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -26,7 +20,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -36,12 +29,13 @@ import com.yichao.evilgodxu.screens.home.HomeScreen
 import com.yichao.evilgodxu.screens.metadata.MetadataScreen
 import com.yichao.evilgodxu.screens.settings.SettingsScreen
 import com.yichao.evilgodxu.screens.spectrum.SpectrumScreen
-import com.yichao.evilgodxu.theme.AppMotion
 import com.yichao.evilgodxu.theme.SystemBarAppearance
+import com.yichao.evilgodxu.ui.component.PAGE_DISSOLVE_MS
+import com.yichao.evilgodxu.ui.component.pageDissolveTransform
 import com.yichao.evilgodxu.windowsize.rememberWindowLandscape
 import kotlinx.coroutines.delay
 
-/** 应用根容器：播放页常驻底层，覆盖层自右滑入滑出 */
+/** 应用根容器：播放页常驻底层，覆盖层原地叠化进出 */
 @Composable
 fun AppRoot(
     modifier: Modifier = Modifier,
@@ -64,7 +58,7 @@ fun AppRoot(
             return@LaunchedEffect
         }
         // 回播放页的沉浸切换延后到转场结束，避免内边距突变撕裂
-        if (immersive) delay(AppMotion.Standard.toLong())
+        if (immersive) delay(PAGE_DISSOLVE_MS.toLong())
         SystemBarAppearance.isHomePortraitImmersive = immersive
     }
     // Context 已本地化，Activity 从注册表所有者取
@@ -97,8 +91,6 @@ fun AppRoot(
         }
     }
 
-    // 与页内层级同速整宽位移
-    val pageTransitionSpec = tween<IntOffset>(AppMotion.Standard)
     Box(modifier = modifier.fillMaxSize()) {
         CompositionLocalProvider(
             LocalIsTopLayer provides (overlay == null),
@@ -114,16 +106,8 @@ fun AppRoot(
         AnimatedContent(
             targetState = overlay,
             modifier = Modifier.fillMaxSize(),
-            // 进入自右滑入；退场只滑走覆盖层
-            transitionSpec = {
-                if (targetState != null) {
-                    slideInHorizontally(animationSpec = pageTransitionSpec) { it } togetherWith
-                        ExitTransition.None
-                } else {
-                    EnterTransition.None togetherWith
-                        slideOutHorizontally(animationSpec = pageTransitionSpec) { it }
-                }
-            },
+            // 与切歌同款原地叠化
+            transitionSpec = { pageDissolveTransform() },
             label = "overlay_page",
         ) { destination ->
             if (destination != null) {

@@ -79,13 +79,10 @@ internal class HomePanelState(
     }
 
     // 打开歌手歌单：切到歌单面板并跳转
-    // 直达歌手页时 Pager 直接落位，只留面板内那一层滑入；
-    // 两段整宽位移同向叠加会让转场看起来快一倍
+    // 走统一切页意图，与其它程序化切页共用快照叠化
     fun openArtistPlaylist(artist: String) {
         pendingArtistPlaylist = artist
-        // 直达歌手页不能再被未完成的切页意图拉走
-        pageRequest = null
-        scope.launch { pagerState.scrollToPage(HomePage.PLAYLIST.ordinal) }
+        goToPage(HomePage.PLAYLIST)
     }
 }
 

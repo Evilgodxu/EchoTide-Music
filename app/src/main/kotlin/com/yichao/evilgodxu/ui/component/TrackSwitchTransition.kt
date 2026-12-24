@@ -22,7 +22,10 @@ import com.yichao.evilgodxu.data.music.playback.TrackSwitchKind
 
 // 主舞台叠化略长于退场，新内容先稳住再完成显影，避免整屏元素同时移动
 internal const val TRACK_DISSOLVE_MS = 440
-private const val TRACK_DISSOLVE_EXIT_MS = 300
+internal const val TRACK_DISSOLVE_EXIT_MS = 300
+// 新内容自轻微收拢显影，旧内容缓慢放大散去
+internal const val TRACK_DISSOLVE_ENTER_SCALE = 0.97f
+internal const val TRACK_DISSOLVE_EXIT_SCALE = 1.02f
 
 // 固定小格子的纯交叠淡入淡出
 private const val TRACK_FADE_ENTER_MS = 320
@@ -101,7 +104,7 @@ internal val noElementTransition: ContentTransform =
 internal fun trackDissolveTransform(): ContentTransform {
     val enterSpec = tween<Float>(TRACK_DISSOLVE_MS, easing = LinearOutSlowInEasing)
     val exitSpec = tween<Float>(TRACK_DISSOLVE_EXIT_MS, easing = FastOutLinearInEasing)
-    val enter = fadeIn(enterSpec) + scaleIn(enterSpec, initialScale = 0.97f)
-    val exit = fadeOut(exitSpec) + scaleOut(exitSpec, targetScale = 1.02f)
+    val enter = fadeIn(enterSpec) + scaleIn(enterSpec, initialScale = TRACK_DISSOLVE_ENTER_SCALE)
+    val exit = fadeOut(exitSpec) + scaleOut(exitSpec, targetScale = TRACK_DISSOLVE_EXIT_SCALE)
     return enter togetherWith exit
 }

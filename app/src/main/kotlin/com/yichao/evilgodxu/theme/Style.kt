@@ -69,7 +69,7 @@ object AppAlpha {
 
 // 动效时长
 object AppMotion {
-    /** 标准转场：整宽位移需更长时间 */
+    /** 标准转场：设置层级整宽位移、面板翻页与反馈浮层 */
     const val Standard = 350
 
     /** 开关滑块位移与颜色过渡 */
