@@ -141,7 +141,7 @@
     <string name="audio_info_switch_auto_transition">自动混音</string>
     <string name="settings_auto_mix_title">自动混音</string>
     <string name="settings_auto_mix_desc">按人声节拍无缝衔接曲目</string>
-  <string name="audio_info_auto_mixing_label">混音</string>
+  <string name="audio_info_auto_mixing_label">◂〔混音〕▸</string>
     <string name="audio_info_switch_scan">音轨扫描</string>
     <string name="audio_info_decoder">解码器</string>
     <string name="audio_info_source">原始</string>
