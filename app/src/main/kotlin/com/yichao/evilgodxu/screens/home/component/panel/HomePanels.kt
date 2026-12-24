@@ -151,7 +151,6 @@ internal fun HomePanels(
                 when (HomePage.entries[index]) {
                     HomePage.SEARCH -> OnlineSearchPanel(
                         playbackState = panelState.playbackState,
-                        menuBackgroundColor = panelState.backgroundColor,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(top = topInset),
@@ -162,7 +161,6 @@ internal fun HomePanels(
                         // 离开歌单页即关闭，回退栈复位
                         visible = panelState.currentPage == HomePage.PLAYLIST,
                         playbackState = panelState.playbackState,
-                        menuBackgroundColor = panelState.backgroundColor,
                         // 顶部内边距由面板分配，沉浸头图铺到标题栏后方
                         topInset = topInset,
                         // 歌手页在场时让出标题栏

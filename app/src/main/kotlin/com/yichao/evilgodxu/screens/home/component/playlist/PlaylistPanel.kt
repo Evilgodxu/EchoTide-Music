@@ -80,7 +80,6 @@ import kotlinx.coroutines.delay
 internal fun PlaylistPanel(
     visible: Boolean,
     playbackState: MusicPlaybackState,
-    menuBackgroundColor: Color,
     // 标题栏高度，非歌手页内容下移
     topInset: Dp,
     // 标题栏是否让位，随页面栈上报
@@ -109,7 +108,6 @@ internal fun PlaylistPanel(
             visible = visible,
             playbackState = playbackState,
             playlistStore = playlistStore,
-            menuBackgroundColor = menuBackgroundColor,
             topInset = topInset,
             onImmersivePageChange = onImmersivePageChange,
             onSwipeBackChange = onSwipeBackChange,
@@ -144,7 +142,6 @@ private fun PlaylistStackedPanel(
     visible: Boolean,
     playbackState: MusicPlaybackState,
     playlistStore: PlaylistStore,
-    menuBackgroundColor: Color,
     topInset: Dp,
     onImmersivePageChange: (Boolean) -> Unit,
     onSwipeBackChange: (Boolean) -> Unit,
@@ -275,7 +272,6 @@ private fun PlaylistStackedPanel(
                     is PlaylistPage.Overview -> PlaylistOverview(
                         playlistStore = playlistStore,
                         playbackState = playbackState,
-                        menuBackgroundColor = menuBackgroundColor,
                         onOpenSmart = { type ->
                             go(
                                 backStack + if (type == SmartPlaylistType.ALBUM || type == SmartPlaylistType.ARTIST) {
@@ -386,7 +382,6 @@ internal fun rememberSmartPlaylistCounts(playbackState: MusicPlaybackState): Sma
 private fun PlaylistOverview(
     playlistStore: PlaylistStore,
     playbackState: MusicPlaybackState,
-    menuBackgroundColor: Color,
     onOpenSmart: (SmartPlaylistType) -> Unit,
     onOpenCustom: (Playlist) -> Unit,
     onCreatePlaylist: () -> Unit,
@@ -480,7 +475,6 @@ private fun PlaylistOverview(
                 playlist = playlist,
                 count = playlistTracks.size,
                 coverTrack = playlistTracks.firstOrNull(),
-                menuBackgroundColor = menuBackgroundColor,
                 onClick = { onOpenCustom(playlist) },
                 onRename = { onRename(playlist) },
                 onDelete = { onDelete(playlist) },
@@ -570,7 +564,6 @@ internal fun PlaylistListRow(
     onClick: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
-    menuBackgroundColor: Color,
     coverTrack: MusicTrack? = null,
 ) {
     Row(
@@ -623,7 +616,6 @@ internal fun PlaylistListRow(
             expandDirection = ExpandDirection.Down,
             // 面板靠右缘，菜单右对齐避免溢出屏幕
             horizontalAlignment = Alignment.End,
-            containerColor = menuBackgroundColor,
             trigger = {
                 Box(
                     modifier = Modifier.size(40.dp),
@@ -639,7 +631,7 @@ internal fun PlaylistListRow(
             itemContent = { action, _ ->
                 Text(
                     text = stringResource(action.labelRes),
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 13.sp,
                     modifier = Modifier
                         .fillMaxWidth()

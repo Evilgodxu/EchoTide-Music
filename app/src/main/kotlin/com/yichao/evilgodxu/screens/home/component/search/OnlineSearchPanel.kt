@@ -94,7 +94,6 @@ internal val SearchPanelSectionGap = 12.dp
 @Composable
 internal fun OnlineSearchPanel(
     playbackState: MusicPlaybackState,
-    menuBackgroundColor: Color,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -129,7 +128,6 @@ internal fun OnlineSearchPanel(
             PanelHeader()
             SearchInput(
                 playbackState = playbackState,
-                menuBackgroundColor = menuBackgroundColor,
                 context = context,
                 scope = scope,
                 onFocusChanged = { searchInputFocused = it },
@@ -175,7 +173,6 @@ private fun PanelHeader() {
 @Composable
 private fun SearchInput(
     playbackState: MusicPlaybackState,
-    menuBackgroundColor: Color,
     context: Context,
     scope: CoroutineScope,
     onFocusChanged: (Boolean) -> Unit,
@@ -214,8 +211,6 @@ private fun SearchInput(
                 selected = currentPlatform,
                 expandDirection = ExpandDirection.Down,
                 horizontalAlignment = Alignment.Start,
-                containerColor = menuBackgroundColor,
-                itemHighlightColor = Color.White.copy(alpha = 0.10f),
                 trigger = {
                     Row(
                         modifier = Modifier.padding(start = 14.dp, end = 6.dp),
@@ -238,7 +233,7 @@ private fun SearchInput(
                 itemContent = { platform, _ ->
                     Text(
                         text = platform.name,
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontSize = 13.sp,
                         modifier = Modifier
                             .fillMaxWidth()
