@@ -22,7 +22,7 @@ internal class SleepTimerController(
     private val onCountdownFinished: (songFinished: Boolean) -> Unit,
 ) {
 
-    var timerMinutes by mutableIntStateOf(10)
+    var timerMinutes by mutableIntStateOf(30)
     var timerRemaining by mutableIntStateOf(0)
 
     // 收尾完成后的退出请求，由应用外壳接管

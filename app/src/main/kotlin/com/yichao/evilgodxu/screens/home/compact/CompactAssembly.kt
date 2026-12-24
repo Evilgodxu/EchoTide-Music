@@ -2,29 +2,28 @@ package com.yichao.evilgodxu.screens.home.compact
 
 import android.view.View
 import android.view.WindowInsets as AndroidWindowInsets
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yichao.evilgodxu.data.music.panel.performSearch
 import com.yichao.evilgodxu.screens.home.compact.player.PortraitPlayer
@@ -37,12 +36,10 @@ import com.yichao.evilgodxu.screens.home.component.panel.HomePanelState
 import com.yichao.evilgodxu.screens.home.component.shell.HomeShell
 import com.yichao.evilgodxu.screens.home.component.swipe.rememberHomeTrackSwipeGesture
 import com.yichao.evilgodxu.screens.home.HomeUiState
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-// 标题栏无操作收起延时 2 秒
-private const val TopBarAutoHideDelayMs = 2000L
-// 标题栏淡入淡出 300ms，与横屏一致
+// 非播放页顶栏内容高度（不含状态栏）：顶栏改为悬浮后，搜索与歌单页顶部留白保持原值
+private val NonPlayerTopBarContentHeight = 64.dp
 private const val TopBarFadeDurationMs = 300
 
 // 隐藏状态栏后系统顶部内边距归零，按实际高度补齐。
@@ -71,7 +68,7 @@ private fun rememberStatusBarTopInsets(): WindowInsets {
     return insets
 }
 
-// 窄屏组装器：沉浸标题栏 + 竖屏播放器
+// 窄屏组装器：播放页全屏沉浸（定时/横屏等收进播放面板），非播放页悬浮常驻标题栏
 @Composable
 internal fun CompactAssembly(
     uiState: HomeUiState,
@@ -80,6 +77,7 @@ internal fun CompactAssembly(
     onOpenSpectrum: (Long) -> Unit,
     onOpenMetadata: (Long) -> Unit,
     onToggleLandscape: () -> Unit,
+    onLandscapeModeChange: (Boolean) -> Unit,
     onUsbExclusiveChange: (Boolean) -> Unit,
     onScanVideosChange: (Boolean) -> Unit,
     onVolumeGainChange: (Boolean) -> Unit,
@@ -88,8 +86,10 @@ internal fun CompactAssembly(
 ) {
     val playbackState = panelState.playbackState
     val context = LocalContext.current
-    // 仍按状态栏高度预留顶部空间
     val topBarWindowInsets = rememberStatusBarTopInsets()
+    val statusBarTopInset = with(LocalDensity.current) {
+        topBarWindowInsets.getTop(this).toDp()
+    }
     // 标题/艺术家在线搜索等协程作用域
     val scope = rememberCoroutineScope()
     val currentTrackId = playbackState.currentTrack?.id
@@ -100,115 +100,28 @@ internal fun CompactAssembly(
         sheetVisible = panelState.playlistVisible || panelState.audioInfoVisible,
     )
 
-    // 弹层与曲库分析展开时占住面板，标题栏让位
-    val sheetOnTop = panelState.playlistVisible ||
-        panelState.audioInfoVisible ||
-        panelState.libraryAnalysis.visible
-    // 手势协程只建一次，置顶状态须经 State 转交
-    val sheetOnTopState = rememberUpdatedState(sheetOnTop)
-
-    // 仅播放页自动收起，触摸唤出、2 秒收起；歌词拖拽例外
-    val autoHideTopBar = panelState.currentPage == HomePage.PLAYER
-    // 歌手页标题栏恒隐藏，也不随触摸唤出
-    val topBarSuppressed = panelState.playlistImmersive
-    var topBarVisible by remember { mutableStateOf(true) }
-    // 唤出计数，自增以重置收起计时
-    var topBarGeneration by remember { mutableIntStateOf(0) }
-    // 记录触摸前是否收起，拖拽时不闪出标题栏
-    var topBarHiddenBeforeTouch by remember { mutableStateOf(false) }
-    // 拖拽接管期间标题栏始终收起
-    var lyricDragClaimed by remember { mutableStateOf(false) }
-    fun revealTopBar() {
-        // 弹层置顶期间不唤出，避免标题栏反复进出
-        if (sheetOnTopState.value) return
-        topBarVisible = true
-        topBarGeneration++
-    }
-    LaunchedEffect(autoHideTopBar, topBarVisible, topBarGeneration) {
-        if (!autoHideTopBar || !topBarVisible) return@LaunchedEffect
-        delay(TopBarAutoHideDelayMs)
-        topBarVisible = false
-    }
-    // 切回播放页重新展示并重新计时
-    LaunchedEffect(panelState.currentPage) {
-        if (panelState.currentPage == HomePage.PLAYER) revealTopBar()
-    }
-    // 弹层与曲库分析展开时收起
-    LaunchedEffect(sheetOnTop) {
-        if (sheetOnTop) topBarVisible = false
-    }
-    val animatedTopBarAlpha by animateFloatAsState(
-        targetValue = when {
-            // 歌手页标题栏淡出收走，避免突起突没
-            topBarSuppressed -> 0f
-            topBarVisible || !autoHideTopBar -> 1f
-            else -> 0f
-        },
-        animationSpec = tween(durationMillis = TopBarFadeDurationMs),
-    )
-    // 拖拽接管时直接归零，不留残影
-    val topBarAlpha = if (lyricDragClaimed) 0f else animatedTopBarAlpha
-
     HomeShell(
         panelState = panelState,
         modifier = modifier,
-        topBar = {
-            HomeTopBar(
-                playbackState = playbackState,
-                isLiked = isLiked,
-                favoriteEnabled = currentTrackId != null,
-                onShowTimer = { panelState.showTimer = true },
-                onToggleFavorite = { currentTrackId?.let { playbackState.toggleFavorite(it) } },
-                onToggleLandscape = onToggleLandscape,
-                onOpenSettings = onOpenSettings,
-                // 不可见时不响应点击
-                interactive = !topBarSuppressed && (topBarVisible || !autoHideTopBar),
-                windowInsets = topBarWindowInsets,
-                modifier = Modifier.graphicsLayer {
-                    // 上移淡出并移出触摸范围，布局尺寸不变
-                    alpha = topBarAlpha
-                    translationY = -size.height * (1f - topBarAlpha)
-                },
-            )
-        },
-    ) { topInset ->
+    ) { _ ->
         HomePanels(
             panelState = panelState,
-            topInset = topInset,
+            topInset = statusBarTopInset + NonPlayerTopBarContentHeight,
             onOpenSettings = onOpenSettings,
         ) {
-            // 播放页铺满，封面嵌入标题栏后方
+            // 播放页铺满，封面嵌入状态栏后方，不再叠放顶栏按钮
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(trackSwipe.modifier)
-                    // Initial 阶段观察不消费，任意触摸唤出标题栏
-                    .pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                                // 先记录触摸前显隐，拖拽接管时据此收回
-                                topBarHiddenBeforeTouch = !topBarVisible
-                                lyricDragClaimed = false
-                                revealTopBar()
-                            }
-                        }
-                    },
+                    .then(trackSwipe.modifier),
             ) {
                 PortraitPlayer(
                     modifier = Modifier.fillMaxSize(),
                     mediaAudioGranted = uiState.mediaAudioGranted,
-                    topBarInset = topInset,
+                    topBarInset = statusBarTopInset,
                     swipePreviewText = trackSwipe.previewText,
                     // 歌词快速滑动按切歌处理
                     onVerticalFling = trackSwipe::switchTrack,
-                    // 拖拽接管时收回顺带唤出的标题栏
-                    onLyricVerticalDragClaim = {
-                        if (topBarHiddenBeforeTouch) {
-                            lyricDragClaimed = true
-                            topBarVisible = false
-                        }
-                    },
                     libraryAnalysis = panelState.libraryAnalysis,
                     playlistVisible = panelState.playlistVisible,
                     onPlaylistVisibilityChange = { panelState.playlistVisible = it },
@@ -231,6 +144,24 @@ internal fun CompactAssembly(
                 )
             }
         }
+        // 标题栏仅在搜索/歌单等非播放页常驻悬浮，播放页不显示那四个按钮
+        AnimatedVisibility(
+            visible = panelState.currentPage != HomePage.PLAYER && !panelState.playlistImmersive,
+            modifier = Modifier.align(Alignment.TopCenter),
+            enter = slideInVertically(animationSpec = tween(TopBarFadeDurationMs)) { -it } + fadeIn(),
+            exit = slideOutVertically(animationSpec = tween(TopBarFadeDurationMs)) { -it } + fadeOut(),
+        ) {
+            HomeTopBar(
+                playbackState = playbackState,
+                isLiked = isLiked,
+                favoriteEnabled = currentTrackId != null,
+                onShowTimer = { panelState.showTimer = true },
+                onToggleFavorite = { currentTrackId?.let { playbackState.toggleFavorite(it) } },
+                onToggleLandscape = onToggleLandscape,
+                onOpenSettings = onOpenSettings,
+                windowInsets = topBarWindowInsets,
+            )
+        }
         HomeDialogs(panelState = panelState)
         AudioInfoSheet(
             visible = panelState.audioInfoVisible,
@@ -240,6 +171,9 @@ internal fun CompactAssembly(
             onScanVideosChange = onScanVideosChange,
             onVolumeGainChange = onVolumeGainChange,
             onAutoTransitionChange = onAutoTransitionChange,
+            timerDialogVisible = panelState.showTimer,
+            onTimerSwitchChange = panelState::applyTimerSwitch,
+            onLandscapeModeChange = onLandscapeModeChange,
             onDismiss = { panelState.audioInfoVisible = false },
         )
     }

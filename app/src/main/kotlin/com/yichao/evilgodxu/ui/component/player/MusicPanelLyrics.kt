@@ -108,8 +108,6 @@ internal fun LyricsPanel(
     fadeInsetLines: Float = LyricLayoutDefaults.FADE_INSET_LINES_DEFAULT,
     // 纵向快速滑动切歌出口；null 时一律按歌词跳转
     onVerticalFling: ((next: Boolean) -> Unit)? = null,
-    // 纵向拖拽接管回调，避免闪出标题栏
-    onVerticalDragClaim: (() -> Unit)? = null,
 ) {
     // 已唱与未唱颜色；contentColor 可覆盖
     val activeColor = contentColor ?: MaterialTheme.colorScheme.primary
@@ -186,8 +184,6 @@ internal fun LyricsPanel(
     val currentLines by rememberUpdatedState(lines)
     // 切歌出口同理
     val currentOnVerticalFling by rememberUpdatedState(onVerticalFling)
-    // 纵向接管出口同理
-    val currentOnVerticalDragClaim by rememberUpdatedState(onVerticalDragClaim)
     // 歌词缺失时按需补全
     LaunchedEffect(
         playbackState.displayTrack?.id,
@@ -435,8 +431,6 @@ internal fun LyricsPanel(
                         if (abs(delta.y) < abs(delta.x)) break
                         dragY = delta.y
                         verticalDrag = true
-                        // 纵向接管，通知宿主收回控件
-                        if (currentLines.isNotEmpty()) currentOnVerticalDragClaim?.invoke()
                         change.consume()
                         break
                     }

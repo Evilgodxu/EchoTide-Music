@@ -77,6 +77,7 @@ fun HomeScreen(
     // 共享状态：旋转不重建 Activity，需跨形态保持
     val panelState = rememberHomePanelState()
     val onToggleLandscape = landscapeToggleAction()
+    val onLandscapeModeChange = landscapeModeSwitchAction()
 
     // 宽屏只留播放页，切入时复位分页与其他页状态
     LaunchedEffect(expandedForm) {
@@ -95,6 +96,7 @@ fun HomeScreen(
             onOpenSpectrum = onOpenSpectrum,
             onOpenMetadata = onOpenMetadata,
             onToggleLandscape = onToggleLandscape,
+            onLandscapeModeChange = onLandscapeModeChange,
             onUsbExclusiveChange = viewModel::setUsbExclusiveOutput,
             onScanVideosChange = viewModel::setScanVideos,
             onVolumeGainChange = viewModel::setVolumeGain,
@@ -108,6 +110,7 @@ fun HomeScreen(
             onOpenSpectrum = onOpenSpectrum,
             onOpenMetadata = onOpenMetadata,
             onToggleLandscape = onToggleLandscape,
+            onLandscapeModeChange = onLandscapeModeChange,
             onUsbExclusiveChange = viewModel::setUsbExclusiveOutput,
             onScanVideosChange = viewModel::setScanVideos,
             onVolumeGainChange = viewModel::setVolumeGain,
@@ -123,6 +126,19 @@ private fun landscapeToggleAction(): () -> Unit {
     val isPortrait = !rememberWindowLandscape()
     return {
         activity?.requestedOrientation = if (isPortrait) {
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+}
+
+// 横屏模式开关：开启进入横屏，关闭恢复未指定朝向（与横屏顶栏关闭横屏的口径一致）
+@Composable
+private fun landscapeModeSwitchAction(): (Boolean) -> Unit {
+    val activity = LocalActivityResultRegistryOwner.current as? Activity
+    return { enabled ->
+        activity?.requestedOrientation = if (enabled) {
             ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         } else {
             ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED

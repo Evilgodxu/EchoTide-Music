@@ -135,6 +135,9 @@ internal fun AudioInfoSheet(
     onScanVideosChange: (Boolean) -> Unit,
     onVolumeGainChange: (Boolean) -> Unit,
     onAutoTransitionChange: (Boolean) -> Unit,
+    timerDialogVisible: Boolean,
+    onTimerSwitchChange: (Boolean) -> Unit,
+    onLandscapeModeChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     // 面板压住首页时接管返回键
@@ -260,6 +263,10 @@ internal fun AudioInfoSheet(
                                 onScanVideosChange = onScanVideosChange,
                                 onVolumeGainChange = onVolumeGainChange,
                                 onAutoTransitionChange = onAutoTransitionChange,
+                                timerChecked = timerSwitchChecked(playbackState.timerRemaining, timerDialogVisible),
+                                onTimerChange = onTimerSwitchChange,
+                                landscapeChecked = isLandscape,
+                                onLandscapeChange = onLandscapeModeChange,
                             )
                             Spacer(Modifier.height(AppSpacing.Dialog))
                         }
@@ -286,6 +293,10 @@ internal fun AudioInfoSheet(
                             onScanVideosChange = onScanVideosChange,
                             onVolumeGainChange = onVolumeGainChange,
                             onAutoTransitionChange = onAutoTransitionChange,
+                            timerChecked = timerSwitchChecked(playbackState.timerRemaining, timerDialogVisible),
+                            onTimerChange = onTimerSwitchChange,
+                            landscapeChecked = isLandscape,
+                            onLandscapeChange = onLandscapeModeChange,
                         )
                         Spacer(Modifier.height(14.dp))
                         AudioInfoSectionLabel(stringResource(R.string.audio_info_section_chain))

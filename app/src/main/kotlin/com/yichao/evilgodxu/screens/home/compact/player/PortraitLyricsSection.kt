@@ -56,8 +56,6 @@ internal fun PortraitLyricsSection(
     // 授权状态，用于区分空态文案
     mediaAudioGranted: Boolean,
     onVerticalFling: ((next: Boolean) -> Unit)?,
-    // 拖拽接管的出口，宿主据此收回标题栏
-    onVerticalDragClaim: (() -> Unit)?,
     onLongPress: (Long) -> Unit,
     modifier: Modifier = Modifier,
     // 菜单须挂在本区域，Popup 以调用处为锚点
@@ -130,7 +128,6 @@ internal fun PortraitLyricsSection(
                         fadeInsetLines = homePortraitLayout.fadeInsetLines,
                         contentColor = Color.White,
                         onVerticalFling = onVerticalFling,
-                        onVerticalDragClaim = onVerticalDragClaim,
                     )
                 } else {
                     Text(

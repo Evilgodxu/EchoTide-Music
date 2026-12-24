@@ -71,14 +71,12 @@ internal fun PortraitPlayer(
     modifier: Modifier = Modifier,
     // 授权状态，用于区分空态文案
     mediaAudioGranted: Boolean,
-    // 标题栏区域高度：封面顶部渐隐区与错误横幅避让基准
+    // 顶部避让高度（状态栏）：错误横幅避让基准
     topBarInset: Dp = 0.dp,
     // 纵向切歌预览提示：滑动未松手时显示于专辑封面底部
     swipePreviewText: String? = null,
     // 快速滑动切歌出口，true 为下一曲
     onVerticalFling: ((next: Boolean) -> Unit)? = null,
-    // 拖拽接管出口，宿主据此收回标题栏
-    onLyricVerticalDragClaim: (() -> Unit)? = null,
     // 曲库格式分析对话框显隐：常驻首页层
     libraryAnalysis: LibraryAnalysisController,
     // 播放列表显隐，显示时禁用纵向切歌
@@ -171,7 +169,6 @@ internal fun PortraitPlayer(
                 playbackState = playbackState,
                 mediaAudioGranted = mediaAudioGranted,
                 onVerticalFling = onVerticalFling,
-                onVerticalDragClaim = onLyricVerticalDragClaim,
                 onLongPress = {
                     // 菜单各项都要写文件，无权限先申请再展开
                     val track = playbackState.currentTrack

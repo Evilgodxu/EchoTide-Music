@@ -46,6 +46,14 @@ class SleepTimerControllerTest {
     }
 
     @Test
+    fun `默认预设为三十分钟且初始未启动倒计时`() = runTest(dispatcher) {
+        val harness = Harness()
+
+        assertEquals(30, harness.controller.timerMinutes)
+        assertEquals(0, harness.controller.timerRemaining)
+    }
+
+    @Test
     fun `启动时把分钟数钳制到允许区间`() = runTest(dispatcher) {
         val harness = Harness()
 

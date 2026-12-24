@@ -26,7 +26,24 @@ import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.theme.AppSpacing
 import com.yichao.evilgodxu.ui.component.AppSwitch
 
-// 快捷开关：两列四格，整格可点
+// 定时关闭开关的一次切换效果：开启弹配置对话框，关闭直接重置倒计时并收起对话框
+internal data class TimerSwitchEffect(
+    val showDialog: Boolean,
+    val stopTimer: Boolean,
+)
+
+// 倒计时进行中或正在配置对话框，开关均呈开启态（取消配置后自然回落到关闭）
+internal fun timerSwitchChecked(timerRemainingMinutes: Int, dialogVisible: Boolean): Boolean =
+    timerRemainingMinutes > 0 || dialogVisible
+
+internal fun timerSwitchEffect(enabled: Boolean): TimerSwitchEffect =
+    if (enabled) {
+        TimerSwitchEffect(showDialog = true, stopTimer = false)
+    } else {
+        TimerSwitchEffect(showDialog = false, stopTimer = true)
+    }
+
+// 快捷开关：两列排布，整格可点
 @Composable
 internal fun AudioInfoSwitchGrid(
     settings: PlaybackSettings,
@@ -34,6 +51,10 @@ internal fun AudioInfoSwitchGrid(
     onScanVideosChange: (Boolean) -> Unit,
     onVolumeGainChange: (Boolean) -> Unit,
     onAutoTransitionChange: (Boolean) -> Unit,
+    timerChecked: Boolean,
+    onTimerChange: (Boolean) -> Unit,
+    landscapeChecked: Boolean,
+    onLandscapeChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -65,6 +86,20 @@ internal fun AudioInfoSwitchGrid(
                 label = stringResource(R.string.audio_info_switch_auto_transition),
                 checked = settings.autoTransition,
                 onCheckedChange = onAutoTransitionChange,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.Gap)) {
+            AudioInfoSwitchTile(
+                label = stringResource(R.string.music_panel_timer_title),
+                checked = timerChecked,
+                onCheckedChange = onTimerChange,
+                modifier = Modifier.weight(1f),
+            )
+            AudioInfoSwitchTile(
+                label = stringResource(R.string.home_landscape_mode),
+                checked = landscapeChecked,
+                onCheckedChange = onLandscapeChange,
                 modifier = Modifier.weight(1f),
             )
         }

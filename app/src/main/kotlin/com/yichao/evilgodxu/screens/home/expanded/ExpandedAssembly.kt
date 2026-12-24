@@ -45,6 +45,7 @@ internal fun ExpandedAssembly(
     onOpenSpectrum: (Long) -> Unit,
     onOpenMetadata: (Long) -> Unit,
     onToggleLandscape: () -> Unit,
+    onLandscapeModeChange: (Boolean) -> Unit,
     onUsbExclusiveChange: (Boolean) -> Unit,
     onScanVideosChange: (Boolean) -> Unit,
     onVolumeGainChange: (Boolean) -> Unit,
@@ -173,6 +174,9 @@ internal fun ExpandedAssembly(
             onScanVideosChange = onScanVideosChange,
             onVolumeGainChange = onVolumeGainChange,
             onAutoTransitionChange = onAutoTransitionChange,
+            timerDialogVisible = panelState.showTimer,
+            onTimerSwitchChange = panelState::applyTimerSwitch,
+            onLandscapeModeChange = onLandscapeModeChange,
             onDismiss = { panelState.audioInfoVisible = false },
         )
     }
