@@ -173,6 +173,7 @@ internal object AutoMixSegmentAnalyzer {
         )
         val lastPhraseEndUs = findLastPhraseEnd(
             rmsDb,
+            vocalBand,
             referenceDb,
             startUs,
             durationUs,
@@ -389,64 +390,115 @@ internal object AutoMixSegmentAnalyzer {
             scores[i] = (energyScore * 0.40 + centerScore * 0.30 + harmScore * 0.30).toFloat()
         }
 
-        for (i in minIdx..maxIdx) {
-            val nW = minOf(windowFrames, n - i)
-            val winPower = (powerPrefix[i + nW] - powerPrefix[i]) / nW
-            val winDb = 10.0 * ln(max(winPower, 1e-12)) / ln(10.0)
-            val relWin = winDb - refDb
+        for (pass in 0..1) {
+            val secondary = pass == 1
+            for (i in minIdx..maxIdx) {
+                val nW = minOf(windowFrames, n - i)
+                val winPower = (powerPrefix[i + nW] - powerPrefix[i]) / nW
+                val winDb = 10.0 * ln(max(winPower, 1e-12)) / ln(10.0)
+                val relWin = winDb - refDb
 
-            val baseLo = maxOf(minIdx, i - 80)
-            var base: Double? = null
-            var lift = Double.POSITIVE_INFINITY
-            if (i - baseLo >= 16) {
-                val hist = DoubleArray(i - baseLo) { k -> vb.db[baseLo + k].toDouble() }
-                hist.sort()
-                val floorDb = hist[(hist.size * 0.3).toInt()]
-                base = floorDb
-                lift = winDb - floorDb
-            }
+                val baseLo = maxOf(minIdx, i - 80)
+                var base: Double? = null
+                var lift = Double.POSITIVE_INFINITY
+                if (i - baseLo >= 16) {
+                    val hist = DoubleArray(i - baseLo) { k -> vb.db[baseLo + k].toDouble() }
+                    hist.sort()
+                    val floorDb = hist[(hist.size * 0.3).toInt()]
+                    base = floorDb
+                    lift = winDb - floorDb
+                }
 
-            var sideCount = 0
-            for (j in i until i + nW) {
-                val srVal = vb.sideRatio[j]
-                if (srVal >= 0f) sideScratch[sideCount++] = srVal
-            }
-            val meanSr = if (sideCount > 0) {
-                var s = 0f
-                for (k in 0 until sideCount) s += sideScratch[k]
-                (s / sideCount).toDouble()
-            } else {
-                0.3
-            }
+                var sideCount = 0
+                for (j in i until i + nW) {
+                    val srVal = vb.sideRatio[j]
+                    if (srVal >= 0f) sideScratch[sideCount++] = srVal
+                }
+                val meanSr = if (sideCount > 0) {
+                    var s = 0f
+                    for (k in 0 until sideCount) s += sideScratch[k]
+                    (s / sideCount).toDouble()
+                } else {
+                    0.3
+                }
 
-            for (j in 0 until nW) acfScratch[j] = vb.acf[i + j]
-            val sortedAcf = acfScratch.copyOf(nW).apply { sort() }
-            val medAcf = sortedAcf[nW / 2]
+                for (j in 0 until nW) acfScratch[j] = vb.acf[i + j]
+                val sortedAcf = acfScratch.copyOf(nW).apply { sort() }
+                val medAcf = sortedAcf[nW / 2]
 
-            val fScore = scores[i]
-            val hasLift = if (base != null) lift >= 7.0 else relWin >= -6.5
-            if (relWin < -10.0 || !hasLift || meanSr > 0.45 || medAcf < 0.45 || fScore < 0.50f) continue
+                val fScore = scores[i]
+                val hasLift = if (base != null) {
+                    if (secondary) lift >= 2.5 else lift >= 7.0
+                } else {
+                    relWin >= -6.5
+                }
+                // 拨弦/打击类前奏音头峰值高但音符间衰减深，要求 1.2s 窗内 25 分位能量也维持在参考电平附近
+                val sortedWinDb = DoubleArray(nW) { vb.db[i + it].toDouble() }.apply { sort() }
+                val winFloorRelDb = sortedWinDb[(nW * 0.25).toInt()] - refDb
+                val passGate = if (!secondary) {
+                    relWin >= -6.0 && winFloorRelDb >= -9.5 && hasLift && meanSr <= 0.45 && medAcf >= 0.45 && fScore >= 0.50f
+                } else {
+                    relWin >= -6.5 && winFloorRelDb >= -9.5 && hasLift && meanSr <= 0.30 && medAcf >= 0.38 && fScore >= 0.42f
+                }
+                if (!passGate) continue
 
-            var goodNext = 0
-            val nextEnd = minOf(maxIdx, i + 18)
-            for (j in i until nextEnd) {
-                if (vb.db[j] >= refDb - 15.0 && vb.acf[j] >= 0.35) goodNext++
-            }
-            if (goodNext < 13) continue
+                var goodNext = 0
+                val nextEnd = minOf(maxIdx, i + 18)
+                for (j in i until nextEnd) {
+                    if (vb.db[j] >= refDb - 15.0 && vb.acf[j] >= 0.35) goodNext++
+                }
+                if (goodNext < (if (secondary) 12 else 13)) continue
 
-            val floorRef = if (base != null) base + 4.0 else refDb - 9.0
-            var bIdx = i
-            var k = i
-            val stopIdx = maxOf(minIdx, i - 16)
-            while (k > stopIdx && vb.db[k - 1] >= floorRef) {
-                bIdx = k - 1
-                k--
+                // 渐强型前奏垫音常在 1.2s 内伪中置、随后 3.6s 变宽；要求后向 3.6s 仍有足够强中置帧占比
+                val spanEnd = minOf(n, i + 72)
+                var sideSpanCount = 0
+                var centeredSpanCount = 0
+                for (j in i until spanEnd) {
+                    val srVal = vb.sideRatio[j]
+                    if (srVal >= 0f) {
+                        sideSpanCount++
+                        if (srVal <= 0.40f) centeredSpanCount++
+                    }
+                }
+                if (sideSpanCount > 0) {
+                    val centeredFraction = centeredSpanCount.toFloat() / sideSpanCount
+                    val minCentered = if (secondary) 0.55f else 0.35f
+                    if (centeredFraction < minCentered) continue
+                }
+
+                val bIdx = if (secondary) {
+                    // 触发窗可能已越过第一拍音节，从触发前 0.8s 的局部谷底正向找回起音帧，并留 2 帧气口
+                    val vLo = maxOf(minIdx, i - 16)
+                    var vIdx = vLo
+                    for (j in vLo + 1..i) {
+                        if (vb.db[j] < vb.db[vIdx]) vIdx = j
+                    }
+                    val valleyDb = vb.db[vIdx]
+                    var onsetIdx = i
+                    for (j in vIdx..i) {
+                        if (vb.db[j] >= valleyDb + 6.0 && vb.acf[j] >= 0.35) {
+                            onsetIdx = (j - 2).coerceAtLeast(vIdx)
+                            break
+                        }
+                    }
+                    onsetIdx
+                } else {
+                    val floorRef = if (base != null) base + 4.0 else refDb - 9.0
+                    var backIdx = i
+                    var k = i
+                    val stopIdx = maxOf(minIdx, i - 16)
+                    while (k > stopIdx && vb.db[k - 1] >= floorRef) {
+                        backIdx = k - 1
+                        k--
+                    }
+                    backIdx
+                }
+                var confidence = scores[i]
+                for (j in i + 1 until minOf(n, i + 12)) {
+                    if (scores[j] > confidence) confidence = scores[j]
+                }
+                return (startUs + bIdx * FEATURE_STEP_US) to confidence.coerceIn(0f, 1f)
             }
-            var confidence = scores[i]
-            for (j in i + 1 until minOf(n, i + 12)) {
-                if (scores[j] > confidence) confidence = scores[j]
-            }
-            return (startUs + bIdx * FEATURE_STEP_US) to confidence.coerceIn(0f, 1f)
         }
         return -1L to 0f
     }
@@ -454,6 +506,7 @@ internal object AutoMixSegmentAnalyzer {
     /** 末句唱词收尾：最后一段高能量乐句跌入随后 1.2 秒不再回升的尾混响前的最后一个强帧 */
     private fun findLastPhraseEnd(
         rmsDb: FloatArray,
+        vb: VocalBandStats,
         referenceDb: Float,
         startUs: Long,
         segmentDurationUs: Long,
@@ -472,13 +525,53 @@ internal object AutoMixSegmentAnalyzer {
         for (i in minIdx until searchEndIdx) {
             if (rmsDb[i] >= strongThreshold) lastStrongIdx = i
         }
-        if (lastStrongIdx < minIdx) return -1L
-        val framesAfter = minOf(24, n - lastStrongIdx - 1)
-        if (framesAfter < 16) return -1L
-        val beforeDb = meanDbFrames(rmsDb, (lastStrongIdx - 16).coerceAtLeast(0), lastStrongIdx + 1)
-        val afterDb = meanDbFrames(rmsDb, lastStrongIdx + 1, lastStrongIdx + 1 + framesAfter)
-        if (beforeDb - afterDb < 12.0) return -1L
-        return startUs + (lastStrongIdx + 1) * FEATURE_STEP_US
+        if (lastStrongIdx >= minIdx) {
+            val framesAfter = minOf(24, n - lastStrongIdx - 1)
+            if (framesAfter >= 16) {
+                val beforeDb = meanDbFrames(rmsDb, (lastStrongIdx - 16).coerceAtLeast(0), lastStrongIdx + 1)
+                val afterDb = meanDbFrames(rmsDb, lastStrongIdx + 1, lastStrongIdx + 1 + framesAfter)
+                if (beforeDb - afterDb >= 12.0) {
+                    return startUs + (lastStrongIdx + 1) * FEATURE_STEP_US
+                }
+            }
+        }
+
+        // 末句唱完后仍有较长纯器乐尾奏时，全频最后强帧会落在曲末收束上且后 1.2s 落差不够；
+        // 兜底退回「人声频段最后一个高能平台退场处」，但要求全曲确有收束到静音且存在足够谐波人声帧（排除纯打击轨）
+        val beforeTailDb = meanDbFrames(rmsDb, (contentEndIdx - 30).coerceAtLeast(0), contentEndIdx)
+        val endDb = meanDbFrames(rmsDb, maxOf(contentEndIdx, n - 16), n)
+        if (beforeTailDb - endDb < 20.0) return -1L
+
+        val vbPowerPrefix = DoubleArray(n + 1)
+        for (i in 0 until n) vbPowerPrefix[i + 1] = vbPowerPrefix[i] + vb.power[i]
+        fun vbMeanDb(fromIdx: Int, frames: Int): Double {
+            val s = fromIdx.coerceIn(0, n)
+            val e = (s + frames).coerceIn(s, n)
+            if (e <= s) return -120.0
+            val avg = (vbPowerPrefix[e] - vbPowerPrefix[s]) / (e - s)
+            return if (avg <= 1e-13) -120.0 else 10.0 * ln(avg) / ln(10.0)
+        }
+        val refSearchEnd = (contentEndIdx - 40).coerceAtLeast(1)
+        var vbRefDb = -120.0
+        for (s in 0 until refSearchEnd) {
+            val v = vbMeanDb(s, 40)
+            if (v > vbRefDb) vbRefDb = v
+        }
+        var harmFrames = 0
+        for (i in 0 until contentEndIdx) {
+            if (vb.acf[i] >= 0.45f && vb.db[i] >= vbRefDb - 10.0) harmFrames++
+        }
+        if (harmFrames < 120) return -1L
+
+        var lastPlateauIdx = -1
+        for (i in 0 until contentEndIdx) {
+            if (vbMeanDb(i, 30) >= vbRefDb - 4.5 && vbMeanDb((i + 20).coerceAtMost(n - 1), 40) < vbRefDb - 5.5) {
+                lastPlateauIdx = i
+            }
+        }
+        if (lastPlateauIdx < 0) return -1L
+        val endIdx = minOf(contentEndIdx, lastPlateauIdx + 12)
+        return startUs + endIdx * FEATURE_STEP_US
     }
 
     private fun emptyFeatures(startUs: Long, durationUs: Long): AutoMixSegmentFeatures =

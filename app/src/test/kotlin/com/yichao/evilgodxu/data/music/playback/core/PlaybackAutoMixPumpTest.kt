@@ -354,9 +354,11 @@ class PlaybackAutoMixPumpTest {
     private fun crossfadeAnalysis(): AutoMixPairAnalysis {
         val aFeatures = segmentFeatures(durationUs = 30_000_000L)
         val bFeatures = segmentFeatures(durationUs = 30_000_000L)
+        // 规划上构造 26.0s 起、长 4.0s 的人声交接：A 末句 26.2s 唱完，B 气口 0.2s（人声起点 0.2s），
+        // 保持与旧 4s 交叉淡化夹具相同的接缝与 B 播后落点（4.0s），供泵层路由与回退测试复用。
         return AutoMixPairAnalysis(
-            outgoingTail = aFeatures,
-            incomingHead = bFeatures,
+            outgoingTail = aFeatures.copy(trailingSilenceUs = 1_000_000L, lastPhraseEndUs = 26_200_000L),
+            incomingHead = bFeatures.copy(firstVocalOnsetUs = 200_000L, firstVocalCueConfidence = 0.9f),
             incomingDurationUs = 30_000_000L,
             incomingGain = 0.5f,
         )

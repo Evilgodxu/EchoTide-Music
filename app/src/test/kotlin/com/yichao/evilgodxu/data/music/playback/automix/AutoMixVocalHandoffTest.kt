@@ -7,6 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.sin
 
 class AutoMixVocalHandoffTest {
@@ -181,7 +182,7 @@ class AutoMixVocalHandoffTest {
     }
 
     @Test
-    fun `B 人声起点置信度不足时回退普通四秒等功率交叉淡化`() {
+    fun `B 人声起点置信度不足时不回退普通淡化而是不混`() {
         val a = syntheticFeatures(
             startUs = 100_000_000L,
             durationUs = 45_000_000L,
@@ -195,26 +196,88 @@ class AutoMixVocalHandoffTest {
             firstVocalCueConfidence = 0.3f,
         )
         val plan = AutoMixPlanner.plan(a, b, 145_000_000L, 200_000_000L, currentPositionUs = 120_000_000L)
-        assertNotNull(plan)
-        plan!!
-        assertEquals(AutoMixMode.CROSSFADE, plan.mode)
-        assertEquals(AutoMixFadeCurve.EQUAL_POWER, plan.fadeCurve)
-        assertEquals(AutoMixPlanner.CROSSFADE_DURATION_US, plan.overlapDurationUs)
-        assertEquals(50_000L, plan.incomingStartUs)
+        assertNull(plan)
     }
 
     @Test
-    fun `节拍对齐候选不会把重叠全部放在 B 人声开口之前`() {
+    fun `B 有人声锚点但 A 缺尾句切点时不走节拍重叠而是不混`() {
         val clickA = clickTrack(40.0, sr * 0.5)
         val clickB = clickTrack(40.0, sr * 0.5)
         val aBase = AutoMixSegmentAnalyzer.analyze(clickA, sr, 0L)
         val bBase = AutoMixSegmentAnalyzer.analyze(clickB, sr, 0L)
-        val bFirstVocal = 3_200_000L // 距头段开头 3.2s，晚于一个 4 拍重叠的多数候选结束位置
-        val b = bBase.copy(firstVocalOnsetUs = bFirstVocal, firstVocalCueConfidence = 0.9f)
-        val plan = AutoMixPlanner.plan(aBase, b, 40_000_000L, 40_000_000L, currentPositionUs = 5_000_000L)
-        if (plan != null && plan.mode == AutoMixMode.BEAT_MATCH) {
-            assertTrue(plan.incomingStartUs + plan.overlapDurationUs >= bFirstVocal)
+        val b = bBase.copy(
+            firstVocalOnsetUs = 3_200_000L,
+            firstVocalCueConfidence = 0.9f,
+        )
+        val a = aBase.copy(lastPhraseEndUs = -1L)
+        val plan = AutoMixPlanner.plan(a, b, 40_000_000L, 40_000_000L, currentPositionUs = 5_000_000L)
+        assertNull(plan)
+    }
+
+    @Test
+    fun `节拍参数相近的人声曲优先走人声交接而不让节拍重叠盖住末句`() {
+        // 复刻 LOA（88BPM）→ Lost Control（86.7BPM）结构：旧逻辑优先命中 BEAT_MATCH，从 A 末句开唱前十余秒就叠入 B
+        val aPhraseEndUs = 222_526_190L
+        val a = syntheticFeatures(
+            startUs = 181_476_190L,
+            durationUs = 45_000_000L,
+            trailingSilenceUs = 3_590_000L,
+            beatPeriodUs = 681_585L,
+            barOffsetUs = 120_000L,
+            tempoConfidence = 0.93f,
+            lastPhraseEndUs = aPhraseEndUs,
+        )
+        val b = syntheticFeatures(
+            startUs = 0L,
+            durationUs = 269_317_302L,
+            leadingSilenceUs = 80_000L,
+            beatPeriodUs = 692_122L,
+            barOffsetUs = 80_000L,
+            tempoConfidence = 0.9f,
+            firstVocalOnsetUs = 15_600_000L,
+            firstVocalCueConfidence = 0.7f,
+        )
+        val plan = AutoMixPlanner.plan(a, b, 226_476_190L, 269_317_302L, currentPositionUs = 205_000_000L)
+        assertNotNull(plan)
+        plan!!
+        assertEquals(AutoMixMode.CROSSFADE, plan.mode)
+        assertEquals(AutoMixFadeCurve.VOCAL_HANDOFF, plan.fadeCurve)
+        val holdUs = (plan.outgoingHoldFraction * plan.overlapDurationUs).toLong()
+        assertTrue(abs((plan.outgoingStartUs + holdUs) - aPhraseEndUs) <= 100_000L)
+        assertTrue(plan.incomingStartUs in 14_400_000L..15_600_000L)
+    }
+
+    @Test
+    fun `双方都无人声锚点时才允许节拍对齐重叠`() {
+        val a = AutoMixSegmentAnalyzer.analyze(clickTrack(40.0, sr * 0.5), sr, 0L)
+            .copy(lastPhraseEndUs = -1L, firstVocalOnsetUs = -1L, firstVocalCueConfidence = 0f)
+        val b = AutoMixSegmentAnalyzer.analyze(clickTrack(40.0, sr * 0.5), sr, 0L)
+            .copy(lastPhraseEndUs = -1L, firstVocalOnsetUs = -1L, firstVocalCueConfidence = 0f)
+        val plan = AutoMixPlanner.plan(a, b, 40_000_000L, 40_000_000L, currentPositionUs = 15_000_000L)
+        if (plan != null) {
+            assertEquals(AutoMixMode.BEAT_MATCH, plan.mode)
         }
+    }
+
+    @Test
+    fun `A 末句距当前规划锚点仅两秒出头时不被旧阈值误拒`() {
+        val aPhraseEndUs = 222_526_190L
+        val a = syntheticFeatures(
+            startUs = 181_476_190L,
+            durationUs = 45_000_000L,
+            trailingSilenceUs = 3_590_000L,
+            lastPhraseEndUs = aPhraseEndUs,
+        )
+        val b = syntheticFeatures(
+            startUs = 0L,
+            durationUs = 200_000_000L,
+            leadingSilenceUs = 50_000L,
+            firstVocalOnsetUs = 6_000_000L,
+            firstVocalCueConfidence = 0.9f,
+        )
+        val plan = AutoMixPlanner.plan(a, b, 226_476_190L, 200_000_000L, currentPositionUs = aPhraseEndUs - 2_100_000L)
+        assertNotNull(plan)
+        assertEquals(AutoMixFadeCurve.VOCAL_HANDOFF, plan!!.fadeCurve)
     }
 
     @Test
@@ -254,6 +317,85 @@ class AutoMixVocalHandoffTest {
         }
         val features = AutoMixSegmentAnalyzer.analyze(noise, sr, 0L)
         assertEquals(-1L, features.firstVocalOnsetUs)
+    }
+
+    @Test
+    fun `开头短暂居中但随即变宽的渐强前奏垫音不误判为开唱`() {
+        // 复现「渐强合成器前奏」结构：0.3s 起约 1s 接近居中，随后 2s 拉宽立体声，再渐强铺垫，6s 才持续居中唱
+        val durationSec = 22.0
+        val count = (sr * durationSec).toInt()
+        val l = FloatArray(count)
+        val r = FloatArray(count)
+        for (i in 0 until count) {
+            val t = i.toDouble() / sr
+            when {
+                t < 0.3 -> { l[i] = 0f; r[i] = 0f }
+                t < 3.6 -> {
+                    val tone = (0.15 * sin(2.0 * PI * 240.0 * t) + 0.06 * sin(2.0 * PI * 480.0 * t)).toFloat()
+                    val wide = (0.22 * sin(2.0 * PI * 392.0 * t) + 0.12 * sin(2.0 * PI * 523.25 * t)).toFloat()
+                    val wideGain = ((t - 1.1) / 0.6).coerceIn(0.0, 1.0).toFloat()
+                    l[i] = tone + wide * wideGain
+                    r[i] = tone - wide * wideGain
+                }
+                t < 6.0 -> {
+                    val g = (0.11 + 0.03 * ((t - 3.6) / 2.4)).toFloat()
+                    l[i] = (g * sin(2.0 * PI * 247.0 * t)).toFloat()
+                    r[i] = (g * 0.85f * sin(2.0 * PI * 370.0 * t)).toFloat()
+                }
+                else -> {
+                    val v = (0.24 * sin(2.0 * PI * 220.0 * t) + 0.12 * sin(2.0 * PI * 440.0 * t) + 0.08 * sin(2.0 * PI * 660.0 * t)).toFloat()
+                    l[i] = v
+                    r[i] = v
+                }
+            }
+        }
+        val mono = FloatArray(count)
+        val side = FloatArray(count)
+        for (i in 0 until count) {
+            mono[i] = (l[i] + r[i]) * 0.5f
+            side[i] = (l[i] - r[i]) * 0.5f
+        }
+        val f = AutoMixSegmentAnalyzer.analyze(mono, sr, 0L, side)
+        assertTrue(
+            "不应卡在 0.3s 前奏垫音，应落在 6s 开唱附近：onset=${f.firstVocalOnsetUs} conf=${f.firstVocalCueConfidence}",
+            f.firstVocalOnsetUs in 4_800_000L..7_200_000L && f.firstVocalCueConfidence >= 0.55f,
+        )
+    }
+
+    @Test
+    fun `末句唱完后有长器乐尾奏时尾点兜底不收在曲末也不退回无交接淡化`() {
+        // 2–13s 主唱句，13–25s 仍有能量的纯器乐尾奏，随后缓慢指数衰减到静音；旧逻辑在强帧后 1.2s 落差不足返回 -1
+        val durationSec = 30.0
+        val samples = FloatArray((sr * durationSec).toInt())
+        for (i in samples.indices) {
+            val t = i.toDouble() / sr
+            samples[i] = when {
+                t in 2.0..13.0 -> (0.22 * sin(2.0 * PI * 220.0 * t) + 0.12 * sin(2.0 * PI * 440.0 * t)).toFloat()
+                t in 13.0..25.0 -> (0.09 * sin(2.0 * PI * 293.66 * t) + 0.05 * sin(2.0 * PI * 587.33 * t)).toFloat()
+                t > 25.0 -> {
+                    val decay = exp(-2.4 * (t - 25.0))
+                    (decay * (0.09 * sin(2.0 * PI * 293.66 * t) + 0.05 * sin(2.0 * PI * 587.33 * t))).toFloat()
+                }
+                else -> 0f
+            }
+        }
+        val startUs = 100_000_000L
+        val a = AutoMixSegmentAnalyzer.analyze(samples, sr, startUs)
+        val endAbsUs = startUs + durationSec.toLong() * 1_000_000L
+        assertTrue("尾点不应为 -1：${a.lastPhraseEndUs}", a.lastPhraseEndUs > startUs)
+        assertTrue(
+            "尾点应落在末唱句附近而非曲末（start=${a.lastPhraseEndUs} end=$endAbsUs）",
+            a.lastPhraseEndUs in (startUs + 10_000_000L)..(startUs + 20_000_000L),
+        )
+        val b = syntheticFeatures(
+            startUs = 0L,
+            durationUs = 200_000_000L,
+            firstVocalOnsetUs = 6_000_000L,
+            firstVocalCueConfidence = 0.9f,
+        )
+        val plan = AutoMixPlanner.plan(a, b, startUs + durationSec.toLong() * 1_000_000L, 200_000_000L, currentPositionUs = a.lastPhraseEndUs - 5_000_000L)
+        assertNotNull(plan)
+        assertEquals(AutoMixFadeCurve.VOCAL_HANDOFF, plan!!.fadeCurve)
     }
 
     private fun renderCurveValue(plan: AutoMixPlan, srRender: Int, fromA: Boolean, atFraction: Float): Float {
@@ -361,3 +503,4 @@ class AutoMixVocalHandoffTest {
         )
     }
 }
+

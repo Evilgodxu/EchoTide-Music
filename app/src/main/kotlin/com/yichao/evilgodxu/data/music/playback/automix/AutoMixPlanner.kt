@@ -16,7 +16,6 @@ internal object AutoMixPlanner {
     const val MIN_TRACK_DURATION_US = 20_000_000L
     const val MIN_LOOKAHEAD_US = 1_500_000L
     const val MIN_FADE_DURATION_US = 2_000_000L
-    const val CROSSFADE_DURATION_US = 4_000_000L
 
     private const val MIN_VOCAL_CUE_CONFIDENCE = 0.55f
     private const val VOCAL_GRID_MIN_CONFIDENCE = 0.5f
@@ -35,12 +34,16 @@ internal object AutoMixPlanner {
         if (outgoingDurationUs < MIN_TRACK_DURATION_US || incomingDurationUs < MIN_TRACK_DURATION_US) return null
         val segmentEndUs = outgoing.startUs + outgoing.segmentDurationUs - outgoing.trailingSilenceUs
         val aEndUs = minOf(outgoingDurationUs, segmentEndUs).coerceIn(0L, outgoingDurationUs)
-        if (aEndUs - currentPositionUs < MIN_FADE_DURATION_US + 500_000L) return null
 
-        beatMatchPlan(outgoing, incoming, outgoingDurationUs, incomingDurationUs, currentPositionUs, aEndUs)?.let {
-            return it
+        val hasOutgoingPhrase = outgoing.lastPhraseEndUs > outgoing.startUs
+        val hasIncomingVocal = incoming.firstVocalCueConfidence >= MIN_VOCAL_CUE_CONFIDENCE &&
+            incoming.firstVocalOnsetUs >= incoming.startUs + incoming.leadingSilenceUs
+        // 任一方向有可靠人声锚点就只允许「A 唱完 → B 开唱」的人声交接；不满足宁可不混，
+        // 不回退到可能盖住 A 末句的节拍重叠，也不回退到任意位置的普通等功率交叉淡化。
+        if (hasOutgoingPhrase || hasIncomingVocal) {
+            return vocalHandoffCrossfadePlan(outgoing, incoming, outgoingDurationUs, incomingDurationUs, aEndUs, currentPositionUs)
         }
-        return crossfadePlan(outgoing, incoming, outgoingDurationUs, incomingDurationUs, aEndUs, currentPositionUs)
+        return beatMatchPlan(outgoing, incoming, outgoingDurationUs, incomingDurationUs, currentPositionUs, aEndUs)
     }
 
     /** 源 B 节拍折叠到 A 节拍后所需的源/出采样速率比（m 为 B 半速/原速/倍速折叠系数） */
@@ -152,39 +155,6 @@ internal object AutoMixPlanner {
         )
     }
 
-    private fun crossfadePlan(
-        a: AutoMixSegmentFeatures,
-        b: AutoMixSegmentFeatures,
-        durationAUs: Long,
-        durationBUs: Long,
-        aEndUs: Long,
-        currentPositionUs: Long,
-    ): AutoMixPlan? {
-        vocalHandoffCrossfadePlan(a, b, durationAUs, durationBUs, aEndUs, currentPositionUs)?.let { return it }
-        val maxOverlap = minOf(CROSSFADE_DURATION_US, aEndUs - currentPositionUs - 500_000L)
-        if (maxOverlap < MIN_FADE_DURATION_US) return null
-        val overlapUs = maxOverlap
-        val aStartUs = (aEndUs - overlapUs).coerceAtLeast(currentPositionUs + 400_000L)
-        val bContentStartUs = (b.startUs + b.leadingSilenceUs).coerceIn(0L, durationBUs)
-        val bStartUs = bContentStartUs.coerceIn(0L, (durationBUs - overlapUs).coerceAtLeast(0L))
-        if (durationBUs - bStartUs < overlapUs / 2) return null
-        val aRefDb = a.meanRmsDb(
-            maxOf(a.startUs, aStartUs - overlapUs),
-            aStartUs.coerceAtLeast(a.startUs + 50_000L),
-        )
-        val bRefDb = b.meanRmsDb(bStartUs, minOf(b.startUs + b.segmentDurationUs, bStartUs + overlapUs))
-        val trimDb = if (bRefDb > -85f && aRefDb > -85f) (aRefDb - bRefDb).toDouble().coerceIn(-4.0, 4.0) else 0.0
-        return AutoMixPlan(
-            mode = AutoMixMode.CROSSFADE,
-            outgoingStartUs = aStartUs,
-            incomingStartUs = bStartUs,
-            overlapDurationUs = overlapUs,
-            switchFraction = 0.5f,
-            matchSourceRate = 1f,
-            gainTrimB = expDb(trimDb),
-        )
-    }
-
     /**
      * 人声交接交叉淡化：B 跳过前奏从首句人声前的节拍呼吸点起播，重叠起点前移到
      * 「A 末句唱完时刻 - B 呼吸提前量」，使 A 唱完末字的瞬间恰好是 B 开唱的时刻。
@@ -204,8 +174,6 @@ internal object AutoMixPlanner {
         val aPhraseEndRaw = a.lastPhraseEndUs
         if (aPhraseEndRaw <= a.startUs) return null
         val aPhraseEndUs = minOf(aPhraseEndRaw, aEndUs)
-        if (aPhraseEndUs - currentPositionUs < MIN_FADE_DURATION_US + 500_000L) return null
-
         val bCueStartUs = if (b.beatPeriodUs > 0L && b.tempoConfidence >= VOCAL_GRID_MIN_CONFIDENCE) {
             val originB = b.startUs + b.beatOffsetUs
             val targetUs = (bVocalStartUs - MIN_PICKUP_BREATH_US).coerceAtLeast(bContentStartUs)
