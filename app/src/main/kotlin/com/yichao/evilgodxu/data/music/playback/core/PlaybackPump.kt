@@ -184,6 +184,8 @@ internal class PlaybackPump(
     private val positionBaseUsProvider: () -> Long = { 0L },
     /** 双路重叠开始或结束时通知（含交接完成、中止、异常与停止），供音频信息条切换混音态 */
     private val onAutoMixActiveChanged: (Boolean) -> Unit = {},
+    /** 仅供界面预览的 incoming 条目：不改变时间线与音频路径，交接后由正式 NATURAL 事件接管 */
+    private val onAutoMixPreviewChanged: (TimelineEntry?) -> Unit = {},
 ) : AutoCloseable {
 
     private var mainLane: Lane? = null
@@ -274,6 +276,7 @@ internal class PlaybackPump(
     fun abortOverlap() {
         val active = overlap ?: return
         setOverlapState(null)
+        onAutoMixPreviewChanged(null)
         ignoreFailure { active.laneB.track.close() }
     }
 
@@ -621,6 +624,7 @@ internal class PlaybackPump(
                 packer = PcmGainPacker(),
             )
             setOverlapState(state)
+            onAutoMixPreviewChanged(bEntry)
             return true
         } catch (failure: Throwable) {
             if (overlap == null) ignoreFailure { bTrack.close() }

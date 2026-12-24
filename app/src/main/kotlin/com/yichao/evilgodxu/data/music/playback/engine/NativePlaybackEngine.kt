@@ -82,6 +82,8 @@ internal class NativePlaybackEngine(
     private val autoTransitionContextAllowed: () -> Boolean = { true },
     /** 双路重叠混音开始或结束回调（主线程触发） */
     private val onAutoMixActiveChanged: (Boolean) -> Unit = {},
+    /** 界面预览曲目变化（主线程触发），不改动引擎当前项与音频输出 */
+    private val onAutoMixPreviewChanged: (com.yichao.evilgodxu.data.music.playback.core.TimelineEntry?) -> Unit = {},
 ) : PlaybackEngine {
 
     private val appContext = context.applicationContext
@@ -151,6 +153,7 @@ internal class NativePlaybackEngine(
         fadeEnabled = { true },
         autoMixSupport = autoMixSupport,
         onAutoMixActiveChanged = { active -> mainHandler.post { onAutoMixActiveChanged(active) } },
+        onAutoMixPreviewChanged = { entry -> mainHandler.post { onAutoMixPreviewChanged(entry) } },
     ).also { wakeTarget.set(it.wake) }
 
     /** 主线程维护的队列镜像：与引擎时间线一一对应，供应用侧一致性比较与就地替换 */

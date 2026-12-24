@@ -93,8 +93,8 @@ internal fun PortraitCoverSection(
         ),
     ) {
         HomeImmersiveCover(
-            track = playbackState.currentTrack,
-            kind = playbackState.lastSwitchKind,
+            track = playbackState.displayTrack,
+            kind = playbackState.displayTrackSwitchKind,
             modifier = Modifier.fillMaxSize(),
         )
         // 长按菜单锚定封面，显示在封面底部

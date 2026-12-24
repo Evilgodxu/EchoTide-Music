@@ -28,17 +28,15 @@ import com.yichao.evilgodxu.data.settings.homePortraitLyricLayoutFlow
 import com.yichao.evilgodxu.permission.ensureTrackFileWritable
 import com.yichao.evilgodxu.permission.rememberAllFilesAccessRequest
 import com.yichao.evilgodxu.screens.home.component.dialog.ArtistPickerDialog
-import com.yichao.evilgodxu.screens.home.component.player.MarqueeInfoLine
+import com.yichao.evilgodxu.screens.home.component.player.SweepInfoLine
 import com.yichao.evilgodxu.ui.component.player.MiniContextMenu
 import com.yichao.evilgodxu.ui.component.player.columnAlignment
 import com.yichao.evilgodxu.ui.component.player.lineTextAlign
-import com.yichao.evilgodxu.ui.component.TrackSwitchTransition
 import com.yichao.evilgodxu.ui.component.dialog.RenameDialog
-import com.yichao.evilgodxu.ui.component.rememberTrackSwitchAnchor
 import com.yichao.evilgodxu.ui.copyToClipboard
 import kotlinx.coroutines.launch
 
-// 竖屏歌曲信息：切歌横移，长按出菜单；表单状态在此闭环
+// 竖屏歌曲信息：切歌扫光过渡，长按出菜单；表单状态在此闭环
 @Composable
 internal fun PortraitTrackInfoSection(
     playbackState: MusicPlaybackState,
@@ -54,8 +52,8 @@ internal fun PortraitTrackInfoSection(
         .collectAsStateWithLifecycle(initialValue = LyricLayoutDefaults.HOME_PORTRAIT_LAYOUT)
     val infoAlignment = homePortraitLayout.alignment
     val infoTextAlign = infoAlignment.lineTextAlign
-    // 过渡锚点：标题与艺术家随锚点横移
-    val trackAnchor = rememberTrackSwitchAnchor(playbackState.currentTrack, playbackState.lastSwitchKind)
+    // 预览曲目变化时文本原地扫掠过渡
+    val displayTrack = playbackState.displayTrack
 
     var showMetaMenu by remember { mutableStateOf(false) }
     var menuText by remember { mutableStateOf("") }
@@ -71,74 +69,61 @@ internal fun PortraitTrackInfoSection(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // 文本取自锚点，退场层才能显示上一首
+        // 标题与艺术家位置不动，沿柔和扫掠带从左向右过渡成新文字
         Column(horizontalAlignment = infoAlignment.columnAlignment, modifier = Modifier.fillMaxWidth()) {
-            TrackSwitchTransition(
-                anchor = trackAnchor,
-                modifier = Modifier.fillMaxWidth(),
-            ) { info ->
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = infoAlignment.columnAlignment,
-                ) {
-                    MarqueeInfoLine(
-                        text = info.title,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
-                        textAlign = infoTextAlign,
-                        modifier = Modifier
-                            .padding(horizontal = 32.dp)
-                            .fillMaxWidth()
-                            .combinedClickable(
-                                onClick = {},
-                                onLongClick = {
-                                    // 重命名要写文件，无权限先申请再展开
-                                    val track = playbackState.currentTrack
-                                    if (track != null && ensureTrackFileWritable(requestAllFilesAccess)) {
-                                        menuText = track.title
-                                        menuIsTitle = true
-                                        showMetaMenu = true
-                                    }
-                                },
-                            ),
-                    )
-                    if (info.id != null) {
-                        Spacer(Modifier.height(4.dp))
-                        MarqueeInfoLine(
-                            text = info.artist,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Normal,
-                            color = Color.White,
-                            textAlign = infoTextAlign,
-                            modifier = Modifier
-                                .padding(horizontal = 32.dp)
-                                .fillMaxWidth()
-                                .combinedClickable(
-                                    // 多位先弹选择，单一直接进歌单
-                                    onClick = {
-                                        val artists = parseTrackArtists(playbackState.currentTrack?.artist.orEmpty())
-                                            .filter { it.isNotBlank() }
-                                        if (artists.size > 1) {
-                                            artistPicker = artists
-                                        } else {
-                                            artists.firstOrNull()?.let(onOpenArtistPlaylist)
-                                        }
-                                    },
-                                    onLongClick = {
-                                        val track = playbackState.currentTrack
-                                        if (track != null && !track.artist.isNullOrBlank() &&
-                                            ensureTrackFileWritable(requestAllFilesAccess)
-                                        ) {
-                                            menuText = track.artist
-                                            menuIsTitle = false
-                                            showMetaMenu = true
-                                        }
-                                    },
-                                ),
-                        )
-                    }
-                }
+            SweepInfoLine(
+                text = displayTrack?.title.orEmpty(),
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                textAlign = infoTextAlign,
+                modifier = Modifier
+                    .padding(horizontal = 32.dp)
+                    .fillMaxWidth()
+                    .combinedClickable(
+                        onClick = {},
+                        onLongClick = {
+                            val track = playbackState.currentTrack
+                            if (track != null && ensureTrackFileWritable(requestAllFilesAccess)) {
+                                menuText = track.title
+                                menuIsTitle = true
+                                showMetaMenu = true
+                            }
+                        },
+                    ),
+            )
+            if (displayTrack != null) {
+                Spacer(Modifier.height(4.dp))
+                SweepInfoLine(
+                    text = displayTrack.artist,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Normal,
+                    color = Color.White,
+                    textAlign = infoTextAlign,
+                    modifier = Modifier
+                        .padding(horizontal = 32.dp)
+                        .fillMaxWidth()
+                        .combinedClickable(
+                            onClick = {
+                                val artists = parseTrackArtists(displayTrack.artist).filter { it.isNotBlank() }
+                                if (artists.size > 1) {
+                                    artistPicker = artists
+                                } else {
+                                    artists.firstOrNull()?.let(onOpenArtistPlaylist)
+                                }
+                            },
+                            onLongClick = {
+                                val track = playbackState.currentTrack
+                                if (track != null && !track.artist.isNullOrBlank() &&
+                                    ensureTrackFileWritable(requestAllFilesAccess)
+                                ) {
+                                    menuText = track.artist
+                                    menuIsTitle = false
+                                    showMetaMenu = true
+                                }
+                            },
+                        ),
+                )
             }
             MiniContextMenu(
                 visible = showMetaMenu,

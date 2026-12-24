@@ -115,11 +115,11 @@ fun LandscapePlayer(
                     .padding(start = 24.dp, end = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                val track = playbackState.currentTrack
+                val track = playbackState.displayTrack
                 if (track != null) {
                     HomeBlendedCover(
                         track = track,
-                        kind = playbackState.lastSwitchKind,
+                        kind = playbackState.displayTrackSwitchKind,
                         modifier = Modifier
                             .size(minOf(maxWidth, maxHeight) * LANDSCAPE_COVER_FRACTION)
                             .onGloballyPositioned { coords -> coverBounds = coords.boundsInWindow() },

@@ -351,6 +351,54 @@ class PlaybackAutoMixPumpTest {
         pump.close()
     }
 
+    @Test
+    fun `界面预览提前给出 B 不推进时间线且中止撤销而交接保留`() = runTest {
+        suspend fun runOnce(abortBeforeHandoff: Boolean): Pair<List<String?>, String?> {
+            val core = PlaybackCore(TransitionPlanner(OutputParametersLoader { OutputParameters(1f) }))
+            val sink = FakeSink()
+            val previewEvents = mutableListOf<String?>()
+            val pump = PlaybackPump(
+                core = core,
+                opener = recordingOpener(mapOf("a" to trackSpec(sampleRate = 8_000), "b" to trackSpec(sampleRate = 8_000))),
+                sink = sink,
+                scope = this@runTest,
+                autoMixSupport = autoMixSupport(analysis = crossfadeAnalysis()),
+                onAutoMixPreviewChanged = { previewEvents += it?.mediaId },
+            )
+            core.load(this@runTest, listOf(entry("a"), entry("b")))
+            sink.positionUsValue = 25_990_000L
+            var iterations = 0
+            while (previewEvents.isEmpty() && iterations < 2_000) {
+                pump.pump()
+                sink.positionUsValue += 20_000L
+                iterations++
+            }
+            assertEquals(listOf("b"), previewEvents)
+            // 预览发出时底层时间线仍在 A
+            assertEquals("a", core.current?.mediaId)
+            if (abortBeforeHandoff) {
+                pump.seekTo(12_000_000L)
+            } else {
+                while (core.current?.mediaId != "b" && iterations < 4_000) {
+                    pump.pump()
+                    sink.positionUsValue += 20_000L
+                    iterations++
+                }
+            }
+            val current = core.current?.mediaId
+            pump.close()
+            return previewEvents to current
+        }
+
+        val aborted = runOnce(abortBeforeHandoff = true)
+        assertEquals(listOf("b", null), aborted.first)
+        assertEquals("a", aborted.second)
+
+        val handedOff = runOnce(abortBeforeHandoff = false)
+        assertEquals(listOf("b"), handedOff.first)
+        assertEquals("b", handedOff.second)
+    }
+
     private fun crossfadeAnalysis(): AutoMixPairAnalysis {
         val aFeatures = segmentFeatures(durationUs = 30_000_000L)
         val bFeatures = segmentFeatures(durationUs = 30_000_000L)

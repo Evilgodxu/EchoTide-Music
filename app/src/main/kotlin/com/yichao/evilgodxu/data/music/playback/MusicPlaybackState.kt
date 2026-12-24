@@ -104,6 +104,7 @@ class MusicPlaybackState(
         isPlaying = false
         isPrepared = false
         isAutoMixing = false
+        autoMixTrackPreview.show(null)
     }
 
     var isPlaying by mutableStateOf(false)
@@ -149,7 +150,23 @@ class MusicPlaybackState(
     /** 缓存的播放队列项列表，避免重复构建 */
     internal var cachedQueueItems by mutableStateOf<List<PlaybackQueueItem>?>(null)
     var currentIndex by mutableIntStateOf(-1)
-    var currentTrack by mutableStateOf<MusicTrack?>(null)
+    internal val autoMixTrackPreview = AutoMixTrackPreview()
+    private var currentTrackState by mutableStateOf<MusicTrack?>(null)
+    var currentTrack: MusicTrack?
+        get() = currentTrackState
+        set(value) {
+            val previous = currentTrackState
+            currentTrackState = value
+            autoMixTrackPreview.onCurrentTrackChanged(previous, value)
+        }
+
+    /** 首页视觉展示曲目：混音预览优先于真实当前曲，不反写播放状态 */
+    val displayTrack: MusicTrack?
+        get() = autoMixTrackPreview.displayTrack(currentTrack)
+    val displayTrackSwitchKind: TrackSwitchKind
+        get() = autoMixTrackPreview.switchKind(lastSwitchKind)
+
+    internal fun setAutoMixPreviewTrack(track: MusicTrack?) = autoMixTrackPreview.show(track)
 
     // 最近一次切换类型，须与曲目状态同帧写入
     var lastSwitchKind by mutableStateOf(TrackSwitchKind.Select)

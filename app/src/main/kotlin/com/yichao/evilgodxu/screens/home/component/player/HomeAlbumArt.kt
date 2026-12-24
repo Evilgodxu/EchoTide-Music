@@ -28,7 +28,7 @@ import com.yichao.evilgodxu.ui.component.coverTopBottomFadeBrush
 import com.yichao.evilgodxu.ui.component.noElementTransition
 import com.yichao.evilgodxu.ui.component.rememberLargeCoverState
 import com.yichao.evilgodxu.ui.component.rememberVisibleSession
-import com.yichao.evilgodxu.ui.component.trackSlideTransform
+import com.yichao.evilgodxu.ui.component.trackDissolveTransform
 
 // 两级取图：底色+缩略图打底，再解码原图
 // 相邻曲目预热，高清就位淡入，换曲不补播
@@ -48,12 +48,7 @@ internal fun HomeAlbumArt(
             // 用曲目标识作键，避免元数据更新误触发
             contentKey = { it?.id },
             transitionSpec = {
-                when (kind) {
-                    TrackSwitchKind.Previous -> trackSlideTransform(enterFromLeft = true)
-                    TrackSwitchKind.Next -> trackSlideTransform(enterFromLeft = false)
-                    // 选曲无方向、同源变更直接替换，横移会错位
-                    TrackSwitchKind.Select, TrackSwitchKind.SameContent -> noElementTransition
-                }
+                if (kind == TrackSwitchKind.SameContent) noElementTransition else trackDissolveTransform()
             },
             // 羽化加在过渡层之外，只对合成结果羽化一次
             modifier = modifier,

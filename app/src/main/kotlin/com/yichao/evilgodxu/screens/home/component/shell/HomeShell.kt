@@ -39,9 +39,7 @@ internal fun HomeShell(
             LocalScreenActive provides (ownerActive && !backgroundSuppressed),
         ) {
             SongImmersiveBackground(
-                track = playbackState.currentTrack,
-                // 换色与换图同向，类型取自曲目变更
-                switchKind = playbackState.lastSwitchKind,
+                track = playbackState.displayTrack,
                 onBackgroundColor = { panelState.backgroundColor = it },
                 onExtractedColors = { audioUri, colors ->
                     playbackState.backgroundColors.saveFor(audioUri, colors)

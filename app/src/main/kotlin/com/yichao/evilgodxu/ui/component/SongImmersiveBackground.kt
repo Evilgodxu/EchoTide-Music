@@ -7,6 +7,7 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -46,7 +47,6 @@ import com.yichao.evilgodxu.data.music.metadata.CoverBackgroundColors
 import com.yichao.evilgodxu.data.music.metadata.CoverColorCache
 import com.yichao.evilgodxu.data.music.metadata.extractCoverBackgroundColors
 import com.yichao.evilgodxu.data.music.model.MusicTrack
-import com.yichao.evilgodxu.data.music.playback.TrackSwitchKind
 import com.yichao.evilgodxu.data.settings.backgroundFlowEnabledFlow
 import com.yichao.evilgodxu.navigation.LocalScreenActive
 import com.yichao.evilgodxu.theme.md_theme_dark_surface
@@ -147,10 +147,8 @@ private fun blurRadiusOf(frameSize: IntSize): Int = COVER_BACKGROUND_BLUR_RADIUS
     maximumValue = (minOf(frameSize.width, frameSize.height) / 2).coerceAtLeast(1),
 )
 
-// 切歌横移沿用 TRACK_SLIDE_MS，与换图同时落位
-
-// 取色落地淡出 480ms，无方向
-private const val COVER_BACKGROUND_FADE_MS = 480
+// 整屏色彩与封面帧一起渐变，节奏放慢以融入混音衔接
+private const val COVER_BACKGROUND_FADE_MS = 800
 
 // 三层周期互质且反向，叠画缓慢漂移不显循环
 private val COVER_BACKGROUND_LAYERS = listOf(
@@ -168,20 +166,9 @@ private data class CoverBackgroundLayer(
     val rotateAboutCenter: Boolean,
 )
 
-// 整屏换色的过渡方式
-private enum class BackgroundSwitch {
-    // 同曲取色落地：原地淡出
-    Fade,
-
-    // 切歌横移：新旧色面同速平移，名称即新色入侧
-    SlideFromLeft,
-    SlideFromRight,
-}
-
-// 换色过渡：旧底色、方式与冻结帧
+// 旧底色与冻结帧整层铺在新画面上方渐隐，底层新曲帧可直接渲染，不做左右位移
 private data class BackgroundSwitchState(
     val base: BackgroundBase,
-    val switch: BackgroundSwitch,
     // 切歌瞬间的帧，用于复现旧背景；空表示当时只有底色
     val frame: ImageBitmap?,
 )
@@ -202,13 +189,11 @@ private data class BackgroundBase(
 // 流动开关只推相位，关闭时画面停在首帧
 // 压暗随底色明度收敛，浅底更轻，由下限兜底
 // 取色优先缓存与落盘，自行按曲目取用并回传
-// 切歌横移、同曲取色淡出；回前台不补播过渡
+// 切歌与同曲取色都原地渐变；回前台不补播过渡
 @Composable
 internal fun SongImmersiveBackground(
     track: MusicTrack?,
     modifier: Modifier = Modifier,
-    // 换色方向；空表示浏览场景，交叠淡出
-    switchKind: TrackSwitchKind? = null,
     onBackgroundColor: ((Color) -> Unit)? = null,
     // 回传取色时带上所属曲目地址：取色在 IO 挂起，期间可能已切歌
     onExtractedColors: ((audioUri: String, colors: CoverBackgroundColors) -> Unit)? = null,
@@ -277,55 +262,33 @@ internal fun SongImmersiveBackground(
     }
     // 各层共用的明度压暗系数
     val dimScale = remember(base) { dimScaleOf(base.tone) }
-    // 当前底色是否沿用自上一曲，用于判定取色落地
-    var baseInherited by remember { mutableStateOf(false) }
     var switching by remember { mutableStateOf<BackgroundSwitchState?>(null) }
     // 过渡进度：1 起点，0 落位
     val switchProgress = remember { Animatable(0f) }
     LaunchedEffect(targetBase, visibleSession) {
         val next = targetBase
         val previous = base
-        val previousInherited = baseInherited
         // 重新可见时作废旧过渡，不补播
         val resumed = lastBaseSession != visibleSession
         if (resumed) switching = null
         lastBaseSession = visibleSession
         // 取色未定论：沿用当前底色
-        if (next == null) {
-            baseInherited = true
-            return@LaunchedEffect
-        }
-        baseInherited = false
+        if (next == null) return@LaunchedEffect
         if (previous == next) return@LaunchedEffect
-        // 后台换色直接落位，不补横移
+        // 后台换色直接落位，不补渐变
         if (resumed) {
             base = next
             return@LaunchedEffect
         }
-        // 回落色或继承底色时淡出；有方向才横移
-        val kind = switchKind
-        val sweep = when {
-            previousInherited || previous.colors == null -> BackgroundSwitch.Fade
-            kind == null -> BackgroundSwitch.Fade
-            kind == TrackSwitchKind.Previous -> BackgroundSwitch.SlideFromLeft
-            kind == TrackSwitchKind.Next -> BackgroundSwitch.SlideFromRight
-            else -> null
-        }
-        if (sweep == null) {
-            switching = null
-            base = next
-            return@LaunchedEffect
-        }
-        // 先复位进度，再一次性立退场层并换底色
+        // 新底色同帧铺到下层并立即出新曲帧，旧画面在上层整体渐隐，直接渐变到新曲色调
         switchProgress.snapTo(1f)
-        // 冻结切歌瞬间的帧，复现旧画面
-        switching = BackgroundSwitchState(base = previous, switch = sweep, frame = drawnFrame.value)
-        // 与换底色同帧写入，不留破绽
+        switching = BackgroundSwitchState(base = previous, frame = drawnFrame.value)
         base = next
         switchProgress.animateTo(
             targetValue = 0f,
             animationSpec = tween(
-                if (sweep == BackgroundSwitch.Fade) COVER_BACKGROUND_FADE_MS else TRACK_SLIDE_MS
+                durationMillis = COVER_BACKGROUND_FADE_MS,
+                easing = FastOutSlowInEasing,
             ),
         )
         switching = null
@@ -415,19 +378,8 @@ internal fun SongImmersiveBackground(
                 CoverFlowFrameStore.setViewport(it)
             },
     ) {
-        // 当前底色层：纯色打底，帧铺其上；横移时整层入场
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    // 进度越大离落位越远，方向与封面横移一致
-                    translationX = when (transition?.switch) {
-                        BackgroundSwitch.SlideFromLeft -> -size.width * switchProgress.value
-                        BackgroundSwitch.SlideFromRight -> size.width * switchProgress.value
-                        else -> 0f
-                    }
-                },
-        ) {
+        // 当前底色层常驻下层：纯色打底，新曲帧铺其上并直接透出
+        Box(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.fillMaxSize().background(base.fill()))
             // 帧与压暗在绘制阶段取：换帧只重绘，不进重组
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -446,7 +398,7 @@ internal fun SongImmersiveBackground(
                 }
             }
         }
-        // 旧底色层：复现切歌瞬间画面，同速移出拼满整屏
+        // 旧底色层：复现切歌瞬间画面，只渐隐透明度，下层新曲画面同步显影
         transition?.let { previous ->
             // 旧帧按旧底色明度压暗，复刻当时画面
             val previousDimScale = remember(previous) { dimScaleOf(previous.base.tone) }
@@ -454,14 +406,7 @@ internal fun SongImmersiveBackground(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        alpha = if (previous.switch == BackgroundSwitch.Fade) switchProgress.value else 1f
-                        translationX = when (previous.switch) {
-                            BackgroundSwitch.SlideFromLeft -> size.width * (1f - switchProgress.value)
-                            BackgroundSwitch.SlideFromRight -> -size.width * (1f - switchProgress.value)
-                            BackgroundSwitch.Fade -> 0f
-                        }
-                    },
+                    .graphicsLayer { alpha = switchProgress.value },
             ) {
                 Box(modifier = Modifier.fillMaxSize().background(previous.base.fill()))
                 if (previous.frame == null) {

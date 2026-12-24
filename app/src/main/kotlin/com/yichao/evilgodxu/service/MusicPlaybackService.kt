@@ -147,6 +147,9 @@ class MusicPlaybackService : Service() {
                     playbackState.pendingQueueStartIndex == null
             },
             onAutoMixActiveChanged = { active -> playbackState.setAutoMixingActive(active) },
+            onAutoMixPreviewChanged = { entry ->
+                playbackState.setAutoMixPreviewTrack(entry?.let { playbackState.trackForMediaId(it.mediaId) })
+            },
             trackOf = { mediaId -> playbackState.trackForMediaId(mediaId) },
             exclusiveSession = {
                 if (exclusiveReleasePending) null

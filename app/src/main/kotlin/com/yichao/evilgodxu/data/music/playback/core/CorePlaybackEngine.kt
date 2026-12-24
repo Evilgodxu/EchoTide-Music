@@ -80,6 +80,7 @@ internal class CorePlaybackEngine(
     private val fadeEnabled: () -> Boolean = { false },
     autoMixSupport: com.yichao.evilgodxu.data.music.playback.automix.AutoMixSupport? = null,
     private val onAutoMixActiveChanged: (Boolean) -> Unit = {},
+    private val onAutoMixPreviewChanged: (TimelineEntry?) -> Unit = {},
 ) : AutoCloseable {
 
     private val commands = Channel<suspend () -> Unit>(Channel.UNLIMITED)
@@ -136,6 +137,7 @@ internal class CorePlaybackEngine(
         autoMixSupport = autoMixSupport,
         positionBaseUsProvider = { positionBaseUs },
         onAutoMixActiveChanged = onAutoMixActiveChanged,
+        onAutoMixPreviewChanged = onAutoMixPreviewChanged,
     )
 
     private val loopJob: Job = scope.launch { runLoop() }
