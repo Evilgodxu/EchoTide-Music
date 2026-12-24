@@ -278,7 +278,10 @@ private fun PlaylistStackedPanel(
                     .then(backSwipe)
                     .then(forwardSwipe),
             ) {
-                PanelHeader(title = page.title())
+                // 总览没有页面标题，不渲染空标题行占位
+                if (page !is PlaylistPage.Overview) {
+                    PanelHeader(title = page.title())
+                }
                 when (page) {
                     is PlaylistPage.Overview -> PlaylistOverview(
                         playlistStore = playlistStore,

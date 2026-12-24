@@ -109,7 +109,6 @@ fun HomeScreen(
             onOpenSettings = onOpenSettings,
             onOpenSpectrum = onOpenSpectrum,
             onOpenMetadata = onOpenMetadata,
-            onToggleLandscape = onToggleLandscape,
             onLandscapeModeChange = onLandscapeModeChange,
             onUsbExclusiveChange = viewModel::setUsbExclusiveOutput,
             onScanVideosChange = viewModel::setScanVideos,
