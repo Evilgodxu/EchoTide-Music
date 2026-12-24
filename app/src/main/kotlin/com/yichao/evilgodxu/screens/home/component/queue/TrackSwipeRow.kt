@@ -2,14 +2,12 @@ package com.yichao.evilgodxu.screens.home.component.queue
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -18,12 +16,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -49,26 +50,36 @@ internal fun TrackSwipeRow(
     val density = LocalDensity.current
     val revealPx = with(density) { SWIPE_REVEAL_DP.toPx() }
     val triggerPx = with(density) { SWIPE_TRIGGER_DP.toPx() }
+    val swipingBackground = MaterialTheme.colorScheme.surface
     val offset = remember { Animatable(0f) }
 
     Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        SwipeActionIcon(
-            icon = AppIcons.AppRegistration,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            alignment = Alignment.CenterStart,
-        )
-        SwipeActionIcon(
-            icon = AppIcons.Rule,
-            tint = MaterialTheme.colorScheme.primary,
-            alignment = Alignment.CenterEnd,
-        )
+        // 位移才露图标：行底透出沉浸背景后不再需要常驻遮挡
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { alpha = if (offset.value == 0f) 0f else 1f },
+        ) {
+            SwipeActionIcon(
+                icon = AppIcons.AppRegistration,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                alignment = Alignment.CenterStart,
+            )
+            SwipeActionIcon(
+                icon = AppIcons.Rule,
+                tint = MaterialTheme.colorScheme.primary,
+                alignment = Alignment.CenterEnd,
+            )
+        }
         Box(
             modifier = Modifier
                 .offset { IntOffset(offset.value.roundToInt(), 0) }
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                // 内容须不透明，否则图标静止时透出
-                .background(MaterialTheme.colorScheme.surface)
+                .clip(AppShape.Option)
+                // 静止时行底透明融入面板；位移时才铺实底遮挡下方图标
+                .drawBehind {
+                    if (offset.value != 0f) drawRect(color = swipingBackground)
+                }
                 .pointerInput(revealPx, triggerPx) {
                     detectHorizontalDragGestures(
                         onDragEnd = {

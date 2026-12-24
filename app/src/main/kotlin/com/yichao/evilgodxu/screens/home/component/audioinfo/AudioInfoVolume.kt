@@ -45,6 +45,7 @@ import com.yichao.evilgodxu.screens.home.component.player.VolumeScale
 import com.yichao.evilgodxu.screens.home.component.player.VolumeScaleController
 import com.yichao.evilgodxu.screens.home.component.player.volumeStepAt
 import com.yichao.evilgodxu.theme.AppShape
+import com.yichao.evilgodxu.ui.component.immersiveRaisedColor
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -127,7 +128,7 @@ private fun AudioInfoVolumeSlider(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(colors.surfaceContainerHigh, AppShape.Option)
+            .background(immersiveRaisedColor(), AppShape.Option)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

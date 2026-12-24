@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
+import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.theme.AppShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.clearText
@@ -52,6 +53,7 @@ import com.yichao.evilgodxu.data.playlist.Playlist
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.LocalPlaylistStore
 import com.yichao.evilgodxu.ui.component.DialogCard
+import com.yichao.evilgodxu.ui.component.immersiveBackdrop
 import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
 import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_DIALOG_TOP_DP
 import com.yichao.evilgodxu.ui.icons.AppIcons
@@ -310,7 +312,11 @@ internal fun AddSongsPicker(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.425f)
-                .background(MaterialTheme.colorScheme.surface, AppShape.Container)
+                .immersiveBackdrop(
+                    shape = AppShape.Container,
+                    baseColor = MaterialTheme.colorScheme.surface,
+                    baseAlpha = AppAlpha.ImmersiveDialog,
+                )
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
             Text(

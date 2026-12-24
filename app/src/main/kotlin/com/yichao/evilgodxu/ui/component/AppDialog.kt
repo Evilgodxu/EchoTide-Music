@@ -211,8 +211,8 @@ internal fun DialogOption(
     // 紧凑尺寸：纵向留白减半
     compact: Boolean = false,
 ) {
-    // 选项抬升色阶，与卡片拉开层次
-    val background = MaterialTheme.colorScheme.surfaceContainerHigh
+    // 选项抬升色阶，与卡片拉开层次；沉浸弹窗内透出背景
+    val background = immersiveRaisedColor()
     // 选中高亮叠在抬升底色上
     val selectionTint =
         if (selected) MaterialTheme.colorScheme.primary.copy(alpha = AppAlpha.Selected) else Color.Transparent

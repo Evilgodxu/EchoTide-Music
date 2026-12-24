@@ -59,6 +59,7 @@ import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.screens.home.component.player.libraryEmptyHint
 import com.yichao.evilgodxu.screens.home.component.player.textRes
 import com.yichao.evilgodxu.ui.component.RemoveTrackDialog
+import com.yichao.evilgodxu.ui.component.immersiveBackdrop
 import com.yichao.evilgodxu.windowsize.rememberWindowLandscape
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -212,10 +213,7 @@ internal fun PlaylistSheet(
                     // 竖屏扩展全屏时避开状态栏，状态栏区域仍透出压暗背景保证图标可读
                     .then(if (isPortrait) Modifier.statusBarsPadding() else Modifier)
                     .fillMaxHeight(sheetHeightFraction)
-                    .background(
-                        color = MaterialTheme.colorScheme.surface,
-                        shape = AppShape.SheetTop,
-                    )
+                    .immersiveBackdrop(AppShape.SheetTop, MaterialTheme.colorScheme.surface)
                     // 内边距只给左右与顶部，底部留白会露出色带
                     .padding(start = 12.dp, end = 12.dp, top = 10.dp)
                     // 只避让键盘；导航栏已隐藏，预留高度只会留色带

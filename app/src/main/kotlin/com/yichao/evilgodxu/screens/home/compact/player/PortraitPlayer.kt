@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.data.music.panel.applyLocalLyrics
 import com.yichao.evilgodxu.data.music.panel.applyLyricsCandidate
@@ -61,6 +62,7 @@ import com.yichao.evilgodxu.ui.component.player.MusicErrorBanner
 import com.yichao.evilgodxu.ui.component.player.ProgressSection
 import com.yichao.evilgodxu.ui.component.player.LyricsRefreshDialog
 import com.yichao.evilgodxu.ui.component.menuEdgePositionProvider
+import com.yichao.evilgodxu.ui.component.immersiveBackdrop
 import com.yichao.evilgodxu.ui.component.PlayModeSelectionScrim
 import kotlinx.coroutines.launch
 import com.yichao.evilgodxu.LocalPlaybackState
@@ -361,9 +363,15 @@ private fun LyricsContextMenu(
         ) {
             Surface(
                 shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                tonalElevation = 4.dp,
-                modifier = Modifier.padding(top = 2.dp),
+                color = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .immersiveBackdrop(
+                        shape = RoundedCornerShape(8.dp),
+                        baseColor = MaterialTheme.colorScheme.surfaceVariant,
+                        baseAlpha = AppAlpha.ImmersiveDialog,
+                    ),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),

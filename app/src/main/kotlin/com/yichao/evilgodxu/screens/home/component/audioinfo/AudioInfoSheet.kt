@@ -67,6 +67,8 @@ import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.theme.AppSpacing
 import com.yichao.evilgodxu.ui.component.player.audioStreamLabel
 import com.yichao.evilgodxu.ui.component.player.toStreamSpec
+import com.yichao.evilgodxu.ui.component.immersiveBackdrop
+import com.yichao.evilgodxu.ui.component.immersiveRaisedColor
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import com.yichao.evilgodxu.windowsize.rememberWindowLandscape
 
@@ -194,10 +196,7 @@ internal fun AudioInfoSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .fillMaxHeight(audioInfoSheetHeightFraction(isLandscape))
-                    .background(
-                        color = MaterialTheme.colorScheme.surface,
-                        shape = AppShape.SheetTop,
-                    )
+                    .immersiveBackdrop(AppShape.SheetTop, MaterialTheme.colorScheme.surface)
                     .then(if (isLandscape) Modifier.statusBarsPadding() else Modifier)
                     .navigationBarsPadding(),
             ) {
@@ -423,7 +422,7 @@ private fun AudioInfoRow(label: String, value: String) {
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                color = immersiveRaisedColor(),
                 shape = AppShape.Option,
             )
             .padding(horizontal = 12.dp, vertical = 8.dp),

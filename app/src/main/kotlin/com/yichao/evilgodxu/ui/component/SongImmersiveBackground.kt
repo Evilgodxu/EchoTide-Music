@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -35,6 +36,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -197,6 +199,8 @@ internal fun SongImmersiveBackground(
     onBackgroundColor: ((Color) -> Unit)? = null,
     // 回传取色时带上所属曲目地址：取色在 IO 挂起，期间可能已切歌
     onExtractedColors: ((audioUri: String, colors: CoverBackgroundColors) -> Unit)? = null,
+    // 传入后本函数渲染的帧同时供浮层复用
+    backdrop: ImmersiveBackdropState? = null,
 ) {
     val context = LocalContext.current
     val playbackState = LocalPlaybackState.current
@@ -236,7 +240,8 @@ internal fun SongImmersiveBackground(
     val flowEnabled by flowPrefs.collectAsStateWithLifecycle(initialValue = false)
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     // 当前帧只在绘制阶段读取：换帧只重绘，不触发重组
-    val drawnFrame = remember { mutableStateOf<ImageBitmap?>(null) }
+    val ownFrame = remember { mutableStateOf<ImageBitmap?>(null) }
+    val drawnFrame = backdrop?.frame ?: ownFrame
     // 已铺开帧所属曲目：同曲目内重启渲染循环时不回退到代现算帧
     var frameOwner by remember { mutableStateOf<String?>(null) }
 
@@ -372,6 +377,12 @@ internal fun SongImmersiveBackground(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                backdrop?.let {
+                    it.screenOrigin = coords.localToScreen(Offset.Zero)
+                    it.screenSize = coords.size
+                }
+            }
             .onSizeChanged {
                 viewportSize = it
                 // 代现算按同一尺寸渲染，构图一致

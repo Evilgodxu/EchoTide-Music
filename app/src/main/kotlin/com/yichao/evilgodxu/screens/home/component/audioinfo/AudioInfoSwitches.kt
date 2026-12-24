@@ -25,6 +25,7 @@ import com.yichao.evilgodxu.data.settings.PlaybackSettings
 import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.theme.AppSpacing
 import com.yichao.evilgodxu.ui.component.AppSwitch
+import com.yichao.evilgodxu.ui.component.immersiveRaisedColor
 
 // 定时关闭开关的一次切换效果：开启弹配置对话框，关闭直接重置倒计时并收起对话框
 internal data class TimerSwitchEffect(
@@ -116,7 +117,7 @@ private fun AudioInfoSwitchTile(
     Row(
         modifier = modifier
             .clip(AppShape.Option)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, AppShape.Option)
+            .background(immersiveRaisedColor(), AppShape.Option)
             .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -53,6 +53,8 @@ import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.playback.PlaylistSource
 import com.yichao.evilgodxu.data.music.playback.switchToPlaylistQueue
 import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.theme.AppAlpha
+import com.yichao.evilgodxu.ui.component.immersiveBackdrop
 import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import java.util.Locale
@@ -88,7 +90,11 @@ internal fun LibraryAnalysisSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 580.dp)
-                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(24.dp))
+                .immersiveBackdrop(
+                    shape = RoundedCornerShape(24.dp),
+                    baseColor = MaterialTheme.colorScheme.surface,
+                    baseAlpha = AppAlpha.ImmersiveDialog,
+                )
                 .padding(horizontal = 20.dp, vertical = 12.dp),
         ) {
             Row(

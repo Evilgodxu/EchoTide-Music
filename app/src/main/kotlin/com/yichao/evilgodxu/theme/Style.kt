@@ -63,6 +63,15 @@ object AppAlpha {
     /** 浮层卡片不透明度，保对比度 */
     const val FloatingSurface = 0.96f
 
+    /** 底部弹层在模糊背景帧上的基色覆盖度：透出封面色相，同时稳住正文对比 */
+    const val ImmersiveSheet = 0.78f
+
+    /** 对话框与小菜单的基色覆盖度：面积小，底色需更实 */
+    const val ImmersiveDialog = 0.86f
+
+    /** 沉浸面板内抬升条目叠加的前景色占比，深浅主题下分别呈浅灰与深灰内嵌块 */
+    const val ImmersiveRaised = 0.06f
+
     /** 自动混音提示呼吸低谷透明度，低谷仍保持可读 */
     const val AutoMixPulseMin = 0.35f
 }

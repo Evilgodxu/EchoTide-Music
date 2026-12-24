@@ -216,9 +216,16 @@ private fun <T> ExpandMenuContent(
                         bottom = size.height,
                     ) { this@drawWithContent.drawContent() }
                 }
-            },
+            }
+            // 垫在裁切内侧：浮现动画连同底色一起展开
+            .immersiveBackdrop(
+                shape = containerShape,
+                baseColor = containerColor,
+                baseAlpha = AppAlpha.ImmersiveDialog,
+            ),
         shape = containerShape,
-        color = containerColor,
+        color = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Column(
             modifier = Modifier

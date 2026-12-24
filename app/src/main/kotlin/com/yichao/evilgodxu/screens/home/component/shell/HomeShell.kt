@@ -9,6 +9,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
@@ -16,6 +17,8 @@ import androidx.compose.ui.unit.Dp
 import com.yichao.evilgodxu.navigation.LocalScreenActive
 import com.yichao.evilgodxu.screens.home.component.panel.HomePanelState
 import com.yichao.evilgodxu.ui.component.CoverFlowFrameStore
+import com.yichao.evilgodxu.ui.component.ImmersiveBackdropState
+import com.yichao.evilgodxu.ui.component.LocalImmersiveBackdrop
 import com.yichao.evilgodxu.ui.component.SongImmersiveBackground
 
 // 共享骨架：沉浸背景 + 透明 Scaffold，不承载手势
@@ -32,33 +35,38 @@ internal fun HomeShell(
         val playbackState = panelState.playbackState
         // 首页在场即代算背景帧，补后台时组合停摆，重复调用无副作用
         LaunchedEffect(Unit) { CoverFlowFrameStore.start(playbackState) }
+        // 弹窗复用本页正在渲染的背景帧
+        val backdrop = remember { ImmersiveBackdropState() }
         // 搜索页与歌单页的内容透出背景，三页都推进相位
         // 只有整层自绘背景把本层完全盖住时才停摆
         val ownerActive = LocalScreenActive.current
-        CompositionLocalProvider(
-            LocalScreenActive provides (ownerActive && !backgroundSuppressed),
-        ) {
-            SongImmersiveBackground(
-                track = playbackState.displayTrack,
-                onBackgroundColor = { panelState.backgroundColor = it },
-                onExtractedColors = { audioUri, colors ->
-                    playbackState.backgroundColors.saveFor(audioUri, colors)
-                },
-            )
-        }
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = Color.Transparent,
-            topBar = topBar,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .consumeWindowInsets(innerPadding)
-                    .clipToBounds(),
+        CompositionLocalProvider(LocalImmersiveBackdrop provides backdrop) {
+            CompositionLocalProvider(
+                LocalScreenActive provides (ownerActive && !backgroundSuppressed),
             ) {
-                content(innerPadding.calculateTopPadding())
+                SongImmersiveBackground(
+                    track = playbackState.displayTrack,
+                    onBackgroundColor = { panelState.backgroundColor = it },
+                    onExtractedColors = { audioUri, colors ->
+                        playbackState.backgroundColors.saveFor(audioUri, colors)
+                    },
+                    backdrop = backdrop,
+                )
+            }
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = Color.Transparent,
+                topBar = topBar,
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .consumeWindowInsets(innerPadding)
+                        .clipToBounds(),
+                ) {
+                    content(innerPadding.calculateTopPadding())
+                }
             }
         }
     }
