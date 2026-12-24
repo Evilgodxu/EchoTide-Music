@@ -90,7 +90,7 @@ internal fun ArtistPlaylistPage(
                 onBack = onSwipeBack,
             ),
     ) {
-        val headerHeight = (maxHeight * IMMERSIVE_HEADER_HEIGHT_RATIO).coerceAtMost(ImmersiveHeaderMaxHeight)
+        val headerHeight = immersiveHeaderHeight(maxWidth = maxWidth, maxHeight = maxHeight)
         // 整屏沉浸背景，与头图同源
         SongImmersiveBackground(track = orderedTracks.firstOrNull(), modifier = Modifier.fillMaxSize())
         Column(modifier = Modifier.fillMaxSize()) {

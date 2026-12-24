@@ -30,13 +30,16 @@ import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.playback.TrackSwitchKind
 import com.yichao.evilgodxu.screens.home.component.player.HomeImmersiveCover
 
-// 头高 40%，上限 320dp，避免大屏挤压列表
-internal const val IMMERSIVE_HEADER_HEIGHT_RATIO = 0.4f
-internal val ImmersiveHeaderMaxHeight = 320.dp
+// 矮屏头高最多占半屏，给标签与列表留出空间
+internal const val IMMERSIVE_HEADER_MAX_HEIGHT_RATIO = 0.5f
+
+// 与竖屏播放页同口径：封面取全宽正方形，仅在剩余高度不足时收窄高度
+internal fun immersiveHeaderHeight(maxWidth: Dp, maxHeight: Dp): Dp =
+    minOf(maxWidth, maxHeight * IMMERSIVE_HEADER_MAX_HEIGHT_RATIO)
 
 /**
- * 分组详情页沉浸头图：封面全宽置顶、下缘渐隐，标题叠在下缘。
- * 歌手页与专辑页共用，保证两页头图高度一致。
+ * 分组详情页沉浸头图：全宽正方形封面置顶、下缘渐隐，标题叠在下缘。
+ * 歌手页与专辑页共用，保证两页头图尺寸与播放页一致。
  */
 @Composable
 internal fun ImmersiveGroupHeader(

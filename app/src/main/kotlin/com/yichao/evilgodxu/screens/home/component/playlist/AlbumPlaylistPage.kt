@@ -91,7 +91,7 @@ internal fun AlbumPlaylistPage(
                 onBack = onSwipeBack,
             ),
     ) {
-        val headerHeight = (maxHeight * IMMERSIVE_HEADER_HEIGHT_RATIO).coerceAtMost(ImmersiveHeaderMaxHeight)
+        val headerHeight = immersiveHeaderHeight(maxWidth = maxWidth, maxHeight = maxHeight)
         // 头图取正在播放那首，否则首曲
         val playingId = playbackState.currentTrack
             ?.takeIf { current -> orderedTracks.any { it.id == current.id } }
