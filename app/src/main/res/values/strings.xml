@@ -214,7 +214,7 @@
     <string name="home_artist_picker_title">选择歌手</string>
     <string name="settings_section_player">播放</string>
     <string name="settings_entry_playback_mode">播放设置</string>
-    <string name="settings_entry_playback_mode_desc">交互方式、曲库扫描与输出设置</string>
+    <string name="settings_entry_playback_mode_desc">交互方式、音轨扫描与输出设置</string>
     <string name="settings_section_interaction">交互</string>
     <string name="settings_mini_player_title">悬浮播放</string>
     <string name="settings_mini_player_desc">后台播放显示；拖动封面或长按条身移动，下滑收纳到侧边</string>
@@ -230,7 +230,6 @@
     <string name="settings_usb_exclusive_title">USB 音频独占</string>
     <string name="settings_usb_exclusive_desc">独占音频输出自适应设备</string>
     <string name="settings_section_library">曲库</string>
-    <string name="settings_scan_videos_title">曲库扫描</string>
     <string name="settings_scan_videos_desc">视频音轨作音频扫描入库</string>
     <string name="settings_section_output">输出</string>
     <string name="settings_volume_gain_title">响度均衡</string>

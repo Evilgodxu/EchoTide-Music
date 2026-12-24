@@ -48,7 +48,7 @@ internal fun PlaybackModePane(
         }
         GroupCard(title = stringResource(R.string.settings_section_library)) {
             SettingsSwitchRow(
-                title = stringResource(R.string.settings_scan_videos_title),
+                title = stringResource(R.string.audio_info_switch_scan),
                 description = stringResource(R.string.settings_scan_videos_desc),
                 checked = scanVideos,
                 onCheckedChange = onScanVideosChange,
