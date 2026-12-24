@@ -355,9 +355,17 @@ private fun AudioInfoRows(playbackState: MusicPlaybackState) {
             stringResource(R.string.audio_info_bit_perfect) to bitPerfectValue,
         )
         if (playbackState.usbExclusiveRoute) {
-            add(stringResource(R.string.audio_info_clock_verify) to clockLabel(bitPerfect.clock))
-            add(stringResource(R.string.audio_info_payload_audit) to payloadLabel(bitPerfect.payloadAudit))
-            add(stringResource(R.string.audio_info_transport_loss) to lossLabel(bitPerfect.transportLoss))
+            // 三项证据只在未通过时成行，成立时结论行已涵盖，不再重复陈列
+            val evidence = bitPerfectEvidenceRows(bitPerfect)
+            if (evidence.clock) {
+                add(stringResource(R.string.audio_info_clock_verify) to clockLabel(bitPerfect.clock))
+            }
+            if (evidence.payloadAudit) {
+                add(stringResource(R.string.audio_info_payload_audit) to payloadLabel(bitPerfect.payloadAudit))
+            }
+            if (evidence.transportLoss) {
+                add(stringResource(R.string.audio_info_transport_loss) to lossLabel(bitPerfect.transportLoss))
+            }
         }
         add(
             stringResource(R.string.audio_info_play_state) to stringResource(playStateRes(playbackState)),
@@ -372,6 +380,21 @@ private fun AudioInfoRows(playbackState: MusicPlaybackState) {
         rows.forEach { (label, value) -> AudioInfoRow(label, value) }
     }
 }
+
+// 位完美证据行是否显示：通过即隐去，异常才成行
+internal data class BitPerfectEvidenceRows(
+    val clock: Boolean,
+    val payloadAudit: Boolean,
+    val transportLoss: Boolean,
+)
+
+// 传输被阻断时即使计数为零也要露出丢帧行，与阻断原因对照
+internal fun bitPerfectEvidenceRows(status: BitPerfectStatus): BitPerfectEvidenceRows =
+    BitPerfectEvidenceRows(
+        clock = !status.clock.verified,
+        payloadAudit = !status.payloadAudit.verified,
+        transportLoss = !status.transportLoss.lossless || status.reason == BitPerfectReason.TRANSPORT_LOSS,
+    )
 
 // 位完美结论与阻断原因合成一句，未通过且无原因时只报状态
 @Composable

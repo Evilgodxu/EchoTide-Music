@@ -1,5 +1,10 @@
 package com.yichao.evilgodxu.screens.home.component.audioinfo
 
+import com.yichao.evilgodxu.data.music.playback.usb.BitPerfectReason
+import com.yichao.evilgodxu.data.music.playback.usb.BitPerfectStatus
+import com.yichao.evilgodxu.data.music.playback.usb.ClockVerification
+import com.yichao.evilgodxu.data.music.playback.usb.PayloadAudit
+import com.yichao.evilgodxu.data.music.playback.usb.TransportLoss
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -7,6 +12,79 @@ import org.junit.Test
 
 /** 播放面板顶部继续下拉收起的累计判定 */
 class AudioInfoSheetTest {
+
+    private val clockVerified = ClockVerification(verified = true)
+    private val payloadVerified = PayloadAudit(verified = true)
+
+    @Test
+    fun `位完美已核验时三项证据都不成行`() {
+        val rows = bitPerfectEvidenceRows(
+            BitPerfectStatus(
+                verified = true,
+                reason = BitPerfectReason.NONE,
+                clock = clockVerified,
+                payloadAudit = payloadVerified,
+                transportLoss = TransportLoss.NONE,
+            )
+        )
+        assertEquals(BitPerfectEvidenceRows(clock = false, payloadAudit = false, transportLoss = false), rows)
+    }
+
+    @Test
+    fun `时钟未核验时只露出时钟行`() {
+        val rows = bitPerfectEvidenceRows(
+            BitPerfectStatus(
+                verified = false,
+                reason = BitPerfectReason.CLOCK_UNVERIFIED,
+                clock = ClockVerification(verified = false),
+                payloadAudit = payloadVerified,
+                transportLoss = TransportLoss.NONE,
+            )
+        )
+        assertEquals(BitPerfectEvidenceRows(clock = true, payloadAudit = false, transportLoss = false), rows)
+    }
+
+    @Test
+    fun `负载审计未通过时只露出负载审计行`() {
+        val rows = bitPerfectEvidenceRows(
+            BitPerfectStatus(
+                verified = false,
+                reason = BitPerfectReason.PAYLOAD_AUDIT,
+                clock = clockVerified,
+                payloadAudit = PayloadAudit(verified = false, constantSeconds = 3),
+                transportLoss = TransportLoss.NONE,
+            )
+        )
+        assertEquals(BitPerfectEvidenceRows(clock = false, payloadAudit = true, transportLoss = false), rows)
+    }
+
+    @Test
+    fun `出现丢帧时只露出传输丢失行`() {
+        val rows = bitPerfectEvidenceRows(
+            BitPerfectStatus(
+                verified = false,
+                reason = BitPerfectReason.TRANSPORT_LOSS,
+                clock = clockVerified,
+                payloadAudit = payloadVerified,
+                transportLoss = TransportLoss(lostFrames = 12),
+            )
+        )
+        assertEquals(BitPerfectEvidenceRows(clock = false, payloadAudit = false, transportLoss = true), rows)
+    }
+
+    @Test
+    fun `传输被阻断但计数为零时仍露出传输丢失行`() {
+        val rows = bitPerfectEvidenceRows(
+            BitPerfectStatus(
+                verified = false,
+                reason = BitPerfectReason.TRANSPORT_LOSS,
+                clock = clockVerified,
+                payloadAudit = payloadVerified,
+                transportLoss = TransportLoss.NONE,
+            )
+        )
+        assertEquals(BitPerfectEvidenceRows(clock = false, payloadAudit = false, transportLoss = true), rows)
+    }
 
     @Test
     fun `横屏播放面板占满全屏高度`() {
