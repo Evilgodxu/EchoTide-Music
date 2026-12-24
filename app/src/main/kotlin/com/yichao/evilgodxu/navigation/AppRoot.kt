@@ -5,12 +5,19 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -29,13 +37,14 @@ import com.yichao.evilgodxu.screens.home.HomeScreen
 import com.yichao.evilgodxu.screens.metadata.MetadataScreen
 import com.yichao.evilgodxu.screens.settings.SettingsScreen
 import com.yichao.evilgodxu.screens.spectrum.SpectrumScreen
+import com.yichao.evilgodxu.theme.AppMotion
 import com.yichao.evilgodxu.theme.SystemBarAppearance
 import com.yichao.evilgodxu.ui.component.PAGE_DISSOLVE_MS
 import com.yichao.evilgodxu.ui.component.pageDissolveTransform
 import com.yichao.evilgodxu.windowsize.rememberWindowLandscape
 import kotlinx.coroutines.delay
 
-/** 应用根容器：播放页常驻底层，覆盖层原地叠化进出 */
+/** 应用根容器：播放页常驻底层，设置页整宽滑入滑出，其余覆盖层原地叠化进出 */
 @Composable
 fun AppRoot(
     modifier: Modifier = Modifier,
@@ -43,6 +52,9 @@ fun AppRoot(
 ) {
     // 同一时刻只有一个覆盖层
     var overlay by rememberSaveable { mutableStateOf<AppDestination?>(null) }
+    // 最近在场的覆盖层：决定退场收尾等待时长
+    var lastOverlay by remember { mutableStateOf<AppDestination?>(null) }
+    SideEffect { if (overlay != null) lastOverlay = overlay }
     val context = LocalContext.current
     val playbackState = LocalPlaybackState.current
     // 关闭即回顶层；沉浸须即时撤销，否则标题栏先嵌入再下移
@@ -58,7 +70,7 @@ fun AppRoot(
             return@LaunchedEffect
         }
         // 回播放页的沉浸切换延后到转场结束，避免内边距突变撕裂
-        if (immersive) delay(PAGE_DISSOLVE_MS.toLong())
+        if (immersive) delay(overlayExitDuration(lastOverlay).toLong())
         SystemBarAppearance.isHomePortraitImmersive = immersive
     }
     // Context 已本地化，Activity 从注册表所有者取
@@ -106,8 +118,19 @@ fun AppRoot(
         AnimatedContent(
             targetState = overlay,
             modifier = Modifier.fillMaxSize(),
-            // 与切歌同款原地叠化
-            transitionSpec = { pageDissolveTransform() },
+            // 设置页与首页左滑进入、页内层级同为整宽横移，其余覆盖层与切歌同款原地叠化
+            transitionSpec = {
+                val slideSpec = tween<IntOffset>(AppMotion.Standard)
+                when {
+                    targetState is Settings -> slideInHorizontally(slideSpec) { it } togetherWith
+                        ExitTransition.None
+
+                    initialState is Settings -> EnterTransition.None togetherWith
+                        slideOutHorizontally(slideSpec) { it }
+
+                    else -> pageDissolveTransform()
+                }
+            },
             label = "overlay_page",
         ) { destination ->
             if (destination != null) {
@@ -146,3 +169,7 @@ private class OverlayViewModelStoreOwner : ViewModelStoreOwner {
 
 // 播放页双击返回间隔
 private const val DOUBLE_BACK_EXIT_MS = 2000L
+
+// 覆盖层退场时长：设置页整宽横移，其余叠化
+private fun overlayExitDuration(destination: AppDestination?): Int =
+    if (destination is Settings) AppMotion.Standard else PAGE_DISSOLVE_MS
