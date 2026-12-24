@@ -92,21 +92,25 @@ internal fun ProgressSection(
         // 时间文本与进度条共用同一动画值
         val progress by remember {
             derivedStateOf {
-                if (playbackState.duration > 0) {
-                    (playbackState.currentPosition.toFloat() / playbackState.duration).coerceIn(0f, 1f)
+                val total = playbackState.displayDurationMs
+                // 同时订阅轮询写入的 currentPosition，驱动预览位置（易失读数）按 200ms 周期重算
+                val position = if (playbackState.currentPosition >= 0L) playbackState.displayPositionMs else 0L
+                if (total > 0) {
+                    (position.toFloat() / total).coerceIn(0f, 1f)
                 } else 0f
             }
         }
         var seekFraction by remember { mutableFloatStateOf(progress) }
         var isSeeking by remember { mutableStateOf(false) }
-        // 以曲目为动画作用域，切歌直接贴合起点
+        // 以展示曲目为动画作用域：混音预览切到 B 即贴合 B，交接落在同一 id 不再重置
         val displayProgress = rememberAnimatedProgress(
-            trackKey = playbackState.currentTrack?.id,
+            trackKey = playbackState.displayTrack?.id,
             targetFraction = progress,
             seekFraction = seekFraction,
             isSeeking = isSeeking,
         )
-        val displayPosition = (displayProgress * playbackState.duration).toLong()
+        val durationMs = playbackState.displayDurationMs
+        val displayPosition = (displayProgress * durationMs).toLong()
 
         // 时间槽位取两段文本实测宽的较大值，位数变化不抖动
         val timeStyle = LocalTextStyle.current.copy(
@@ -117,7 +121,7 @@ internal fun ProgressSection(
         )
         val textMeasurer = rememberTextMeasurer()
         val density = LocalDensity.current
-        val durationText = formatTime(playbackState.duration)
+        val durationText = formatTime(durationMs)
         val positionText = formatTime(displayPosition)
         val timeSlotWidth = remember(positionText, durationText, timeStyle, textMeasurer, density) {
             // 比例数字下当前位置可能比总时长更宽，取两者较大值

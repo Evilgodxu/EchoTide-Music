@@ -84,6 +84,7 @@ internal class NativePlaybackEngine(
     private val onAutoMixActiveChanged: (Boolean) -> Unit = {},
     /** 界面预览曲目变化（主线程触发），不改动引擎当前项与音频输出 */
     private val onAutoMixPreviewChanged: (com.yichao.evilgodxu.data.music.playback.core.TimelineEntry?) -> Unit = {},
+    private val onAutoMixHintChanged: (Boolean) -> Unit = {},
 ) : PlaybackEngine {
 
     private val appContext = context.applicationContext
@@ -154,6 +155,7 @@ internal class NativePlaybackEngine(
         autoMixSupport = autoMixSupport,
         onAutoMixActiveChanged = { active -> mainHandler.post { onAutoMixActiveChanged(active) } },
         onAutoMixPreviewChanged = { entry -> mainHandler.post { onAutoMixPreviewChanged(entry) } },
+        onAutoMixHintChanged = { active -> mainHandler.post { onAutoMixHintChanged(active) } },
     ).also { wakeTarget.set(it.wake) }
 
     /** 主线程维护的队列镜像：与引擎时间线一一对应，供应用侧一致性比较与就地替换 */
@@ -246,6 +248,9 @@ internal class NativePlaybackEngine(
 
     /** 当前条目已播放毫秒，任意线程可读 */
     fun currentPositionMs(): Long = runtime.engine.positionUs() / 1_000L
+
+    /** 混音预览 B 的源位置（毫秒）；非混音期或无重叠为 null，只读不影响音频与当前项 */
+    fun autoMixPreviewPositionMs(): Long? = runtime.engine.autoMixPreviewPositionMs()
 
     /** 当前条目总时长（毫秒），未知为 null */
     fun currentDurationMs(): Long? = runtime.engine.durationUs()?.div(1_000L)

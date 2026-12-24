@@ -112,7 +112,7 @@ internal fun PortraitLyricsSection(
                 .height(lyricsAreaHeight),
         ) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (playbackState.currentTrack != null) {
+                if (playbackState.displayTrack != null) {
                     LyricsPanel(
                         playbackState = playbackState,
                         onClick = { lyricTuneVisible = !lyricTuneVisible },

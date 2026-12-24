@@ -186,6 +186,8 @@ internal class PlaybackPump(
     private val onAutoMixActiveChanged: (Boolean) -> Unit = {},
     /** 仅供界面预览的 incoming 条目：不改变时间线与音频路径，交接后由正式 NATURAL 事件接管 */
     private val onAutoMixPreviewChanged: (TimelineEntry?) -> Unit = {},
+    /** 播放头接近混音切点前的提前提示开关（早于重叠实际建立约 1-2s），不改变重叠起止回调 */
+    private val onAutoMixHintChanged: (Boolean) -> Unit = {},
 ) : AutoCloseable {
 
     private var mainLane: Lane? = null
@@ -194,6 +196,7 @@ internal class PlaybackPump(
     /** 写出端当前生效的解码输出规格，解码器重建后据此决定是否重配 */
     private var sinkSpec: SinkSpec? = null
 
+    @Volatile
     private var overlap: OverlapState? = null
     private var pendingPositionBaseUs: Long? = null
     private var plannedPairKey: String? = null
@@ -274,17 +277,44 @@ internal class PlaybackPump(
 
     /** 换路或外部接管前中止未完成的重叠；关闭临时 B 路，A 主路保持不动由后续换路流程冲刷 */
     fun abortOverlap() {
+        updateAutoMixHint(false)
         val active = overlap ?: return
         setOverlapState(null)
         onAutoMixPreviewChanged(null)
         ignoreFailure { active.laneB.track.close() }
     }
 
+    private var autoMixHintActive = false
+
+    private fun updateAutoMixHint(active: Boolean) {
+        if (autoMixHintActive == active) return
+        autoMixHintActive = active
+        onAutoMixHintChanged(active)
+    }
+
     private fun setOverlapState(state: OverlapState?) {
         val wasActive = overlap != null
         overlap = state
         val isActive = state != null
+        if (!isActive) updateAutoMixHint(false)
         if (wasActive != isActive) onAutoMixActiveChanged(isActive)
+    }
+
+    /**
+     * 混音期间 B 在当前播放头处的源位置（毫秒），只读供歌词预览同步；
+     * 接缝前 B 尚未被听到时停在 incoming 起点，不触碰引擎当前项与位置基准。
+     */
+    fun overlapPreviewPositionMs(): Long? {
+        val active = overlap ?: return null
+        val heardAUs = positionBaseUsProvider() + sink.positionUs()
+        val elapsedUs = heardAUs - active.plan.outgoingStartUs
+        val outputFrames = (elapsedUs * active.sampleRate / 1_000_000L).coerceAtLeast(0L)
+        val bPositionUs = active.plan.incomingStartUs + active.plan.bSourceAdvanceUsAt(
+            outputFrames,
+            active.sampleRate,
+            active.plan.overlapDurationUs,
+        )
+        return (bPositionUs.coerceAtLeast(0L)) / 1_000L
     }
 
     /** 引擎在每次 pump 返回后取走交接/回退产生的位置基准修正量 */
@@ -315,6 +345,8 @@ internal class PlaybackPump(
     }
 
     private suspend fun openEntry(entry: TimelineEntry) {
+        updateAutoMixHint(false)
+        finishTrack()
         finishTrack()
         val track = opener.open(entry)
         try {
@@ -519,7 +551,16 @@ internal class PlaybackPump(
                 return false
             }
         }
-        val plan = cachedPlan ?: return false
+        val plan = cachedPlan ?: run {
+            updateAutoMixHint(false)
+            return false
+        }
+        // 提示按设备播放头到切点的距离提前点亮，而非等 PCM 排入缓冲才提示
+        val heardDistanceUs = plan.outgoingStartUs - (positionBaseUsProvider() + sink.positionUs())
+        updateAutoMixHint(
+            heardDistanceUs <= AUTO_MIX_HINT_LEAD_US &&
+                heardDistanceUs > -MISSED_START_TOLERANCE_US,
+        )
         val distanceUs = plan.outgoingStartUs - sinkEndAUs
         if (distanceUs > START_TOLERANCE_US || distanceUs < -MISSED_START_TOLERANCE_US) return false
 
@@ -767,6 +808,7 @@ internal class PlaybackPump(
     private companion object {
         const val PREANALYZE_LEAD_US = 22_000_000L
         const val START_TOLERANCE_US = 80_000L
+        const val AUTO_MIX_HINT_LEAD_US = 2_000_000L
         const val MISSED_START_TOLERANCE_US = 350_000L
         const val MAX_SEAM_DRIFT_US = 1_000_000L
         const val PLAN_ANCHOR_MARGIN_US = 6_000_000L

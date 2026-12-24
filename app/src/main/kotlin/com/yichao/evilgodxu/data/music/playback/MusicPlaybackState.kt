@@ -104,16 +104,27 @@ class MusicPlaybackState(
         isPlaying = false
         isPrepared = false
         isAutoMixing = false
+        autoMixOverlapActive = false
+        autoMixHintLead = false
         autoMixTrackPreview.show(null)
     }
 
     var isPlaying by mutableStateOf(false)
-    /** 当前正处于双路重叠混音中（非仅开关开启），供音频信息条切换“混音”态 */
+    /** 双路重叠中或播放头临近切点的提前提示，供音频信息条提前显示“混音” */
     var isAutoMixing by mutableStateOf(false)
         private set
+    private var autoMixOverlapActive = false
+    private var autoMixHintLead = false
 
     internal fun setAutoMixingActive(active: Boolean) {
-        isAutoMixing = active
+        autoMixOverlapActive = active
+        if (!active) autoMixHintLead = false
+        isAutoMixing = autoMixOverlapActive || autoMixHintLead
+    }
+
+    internal fun setAutoMixHintLead(active: Boolean) {
+        autoMixHintLead = active
+        isAutoMixing = autoMixOverlapActive || autoMixHintLead
     }
     var isPrepared by mutableStateOf(false)
     val isPlayerActive: Boolean
@@ -162,9 +173,27 @@ class MusicPlaybackState(
 
     /** 首页视觉展示曲目：混音预览优先于真实当前曲，不反写播放状态 */
     val displayTrack: MusicTrack?
-        get() = autoMixTrackPreview.displayTrack(currentTrack)
+        get() = autoMixTrackPreview.track?.let { preview ->
+            playlist.firstOrNull { it.id == preview.id } ?: preview
+        } ?: currentTrack
     val displayTrackSwitchKind: TrackSwitchKind
         get() = autoMixTrackPreview.switchKind(lastSwitchKind)
+
+    /** 歌词跟随展示曲目的源位置：预览期读 B 的混音位置，交接后自动落回引擎当前位置 */
+    val displayLyricPositionMs: Long
+        get() = if (autoMixTrackPreview.track != null) {
+            nativeEngine?.autoMixPreviewPositionMs() ?: lyricPositionMs
+        } else {
+            lyricPositionMs
+        }
+
+    /** 进度条展示位置：预览期取 B 混音位置，交接后立即读引擎实时位置，避开 currentPosition 轮询延迟 */
+    val displayPositionMs: Long
+        get() = (if (autoMixTrackPreview.track != null) nativeEngine?.autoMixPreviewPositionMs() else null)
+            ?: lyricPositionMs
+
+    val displayDurationMs: Long
+        get() = displayTrack?.duration?.takeIf { it > 0L } ?: duration
 
     internal fun setAutoMixPreviewTrack(track: MusicTrack?) = autoMixTrackPreview.show(track)
 
@@ -515,7 +544,7 @@ class MusicPlaybackState(
     internal val lyricTimeline = LyricTimeline()
 
     fun seedLyricPosition(trackId: Long?): Long {
-        return lyricTimeline.seed(trackId, lyricPositionMs)
+        return lyricTimeline.seed(trackId, displayLyricPositionMs)
     }
 
     // 每轮回写当前进度，供界面重建续推

@@ -121,23 +121,24 @@ internal fun LyricsPanel(
     val contentMode by context.lyricContentModeFlow()
         .collectAsState(initial = LyricLayoutDefaults.CONTENT_MODE)
     // 跟随曲目起算，起步取状态层歌词时间轴
-    val seedPosition = remember(playbackState.currentTrack?.id) {
-        playbackState.seedLyricPosition(playbackState.currentTrack?.id)
+    val seedPosition = remember(playbackState.displayTrack?.id) {
+        playbackState.seedLyricPosition(playbackState.displayTrack?.id)
     }
+    val displayTrack = playbackState.displayTrack
     // 逐字填充按 vsync 推进；切行与滚动按固定间隔取样
     // 两者分开：高频值只在当前行内读取，重组不外溢到整列歌词
-    val framePositionState = remember(playbackState.currentTrack?.id) {
+    val framePositionState = remember(playbackState.displayTrack?.id) {
         mutableLongStateOf(seedPosition)
     }
-    var lyricPosition by remember(playbackState.currentTrack?.id) { mutableLongStateOf(seedPosition) }
+    var lyricPosition by remember(playbackState.displayTrack?.id) { mutableLongStateOf(seedPosition) }
     val livePosition = remember(framePositionState) { { framePositionState.longValue } }
     // 拖拽跳转后的短时保护窗，忽略旧位置
-    var seekGuardUntilMs by remember(playbackState.currentTrack?.id) { mutableLongStateOf(0L) }
+    var seekGuardUntilMs by remember(playbackState.displayTrack?.id) { mutableLongStateOf(0L) }
     // 播放页被翻走或被覆盖层压住时不逐帧推进，恢复后从当前相位继续
     val screenActive = LocalScreenActive.current
-    LaunchedEffect(playbackState.isPlaying, playbackState.currentTrack?.id, screenActive) {
+    LaunchedEffect(playbackState.isPlaying, playbackState.displayTrack?.id, screenActive) {
         // 本次跟随所属曲目
-        val trackId = playbackState.currentTrack?.id
+        val trackId = playbackState.displayTrack?.id
         var lastSyncMs = 0L
         var lastPublishMs = 0L
         while (isActive) {
@@ -146,7 +147,7 @@ internal fun LyricsPanel(
                 lastSyncMs = 0L
                 delay(LYRIC_PAUSED_POLL_MS)
                 if (System.currentTimeMillis() < seekGuardUntilMs) continue
-                val candidate = playbackState.lyricPositionMs
+                val candidate = playbackState.displayLyricPositionMs
                 val held = framePositionState.longValue
                 framePositionState.longValue = when {
                     candidate >= held -> candidate
@@ -163,7 +164,7 @@ internal fun LyricsPanel(
             val elapsed = if (lastSyncMs == 0L) 0L else (now - lastSyncMs).coerceAtLeast(0L)
             lastSyncMs = now
             // 锚点取控制器即时位置，按绝对时间换算
-            val candidate = playbackState.lyricPositionMs
+            val candidate = playbackState.displayLyricPositionMs
             val held = framePositionState.longValue
             framePositionState.longValue = when {
                 now < seekGuardUntilMs -> held + elapsed
@@ -180,7 +181,7 @@ internal fun LyricsPanel(
         }
     }
 
-    val lines = playbackState.currentTrack?.lyricLines.orEmpty()
+    val lines = playbackState.displayTrack?.lyricLines.orEmpty()
     // 手势协程常驻，始终读最新歌词
     val currentLines by rememberUpdatedState(lines)
     // 切歌出口同理
@@ -189,12 +190,12 @@ internal fun LyricsPanel(
     val currentOnVerticalDragClaim by rememberUpdatedState(onVerticalDragClaim)
     // 歌词缺失时按需补全
     LaunchedEffect(
-        playbackState.currentTrack?.id,
-        playbackState.currentTrack?.lyricCachePath,
-        playbackState.currentTrack?.lyricLines?.size,
-        playbackState.currentTrack?.lyricFailed,
+        playbackState.displayTrack?.id,
+        playbackState.displayTrack?.lyricCachePath,
+        playbackState.displayTrack?.lyricLines?.size,
+        playbackState.displayTrack?.lyricFailed,
     ) {
-        playbackState.requestMetadata(playbackState.currentTrack)
+        playbackState.requestMetadata(playbackState.displayTrack)
     }
     val activeIndex = lines.indexOfLast { it.timeMs <= lyricPosition }.coerceAtLeast(0)
     // 当前行居中，上下各半
@@ -230,15 +231,15 @@ internal fun LyricsPanel(
     val viewportHeight = with(density) { maxViewportHeight.toDp() }
 
     // 浮点行号；普通状态承载动画输出
-    var scrollPosition by remember(playbackState.currentTrack?.id) { mutableFloatStateOf(0f) }
+    var scrollPosition by remember(playbackState.displayTrack?.id) { mutableFloatStateOf(0f) }
     // 拖拽浏览或回弹中，均挂起跟随
-    var scrubbing by remember(playbackState.currentTrack?.id) { mutableStateOf(false) }
-    var settling by remember(playbackState.currentTrack?.id) { mutableStateOf(false) }
+    var scrubbing by remember(playbackState.displayTrack?.id) { mutableStateOf(false) }
+    var settling by remember(playbackState.displayTrack?.id) { mutableStateOf(false) }
     // 浏览态的手指触摸与最近滚动时刻，用于空闲回弹计时
-    var scrubTouchActive by remember(playbackState.currentTrack?.id) { mutableStateOf(false) }
-    var scrubLastActivityMs by remember(playbackState.currentTrack?.id) { mutableLongStateOf(0L) }
+    var scrubTouchActive by remember(playbackState.displayTrack?.id) { mutableStateOf(false) }
+    var scrubLastActivityMs by remember(playbackState.displayTrack?.id) { mutableLongStateOf(0L) }
     // 回弹代数，作废旧动画
-    var settleGeneration by remember(playbackState.currentTrack?.id) { mutableIntStateOf(0) }
+    var settleGeneration by remember(playbackState.displayTrack?.id) { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     // 像素位移换算行位移与点选命中，测量时写入
     val dragGeometry = remember { LyricScrollGeometry() }
@@ -262,7 +263,7 @@ internal fun LyricsPanel(
     }
 
     // 跟随播放；跨度超过阈值直接定位
-    LaunchedEffect(activeIndex, playbackState.currentTrack?.id, scrubbing, settling) {
+    LaunchedEffect(activeIndex, playbackState.displayTrack?.id, scrubbing, settling) {
         if (scrubbing || settling) return@LaunchedEffect
         val start = scrollPosition
         val target = activeIndex.toFloat()
@@ -277,7 +278,7 @@ internal fun LyricsPanel(
         }
     }
     // 浏览态停止滚动 2 秒后自动回弹至当前播放行
-    LaunchedEffect(playbackState.currentTrack?.id, scrubbing, scrubTouchActive) {
+    LaunchedEffect(playbackState.displayTrack?.id, scrubbing, scrubTouchActive) {
         if (!scrubbing || scrubTouchActive) return@LaunchedEffect
         while (isActive) {
             val elapsed = System.currentTimeMillis() - scrubLastActivityMs
@@ -300,8 +301,8 @@ internal fun LyricsPanel(
     }
 
     // 换曲时歌词整体淡入
-    val switchFade = remember(playbackState.currentTrack?.id) { Animatable(0f) }
-    LaunchedEffect(playbackState.currentTrack?.id) {
+    val switchFade = remember(playbackState.displayTrack?.id) { Animatable(0f) }
+    LaunchedEffect(playbackState.displayTrack?.id) {
         switchFade.animateTo(1f, tween(LYRIC_SWITCH_FADE_MS))
     }
 
@@ -317,7 +318,7 @@ internal fun LyricsPanel(
             )
             .onGloballyPositioned { tapAnchor.panelCoordinates = it }
             // 纵向拖拽调进度；方向优先，快速滑动留给切歌
-            .pointerInput(playbackState.currentTrack?.id) {
+            .pointerInput(playbackState.displayTrack?.id) {
                 // 快速滑动阈值 600dp/s
                 val flingVelocityPx = with(density) { LYRIC_FLING_VELOCITY_DP_S.dp.toPx() }
                 // NaN 视为慢速，避免误判切歌
@@ -485,7 +486,7 @@ internal fun LyricsPanel(
     ) {
         if (lines.isEmpty()) {
             // 仅真正缺歌词时显示提示
-            val hasLyricCache = playbackState.currentTrack?.lyricCachePath
+            val hasLyricCache = playbackState.displayTrack?.lyricCachePath
                 ?.let { MusicMetadataCache.isValid(context, it) } == true
             if (!hasLyricCache) {
                 Text(

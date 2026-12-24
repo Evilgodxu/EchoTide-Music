@@ -20,6 +20,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -397,6 +398,57 @@ class PlaybackAutoMixPumpTest {
         val handedOff = runOnce(abortBeforeHandoff = false)
         assertEquals(listOf("b"), handedOff.first)
         assertEquals("b", handedOff.second)
+    }
+
+    @Test
+    fun `混音提示在切点前约两秒点亮且预览位置只读可随后续位置推进`() = runTest {
+        val core = PlaybackCore(TransitionPlanner(OutputParametersLoader { OutputParameters(1f) }))
+        val sink = FakeSink()
+        val hintEvents = mutableListOf<Boolean>()
+        var hintPositionUs = 0L
+        var previewPositionUs = 0L
+        val pump = PlaybackPump(
+            core = core,
+            opener = recordingOpener(mapOf("a" to trackSpec(sampleRate = 8_000), "b" to trackSpec(sampleRate = 8_000))),
+            sink = sink,
+            scope = this,
+            autoMixSupport = autoMixSupport(analysis = crossfadeAnalysis()),
+            onAutoMixPreviewChanged = { entry ->
+                if (entry != null && previewPositionUs == 0L) previewPositionUs = sink.positionUsValue
+            },
+            onAutoMixHintChanged = { active ->
+                hintEvents += active
+                if (active && hintPositionUs == 0L) hintPositionUs = sink.positionUsValue
+            },
+        )
+        core.load(this, listOf(entry("a"), entry("b")))
+        sink.positionUsValue = 23_000_000L
+        var iterations = 0
+        while (previewPositionUs == 0L && iterations < 2_000) {
+            pump.pump()
+            sink.positionUsValue += 20_000L
+            iterations++
+        }
+
+        assertEquals(true, hintEvents.firstOrNull())
+        assertTrue(hintPositionUs > 0L)
+        // 提示比重叠建立早约 2s，且提示建立后一直持续到混音开始
+        assertTrue(previewPositionUs - hintPositionUs in 1_000_000L..2_500_000L)
+        assertEquals(hintEvents.last(), true)
+        assertEquals("a", core.current?.mediaId)
+        assertTrue(pump.overlapPreviewPositionMs() != null)
+
+        // 接缝后继续推进播放头，预览位置随之单调增长而不改引擎当前项
+        val posBefore = pump.overlapPreviewPositionMs() ?: 0L
+        sink.positionUsValue += 600_000L
+        pump.pump()
+        val posAfter = pump.overlapPreviewPositionMs() ?: 0L
+        assertTrue(posAfter >= posBefore + 500L)
+
+        pump.seekTo(12_000_000L)
+        assertNull(pump.overlapPreviewPositionMs())
+        assertEquals(false, hintEvents.last())
+        pump.close()
     }
 
     private fun crossfadeAnalysis(): AutoMixPairAnalysis {

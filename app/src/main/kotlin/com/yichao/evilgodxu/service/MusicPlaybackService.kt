@@ -150,6 +150,7 @@ class MusicPlaybackService : Service() {
             onAutoMixPreviewChanged = { entry ->
                 playbackState.setAutoMixPreviewTrack(entry?.let { playbackState.trackForMediaId(it.mediaId) })
             },
+            onAutoMixHintChanged = { active -> playbackState.setAutoMixHintLead(active) },
             trackOf = { mediaId -> playbackState.trackForMediaId(mediaId) },
             exclusiveSession = {
                 if (exclusiveReleasePending) null

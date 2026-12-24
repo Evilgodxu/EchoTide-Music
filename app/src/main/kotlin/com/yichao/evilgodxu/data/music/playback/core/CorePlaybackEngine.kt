@@ -81,6 +81,7 @@ internal class CorePlaybackEngine(
     autoMixSupport: com.yichao.evilgodxu.data.music.playback.automix.AutoMixSupport? = null,
     private val onAutoMixActiveChanged: (Boolean) -> Unit = {},
     private val onAutoMixPreviewChanged: (TimelineEntry?) -> Unit = {},
+    private val onAutoMixHintChanged: (Boolean) -> Unit = {},
 ) : AutoCloseable {
 
     private val commands = Channel<suspend () -> Unit>(Channel.UNLIMITED)
@@ -138,6 +139,7 @@ internal class CorePlaybackEngine(
         positionBaseUsProvider = { positionBaseUs },
         onAutoMixActiveChanged = onAutoMixActiveChanged,
         onAutoMixPreviewChanged = onAutoMixPreviewChanged,
+        onAutoMixHintChanged = onAutoMixHintChanged,
     )
 
     private val loopJob: Job = scope.launch { runLoop() }
@@ -163,6 +165,9 @@ internal class CorePlaybackEngine(
     /** 当前条目已播放位置（微秒），任意线程可读 */
     fun positionUs(): Long = routeSwitchAnchorUs
         ?: (positionBaseUs + sink.positionUs()).coerceAtLeast(0L)
+
+    /** 混音预览 B 的源位置（毫秒），非混音期为 null；只读不影响 positionUs */
+    fun autoMixPreviewPositionMs(): Long? = pump.overlapPreviewPositionMs()
 
     /** 当前条目总时长（微秒），未知为 null */
     fun durationUs(): Long? = durationUs
