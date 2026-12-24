@@ -44,6 +44,7 @@ import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
 import com.yichao.evilgodxu.screens.home.component.player.VolumeScale
 import com.yichao.evilgodxu.screens.home.component.player.VolumeScaleController
 import com.yichao.evilgodxu.screens.home.component.player.volumeStepAt
+import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.ui.component.immersiveRaisedColor
 import com.yichao.evilgodxu.ui.icons.AppIcons
@@ -230,14 +231,14 @@ private fun AudioInfoVolumeSlider(
                     .fillMaxWidth()
                     .height(VOLUME_RAIL_HEIGHT)
                     .align(Alignment.Center)
-                    .background(colors.outline, AppShape.Micro),
+                    .background(colors.primary.copy(alpha = AppAlpha.VolumeTrackRest), AppShape.Micro),
             )
             Box(
                 modifier = Modifier
                     .fillMaxWidth(fraction)
                     .height(VOLUME_RAIL_HEIGHT)
                     .align(Alignment.CenterStart)
-                    .background(colors.onSurfaceVariant, AppShape.Micro),
+                    .background(colors.primary, AppShape.Micro),
             )
             Box(
                 modifier = Modifier

@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.data.music.playback.EXCLUSIVE_VOLUME_STEPS
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
+import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import kotlin.math.ceil
@@ -261,14 +262,14 @@ private fun VolumeOverlayCard(
                     .align(Alignment.Center)
                     .width(VOLUME_TRACK_WIDTH)
                     .fillMaxHeight()
-                    .background(colors.outline, AppShape.Micro),
+                    .background(colors.primary.copy(alpha = AppAlpha.VolumeTrackRest), AppShape.Micro),
             )
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .width(VOLUME_TRACK_WIDTH)
                     .fillMaxHeight(fraction)
-                    .background(colors.onSurfaceVariant, AppShape.Micro),
+                    .background(colors.primary, AppShape.Micro),
             )
             Box(
                 modifier = Modifier

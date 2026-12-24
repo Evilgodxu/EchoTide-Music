@@ -39,6 +39,8 @@ import com.yichao.evilgodxu.screens.settings.SettingsScreen
 import com.yichao.evilgodxu.screens.spectrum.SpectrumScreen
 import com.yichao.evilgodxu.theme.AppMotion
 import com.yichao.evilgodxu.theme.SystemBarAppearance
+import com.yichao.evilgodxu.theme.SystemBarHideMode
+import com.yichao.evilgodxu.theme.requestedSystemBarHideMode
 import com.yichao.evilgodxu.ui.component.PAGE_DISSOLVE_MS
 import com.yichao.evilgodxu.ui.component.pageDissolveTransform
 import com.yichao.evilgodxu.windowsize.rememberWindowLandscape
@@ -57,21 +59,22 @@ fun AppRoot(
     SideEffect { if (overlay != null) lastOverlay = overlay }
     val context = LocalContext.current
     val playbackState = LocalPlaybackState.current
-    // 关闭即回顶层；沉浸须即时撤销，否则标题栏先嵌入再下移
     val isHomeOnTop = overlay == null
     val isPortrait = !rememberWindowLandscape()
     // 首帧直接落位，不延后
     var systemBarsSettled by remember { mutableStateOf(false) }
     LaunchedEffect(isHomeOnTop, isPortrait) {
-        val immersive = isHomeOnTop && isPortrait
+        val hideMode = requestedSystemBarHideMode(isHomeOnTop, isPortrait)
         if (!systemBarsSettled) {
-            SystemBarAppearance.isHomePortraitImmersive = immersive
+            SystemBarAppearance.hideMode = hideMode
             systemBarsSettled = true
             return@LaunchedEffect
         }
-        // 回播放页的沉浸切换延后到转场结束，避免内边距突变撕裂
-        if (immersive) delay(overlayExitDuration(lastOverlay).toLong())
-        SystemBarAppearance.isHomePortraitImmersive = immersive
+        // 回播放页恢复全沉浸延后到转场结束；覆盖层仅隐状态栏则立即生效，避免状态栏闪现
+        if (hideMode == SystemBarHideMode.ALL && SystemBarAppearance.hideMode != SystemBarHideMode.ALL) {
+            delay(overlayExitDuration(lastOverlay).toLong())
+        }
+        SystemBarAppearance.hideMode = hideMode
     }
     // Context 已本地化，Activity 从注册表所有者取
     val activity = LocalActivityResultRegistryOwner.current as? Activity

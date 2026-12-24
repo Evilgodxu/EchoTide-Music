@@ -72,6 +72,16 @@ object AppAlpha {
     /** 沉浸面板内抬升条目叠加的前景色占比，深浅主题下分别呈浅灰与深灰内嵌块 */
     const val ImmersiveRaised = 0.06f
 
+    /** 播放面板内关闭态开关的轨道与滑块强度，避免落成实心中性灰块 */
+    const val SwitchUncheckedTrack = 0.16f
+    const val SwitchUncheckedThumb = 0.68f
+
+    /** 音量轨道未填充段的底色占比，与进度条同款主色薄铺 */
+    const val VolumeTrackRest = 0.14f
+
+    /** 对话框按钮统一底色（前景色薄铺） */
+    const val DialogButtonSurface = 0.08f
+
     /** 自动混音提示呼吸低谷透明度，低谷仍保持可读 */
     const val AutoMixPulseMin = 0.35f
 }

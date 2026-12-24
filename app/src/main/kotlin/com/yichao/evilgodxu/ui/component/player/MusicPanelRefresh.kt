@@ -28,6 +28,7 @@ import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.ui.component.DialogCard
 import com.yichao.evilgodxu.ui.component.ExpandDirection
 import com.yichao.evilgodxu.ui.component.ExpandPicker
@@ -173,11 +174,12 @@ internal fun RefreshCandidateContent(
                 }
             }
         }
-        // 底部双按钮，两处统一
+        // 底部双按钮：确定与取消同色，仅禁用态降低文字对比
+        val confirmEnabled = selectedId != null && !saving
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = AppAlpha.DialogButtonSurface),
                 onClick = onCancel,
             ) {
                 Text(
@@ -188,8 +190,9 @@ internal fun RefreshCandidateContent(
             }
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = if (selectedId != null && !saving) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                onClick = { if (selectedId != null && !saving) onConfirm() },
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = AppAlpha.DialogButtonSurface),
+                enabled = confirmEnabled,
+                onClick = onConfirm,
             ) {
                 Box(
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
@@ -197,13 +200,17 @@ internal fun RefreshCandidateContent(
                 ) {
                     Text(
                         stringResource(R.string.music_panel_rename_confirm),
-                        color = if (saving) Color.Transparent else if (selectedId != null) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = when {
+                            saving -> Color.Transparent
+                            confirmEnabled -> MaterialTheme.colorScheme.onSurfaceVariant
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = AppAlpha.Disabled)
+                        },
                     )
                     if (saving) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
                             strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }

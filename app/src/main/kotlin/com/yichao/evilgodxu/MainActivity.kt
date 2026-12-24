@@ -30,6 +30,8 @@ import com.yichao.evilgodxu.permission.PermissionType
 import com.yichao.evilgodxu.permission.allFilesAccessIntent
 import com.yichao.evilgodxu.permission.hasAllFilesAccess
 import com.yichao.evilgodxu.theme.SystemBarAppearance
+import com.yichao.evilgodxu.theme.SystemBarTarget
+import com.yichao.evilgodxu.theme.systemBarTargetFor
 import com.yichao.evilgodxu.floatingwindow.MiniPlayerController
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -38,9 +40,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
-    // 系统栏目标：首页全沉浸隐藏，其余全显示
-    private enum class SystemBarTarget { HIDE_ALL, VISIBLE }
-
     private companion object {
         // 系统栏被外部显示后压回隐藏的最大延迟
         const val SYSTEM_BARS_AUTO_HIDE_DELAY_MS = 2000L
@@ -265,9 +264,14 @@ class MainActivity : ComponentActivity() {
     // 发现系统栏可见时重置计时；立即下发会与系统竞争成循环
     private fun installSystemBarsDiscovery() {
         window.decorView.setOnApplyWindowInsetsListener { view, insets ->
-            val barsVisible = insets.isVisible(WindowInsets.Type.statusBars()) ||
-                    insets.isVisible(WindowInsets.Type.navigationBars())
-            if (barsVisible && systemBarTarget() != SystemBarTarget.VISIBLE) {
+            val target = systemBarTarget()
+            val targetBarsVisible = when (target) {
+                SystemBarTarget.HIDE_ALL -> insets.isVisible(WindowInsets.Type.statusBars()) ||
+                        insets.isVisible(WindowInsets.Type.navigationBars())
+                SystemBarTarget.HIDE_STATUS_BAR -> insets.isVisible(WindowInsets.Type.statusBars())
+                SystemBarTarget.VISIBLE -> false
+            }
+            if (targetBarsVisible && target != SystemBarTarget.VISIBLE) {
                 startSystemBarsAutoHide()
             }
             view.onApplyWindowInsets(insets)
@@ -305,13 +309,9 @@ class MainActivity : ComponentActivity() {
         return bounds.width() > bounds.height()
     }
 
-    // 首页竖屏同横屏全沉浸，其余页面显示系统栏
+    // 横屏与首页全沉浸；覆盖页按声明仅隐藏状态栏
     private fun systemBarTarget(): SystemBarTarget =
-        if (isWindowLandscape() || SystemBarAppearance.isHomePortraitImmersive) {
-            SystemBarTarget.HIDE_ALL
-        } else {
-            SystemBarTarget.VISIBLE
-        }
+        systemBarTargetFor(isWindowLandscape(), SystemBarAppearance.hideMode)
 
     // 系统栏唯一下发点：图标外观与显隐一并处理
     private fun applySystemBars() {
@@ -340,6 +340,10 @@ class MainActivity : ComponentActivity() {
     private fun applySystemBarsVisibility(controller: WindowInsetsController) {
         when (systemBarTarget()) {
             SystemBarTarget.HIDE_ALL -> controller.hide(WindowInsets.Type.systemBars())
+            SystemBarTarget.HIDE_STATUS_BAR -> {
+                controller.show(WindowInsets.Type.navigationBars())
+                controller.hide(WindowInsets.Type.statusBars())
+            }
             SystemBarTarget.VISIBLE -> controller.show(WindowInsets.Type.systemBars())
         }
     }

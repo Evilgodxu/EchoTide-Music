@@ -44,8 +44,8 @@ object SystemBarAppearance {
             onChanged?.invoke()
         }
 
-    // 首页竖屏沉浸请求，离开首页即撤销
-    var isHomePortraitImmersive: Boolean = false
+    // 页面声明的系统栏隐藏请求，由 Activity 结合横竖屏换算下发
+    var hideMode: SystemBarHideMode = SystemBarHideMode.NONE
         set(value) {
             if (field == value) return
             field = value

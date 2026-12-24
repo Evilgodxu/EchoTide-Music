@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.yichao.evilgodxu.theme.AppAlpha
@@ -40,15 +41,17 @@ fun AppSwitch(
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    uncheckedTrackColor: Color? = null,
+    uncheckedThumbColor: Color? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val trackColor by animateColorAsState(
-        targetValue = if (checked) colors.primary else colors.surfaceContainerHighest,
+        targetValue = if (checked) colors.primary else (uncheckedTrackColor ?: colors.surfaceContainerHighest),
         animationSpec = tween(AppMotion.SwitchToggle),
         label = "switchTrackColor",
     )
     val thumbColor by animateColorAsState(
-        targetValue = if (checked) colors.onPrimary else colors.onSurfaceVariant,
+        targetValue = if (checked) colors.onPrimary else (uncheckedThumbColor ?: colors.onSurfaceVariant),
         animationSpec = tween(AppMotion.SwitchToggle),
         label = "switchThumbColor",
     )

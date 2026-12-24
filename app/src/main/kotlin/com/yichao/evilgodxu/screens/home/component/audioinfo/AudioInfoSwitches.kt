@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.settings.PlaybackSettings
+import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.theme.AppSpacing
 import com.yichao.evilgodxu.ui.component.AppSwitch
@@ -135,6 +136,8 @@ private fun AudioInfoSwitchTile(
         AppSwitch(
             checked = checked,
             onCheckedChange = null,
+            uncheckedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = AppAlpha.SwitchUncheckedTrack),
+            uncheckedThumbColor = MaterialTheme.colorScheme.primary.copy(alpha = AppAlpha.SwitchUncheckedThumb),
         )
     }
 }

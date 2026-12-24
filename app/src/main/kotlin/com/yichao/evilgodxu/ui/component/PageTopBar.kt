@@ -3,7 +3,7 @@ package com.yichao.evilgodxu.ui.component
 import android.os.SystemClock
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -31,7 +31,8 @@ fun PageTopBar(title: String, onBack: () -> Unit, modifier: Modifier = Modifier)
     TopAppBar(
         modifier = modifier,
         title = { Text(title) },
-        windowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Top),
+        // 状态栏隐藏后仍按原状态栏高度避让挖孔，避免标题顶到屏幕顶端
+        windowInsets = WindowInsets.statusBarsIgnoringVisibility.only(WindowInsetsSides.Top),
         navigationIcon = {
             IconButton(onClick = {
                 val now = SystemClock.elapsedRealtime()

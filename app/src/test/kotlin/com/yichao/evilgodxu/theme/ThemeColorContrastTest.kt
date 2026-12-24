@@ -28,6 +28,8 @@ class ThemeColorContrastTest {
         assertContrastAtLeast(scheme.onSecondaryContainer, scheme.secondaryContainer, 4.5)
         assertContrastAtLeast(scheme.onTertiary, scheme.tertiary, 4.5)
         assertContrastAtLeast(scheme.onTertiaryContainer, scheme.tertiaryContainer, 4.5)
+        val dialogButtonBg = composite(scheme.onSurface, AppAlpha.DialogButtonSurface, scheme.surface)
+        assertContrastAtLeast(scheme.onSurfaceVariant, dialogButtonBg, 4.5)
         assertTrue("主色应去蓝紫彩度", chroma(scheme.primary) <= 0.04)
         assertTrue("背景应去蓝紫彩度", chroma(scheme.background) <= 0.04)
         assertTrue("面板容器色应去蓝紫彩度", chroma(scheme.surfaceContainerHigh) <= 0.04)
@@ -56,4 +58,11 @@ class ThemeColorContrastTest {
 
     private fun chroma(color: Color): Float =
         maxOf(color.red, color.green, color.blue) - minOf(color.red, color.green, color.blue)
+
+    private fun composite(foreground: Color, alpha: Float, background: Color): Color = Color(
+        red = foreground.red * alpha + background.red * (1f - alpha),
+        green = foreground.green * alpha + background.green * (1f - alpha),
+        blue = foreground.blue * alpha + background.blue * (1f - alpha),
+        alpha = 1f,
+    )
 }
