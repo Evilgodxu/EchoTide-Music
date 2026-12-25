@@ -1,5 +1,6 @@
 package com.yichao.evilgodxu.screens.home.compact.player
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,12 +22,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
@@ -42,81 +41,71 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.yichao.evilgodxu.theme.AppAlpha
-import com.yichao.evilgodxu.LocalApplication
-import com.yichao.evilgodxu.data.music.panel.applyLocalLyrics
-import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.data.music.model.MusicSearchSource
+import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.permission.ensureTrackFileWritable
 import com.yichao.evilgodxu.permission.rememberAllFilesAccessRequest
+import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.navigation.LocalIsTopLayer
-import com.yichao.evilgodxu.screens.home.component.cover.PortraitCoverSectionHost
-import com.yichao.evilgodxu.screens.home.component.dialog.LosslessUpgradeDialogHost
-import com.yichao.evilgodxu.screens.home.component.dialog.LyricsRefreshViewModel
-import com.yichao.evilgodxu.screens.home.component.dialog.PlaybackLyricsRefreshSource
-import com.yichao.evilgodxu.screens.home.component.lyrics.PortraitLyricsSectionHost
-import com.yichao.evilgodxu.screens.home.component.progress.ProgressSectionHost
 import com.yichao.evilgodxu.screens.home.component.analysis.LibraryAnalysisController
 import com.yichao.evilgodxu.screens.home.component.analysis.LibraryAnalysisSheetHost
-import com.yichao.evilgodxu.screens.home.component.queue.PlaylistSheetHost
+import com.yichao.evilgodxu.screens.home.component.cover.PortraitCoverSectionHost
+import com.yichao.evilgodxu.screens.home.component.dialog.LosslessUpgradeDialogHost
+import com.yichao.evilgodxu.screens.home.component.dialog.LyricsRefreshUiState
+import com.yichao.evilgodxu.screens.home.component.lyrics.PortraitLyricsSectionHost
 import com.yichao.evilgodxu.screens.home.component.player.PlayerControlsHost
+import com.yichao.evilgodxu.screens.home.component.player.PortraitPlayerUiState
 import com.yichao.evilgodxu.screens.home.component.player.PortraitTrackInfoSectionHost
 import com.yichao.evilgodxu.screens.home.component.player.VolumeSwipeHud
 import com.yichao.evilgodxu.screens.home.component.player.rememberVolumeSwipeState
-import com.yichao.evilgodxu.ui.component.player.MusicErrorBanner
-import com.yichao.evilgodxu.ui.component.player.LyricsRefreshDialog
+import com.yichao.evilgodxu.screens.home.component.progress.ProgressSectionHost
+import com.yichao.evilgodxu.screens.home.component.queue.PlaylistSheetHost
+import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.ui.component.menuEdgePositionProvider
 import com.yichao.evilgodxu.ui.component.immersiveBackdrop
 import com.yichao.evilgodxu.ui.component.PlayModeSelectionScrim
-import kotlinx.coroutines.launch
-import com.yichao.evilgodxu.LocalPlaybackState
+import com.yichao.evilgodxu.ui.component.player.LyricsRefreshDialog
+import com.yichao.evilgodxu.ui.component.player.MusicErrorBanner
 
-// 竖屏播放器：封面 + 歌词 + 信息 + 控制栏
+// 无状态竖屏播放器：封面 + 歌词 + 信息 + 控制栏；状态与动作由 PortraitPlayerHost 传入
 @Composable
 internal fun PortraitPlayer(
     modifier: Modifier = Modifier,
     // 授权状态，用于区分空态文案
     mediaAudioGranted: Boolean,
     // 顶部避让高度（状态栏）：错误横幅避让基准
-    topBarInset: Dp = 0.dp,
+    topBarInset: Dp,
     // 纵向切歌预览提示：滑动未松手时显示于专辑封面底部
-    swipePreviewText: String? = null,
+    swipePreviewText: String?,
     // 快速滑动切歌出口，true 为下一曲
-    onVerticalFling: ((next: Boolean) -> Unit)? = null,
+    onVerticalFling: ((next: Boolean) -> Unit)?,
     // 曲库格式分析对话框显隐：常驻首页层
     libraryAnalysis: LibraryAnalysisController,
     // 播放列表显隐，显示时禁用纵向切歌
     playlistVisible: Boolean,
     onPlaylistVisibilityChange: (Boolean) -> Unit,
     // 上滑播放键唤出音频信息
-    onAudioInfoOpen: () -> Unit = {},
-    onOpenOnlineSearch: (String) -> Unit = {},
+    onAudioInfoOpen: () -> Unit,
+    onOpenOnlineSearch: (String) -> Unit,
     // 点击歌手信息：跳转到该歌手的歌单页
-    onOpenArtistPlaylist: (String) -> Unit = {},
+    onOpenArtistPlaylist: (String) -> Unit,
     // 「查看频谱」：跳转频谱页
-    onOpenSpectrum: (Long) -> Unit = {},
+    onOpenSpectrum: (Long) -> Unit,
     // 「编辑元数据」：跳转元数据页
-    onOpenMetadata: (Long) -> Unit = {},
+    onOpenMetadata: (Long) -> Unit,
+    uiState: PortraitPlayerUiState,
+    lyricsRefreshState: LyricsRefreshUiState,
+    onOpenLyricsMenu: () -> Unit,
+    onDismissLyricsMenu: () -> Unit,
+    onLocalLyricsPicked: (Uri) -> Unit,
+    onImportFailedDismissed: () -> Unit,
+    onLyricsRefreshOpen: () -> Unit,
+    onLyricsRefreshCandidateSelected: (NeteaseSongSearchResult) -> Unit,
+    onLyricsRefreshSourceSelected: (MusicSearchSource) -> Unit,
+    onLyricsRefreshRefresh: () -> Unit,
+    onLyricsRefreshConfirm: () -> Unit,
+    onLyricsRefreshCancel: () -> Unit,
 ) {
-    val playbackState = LocalPlaybackState.current
-    // 歌词刷新对话框：工厂在非组合上下文执行，依赖先取出
-    val application = LocalApplication.current
-    val lyricsRefreshViewModel: LyricsRefreshViewModel = viewModel(
-        factory = viewModelFactory {
-            initializer {
-                LyricsRefreshViewModel(PlaybackLyricsRefreshSource(playbackState, application))
-            }
-        },
-    )
-    val lyricsRefreshState by lyricsRefreshViewModel.uiState.collectAsStateWithLifecycle()
-    // 离开竖屏页（切横屏等）时收起对话框，避免返回时残留
-    DisposableEffect(Unit) {
-        onDispose { lyricsRefreshViewModel.onCancel() }
-    }
-
     // 弹层展开时返回键收起；被压住时让出
     BackHandler(
         enabled = LocalIsTopLayer.current &&
@@ -133,22 +122,10 @@ internal fun PortraitPlayer(
     val context = LocalContext.current
     val requestAllFilesAccess = rememberAllFilesAccessRequest()
 
-    // 复用播放器的歌词刷新能力
-    val scope = rememberCoroutineScope()
-    // 歌词长按菜单与本地歌词导入状态
-    var showLyricsMenu by remember { mutableStateOf(false) }
-    var lyricsImportFailed by remember { mutableStateOf(false) }
     val lyricsImportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri ->
-        if (uri != null) {
-            val track = playbackState.currentTrack
-            if (track != null) {
-                scope.launch {
-                    lyricsImportFailed = !applyLocalLyrics(context, playbackState, track, uri)
-                }
-            }
-        }
+        if (uri != null) onLocalLyricsPicked(uri)
     }
     var showLosslessUpgrade by remember { mutableStateOf(false) }
     // 模式展开态；点其它区域或选定后收起
@@ -188,27 +165,26 @@ internal fun PortraitPlayer(
                 onVerticalFling = onVerticalFling,
                 onLongPress = {
                     // 菜单各项都要写文件，无权限先申请再展开
-                    val track = playbackState.currentTrack
-                    if (track != null && ensureTrackFileWritable(requestAllFilesAccess)) {
-                        showLyricsMenu = true
+                    if (uiState.currentTrackId != null && ensureTrackFileWritable(requestAllFilesAccess)) {
+                        onOpenLyricsMenu()
                     }
                 },
                 menuContent = {
                     LyricsContextMenu(
-                        visible = showLyricsMenu,
+                        visible = uiState.lyricsMenuVisible,
                         onEditMetadata = {
-                            showLyricsMenu = false
-                            playbackState.currentTrack?.let { onOpenMetadata(it.id) }
+                            onDismissLyricsMenu()
+                            uiState.currentTrackId?.let(onOpenMetadata)
                         },
                         onOnlineSearch = {
-                            showLyricsMenu = false
-                            lyricsRefreshViewModel.onOpen()
+                            onDismissLyricsMenu()
+                            onLyricsRefreshOpen()
                         },
                         onLocalImport = {
-                            showLyricsMenu = false
+                            onDismissLyricsMenu()
                             lyricsImportLauncher.launch("*/*")
                         },
-                        onDismiss = { showLyricsMenu = false },
+                        onDismiss = onDismissLyricsMenu,
                     )
                 },
             )
@@ -294,20 +270,20 @@ internal fun PortraitPlayer(
             source = lyricsRefreshState.source,
             selectedId = lyricsRefreshState.selectedCandidateId,
             error = lyricsRefreshState.error,
-            onCandidateSelected = lyricsRefreshViewModel::onCandidateSelected,
-            onSourceSelected = lyricsRefreshViewModel::onSourceSelected,
-            onRefresh = lyricsRefreshViewModel::onRefresh,
-            onConfirm = lyricsRefreshViewModel::onConfirm,
-            onCancel = lyricsRefreshViewModel::onCancel,
+            onCandidateSelected = onLyricsRefreshCandidateSelected,
+            onSourceSelected = onLyricsRefreshSourceSelected,
+            onRefresh = onLyricsRefreshRefresh,
+            onConfirm = onLyricsRefreshConfirm,
+            onCancel = onLyricsRefreshCancel,
         )
 
-        if (lyricsImportFailed) {
+        if (uiState.lyricsImportFailed) {
             MusicErrorBanner(
                 message = stringResource(R.string.music_panel_local_lyrics_failed),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(start = 16.dp, top = topBarInset + 10.dp, end = 16.dp),
-                onDismiss = { lyricsImportFailed = false },
+                onDismiss = onImportFailedDismissed,
             )
         }
     }

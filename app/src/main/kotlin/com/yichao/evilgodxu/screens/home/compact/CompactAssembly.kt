@@ -18,12 +18,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.yichao.evilgodxu.data.music.panel.performSearch
-import com.yichao.evilgodxu.screens.home.compact.player.PortraitPlayer
 import com.yichao.evilgodxu.screens.home.component.audioinfo.AudioInfoSheetHost
 import com.yichao.evilgodxu.screens.home.component.dialog.HomeDialogs
 import com.yichao.evilgodxu.screens.home.component.panel.HomePage
 import com.yichao.evilgodxu.screens.home.component.panel.HomePanels
 import com.yichao.evilgodxu.screens.home.component.panel.HomePanelState
+import com.yichao.evilgodxu.screens.home.component.player.PortraitPlayerHost
 import com.yichao.evilgodxu.screens.home.component.shell.HomeShell
 import com.yichao.evilgodxu.screens.home.component.swipe.rememberHomeTrackSwipeGesture
 import com.yichao.evilgodxu.screens.home.HomeUiState
@@ -99,7 +99,7 @@ internal fun CompactAssembly(
                     .fillMaxSize()
                     .then(trackSwipe.modifier),
             ) {
-                PortraitPlayer(
+                PortraitPlayerHost(
                     modifier = Modifier.fillMaxSize(),
                     mediaAudioGranted = uiState.mediaAudioGranted,
                     topBarInset = statusBarTopInset,
