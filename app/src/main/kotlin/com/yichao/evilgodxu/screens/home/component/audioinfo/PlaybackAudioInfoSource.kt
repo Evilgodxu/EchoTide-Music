@@ -1,0 +1,43 @@
+package com.yichao.evilgodxu.screens.home.component.audioinfo
+
+import android.content.Context
+import androidx.compose.runtime.snapshotFlow
+import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.screens.home.component.player.VolumeScale
+import com.yichao.evilgodxu.screens.home.component.player.VolumeScaleController
+import com.yichao.evilgodxu.ui.component.player.toStreamSpec
+import kotlinx.coroutines.flow.Flow
+
+// 播放状态里的链路读数是 Compose 快照态，借 snapshotFlow 转成数据流供 ViewModel 消费
+internal class PlaybackAudioInfoSource(
+    private val playbackState: MusicPlaybackState,
+    context: Context,
+) : AudioInfoSource {
+
+    private val volumeController = VolumeScaleController(context, playbackState)
+
+    override fun snapshot(): AudioInfoUiState = AudioInfoUiState(
+        decoderName = playbackState.audioDecoderName,
+        // 只认归属当前曲目与音源的源格式
+        sourceSpec = playbackState.audioSignalPathFormat
+            ?.takeIf { playbackState.isAudioSignalPathCurrent }
+            ?.toStreamSpec(),
+        decodedSpec = playbackState.audioDecodedSpec,
+        outputSpec = playbackState.audioOutputSpec,
+        usbExclusiveRoute = playbackState.usbExclusiveRoute,
+        usbExclusiveClaimed = playbackState.usbExclusiveClaimed,
+        bitPerfect = playbackState.bitPerfectStatus,
+        isPlaying = playbackState.isPlaying,
+        isPrepared = playbackState.isPrepared,
+        fault = playbackState.audioFault,
+        timerRemainingMinutes = playbackState.timerRemaining,
+    )
+
+    override fun observe(): Flow<AudioInfoUiState> = snapshotFlow { snapshot() }
+
+    override fun readVolumeScale(): VolumeScale = volumeController.read()
+
+    override fun writeVolumeLevel(step: Int) {
+        volumeController.write(step)
+    }
+}

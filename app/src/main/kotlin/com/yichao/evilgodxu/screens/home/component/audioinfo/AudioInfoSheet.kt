@@ -54,7 +54,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.music.playback.audio.AudioFault
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.playback.usb.BitPerfectReason
 import com.yichao.evilgodxu.data.music.playback.usb.BitPerfectStatus
 import com.yichao.evilgodxu.data.music.playback.usb.ClockVerification
@@ -66,7 +65,6 @@ import com.yichao.evilgodxu.navigation.LocalIsTopLayer
 import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.theme.AppSpacing
 import com.yichao.evilgodxu.ui.component.player.audioStreamLabel
-import com.yichao.evilgodxu.ui.component.player.toStreamSpec
 import com.yichao.evilgodxu.ui.component.immersiveBackdrop
 import com.yichao.evilgodxu.ui.component.immersiveRaisedColor
 import com.yichao.evilgodxu.ui.icons.AppIcons
@@ -127,12 +125,13 @@ private fun sheetDismissConnection(
     }
 }
 
-/** 播放面板：上滑播放键唤出，点击遮罩或关闭按钮收起 */
+/** 播放面板：上滑播放键唤出，点击遮罩或关闭按钮收起；状态来自 ViewModel，本组件只负责渲染 */
 @Composable
 internal fun AudioInfoSheet(
     visible: Boolean,
-    playbackState: MusicPlaybackState,
+    uiState: AudioInfoUiState,
     playbackSettings: PlaybackSettings,
+    onVolumeLevelChange: (Int) -> Unit,
     onUsbExclusiveChange: (Boolean) -> Unit,
     onScanVideosChange: (Boolean) -> Unit,
     onVolumeGainChange: (Boolean) -> Unit,
@@ -239,7 +238,7 @@ internal fun AudioInfoSheet(
                         ) {
                             Spacer(Modifier.height(AppSpacing.Gap))
                             AudioInfoSectionLabel(stringResource(R.string.audio_info_section_chain))
-                            AudioInfoRows(playbackState)
+                            AudioInfoRows(uiState)
                             Spacer(Modifier.height(AppSpacing.Dialog))
                         }
                         Column(
@@ -251,10 +250,12 @@ internal fun AudioInfoSheet(
                         ) {
                             Spacer(Modifier.height(AppSpacing.Gap))
                             AudioInfoSectionLabel(stringResource(R.string.audio_info_section_controls))
-                            AudioInfoVolumeCard(
-                                playbackState = playbackState,
-                                visible = visible,
-                            )
+                            uiState.volumeScale?.let { scale ->
+                                AudioInfoVolumeCard(
+                                    scale = scale,
+                                    onLevelChange = onVolumeLevelChange,
+                                )
+                            }
                             Spacer(Modifier.height(AppSpacing.Gap))
                             AudioInfoSwitchGrid(
                                 settings = playbackSettings,
@@ -262,7 +263,7 @@ internal fun AudioInfoSheet(
                                 onScanVideosChange = onScanVideosChange,
                                 onVolumeGainChange = onVolumeGainChange,
                                 onAutoTransitionChange = onAutoTransitionChange,
-                                timerChecked = timerSwitchChecked(playbackState.timerRemaining, timerDialogVisible),
+                                timerChecked = timerSwitchChecked(uiState.timerRemainingMinutes, timerDialogVisible),
                                 onTimerChange = onTimerSwitchChange,
                                 landscapeChecked = isLandscape,
                                 onLandscapeChange = onLandscapeModeChange,
@@ -281,10 +282,12 @@ internal fun AudioInfoSheet(
                     ) {
                         Spacer(Modifier.height(AppSpacing.Gap))
                         AudioInfoSectionLabel(stringResource(R.string.audio_info_section_controls))
-                        AudioInfoVolumeCard(
-                            playbackState = playbackState,
-                            visible = visible,
-                        )
+                        uiState.volumeScale?.let { scale ->
+                            AudioInfoVolumeCard(
+                                scale = scale,
+                                onLevelChange = onVolumeLevelChange,
+                            )
+                        }
                         Spacer(Modifier.height(AppSpacing.Gap))
                         AudioInfoSwitchGrid(
                             settings = playbackSettings,
@@ -292,14 +295,14 @@ internal fun AudioInfoSheet(
                             onScanVideosChange = onScanVideosChange,
                             onVolumeGainChange = onVolumeGainChange,
                             onAutoTransitionChange = onAutoTransitionChange,
-                            timerChecked = timerSwitchChecked(playbackState.timerRemaining, timerDialogVisible),
+                            timerChecked = timerSwitchChecked(uiState.timerRemainingMinutes, timerDialogVisible),
                             onTimerChange = onTimerSwitchChange,
                             landscapeChecked = isLandscape,
                             onLandscapeChange = onLandscapeModeChange,
                         )
                         Spacer(Modifier.height(14.dp))
                         AudioInfoSectionLabel(stringResource(R.string.audio_info_section_chain))
-                        AudioInfoRows(playbackState)
+                        AudioInfoRows(uiState)
                         Spacer(Modifier.height(14.dp))
                     }
                 }
@@ -319,41 +322,37 @@ private fun AudioInfoSectionLabel(text: String) {
 }
 
 @Composable
-private fun AudioInfoRows(playbackState: MusicPlaybackState) {
+private fun AudioInfoRows(uiState: AudioInfoUiState) {
     val missing = stringResource(R.string.audio_info_value_missing)
-    // 只认归属当前曲目与音源的源格式
-    val sourceSpec = playbackState.audioSignalPathFormat
-        ?.takeIf { playbackState.isAudioSignalPathCurrent }
-        ?.toStreamSpec()
-    val bitPerfect = playbackState.bitPerfectStatus
+    val bitPerfect = uiState.bitPerfect
     val bitPerfectValue = bitPerfectLabel(bitPerfect)
     val rows = buildList {
         add(
             stringResource(R.string.audio_info_decoder) to
-                (playbackState.audioDecoderName ?: missing),
+                (uiState.decoderName ?: missing),
         )
         add(
             stringResource(R.string.audio_info_source) to
-                (sourceSpec?.let(::audioStreamLabel) ?: missing),
+                (uiState.sourceSpec?.let(::audioStreamLabel) ?: missing),
         )
         add(
             stringResource(R.string.audio_info_decoded) to
-                (playbackState.audioDecodedSpec?.let(::audioStreamLabel) ?: missing),
+                (uiState.decodedSpec?.let(::audioStreamLabel) ?: missing),
         )
         add(
             stringResource(R.string.audio_info_output) to
-                (playbackState.audioOutputSpec?.let(::audioStreamLabel) ?: missing),
+                (uiState.outputSpec?.let(::audioStreamLabel) ?: missing),
         )
         add(
             stringResource(R.string.audio_info_output_mode) to stringResource(
-                if (playbackState.usbExclusiveRoute) R.string.audio_info_mode_exclusive
+                if (uiState.usbExclusiveRoute) R.string.audio_info_mode_exclusive
                 else R.string.audio_info_mode_shared
             ),
         )
         add(
             stringResource(R.string.audio_info_bit_perfect) to bitPerfectValue,
         )
-        if (playbackState.usbExclusiveRoute) {
+        if (uiState.usbExclusiveRoute) {
             // 三项证据只在未通过时成行，成立时结论行已涵盖，不再重复陈列
             val evidence = bitPerfectEvidenceRows(bitPerfect)
             if (evidence.clock) {
@@ -367,11 +366,11 @@ private fun AudioInfoRows(playbackState: MusicPlaybackState) {
             }
         }
         add(
-            stringResource(R.string.audio_info_play_state) to stringResource(playStateRes(playbackState)),
+            stringResource(R.string.audio_info_play_state) to stringResource(playStateRes(uiState)),
         )
         add(
             stringResource(R.string.audio_info_fault_state) to stringResource(
-                faultRes(playbackState.audioFault)
+                faultRes(uiState.fault)
             ),
         )
     }
@@ -455,9 +454,9 @@ private fun AudioInfoRow(label: String, value: String) {
 }
 
 // 播放中优先于就绪：缓冲期未出声但已就绪，按暂停呈现与播放器一致
-private fun playStateRes(playbackState: MusicPlaybackState): Int = when {
-    playbackState.isPlaying -> R.string.audio_info_play_playing
-    playbackState.isPrepared -> R.string.audio_info_play_paused
+private fun playStateRes(uiState: AudioInfoUiState): Int = when {
+    uiState.isPlaying -> R.string.audio_info_play_playing
+    uiState.isPrepared -> R.string.audio_info_play_paused
     else -> R.string.audio_info_play_idle
 }
 

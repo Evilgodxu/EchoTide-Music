@@ -26,7 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.screens.home.HomeUiState
-import com.yichao.evilgodxu.screens.home.component.audioinfo.AudioInfoSheet
+import com.yichao.evilgodxu.screens.home.component.audioinfo.AudioInfoSheetHost
 import com.yichao.evilgodxu.screens.home.component.bar.HomeTopBar
 import com.yichao.evilgodxu.screens.home.component.dialog.HomeDialogs
 import com.yichao.evilgodxu.screens.home.component.panel.HomePanelState
@@ -166,9 +166,8 @@ internal fun ExpandedAssembly(
             )
         }
         HomeDialogs(panelState = panelState)
-        AudioInfoSheet(
+        AudioInfoSheetHost(
             visible = panelState.audioInfoVisible,
-            playbackState = playbackState,
             playbackSettings = uiState.playbackSettings,
             onUsbExclusiveChange = onUsbExclusiveChange,
             onScanVideosChange = onScanVideosChange,

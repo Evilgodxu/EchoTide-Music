@@ -18,7 +18,6 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -40,9 +38,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.screens.home.component.player.VolumeScale
-import com.yichao.evilgodxu.screens.home.component.player.VolumeScaleController
 import com.yichao.evilgodxu.screens.home.component.player.volumeStepAt
 import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.theme.AppShape
@@ -87,32 +83,6 @@ internal class VolumeBubbleState(private val scope: CoroutineScope) {
 
 @Composable
 internal fun AudioInfoVolumeCard(
-    playbackState: MusicPlaybackState,
-    visible: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val context = LocalContext.current
-    val controller = remember(context, playbackState) { VolumeScaleController(context, playbackState) }
-    var scale by remember(controller) { mutableStateOf(controller.read()) }
-    // 独占接管或重新打开面板后按当前链路重读刻度
-    LaunchedEffect(visible, playbackState.usbExclusiveClaimed) {
-        if (visible) scale = controller.read()
-    }
-    AudioInfoVolumeSlider(
-        scale = scale,
-        onLevelChange = { step ->
-            val clamped = step.coerceIn(scale.min, scale.max)
-            if (clamped != scale.level) {
-                controller.write(clamped)
-                scale = scale.withLevel(clamped)
-            }
-        },
-        modifier = modifier,
-    )
-}
-
-@Composable
-private fun AudioInfoVolumeSlider(
     scale: VolumeScale,
     onLevelChange: (Int) -> Unit,
     modifier: Modifier = Modifier,

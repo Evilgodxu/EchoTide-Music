@@ -19,7 +19,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.yichao.evilgodxu.data.music.panel.performSearch
 import com.yichao.evilgodxu.screens.home.compact.player.PortraitPlayer
-import com.yichao.evilgodxu.screens.home.component.audioinfo.AudioInfoSheet
+import com.yichao.evilgodxu.screens.home.component.audioinfo.AudioInfoSheetHost
 import com.yichao.evilgodxu.screens.home.component.dialog.HomeDialogs
 import com.yichao.evilgodxu.screens.home.component.panel.HomePage
 import com.yichao.evilgodxu.screens.home.component.panel.HomePanels
@@ -129,9 +129,8 @@ internal fun CompactAssembly(
             }
         }
         HomeDialogs(panelState = panelState)
-        AudioInfoSheet(
+        AudioInfoSheetHost(
             visible = panelState.audioInfoVisible,
-            playbackState = playbackState,
             playbackSettings = uiState.playbackSettings,
             onUsbExclusiveChange = onUsbExclusiveChange,
             onScanVideosChange = onScanVideosChange,
