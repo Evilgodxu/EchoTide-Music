@@ -21,6 +21,7 @@
 /feature/spectrum/build
 /feature/settings/build
 /feature/metadata/build
+/feature/player/build
 /core/audio/build
 /app/build
 /baselineprofile/build

@@ -121,7 +121,7 @@ fun AppRoot(
             // 覆盖层压住即停摆：首页的背景帧循环与转场不再消耗 vsync 与工作线程
             LocalScreenActive provides (overlay == null),
         ) {
-            HomeScreen(
+            HomeHost(
                 onOpenSettings = { overlay = Settings },
                 onOpenSpectrum = { trackId -> overlay = Spectrum(trackId) },
                 onOpenMetadata = { trackId -> overlay = Metadata(trackId) },
@@ -179,6 +179,22 @@ private fun OverlayPage(
             is Metadata -> MetadataHost(trackId = destination.trackId, onBack = onBack)
         }
     }
+}
+
+// 播放页的应用侧接线：曲库重建走应用级容器
+@Composable
+private fun HomeHost(
+    onOpenSettings: () -> Unit,
+    onOpenSpectrum: (Long) -> Unit,
+    onOpenMetadata: (Long) -> Unit,
+) {
+    val application = LocalApplication.current as App
+    HomeScreen(
+        onOpenSettings = onOpenSettings,
+        onOpenSpectrum = onOpenSpectrum,
+        onOpenMetadata = onOpenMetadata,
+        onRefreshLibrary = application.container::refreshLibrary,
+    )
 }
 
 // 元数据页的应用侧接线：应用与播放状态在宿主取出后传入

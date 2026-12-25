@@ -238,6 +238,7 @@ dependencies {
     implementation(project(":feature:spectrum"))
     implementation(project(":feature:settings"))
     implementation(project(":feature:metadata"))
+    implementation(project(":feature:player"))
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)

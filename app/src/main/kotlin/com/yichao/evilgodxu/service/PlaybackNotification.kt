@@ -16,6 +16,7 @@ import android.media.session.MediaSession.Token
 import androidx.core.graphics.createBitmap
 import com.yichao.evilgodxu.MainActivity
 import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.feature.player.R as PlayerR
 import com.yichao.evilgodxu.data.music.api.NeteaseMusicApi
 import com.yichao.evilgodxu.data.music.metadata.LargeCoverStore
 import com.yichao.evilgodxu.data.music.metadata.MusicCoverLoader
@@ -237,7 +238,7 @@ internal class PlaybackNotification(
             .addAction(
                 Notification.Action.Builder(
                     Icon.createWithResource(service, R.drawable.ic_notification_previous),
-                    service.getString(R.string.home_player_previous),
+                    service.getString(PlayerR.string.home_player_previous),
                     actionIntent(ACTION_PREVIOUS, REQUEST_PREVIOUS),
                 ).build(),
             )
@@ -248,7 +249,7 @@ internal class PlaybackNotification(
                         if (playWhenReady) R.drawable.ic_notification_pause else R.drawable.ic_notification_play,
                     ),
                     service.getString(
-                        if (playWhenReady) R.string.home_player_pause else R.string.home_player_play,
+                        if (playWhenReady) PlayerR.string.home_player_pause else PlayerR.string.home_player_play,
                     ),
                     actionIntent(ACTION_TOGGLE, REQUEST_TOGGLE),
                 ).build(),
@@ -256,7 +257,7 @@ internal class PlaybackNotification(
             .addAction(
                 Notification.Action.Builder(
                     Icon.createWithResource(service, R.drawable.ic_notification_next),
-                    service.getString(R.string.home_player_next),
+                    service.getString(PlayerR.string.home_player_next),
                     actionIntent(ACTION_NEXT, REQUEST_NEXT),
                 ).build(),
             )

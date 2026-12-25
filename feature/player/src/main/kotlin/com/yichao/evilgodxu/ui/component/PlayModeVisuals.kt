@@ -1,0 +1,24 @@
+package com.yichao.evilgodxu.ui.component
+
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.yichao.evilgodxu.feature.player.R
+import com.yichao.evilgodxu.data.music.model.PlayMode
+import com.yichao.evilgodxu.ui.icons.AppIcons
+
+// 菜单呈现顺序，不影响以 ordinal 落盘
+val playModeMenuOrder: List<PlayMode> =
+    listOf(PlayMode.RepeatAll, PlayMode.RepeatOne, PlayMode.Shuffle)
+
+// 播放模式图标，多处共用
+fun playModeIcon(mode: PlayMode): ImageVector = when (mode) {
+    PlayMode.RepeatAll -> AppIcons.Repeat
+    PlayMode.RepeatOne -> AppIcons.RepeatOne
+    PlayMode.Shuffle -> AppIcons.Shuffle
+}
+
+// 播放模式名称资源
+fun playModeLabelRes(mode: PlayMode): Int = when (mode) {
+    PlayMode.RepeatAll -> R.string.music_panel_play_mode_repeat_all
+    PlayMode.RepeatOne -> R.string.music_panel_play_mode_repeat_one
+    PlayMode.Shuffle -> R.string.music_panel_play_mode_shuffle
+}

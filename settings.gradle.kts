@@ -46,6 +46,8 @@ include(":feature:spectrum")
 include(":feature:settings")
 // 元数据编辑页
 include(":feature:metadata")
+// 播放页
+include(":feature:player")
 // 音频内核：容器/解码/格式解析/PCM/重采样/USB 独占输出
 include(":core:audio")
 // 基准与启动配置生成模块，不参与打包
