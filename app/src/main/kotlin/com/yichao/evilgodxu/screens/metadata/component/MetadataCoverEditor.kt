@@ -38,8 +38,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.theme.AppShape
-import com.yichao.evilgodxu.ui.component.AppDialog
-import com.yichao.evilgodxu.ui.component.DialogOption
+import com.yichao.evilgodxu.ui.common.AppDialog
+import com.yichao.evilgodxu.ui.common.DialogOption
 import com.yichao.evilgodxu.ui.icons.AppIcons
 
 // 封面卡片高度 208dp

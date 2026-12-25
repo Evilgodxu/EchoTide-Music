@@ -24,9 +24,9 @@ import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.playlist.PlaylistGroup
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.ui.component.CoverPrefetch
-import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
-import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_TOP_DP
-import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
+import com.yichao.evilgodxu.ui.common.LIST_EDGE_FADE_BOTTOM_PADDING_DP
+import com.yichao.evilgodxu.ui.common.LIST_EDGE_FADE_TOP_DP
+import com.yichao.evilgodxu.ui.common.verticalListEdgeFade
 import com.yichao.evilgodxu.ui.component.SongImmersiveBackground
 import com.yichao.evilgodxu.ui.gesture.swipeBack
 import com.yichao.evilgodxu.ui.icons.AppIcons

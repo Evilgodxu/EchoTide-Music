@@ -57,11 +57,11 @@ import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.theme.AppSpacing
 import com.yichao.evilgodxu.theme.MyApplicationTheme
-import com.yichao.evilgodxu.ui.component.AppDialog
-import com.yichao.evilgodxu.ui.component.DialogOption
-import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
+import com.yichao.evilgodxu.ui.common.AppDialog
+import com.yichao.evilgodxu.ui.common.DialogOption
+import com.yichao.evilgodxu.ui.common.LIST_EDGE_FADE_BOTTOM_PADDING_DP
 import com.yichao.evilgodxu.ui.icons.AppIcons
-import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
+import com.yichao.evilgodxu.ui.common.verticalListEdgeFade
 import com.yichao.evilgodxu.utils.formatBytes
 
 // 提示行展开后高度 40dp

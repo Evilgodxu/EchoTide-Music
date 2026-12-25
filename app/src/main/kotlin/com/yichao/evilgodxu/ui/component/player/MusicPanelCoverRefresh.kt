@@ -37,7 +37,7 @@ import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.data.music.proxy.OnlinePlatformRegistry
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.ui.component.DialogCard
+import com.yichao.evilgodxu.ui.common.DialogCard
 import com.yichao.evilgodxu.ui.component.coverThumbnailSize
 import com.yichao.evilgodxu.ui.component.RemoteCover
 

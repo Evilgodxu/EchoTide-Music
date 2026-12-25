@@ -10,7 +10,7 @@ import com.yichao.evilgodxu.data.playlist.FavoriteOrderStore
 import com.yichao.evilgodxu.data.playlist.PlaylistSource
 import com.yichao.evilgodxu.data.playlist.SmartPlaylistType
 import com.yichao.evilgodxu.data.playlist.resolveSourceTracks
-import com.yichao.evilgodxu.ui.component.observeSnapshot
+import com.yichao.evilgodxu.ui.common.observeSnapshot
 import kotlinx.coroutines.flow.Flow
 
 // 播放状态仍是 Compose 快照态，收藏顺序已改 StateFlow，由 observeSnapshot 合并两种来源；label 由 Host 从资源取

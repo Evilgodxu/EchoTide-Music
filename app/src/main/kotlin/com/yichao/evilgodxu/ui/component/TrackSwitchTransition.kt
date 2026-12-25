@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.playback.TrackSwitchKind
+import com.yichao.evilgodxu.ui.common.rememberVisibleSession
 
 // 主舞台叠化略长于退场，新内容先稳住再完成显影，避免整屏元素同时移动
 internal const val TRACK_DISSOLVE_MS = 440

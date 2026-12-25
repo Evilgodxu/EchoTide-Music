@@ -30,9 +30,9 @@ import androidx.compose.ui.window.PopupProperties
 import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.ui.component.CoverTransition
-import com.yichao.evilgodxu.ui.component.immersiveBackdrop
-import com.yichao.evilgodxu.ui.component.menuEdgePositionProvider
+import com.yichao.evilgodxu.ui.common.CoverTransition
+import com.yichao.evilgodxu.ui.common.immersiveBackdrop
+import com.yichao.evilgodxu.ui.common.menuEdgePositionProvider
 import com.yichao.evilgodxu.ui.component.LocalCoverVisuals
 import com.yichao.evilgodxu.ui.component.rememberSystemThumbnail
 

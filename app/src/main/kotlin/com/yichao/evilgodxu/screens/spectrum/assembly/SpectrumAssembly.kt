@@ -12,7 +12,7 @@ import androidx.compose.ui.unit.dp
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.screens.spectrum.SpectrumUiState
 import com.yichao.evilgodxu.screens.spectrum.component.SpectrumBody
-import com.yichao.evilgodxu.ui.component.PageTopBar
+import com.yichao.evilgodxu.ui.common.PageTopBar
 import com.yichao.evilgodxu.windowsize.WindowSizeClass
 
 // 留白：窄窗只留底部 8dp，宽窗四周 12dp

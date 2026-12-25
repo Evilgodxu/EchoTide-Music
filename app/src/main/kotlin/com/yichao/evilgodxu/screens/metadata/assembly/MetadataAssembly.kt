@@ -19,7 +19,7 @@ import com.yichao.evilgodxu.screens.metadata.MetadataEditTarget
 import com.yichao.evilgodxu.screens.metadata.MetadataUiState
 import com.yichao.evilgodxu.screens.metadata.component.MetadataFeedbackOverlay
 import com.yichao.evilgodxu.screens.metadata.component.MetadataForm
-import com.yichao.evilgodxu.ui.component.PageTopBar
+import com.yichao.evilgodxu.ui.common.PageTopBar
 import com.yichao.evilgodxu.windowsize.WindowSizeClass
 
 // 左右留白：窄窗 16dp，宽窗 12dp

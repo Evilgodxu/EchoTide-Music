@@ -18,8 +18,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yichao.evilgodxu.navigation.LocalScreenActive
 import com.yichao.evilgodxu.screens.home.component.panel.HomePanelState
-import com.yichao.evilgodxu.ui.component.ImmersiveBackdropState
-import com.yichao.evilgodxu.ui.component.LocalImmersiveBackdrop
+import com.yichao.evilgodxu.ui.common.ImmersiveBackdropState
+import com.yichao.evilgodxu.ui.common.LocalImmersiveBackdrop
 import com.yichao.evilgodxu.ui.component.SongImmersiveBackground
 
 // 共享骨架：沉浸背景 + 透明 Scaffold，不承载手势

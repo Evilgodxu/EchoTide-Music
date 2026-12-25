@@ -35,9 +35,9 @@ import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.ui.component.DialogCard
-import com.yichao.evilgodxu.ui.component.ExpandDirection
-import com.yichao.evilgodxu.ui.component.ExpandPicker
+import com.yichao.evilgodxu.ui.common.DialogCard
+import com.yichao.evilgodxu.ui.common.ExpandDirection
+import com.yichao.evilgodxu.ui.common.ExpandPicker
 import com.yichao.evilgodxu.ui.component.RemoteCover
 import com.yichao.evilgodxu.ui.component.rememberOnlinePlatformOptions
 import com.yichao.evilgodxu.ui.icons.AppIcons

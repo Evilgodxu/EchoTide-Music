@@ -4,9 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.settings.ThemeMode
-import com.yichao.evilgodxu.ui.component.AppDialog
-import com.yichao.evilgodxu.ui.component.DialogOption
-
+import com.yichao.evilgodxu.ui.common.AppDialog
+import com.yichao.evilgodxu.ui.common.DialogOption
 @Composable
 fun ThemeSelectionDialog(
     currentTheme: ThemeMode,

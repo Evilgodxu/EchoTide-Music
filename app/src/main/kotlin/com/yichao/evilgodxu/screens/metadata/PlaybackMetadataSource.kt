@@ -8,7 +8,7 @@ import com.yichao.evilgodxu.data.music.panel.applyCoverCandidate as applyCoverIn
 import com.yichao.evilgodxu.data.music.panel.searchCoverCandidates as searchCoverInPanel
 import com.yichao.evilgodxu.data.music.panel.searchMetadataCandidates as searchMetadataInPanel
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.ui.component.observeSnapshot
+import com.yichao.evilgodxu.ui.common.observeSnapshot
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 

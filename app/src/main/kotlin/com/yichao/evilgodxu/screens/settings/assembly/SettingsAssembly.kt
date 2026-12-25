@@ -24,8 +24,8 @@ import com.yichao.evilgodxu.screens.settings.component.proxy.ProxySourcePane
 import com.yichao.evilgodxu.screens.settings.level.storage.CachePane
 import com.yichao.evilgodxu.screens.settings.level.typography.TypographyPane
 import com.yichao.evilgodxu.theme.AppMotion
-import com.yichao.evilgodxu.ui.component.ContentPane
-import com.yichao.evilgodxu.ui.component.PageTopBar
+import com.yichao.evilgodxu.ui.common.ContentPane
+import com.yichao.evilgodxu.ui.common.PageTopBar
 import com.yichao.evilgodxu.ui.gesture.swipeBack
 import com.yichao.evilgodxu.windowsize.WindowSizeClass
 import com.yichao.evilgodxu.windowsize.contentMaxWidth

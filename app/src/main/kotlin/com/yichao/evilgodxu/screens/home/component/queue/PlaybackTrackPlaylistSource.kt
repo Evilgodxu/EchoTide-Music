@@ -3,7 +3,7 @@ package com.yichao.evilgodxu.screens.home.component.queue
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.data.playlist.PlaylistStore
-import com.yichao.evilgodxu.ui.component.observeSnapshot
+import com.yichao.evilgodxu.ui.common.observeSnapshot
 import kotlinx.coroutines.flow.Flow
 
 // 曲库仍是 Compose 快照态，歌单存储已改 StateFlow，由 observeSnapshot 合并两种来源

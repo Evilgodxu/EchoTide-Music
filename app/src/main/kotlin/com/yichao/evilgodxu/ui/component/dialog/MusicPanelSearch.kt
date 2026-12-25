@@ -54,10 +54,10 @@ import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.ui.component.LIST_COVER_FADE_IN_MS
-import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
-import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_TOP_DP
+import com.yichao.evilgodxu.ui.common.LIST_EDGE_FADE_BOTTOM_PADDING_DP
+import com.yichao.evilgodxu.ui.common.LIST_EDGE_FADE_TOP_DP
 import com.yichao.evilgodxu.ui.component.RemoteCover
-import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
+import com.yichao.evilgodxu.ui.common.verticalListEdgeFade
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import kotlinx.coroutines.delay
 

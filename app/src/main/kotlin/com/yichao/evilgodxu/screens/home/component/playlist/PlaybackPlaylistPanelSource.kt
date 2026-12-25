@@ -12,7 +12,7 @@ import com.yichao.evilgodxu.data.playlist.artistGroups
 import com.yichao.evilgodxu.data.playlist.distinctAlbumCount
 import com.yichao.evilgodxu.data.playlist.distinctArtistCount
 import com.yichao.evilgodxu.data.playlist.smartTrackCount
-import com.yichao.evilgodxu.ui.component.observeSnapshot
+import com.yichao.evilgodxu.ui.common.observeSnapshot
 import kotlinx.coroutines.flow.Flow
 
 // 曲库仍是 Compose 快照态，歌单存储已改 StateFlow，由 observeSnapshot 合并两种来源

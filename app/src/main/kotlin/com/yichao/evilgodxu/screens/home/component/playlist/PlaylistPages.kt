@@ -50,16 +50,15 @@ import com.yichao.evilgodxu.data.playlist.PlaylistGroup
 import com.yichao.evilgodxu.data.playlist.SmartPlaylistType
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.ui.component.CoverPrefetch
-import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
-import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_TOP_DP
-import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
+import com.yichao.evilgodxu.ui.common.LIST_EDGE_FADE_BOTTOM_PADDING_DP
+import com.yichao.evilgodxu.ui.common.LIST_EDGE_FADE_TOP_DP
+import com.yichao.evilgodxu.ui.common.verticalListEdgeFade
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import com.yichao.evilgodxu.ui.component.PlaylistArt
 import com.yichao.evilgodxu.ui.component.RemoveTrackDialog
-import com.yichao.evilgodxu.ui.component.SEARCH_BAR_BORDER_ALPHA
-import com.yichao.evilgodxu.ui.component.SEARCH_BAR_FILL_ALPHA
-import com.yichao.evilgodxu.ui.component.SearchInputBar
-
+import com.yichao.evilgodxu.ui.common.SEARCH_BAR_BORDER_ALPHA
+import com.yichao.evilgodxu.ui.common.SEARCH_BAR_FILL_ALPHA
+import com.yichao.evilgodxu.ui.common.SearchInputBar
 // 专辑/歌手分组页：分组与封面由 ViewModel 提供，关键词只过滤展示
 @Composable
 internal fun PlaylistGroupsPage(

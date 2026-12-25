@@ -20,14 +20,14 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.playback.TrackSwitchKind
 import com.yichao.evilgodxu.theme.md_theme_dark_background
-import com.yichao.evilgodxu.ui.component.COVER_FADE_RATIO
-import com.yichao.evilgodxu.ui.component.CoverTransition
-import com.yichao.evilgodxu.ui.component.coverFadeBrush
-import com.yichao.evilgodxu.ui.component.coverLeftRightFadeBrush
-import com.yichao.evilgodxu.ui.component.coverTopBottomFadeBrush
+import com.yichao.evilgodxu.ui.common.COVER_FADE_RATIO
+import com.yichao.evilgodxu.ui.common.CoverTransition
+import com.yichao.evilgodxu.ui.common.coverFadeBrush
+import com.yichao.evilgodxu.ui.common.coverLeftRightFadeBrush
+import com.yichao.evilgodxu.ui.common.coverTopBottomFadeBrush
 import com.yichao.evilgodxu.ui.component.noElementTransition
 import com.yichao.evilgodxu.ui.component.rememberLargeCoverState
-import com.yichao.evilgodxu.ui.component.rememberVisibleSession
+import com.yichao.evilgodxu.ui.common.rememberVisibleSession
 import com.yichao.evilgodxu.ui.component.trackDissolveTransform
 
 // 两级取图：底色+缩略图打底，再解码原图

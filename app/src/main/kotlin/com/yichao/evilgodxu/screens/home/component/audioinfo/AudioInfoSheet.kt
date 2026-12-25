@@ -65,8 +65,8 @@ import com.yichao.evilgodxu.navigation.LocalIsTopLayer
 import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.theme.AppSpacing
 import com.yichao.evilgodxu.ui.component.player.audioStreamLabel
-import com.yichao.evilgodxu.ui.component.immersiveBackdrop
-import com.yichao.evilgodxu.ui.component.immersiveRaisedColor
+import com.yichao.evilgodxu.ui.common.immersiveBackdrop
+import com.yichao.evilgodxu.ui.common.immersiveRaisedColor
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import com.yichao.evilgodxu.windowsize.rememberWindowLandscape
 

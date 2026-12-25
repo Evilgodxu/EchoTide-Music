@@ -13,6 +13,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import com.yichao.evilgodxu.data.music.remote.RemoteCoverLoader
+import com.yichao.evilgodxu.ui.common.COVER_FADE_IN_MS
+import com.yichao.evilgodxu.ui.common.CoverTransition
 
 /**
  * 远程封面入口：下载、解码、缓存与淡入都收口在此

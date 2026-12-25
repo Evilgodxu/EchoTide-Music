@@ -45,14 +45,14 @@ import com.yichao.evilgodxu.data.playlist.albumGroups
 import com.yichao.evilgodxu.data.playlist.artistGroups
 import com.yichao.evilgodxu.data.playlist.playlistCoverTrack
 import com.yichao.evilgodxu.data.playlist.smartTrackCount
-import com.yichao.evilgodxu.ui.component.AppDialog
-import com.yichao.evilgodxu.ui.component.DIALOG_LIST_HEIGHT_FRACTION
-import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
-import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_DIALOG_TOP_DP
+import com.yichao.evilgodxu.ui.common.AppDialog
+import com.yichao.evilgodxu.ui.common.DIALOG_LIST_HEIGHT_FRACTION
+import com.yichao.evilgodxu.ui.common.LIST_EDGE_FADE_BOTTOM_PADDING_DP
+import com.yichao.evilgodxu.ui.common.LIST_EDGE_FADE_DIALOG_TOP_DP
 import com.yichao.evilgodxu.ui.component.PlaylistArt
-import com.yichao.evilgodxu.ui.component.immersiveRaisedColor
+import com.yichao.evilgodxu.ui.common.immersiveRaisedColor
 import com.yichao.evilgodxu.ui.component.smartTypeLabel
-import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
+import com.yichao.evilgodxu.ui.common.verticalListEdgeFade
 import com.yichao.evilgodxu.ui.icons.AppIcons
 
 // 歌单切换弹层：默认/系统/自定义，专辑与艺术家可分组；数据取自面板快照

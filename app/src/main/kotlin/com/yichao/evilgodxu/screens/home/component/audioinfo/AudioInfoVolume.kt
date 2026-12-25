@@ -42,7 +42,7 @@ import com.yichao.evilgodxu.screens.home.component.player.VolumeScale
 import com.yichao.evilgodxu.screens.home.component.player.volumeStepAt
 import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.theme.AppShape
-import com.yichao.evilgodxu.ui.component.immersiveRaisedColor
+import com.yichao.evilgodxu.ui.common.immersiveRaisedColor
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import kotlin.math.abs
 import kotlin.math.roundToInt

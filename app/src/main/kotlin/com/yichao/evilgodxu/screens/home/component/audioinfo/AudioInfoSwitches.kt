@@ -25,9 +25,8 @@ import com.yichao.evilgodxu.data.settings.PlaybackSettings
 import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.theme.AppSpacing
-import com.yichao.evilgodxu.ui.component.AppSwitch
-import com.yichao.evilgodxu.ui.component.immersiveRaisedColor
-
+import com.yichao.evilgodxu.ui.common.AppSwitch
+import com.yichao.evilgodxu.ui.common.immersiveRaisedColor
 // 定时关闭开关的一次切换效果：开启弹配置对话框，关闭直接重置倒计时并收起对话框
 internal data class TimerSwitchEffect(
     val showDialog: Boolean,

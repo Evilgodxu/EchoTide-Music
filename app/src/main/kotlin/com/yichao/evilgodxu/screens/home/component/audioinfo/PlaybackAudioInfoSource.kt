@@ -4,7 +4,7 @@ import android.content.Context
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.screens.home.component.player.VolumeScale
 import com.yichao.evilgodxu.screens.home.component.player.VolumeScaleController
-import com.yichao.evilgodxu.ui.component.observeSnapshot
+import com.yichao.evilgodxu.ui.common.observeSnapshot
 import com.yichao.evilgodxu.ui.component.player.toStreamSpec
 import kotlinx.coroutines.flow.Flow
 

@@ -61,7 +61,7 @@ import com.yichao.evilgodxu.data.music.playback.state.togglePlayPause
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.floatingwindow.shouldDockOnVerticalSwipe
 import com.yichao.evilgodxu.ui.icons.AppIcons
-import com.yichao.evilgodxu.ui.component.MarqueeText
+import com.yichao.evilgodxu.ui.common.MarqueeText
 import com.yichao.evilgodxu.ui.component.playModeMenuOrder
 import com.yichao.evilgodxu.ui.component.PlayModeOptionButton
 import com.yichao.evilgodxu.ui.component.PlayModeToggleButton

@@ -33,8 +33,7 @@ import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.theme.AppSpacing
 import com.yichao.evilgodxu.theme.LocalSuccessColor
-import com.yichao.evilgodxu.ui.component.AppDialog
-
+import com.yichao.evilgodxu.ui.common.AppDialog
 // 进度圈尺寸：与歌词任务进度一致
 private val PROGRESS_SIZE = 36.dp
 private val PROGRESS_STROKE = 3.dp

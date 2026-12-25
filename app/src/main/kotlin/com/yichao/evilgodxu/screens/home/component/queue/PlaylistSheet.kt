@@ -51,7 +51,7 @@ import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.screens.home.component.player.libraryEmptyHint
 import com.yichao.evilgodxu.screens.home.component.player.textRes
 import com.yichao.evilgodxu.ui.component.RemoveTrackDialog
-import com.yichao.evilgodxu.ui.component.immersiveBackdrop
+import com.yichao.evilgodxu.ui.common.immersiveBackdrop
 import com.yichao.evilgodxu.windowsize.rememberWindowLandscape
 import kotlinx.coroutines.delay
 

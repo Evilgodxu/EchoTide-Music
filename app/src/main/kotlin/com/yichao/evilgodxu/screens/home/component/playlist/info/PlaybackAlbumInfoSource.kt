@@ -12,7 +12,7 @@ import com.yichao.evilgodxu.data.music.panel.MetadataFillOutcome
 import com.yichao.evilgodxu.data.music.panel.applyMetadataFill
 import com.yichao.evilgodxu.data.music.panel.searchMetadataCandidates
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.ui.component.observeSnapshot
+import com.yichao.evilgodxu.ui.common.observeSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext

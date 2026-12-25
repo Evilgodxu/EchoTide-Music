@@ -4,7 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.yichao.evilgodxu.data.music.panel.applyLocalLyrics
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.ui.component.observeSnapshot
+import com.yichao.evilgodxu.ui.common.observeSnapshot
 import kotlinx.coroutines.flow.Flow
 
 // 播放状态是 Compose 快照态，改以状态流通知，经 observeSnapshot 转成数据流供 ViewModel 消费

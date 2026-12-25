@@ -42,7 +42,7 @@ import com.yichao.evilgodxu.data.music.model.LyricLine
 import com.yichao.evilgodxu.screens.metadata.MetadataEditTarget
 import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.theme.AppShape
-import com.yichao.evilgodxu.ui.component.menuEdgePositionProvider
+import com.yichao.evilgodxu.ui.common.menuEdgePositionProvider
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import kotlin.math.roundToInt
 
