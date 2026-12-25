@@ -47,13 +47,12 @@ import com.yichao.evilgodxu.data.music.playback.state.playTrackAt
 import com.yichao.evilgodxu.navigation.LocalIsTopLayer
 import com.yichao.evilgodxu.screens.home.component.dialog.LosslessUpgradeDialogHost
 import com.yichao.evilgodxu.screens.home.component.player.HomeBlendedCover
-import com.yichao.evilgodxu.screens.home.component.player.PlayerControls
+import com.yichao.evilgodxu.screens.home.component.player.PlayerControlsHost
 import com.yichao.evilgodxu.screens.home.component.player.VolumeSwipeHud
 import com.yichao.evilgodxu.screens.home.component.player.rememberVolumeSwipeState
 import com.yichao.evilgodxu.screens.home.component.queue.PlaylistSheet
 import com.yichao.evilgodxu.ui.component.PlayModeSelectionScrim
-import com.yichao.evilgodxu.ui.component.player.currentTrackNeedsLosslessUpgrade
-import com.yichao.evilgodxu.ui.component.player.TrackFormatInfoSection
+import com.yichao.evilgodxu.screens.home.component.progress.TrackFormatInfoSectionHost
 import com.yichao.evilgodxu.ui.component.player.CoverCarouselOverlay
 import com.yichao.evilgodxu.screens.home.component.lyrics.LyricsPanelHost
 import kotlinx.coroutines.launch
@@ -172,20 +171,14 @@ fun LandscapePlayer(
                     .fillMaxWidth()
                     .background(Color.Transparent),
             ) {
-                TrackFormatInfoSection(
-                    playbackState = playbackState,
+                TrackFormatInfoSectionHost(
                     contentColor = Color.White,
-                    onClick = {
-                        if (currentTrackNeedsLosslessUpgrade(playbackState)) {
-                            showLosslessUpgrade = true
-                        }
-                    },
+                    onRequestLosslessUpgrade = { showLosslessUpgrade = true },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 6.dp),
                 )
-                PlayerControls(
-                    playbackState = playbackState,
+                PlayerControlsHost(
                     volumeSwipe = volumeSwipe,
                     modeSelectorExpanded = modeSelectorExpanded,
                     onModeSelectorExpandedChange = onModeSelectorExpandedChange,

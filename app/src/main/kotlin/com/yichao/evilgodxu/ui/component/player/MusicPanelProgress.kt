@@ -28,12 +28,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.alpha
@@ -48,13 +48,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.data.music.analysis.isLosslessFormat
 import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.theme.AppMotion
 import com.yichao.evilgodxu.data.music.playback.AudioOutputDevice
 import com.yichao.evilgodxu.data.music.playback.AudioSignalPathFormat
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.data.music.playback.state.seekToAndPlay
 import com.yichao.evilgodxu.ui.component.rememberVisibleSession
 import com.yichao.evilgodxu.utils.formatTime
 import kotlin.math.abs
@@ -66,50 +63,61 @@ private val AutoMixBreathEasing = Easing { fraction ->
     ((1.0 - cos(PI * fraction)) / 2.0).toFloat()
 }
 
+// 无状态进度区：时间读数与格式由调用方（ViewModel 接线层）传入，拖动跳转经回调下发
 @Composable
 internal fun ProgressSection(
-    playbackState: MusicPlaybackState,
+    // 展示曲目标识，作为进度动画作用域
+    displayTrackId: Long?,
+    // 展示用总时长
+    durationMs: Long,
+    // 展示用当前位置，未就绪时为 0
+    positionMs: Long,
+    // 归属当前曲目与音源的源格式，null 表示未读到
+    format: AudioSignalPathFormat?,
+    outputDevice: AudioOutputDevice,
+    // 自动混音重叠进行中
+    isMixing: Boolean,
+    // 松手跳转，参数为进度比例
+    onSeek: (Float) -> Unit,
+    modifier: Modifier = Modifier,
     contentColor: Color? = null,
     onFormatClick: (() -> Unit)? = null,
 ) {
     // 进度与时间颜色，可被 contentColor 覆盖
     val activeColor = contentColor ?: MaterialTheme.colorScheme.primary
     val dimTextColor = contentColor ?: MaterialTheme.colorScheme.onSurfaceVariant
+    val currentOnSeek by rememberUpdatedState(onSeek)
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(top = 2.dp, bottom = 2.dp),
         verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         TrackFormatInfoSection(
-            playbackState = playbackState,
+            format = format,
+            outputDevice = outputDevice,
+            isMixing = isMixing,
             contentColor = contentColor,
             onClick = onFormatClick,
             modifier = Modifier
                 .fillMaxWidth()
-                .alpha(if (playbackState.isAutoMixing && playbackState.isPlaying) 1f else AppAlpha.Secondary),
+                .alpha(if (isMixing) 1f else AppAlpha.Secondary),
         )
-        // 时间文本与进度条共用同一动画值
-        val progress by remember {
-            derivedStateOf {
-                val total = playbackState.displayDurationMs
-                // 同时订阅轮询写入的 currentPosition，驱动预览位置（易失读数）按 200ms 周期重算
-                val position = if (playbackState.currentPosition >= 0L) playbackState.displayPositionMs else 0L
-                if (total > 0) {
-                    (position.toFloat() / total).coerceIn(0f, 1f)
-                } else 0f
-            }
+        // 时间文本与进度条共用同一比例
+        val progress = if (durationMs > 0) {
+            (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+        } else {
+            0f
         }
         var seekFraction by remember { mutableFloatStateOf(progress) }
         var isSeeking by remember { mutableStateOf(false) }
         // 以展示曲目为动画作用域：混音预览切到 B 即贴合 B，交接落在同一 id 不再重置
         val displayProgress = rememberAnimatedProgress(
-            trackKey = playbackState.displayTrack?.id,
+            trackKey = displayTrackId,
             targetFraction = progress,
             seekFraction = seekFraction,
             isSeeking = isSeeking,
         )
-        val durationMs = playbackState.displayDurationMs
         val displayPosition = (displayProgress * durationMs).toLong()
 
         // 时间槽位取两段文本实测宽的较大值，位数变化不抖动
@@ -164,13 +172,7 @@ internal fun ProgressSection(
                                     isSeeking = true
                                 } else {
                                     // 松手才跳转，单击同路径；定位后起播
-                                    if (playbackState.duration > 0L) {
-                                        val targetPosition = (seekFraction * playbackState.duration).toLong()
-                                            .coerceIn(0L, playbackState.duration)
-                                        seekToAndPlay(playbackState, targetPosition)
-                                        // 立刻回写，避免被旧回报钳回
-                                        playbackState.setCurrentPosition(targetPosition)
-                                    }
+                                    currentOnSeek(seekFraction)
                                     isSeeking = false
                                 }
                             }
@@ -203,19 +205,19 @@ internal fun ProgressSection(
     }
 }
 
-// 音频信息条：格式、位深/采样率、比特率与输出设备，可点
+// 无状态音频信息条：格式、位深/采样率、比特率与输出设备，可点
 @Composable
 internal fun TrackFormatInfoSection(
-    playbackState: MusicPlaybackState,
+    // 归属当前曲目与音源的源格式，null 表示未读到
+    format: AudioSignalPathFormat?,
+    outputDevice: AudioOutputDevice,
+    // 自动混音重叠进行中
+    isMixing: Boolean,
     modifier: Modifier = Modifier,
     contentColor: Color? = null,
     onClick: (() -> Unit)? = null,
 ) {
-    // 仅展示当前曲目当前音源的格式
-    val format = playbackState.audioSignalPathFormat
-        .takeIf { playbackState.isAudioSignalPathCurrent }
-    val text = format?.let { formatDisplayLabel(it, playbackState.outputDevice) }
-    val isMixing = playbackState.isAutoMixing && playbackState.isPlaying
+    val text = format?.let { formatDisplayLabel(it, outputDevice) }
     AnimatedContent(
         targetState = isMixing,
         modifier = modifier,
@@ -296,15 +298,6 @@ private fun outputDeviceTag(outputDevice: AudioOutputDevice): String? = when (ou
     AudioOutputDevice.Speaker -> null
     AudioOutputDevice.Bluetooth -> "BT"
     AudioOutputDevice.UsbExclusive -> "USB"
-}
-
-// 低于无损且可升级时返回 true
-internal fun currentTrackNeedsLosslessUpgrade(playbackState: MusicPlaybackState): Boolean {
-    val format = playbackState.audioSignalPathFormat
-        .takeIf { playbackState.isAudioSignalPathCurrent }
-        ?: return false
-    if (isLosslessFormat(format)) return false
-    return playbackState.currentTrack?.isUpgradableToLossless() == true
 }
 
 // 采样率转 kHz，整数不带小数

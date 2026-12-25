@@ -58,16 +58,15 @@ import com.yichao.evilgodxu.screens.home.component.dialog.LosslessUpgradeDialogH
 import com.yichao.evilgodxu.screens.home.component.dialog.LyricsRefreshViewModel
 import com.yichao.evilgodxu.screens.home.component.dialog.PlaybackLyricsRefreshSource
 import com.yichao.evilgodxu.screens.home.component.lyrics.PortraitLyricsSectionHost
+import com.yichao.evilgodxu.screens.home.component.progress.ProgressSectionHost
 import com.yichao.evilgodxu.screens.home.component.analysis.LibraryAnalysisController
 import com.yichao.evilgodxu.screens.home.component.analysis.LibraryAnalysisSheet
 import com.yichao.evilgodxu.screens.home.component.queue.PlaylistSheet
-import com.yichao.evilgodxu.screens.home.component.player.PlayerControls
+import com.yichao.evilgodxu.screens.home.component.player.PlayerControlsHost
 import com.yichao.evilgodxu.screens.home.component.player.PortraitTrackInfoSectionHost
 import com.yichao.evilgodxu.screens.home.component.player.VolumeSwipeHud
 import com.yichao.evilgodxu.screens.home.component.player.rememberVolumeSwipeState
-import com.yichao.evilgodxu.ui.component.player.currentTrackNeedsLosslessUpgrade
 import com.yichao.evilgodxu.ui.component.player.MusicErrorBanner
-import com.yichao.evilgodxu.ui.component.player.ProgressSection
 import com.yichao.evilgodxu.ui.component.player.LyricsRefreshDialog
 import com.yichao.evilgodxu.ui.component.menuEdgePositionProvider
 import com.yichao.evilgodxu.ui.component.immersiveBackdrop
@@ -231,21 +230,15 @@ internal fun PortraitPlayer(
                 Box(
                     modifier = Modifier.fillMaxWidth(0.85f),
                 ) {
-                    ProgressSection(
-                        playbackState = playbackState,
+                    ProgressSectionHost(
                         contentColor = Color.White,
-                        onFormatClick = {
-                            if (currentTrackNeedsLosslessUpgrade(playbackState)) {
-                                showLosslessUpgrade = true
-                            }
-                        },
+                        onRequestLosslessUpgrade = { showLosslessUpgrade = true },
                     )
                 }
                 // 进度条与控制栏间距
                 Spacer(Modifier.height(8.dp))
                 Box(modifier = Modifier.onGloballyPositioned { controlsHeightPx = it.size.height }) {
-                    PlayerControls(
-                        playbackState = playbackState,
+                    PlayerControlsHost(
                         volumeSwipe = volumeSwipe,
                         modeSelectorExpanded = playModeSelectorExpanded,
                         onModeSelectorExpandedChange = { playModeSelectorExpanded = it },

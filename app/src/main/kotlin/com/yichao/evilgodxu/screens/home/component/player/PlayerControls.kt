@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
@@ -20,33 +19,31 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.data.music.playback.TrackSwitchKind
-import com.yichao.evilgodxu.data.music.playback.state.playTrackAt
-import com.yichao.evilgodxu.data.music.playback.state.togglePlayPause
+import com.yichao.evilgodxu.data.music.model.PlayMode
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.ui.component.playModeMenuOrder
 import com.yichao.evilgodxu.ui.component.PlayModeOptionButton
 import com.yichao.evilgodxu.ui.component.PlayModeToggleButton
 import com.yichao.evilgodxu.ui.component.PlaylistToggleIcon
-import com.yichao.evilgodxu.ui.component.selectPlayMode
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import kotlin.math.abs
-import kotlinx.coroutines.launch
 
-// 底部控制栏：模式 → 上一曲 → 播放 → 下一曲 → 队列
+// 无状态底部控制栏：模式 → 上一曲 → 播放 → 下一曲 → 队列；数据与动作由 ViewModel 接线层传入
 @Composable
 internal fun PlayerControls(
-    playbackState: MusicPlaybackState,
+    uiState: PlayerControlsUiState,
     // 音量手势状态由宿主持有，浮层画在播放器左侧
     volumeSwipe: VolumeSwipeState,
     // 模式展开态；展开时中间按钮换成模式选项
     modeSelectorExpanded: Boolean,
     onModeSelectorExpandedChange: (Boolean) -> Unit,
+    onPlayPauseClick: () -> Unit,
+    onPreviousClick: () -> Unit,
+    onNextClick: () -> Unit,
+    onPlayModeSelect: (PlayMode) -> Unit,
     onPlaylistClick: () -> Unit,
     onPlaylistLongClick: () -> Unit = {},
     // 上滑唤出播放面板；null 时只响应点击与横向音量
@@ -56,8 +53,6 @@ internal fun PlayerControls(
     // 音量调节中，宿主据此暂停自动收起
     onVolumeAdjustingChange: (Boolean) -> Unit = {},
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     // 手势协程只建一次，回调读最新值
     val currentOnVolumeAdjusting = rememberUpdatedState(onVolumeAdjustingChange)
     Box(modifier = Modifier.fillMaxWidth()) {
@@ -67,7 +62,7 @@ internal fun PlayerControls(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PlayModeToggleButton(
-                playMode = playbackState.playMode,
+                playMode = uiState.playMode,
                 expanded = modeSelectorExpanded,
                 onExpandedChange = onModeSelectorExpandedChange,
                 size = 48.dp,
@@ -79,9 +74,9 @@ internal fun PlayerControls(
                 playModeMenuOrder.forEach { mode ->
                     PlayModeOptionButton(
                         mode = mode,
-                        selected = mode == playbackState.playMode,
+                        selected = mode == uiState.playMode,
                         onClick = {
-                            selectPlayMode(playbackState, mode)
+                            onPlayModeSelect(mode)
                             onModeSelectorExpandedChange(false)
                         },
                         size = 48.dp,
@@ -94,23 +89,16 @@ internal fun PlayerControls(
                 PlayerControlButton(
                     icon = AppIcons.SkipPrevious,
                     contentDescription = stringResource(R.string.home_player_previous),
-                    enabled = playbackState.playlist.isNotEmpty(),
-                    onClick = {
-                        val prev = playbackState.previousIndex()
-                        if (prev >= 0) {
-                            scope.launch {
-                                playTrackAt(context, playbackState, prev, switchKind = TrackSwitchKind.Previous)
-                            }
-                        }
-                    },
+                    enabled = uiState.hasPlaylist,
+                    onClick = onPreviousClick,
                 )
                 PlayerControlButton(
-                    icon = if (playbackState.isPlaying) AppIcons.Pause else AppIcons.PlayArrow,
+                    icon = if (uiState.isPlaying) AppIcons.Pause else AppIcons.PlayArrow,
                     contentDescription = stringResource(
-                        if (playbackState.isPlaying) R.string.home_player_pause else R.string.home_player_play
+                        if (uiState.isPlaying) R.string.home_player_pause else R.string.home_player_play
                     ),
-                    enabled = playbackState.playlist.isNotEmpty(),
-                    onClick = { togglePlayPause(playbackState) },
+                    enabled = uiState.hasPlaylist,
+                    onClick = onPlayPauseClick,
                     onSwipeUp = onPlayPauseSwipeUp,
                     // 起手与松手向宿主报告进行态
                     onVolumeSwipeStart = {
@@ -126,15 +114,8 @@ internal fun PlayerControls(
                 PlayerControlButton(
                     icon = AppIcons.SkipNext,
                     contentDescription = stringResource(R.string.home_player_next),
-                    enabled = playbackState.playlist.isNotEmpty(),
-                    onClick = {
-                        val next = playbackState.nextIndex()
-                        if (next >= 0) {
-                            scope.launch {
-                                playTrackAt(context, playbackState, next, switchKind = TrackSwitchKind.Next)
-                            }
-                        }
-                    },
+                    enabled = uiState.hasPlaylist,
+                    onClick = onNextClick,
                 )
             }
             // 队列按钮常驻：展开时镜像左侧模式钮，旋转成左箭头用于收起，占位与收起时一致
