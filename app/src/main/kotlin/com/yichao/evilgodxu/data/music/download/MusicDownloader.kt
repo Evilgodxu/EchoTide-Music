@@ -519,7 +519,8 @@ private fun isTrialAudioFile(file: File): Boolean {
 // WAV/AIFF-C/OGG 里实际码流可能是压缩有损，容器头能认定时以容器头为准
 private fun isLosslessAudioFile(file: File): Boolean {
     val container = readContainerFormatOfFile(file)
-    if (container?.codecName != null) return isLosslessFormatName(container.codecName)
+    val codecName = container?.codecName
+    if (codecName != null) return isLosslessFormatName(codecName)
     val retriever = MediaMetadataRetriever()
     val mime = try {
         retriever.setDataSource(file.absolutePath)

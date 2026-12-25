@@ -2,7 +2,7 @@ package com.yichao.evilgodxu.data.music.playback.format
 
 // 容器头规格：采样率、位深与声道数
 // 有损编码的位深只是名义值，故可空
-internal data class ContainerFormat(
+data class ContainerFormat(
     val sampleRate: Int,
     val bitDepth: Int?,
     val channels: Int,
@@ -17,7 +17,7 @@ internal data class ContainerFormat(
 // 只读文件头元数据，不依赖平台解码器
 // 覆盖 FLAC、WAV/RF64、AIFF/AIFF-C、Ogg（FLAC/Vorbis/Opus）、ALAC、APE
 // 先校验魔数与块结构，宁可返回 null
-internal object ContainerHeaderParser {
+object ContainerHeaderParser {
 
     // 采样率上限：PCM 容器最高到 DXD 量级
     private const val PCM_MAX_SAMPLE_RATE = 768_000
