@@ -1,4 +1,6 @@
 pluginManagement {
+    // 约定插件（SDK / Compose / lint 统一配置）
+    includeBuild("build-logic")
     // 巡检插件从 ~/.m2 消费，改动后重新发布
     repositories {
         mavenLocal()
@@ -30,5 +32,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "EchoTideMusic"
 include(":app")
+// 模型层：跨模块共享的纯数据定义
+include(":core:model")
 // 基准与启动配置生成模块，不参与打包
 include(":baselineprofile")

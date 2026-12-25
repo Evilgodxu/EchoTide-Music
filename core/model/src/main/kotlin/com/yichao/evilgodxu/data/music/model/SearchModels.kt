@@ -3,7 +3,8 @@ package com.yichao.evilgodxu.data.music.model
 // 在线曲目 ID 偏移，避免与本地 ID 碰撞
 private const val ONLINE_TRACK_ID_OFFSET = 1_000_000L
 
-internal val NeteaseSongSearchResult.playlistTrackId: Long
+// 跨模块可见：在线曲目在本地曲库中的唯一 ID
+val NeteaseSongSearchResult.playlistTrackId: Long
     get() = id + ONLINE_TRACK_ID_OFFSET
 
 // 在线搜索来源，平台键是搜索/代理/持久化唯一身份
@@ -56,7 +57,7 @@ data class NeteaseSongSearchResult(
     val proxyExtras: Map<String, String> = emptyMap(),
 )
 
-internal data class NeteaseLyricData(val lines: List<LyricLine>)
+data class NeteaseLyricData(val lines: List<LyricLine>)
 
 data class LyricWord(val startMs: Long, val durationMs: Long, val text: String)
 

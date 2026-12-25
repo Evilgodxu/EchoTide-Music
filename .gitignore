@@ -11,6 +11,10 @@
 
 /.idea
 /build
+/build-logic/.gradle
+/build-logic/build
+/build-logic/convention/build
+/core/model/build
 /app/build
 /baselineprofile/build
 /captures

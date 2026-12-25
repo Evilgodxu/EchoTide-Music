@@ -10,6 +10,12 @@ kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", versi
 
 [versions]
 
+# Android SDK：约定插件与各模块共用，只在此处维护
+compileSdk = "37"
+compileSdkMinor = "2"
+minSdk = "31"
+targetSdk = "37"
+
 agp = "9.5.3"
 coreKtx = "1.20.0"
 junit = "4.13.2"
@@ -29,6 +35,10 @@ benchmarkMacro = "1.5.0"
 uiautomator = "2.4.1"
 
 [libraries]
+
+# 约定插件（build-logic）编译期依赖的 Gradle 插件实现
+android-gradlePlugin = { group = "com.android.tools.build", name = "gradle", version.ref = "agp" }
+kotlin-gradlePlugin = { group = "org.jetbrains.kotlin", name = "kotlin-gradle-plugin", version.ref = "kotlin" }
 
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }

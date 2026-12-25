@@ -3,7 +3,7 @@ import java.util.Properties
 import com.android.build.api.variant.HasUnitTestBuilder
 
 plugins {
-    alias(libs.plugins.android.application)
+    id("echotide.android.application")
     alias(libs.plugins.androidx.baselineprofile)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
@@ -23,16 +23,11 @@ val lossyCodecs = providers.gradleProperty("echotide.lossyCodecs")
 
 android {
     namespace = "com.yichao.evilgodxu"
-    // Compose 1.13 需 37.1+，取 37.2
-    compileSdk = 37
-    compileSdkMinor = 2
     // 自写的 usbfs 等时层经 NDK 构建
     ndkVersion = "30.0.16248370"
 
     defaultConfig {
         applicationId = "com.yichao.evilgodxu"
-        minSdk = 31
-        targetSdk = 37
         versionCode = 190
         versionName = "9.6.0"
 
@@ -127,10 +122,6 @@ android {
             )
         }
     }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_21
-        targetCompatibility = JavaVersion.VERSION_21
-    }
     testOptions {
         unitTests {
             // Preview 需要编译后的资源与主题
@@ -154,16 +145,6 @@ android {
         disable += "ChromeOsAbiSupport"
         // 定向抑制写在 lint.xml，不整体关闭检查
         lintConfig = file("lint.xml")
-        // Lint Error 阻断构建，由 check 执行
-        abortOnError = true
-        checkReleaseBuilds = false
-    }
-}
-
-kotlin {
-    compilerOptions {
-        // 警告视为错误，弃用写法须当轮清理
-        allWarningsAsErrors.set(true)
     }
 }
 
@@ -249,6 +230,8 @@ tasks.matching { it.name == "assembleRelease" }.configureEach {
 }
 
 dependencies {
+    implementation(project(":core:model"))
+
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
