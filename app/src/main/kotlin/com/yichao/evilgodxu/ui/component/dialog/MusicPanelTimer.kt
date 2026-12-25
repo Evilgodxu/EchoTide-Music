@@ -24,7 +24,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
+import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.ui.component.DialogCard
 

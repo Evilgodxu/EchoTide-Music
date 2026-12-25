@@ -4,7 +4,7 @@ import android.content.Context
 import android.os.Environment
 import android.provider.MediaStore
 import com.yichao.evilgodxu.data.music.metadata.MusicMetadataCache
-import com.yichao.evilgodxu.data.music.playback.clearSearchHistory
+import com.yichao.evilgodxu.data.music.playback.search.clearSearchHistory
 import com.yichao.evilgodxu.data.persistence.StoragePaths
 import java.io.File
 

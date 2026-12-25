@@ -1,6 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.resample
 
-import com.yichao.evilgodxu.data.music.playback.PcmSampleEncoding
+import com.yichao.evilgodxu.data.music.playback.pcm.PcmSampleEncoding
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.nio.ByteBuffer
 import java.nio.ByteOrder

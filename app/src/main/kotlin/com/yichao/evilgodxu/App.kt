@@ -2,6 +2,7 @@ package com.yichao.evilgodxu
 
 import android.app.Application
 import com.yichao.evilgodxu.data.music.playback.usb.UsbAudioCapabilities
+import com.yichao.evilgodxu.di.AppContainer
 import com.yichao.evilgodxu.data.settings.saveUsbExclusiveHardwareVolumeTouched
 import com.yichao.evilgodxu.data.settings.usbExclusiveHardwareVolumeTouchedFlow
 import com.yichao.evilgodxu.data.settings.usbExclusiveOutputModeFlow

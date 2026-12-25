@@ -2,8 +2,9 @@ package com.yichao.evilgodxu.data.music.playback.engine
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.yichao.evilgodxu.data.music.playback.PlaybackMetadata
-import com.yichao.evilgodxu.data.music.playback.PlaybackQueueItem
+import com.yichao.evilgodxu.data.music.playback.audio.AudioStreamSpec
+import com.yichao.evilgodxu.data.music.playback.queue.PlaybackMetadata
+import com.yichao.evilgodxu.data.music.playback.queue.PlaybackQueueItem
 import com.yichao.evilgodxu.data.music.playback.core.TimelineRepeatMode
 import com.yichao.evilgodxu.data.music.playback.pipeline.DecoderPriority
 import com.yichao.evilgodxu.data.music.playback.pipeline.InProcessDecoderFactory
@@ -44,7 +45,7 @@ class NativePlaybackSmokeTest {
         val errors = mutableListOf<String>()
         val decoders = mutableListOf<String>()
         val states = mutableListOf<String>()
-        var outputSpec: com.yichao.evilgodxu.data.music.playback.AudioStreamSpec? = null
+        var outputSpec: AudioStreamSpec? = null
         val engine = NativePlaybackEngine(
             context = context,
             gainEnabled = { false },

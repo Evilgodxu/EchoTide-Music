@@ -15,7 +15,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.data.music.playback.ExternalImportState
+import com.yichao.evilgodxu.data.music.playback.state.ExternalImportState
 import com.yichao.evilgodxu.theme.AppSpacing
 
 // 外部音频导入进度：导入中不可关闭，避免用户以为无响应

@@ -4,10 +4,10 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.yichao.evilgodxu.App
+import com.yichao.evilgodxu.data.music.library.MusicScanner
+import com.yichao.evilgodxu.data.music.library.PlaylistRefresher
 import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
-import com.yichao.evilgodxu.data.music.MusicScanner
-import com.yichao.evilgodxu.data.music.PlaylistRefresher
-import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
+import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.data.repository.SettingsRepository
 import com.yichao.evilgodxu.permission.PermissionMonitor
 import kotlinx.coroutines.flow.asStateFlow

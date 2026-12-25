@@ -3,7 +3,7 @@ package com.yichao.evilgodxu.data.music.analysis
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
-import com.yichao.evilgodxu.data.music.playback.InProcessAudioDecoders
+import com.yichao.evilgodxu.data.music.playback.audio.InProcessAudioDecoders
 import com.yichao.evilgodxu.data.music.playback.aac.AacNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.aac.AacSpecificConfig
 import com.yichao.evilgodxu.data.music.playback.alac.AlacNativeDecoder

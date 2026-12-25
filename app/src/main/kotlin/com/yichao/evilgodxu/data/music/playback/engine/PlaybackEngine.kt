@@ -1,6 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.engine
 
-import com.yichao.evilgodxu.data.music.playback.AudioStreamSpec
+import com.yichao.evilgodxu.data.music.playback.audio.AudioStreamSpec
 import com.yichao.evilgodxu.data.music.playback.core.EntryChangeReason
 
 /**

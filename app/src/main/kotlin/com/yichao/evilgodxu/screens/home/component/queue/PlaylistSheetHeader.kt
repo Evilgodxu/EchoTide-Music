@@ -30,8 +30,8 @@ import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.LocalMetadataEnricher
 import com.yichao.evilgodxu.LocalPlaylistRefresher
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
-import com.yichao.evilgodxu.data.music.playback.PlaylistSortField
+import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.data.music.playback.queue.PlaylistSortField
 import com.yichao.evilgodxu.ui.component.ExpandDirection
 import com.yichao.evilgodxu.ui.component.ExpandPicker
 import com.yichao.evilgodxu.ui.component.player.HeaderIconButton

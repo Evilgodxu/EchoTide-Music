@@ -1,9 +1,9 @@
 package com.yichao.evilgodxu.screens.home.component.player
 
 import android.content.Context
-import com.yichao.evilgodxu.data.music.playback.EXCLUSIVE_VOLUME_MIN_UNITS
-import com.yichao.evilgodxu.data.music.playback.EXCLUSIVE_VOLUME_STEP_UNITS
-import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
+import com.yichao.evilgodxu.data.music.playback.audio.EXCLUSIVE_VOLUME_MIN_UNITS
+import com.yichao.evilgodxu.data.music.playback.audio.EXCLUSIVE_VOLUME_STEP_UNITS
+import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import kotlin.math.abs
 import kotlin.math.roundToInt
 

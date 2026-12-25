@@ -1,5 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.container.mkv
 
+import com.yichao.evilgodxu.data.music.playback.audio.bitDepth
 import java.io.ByteArrayOutputStream
 
 internal enum class MkvLacing { None, Xiph, Fixed, Ebml }

@@ -1,6 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.aiff
 
-import com.yichao.evilgodxu.data.music.playback.PcmConversion
+import com.yichao.evilgodxu.data.music.playback.pcm.PcmConversion
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
 import com.yichao.evilgodxu.data.music.playback.codec.pcmEncoding

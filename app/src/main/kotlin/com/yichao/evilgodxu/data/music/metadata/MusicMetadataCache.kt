@@ -9,7 +9,7 @@ import android.provider.MediaStore
 import com.yichao.evilgodxu.data.music.api.encodeReadingBlock
 import com.yichao.evilgodxu.data.music.api.parseWordTimedLrcText
 import com.yichao.evilgodxu.data.music.model.LyricLine
-import com.yichao.evilgodxu.data.music.download.sanitizeFileName
+import com.yichao.evilgodxu.utils.sanitizeFileName
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.utils.ignoreFailure
 import java.io.File

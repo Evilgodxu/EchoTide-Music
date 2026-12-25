@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.data.music.download.upgradeTrackToLossless
 import com.yichao.evilgodxu.data.music.panel.searchLosslessUpgradeCandidates
-import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
+import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.ui.component.DialogCard
 import com.yichao.evilgodxu.ui.component.ExpandDirection

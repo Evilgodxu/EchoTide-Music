@@ -1,7 +1,7 @@
 package com.yichao.evilgodxu.ui.component.player
 
 import com.yichao.evilgodxu.data.music.playback.AudioSignalPathFormat
-import com.yichao.evilgodxu.data.music.playback.AudioStreamSpec
+import com.yichao.evilgodxu.data.music.playback.audio.AudioStreamSpec
 import com.yichao.evilgodxu.utils.formatSampleRateKHz
 
 /** 规格各段之间的间隔号；kHz 里的小数点不与之混读 */

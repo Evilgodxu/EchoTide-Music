@@ -1,7 +1,7 @@
 package com.yichao.evilgodxu.data.music.playback.resample
 
-import com.yichao.evilgodxu.data.music.playback.PcmSampleEncoding
-import com.yichao.evilgodxu.data.music.playback.PcmConversion
+import com.yichao.evilgodxu.data.music.playback.pcm.PcmSampleEncoding
+import com.yichao.evilgodxu.data.music.playback.pcm.PcmConversion
 import java.io.Closeable
 import java.nio.ByteBuffer
 import java.nio.ByteOrder

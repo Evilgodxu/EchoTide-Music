@@ -1,7 +1,7 @@
 package com.yichao.evilgodxu.ui.component.player
 
 import com.yichao.evilgodxu.data.music.playback.AudioSignalPathFormat
-import com.yichao.evilgodxu.data.music.playback.AudioStreamSpec
+import com.yichao.evilgodxu.data.music.playback.audio.AudioStreamSpec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

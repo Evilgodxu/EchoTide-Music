@@ -20,7 +20,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.data.music.playback.ExternalImportState
+import com.yichao.evilgodxu.data.music.playback.state.ExternalImportState
 import com.yichao.evilgodxu.navigation.AppRoot
 import com.yichao.evilgodxu.theme.MyApplicationTheme
 import com.yichao.evilgodxu.ui.component.ExternalImportDialog

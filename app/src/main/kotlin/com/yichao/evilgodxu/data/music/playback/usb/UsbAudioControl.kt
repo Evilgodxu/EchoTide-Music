@@ -1,7 +1,7 @@
 package com.yichao.evilgodxu.data.music.playback.usb
 
 import android.hardware.usb.UsbDeviceConnection
-import com.yichao.evilgodxu.data.music.playback.HardwareVolumeRange
+import com.yichao.evilgodxu.data.music.playback.audio.HardwareVolumeRange
 import com.yichao.evilgodxu.log.CrashLogManager
 
 // 日志类名：控制请求仅出错时记录

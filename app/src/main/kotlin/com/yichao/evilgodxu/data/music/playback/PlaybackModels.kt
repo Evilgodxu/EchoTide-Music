@@ -1,5 +1,7 @@
 package com.yichao.evilgodxu.data.music.playback
 
+import com.yichao.evilgodxu.data.music.playback.audio.bitDepth
+
 // 当前曲目音频格式，读不到为 null，不用默认值
 data class AudioSignalPathFormat(
     val format: String?,
@@ -21,12 +23,6 @@ enum class AudioOutputDevice {
     // USB 音频独占
     UsbExclusive,
 }
-
-// 过滤来源：key 标识，name 为副标题
-data class PlaylistSource(
-    val key: String,
-    val name: String,
-)
 
 // 单次播放记录：曲目 ID + 时间戳（毫秒）
 data class PlayEvent(

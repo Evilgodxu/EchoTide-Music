@@ -1,5 +1,7 @@
 package com.yichao.evilgodxu.data.music.playback.container
 
+import com.yichao.evilgodxu.data.music.playback.audio.bitDepth
+
 /** 位置单位换算：哈希与整数分频统一走同一份取整口径，避免各格式各写一套 */
 internal object AudioTime {
     const val MICROS_PER_SECOND = 1_000_000L

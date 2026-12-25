@@ -2,6 +2,7 @@ package com.yichao.evilgodxu.data.music.playback.alac
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.yichao.evilgodxu.data.music.playback.audio.bitDepth
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
 import java.nio.ByteBuffer
 import java.nio.ByteOrder

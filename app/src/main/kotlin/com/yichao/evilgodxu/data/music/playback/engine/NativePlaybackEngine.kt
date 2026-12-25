@@ -6,10 +6,10 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import com.yichao.evilgodxu.data.music.model.MusicTrack
-import com.yichao.evilgodxu.data.music.playback.AudioStreamSpec
-import com.yichao.evilgodxu.data.music.playback.PCM_CODEC_NAME
-import com.yichao.evilgodxu.data.music.playback.PlaybackQueueItem
-import com.yichao.evilgodxu.data.music.playback.replayGainParameterLoader
+import com.yichao.evilgodxu.data.music.playback.audio.AudioStreamSpec
+import com.yichao.evilgodxu.data.music.playback.audio.PCM_CODEC_NAME
+import com.yichao.evilgodxu.data.music.playback.queue.PlaybackQueueItem
+import com.yichao.evilgodxu.data.music.playback.audio.replayGainParameterLoader
 import com.yichao.evilgodxu.data.music.playback.automix.AutoMixPlanner
 import com.yichao.evilgodxu.data.music.playback.automix.AutoMixSupport
 import com.yichao.evilgodxu.data.music.playback.automix.BackgroundAutoMixAnalyzer

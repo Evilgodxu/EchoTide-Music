@@ -9,9 +9,9 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.os.Build
 import android.util.Log
-import com.yichao.evilgodxu.data.music.playback.USB_OUTPUT_TYPES
-import com.yichao.evilgodxu.data.music.playback.audioEncodingName
-import com.yichao.evilgodxu.data.music.playback.describeMixerAttributes
+import com.yichao.evilgodxu.data.music.playback.audio.USB_OUTPUT_TYPES
+import com.yichao.evilgodxu.data.music.playback.audio.audioEncodingName
+import com.yichao.evilgodxu.data.music.playback.audio.describeMixerAttributes
 import com.yichao.evilgodxu.data.music.playback.usb.UsbAudioCapabilities
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.utils.selfPackageInfo

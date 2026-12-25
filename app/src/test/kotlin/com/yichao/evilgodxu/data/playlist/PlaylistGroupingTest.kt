@@ -1,7 +1,7 @@
 package com.yichao.evilgodxu.data.playlist
 
 import com.yichao.evilgodxu.data.music.model.MusicTrack
-import com.yichao.evilgodxu.data.music.playback.PlaylistSource
+import com.yichao.evilgodxu.data.playlist.PlaylistSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

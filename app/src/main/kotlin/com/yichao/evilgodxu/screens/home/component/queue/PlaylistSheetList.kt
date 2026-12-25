@@ -50,11 +50,11 @@ import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.LocalMetadataEnricher
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.music.model.MusicTrack
-import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
-import com.yichao.evilgodxu.data.music.playback.PlaylistSource
-import com.yichao.evilgodxu.data.music.playback.playTrackAt
-import com.yichao.evilgodxu.data.music.playback.switchToPlaylistQueue
-import com.yichao.evilgodxu.data.music.playback.togglePlayPause
+import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.data.playlist.PlaylistSource
+import com.yichao.evilgodxu.data.music.playback.state.playTrackAt
+import com.yichao.evilgodxu.data.music.playback.queue.switchToPlaylistQueue
+import com.yichao.evilgodxu.data.music.playback.state.togglePlayPause
 import com.yichao.evilgodxu.ui.component.CoverPrefetch
 import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_DP
 import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP

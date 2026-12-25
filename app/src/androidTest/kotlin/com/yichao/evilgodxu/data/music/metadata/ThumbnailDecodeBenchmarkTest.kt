@@ -16,7 +16,7 @@ import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.yichao.evilgodxu.data.music.MusicScanner
+import com.yichao.evilgodxu.data.music.library.MusicScanner
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.ui.component.listCoverThumbnailSize
 import androidx.compose.ui.unit.Density

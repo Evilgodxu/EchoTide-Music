@@ -2,8 +2,8 @@ package com.yichao.evilgodxu.data.playlist
 
 import com.yichao.evilgodxu.data.music.api.stableIdFromString
 import com.yichao.evilgodxu.data.music.model.MusicTrack
-import com.yichao.evilgodxu.data.music.playback.PlaylistSource
-import com.yichao.evilgodxu.data.music.playback.parseTrackArtists
+import com.yichao.evilgodxu.data.playlist.PlaylistSource
+import com.yichao.evilgodxu.data.music.model.parseTrackArtists
 import kotlin.math.abs
 
 // 按 id 集合解析曲目，先建索引避免 O(n×m)

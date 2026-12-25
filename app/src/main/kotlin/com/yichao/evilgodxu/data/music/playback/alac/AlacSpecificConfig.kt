@@ -1,5 +1,7 @@
 package com.yichao.evilgodxu.data.music.playback.alac
 
+import com.yichao.evilgodxu.data.music.playback.audio.bitDepth
+
 /**
  * ALAC 编解码参数，来自 magic cookie。
  * 每帧自带预测与 Golomb 参数，帧间不共享状态。

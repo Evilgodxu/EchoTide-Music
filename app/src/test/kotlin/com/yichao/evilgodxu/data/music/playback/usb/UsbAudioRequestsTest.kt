@@ -1,6 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.usb
 
-import com.yichao.evilgodxu.data.music.playback.HardwareVolumeRange
+import com.yichao.evilgodxu.data.music.playback.audio.HardwareVolumeRange
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

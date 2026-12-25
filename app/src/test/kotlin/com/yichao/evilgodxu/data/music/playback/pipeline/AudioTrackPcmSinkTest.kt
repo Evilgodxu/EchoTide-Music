@@ -1,6 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.pipeline
 
-import com.yichao.evilgodxu.data.music.playback.AudioStreamSpec
+import com.yichao.evilgodxu.data.music.playback.audio.AudioStreamSpec
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

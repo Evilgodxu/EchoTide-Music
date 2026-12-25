@@ -1,8 +1,7 @@
 package com.yichao.evilgodxu.data.music.playback.usb
 
-import com.yichao.evilgodxu.data.music.playback.UsbExclusiveDeviceInfo
-import com.yichao.evilgodxu.data.music.playback.bitDepth
-
+import com.yichao.evilgodxu.data.music.playback.audio.UsbExclusiveDeviceInfo
+import com.yichao.evilgodxu.data.music.playback.audio.bitDepth
 /**
  * 一次独占输出的档位：设备格式与写出采样率。
  *

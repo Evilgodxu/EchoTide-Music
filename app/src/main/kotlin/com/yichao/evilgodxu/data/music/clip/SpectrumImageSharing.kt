@@ -1,10 +1,11 @@
 package com.yichao.evilgodxu.data.music.clip
+import com.yichao.evilgodxu.data.persistence.StoragePaths
 
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
-import com.yichao.evilgodxu.data.music.download.sanitizeFileName
+import com.yichao.evilgodxu.utils.sanitizeFileName
 import com.yichao.evilgodxu.data.music.metadata.AlbumImageStore
 import com.yichao.evilgodxu.log.CrashLogManager
 import java.io.File
@@ -18,7 +19,7 @@ internal object SpectrumImageSharing {
     private const val FALLBACK_NAME = "spectrum"
 
     /** 分享中转文件前缀，须与登记一致 */
-    const val SHARE_FILE_PREFIX = "spectrum"
+    const val SHARE_FILE_PREFIX = StoragePaths.SPECTRUM_SHARE_FILE_PREFIX
 
     private const val MIME_PNG = "image/png"
     private const val TAG = "SpectrumImageSharing"

@@ -7,7 +7,7 @@ import com.yichao.evilgodxu.data.music.api.inheritReadings
 import com.yichao.evilgodxu.data.music.api.inheritTranslations
 import com.yichao.evilgodxu.data.music.model.LyricLine
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
-import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
+import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.proxy.ProxySourceEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async

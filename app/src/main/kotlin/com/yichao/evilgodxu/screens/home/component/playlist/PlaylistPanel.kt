@@ -57,7 +57,7 @@ import com.yichao.evilgodxu.data.playlist.artistGroups
 import com.yichao.evilgodxu.data.playlist.distinctAlbumCount
 import com.yichao.evilgodxu.data.playlist.distinctArtistCount
 import com.yichao.evilgodxu.data.playlist.smartTrackCount
-import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
+import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.LocalPlaylistStore
 import com.yichao.evilgodxu.navigation.LocalIsTopLayer

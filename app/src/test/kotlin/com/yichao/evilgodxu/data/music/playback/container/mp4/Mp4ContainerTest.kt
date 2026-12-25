@@ -1,5 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.container.mp4
 
+import com.yichao.evilgodxu.data.music.playback.audio.bitDepth
 import com.yichao.evilgodxu.data.music.playback.container.AacStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.AudioDemuxer
 import com.yichao.evilgodxu.data.music.playback.container.DemuxException

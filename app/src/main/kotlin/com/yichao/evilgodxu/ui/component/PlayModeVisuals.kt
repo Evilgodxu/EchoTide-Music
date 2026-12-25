@@ -3,8 +3,8 @@ package com.yichao.evilgodxu.ui.component
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.music.model.PlayMode
-import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
-import com.yichao.evilgodxu.data.music.playback.applyPlaybackMode
+import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.data.music.playback.state.applyPlaybackMode
 import com.yichao.evilgodxu.ui.icons.AppIcons
 
 // 菜单呈现顺序，不影响以 ordinal 落盘

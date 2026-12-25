@@ -1,7 +1,7 @@
 package com.yichao.evilgodxu.data.music.playback.usb
 
-import com.yichao.evilgodxu.data.music.playback.OutputEncoding
-import com.yichao.evilgodxu.data.music.playback.UsbExclusiveDeviceInfo
+import com.yichao.evilgodxu.data.music.playback.audio.OutputEncoding
+import com.yichao.evilgodxu.data.music.playback.audio.UsbExclusiveDeviceInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

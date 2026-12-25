@@ -1,5 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.pipeline
 
+import com.yichao.evilgodxu.data.music.playback.audio.bitDepth
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
 import com.yichao.evilgodxu.data.music.playback.codec.NativeCodec
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding

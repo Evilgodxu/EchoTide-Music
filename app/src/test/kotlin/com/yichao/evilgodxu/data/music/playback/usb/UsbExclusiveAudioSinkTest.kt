@@ -1,6 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.usb
 
-import com.yichao.evilgodxu.data.music.playback.PcmSampleEncoding
+import com.yichao.evilgodxu.data.music.playback.pcm.PcmSampleEncoding
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

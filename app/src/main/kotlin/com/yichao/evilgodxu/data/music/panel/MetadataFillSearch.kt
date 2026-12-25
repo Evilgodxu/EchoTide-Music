@@ -3,7 +3,7 @@ package com.yichao.evilgodxu.data.music.panel
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
-import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
+import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.log.CrashLogManager
 
 /** 元数据候选：按标题/歌手搜索，不按有无封面过滤 */

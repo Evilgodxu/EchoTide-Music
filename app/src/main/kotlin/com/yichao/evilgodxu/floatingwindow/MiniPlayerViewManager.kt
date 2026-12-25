@@ -34,7 +34,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.yichao.evilgodxu.App
 import com.yichao.evilgodxu.ProvideAppDependencies
-import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
+import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.data.settings.MiniPlayerLayoutConfig
 import com.yichao.evilgodxu.floatingwindow.miniplayer.MINI_BUTTON_COUNT
 import com.yichao.evilgodxu.floatingwindow.miniplayer.MINI_BUTTON_DP

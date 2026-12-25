@@ -6,10 +6,10 @@ import android.net.Uri
 import android.os.Process
 import android.provider.Settings
 import androidx.compose.runtime.staticCompositionLocalOf
-import com.yichao.evilgodxu.data.music.PlaylistRefresher
+import com.yichao.evilgodxu.data.music.library.PlaylistRefresher
 import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
-import com.yichao.evilgodxu.data.music.playback.ExternalPlaybackLoader
-import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
+import com.yichao.evilgodxu.data.music.playback.state.ExternalPlaybackLoader
+import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.data.repository.SettingsRepository
 import com.yichao.evilgodxu.data.settings.MiniPlayerLayoutConfig
 import com.yichao.evilgodxu.data.settings.miniPlayerEnabledFlow

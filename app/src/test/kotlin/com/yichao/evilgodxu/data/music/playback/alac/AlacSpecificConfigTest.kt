@@ -1,5 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.alac
 
+import com.yichao.evilgodxu.data.music.playback.audio.bitDepth
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

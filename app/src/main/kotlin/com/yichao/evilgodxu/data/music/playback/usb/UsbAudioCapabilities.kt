@@ -3,9 +3,9 @@ package com.yichao.evilgodxu.data.music.playback.usb
 import android.content.Context
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
-import com.yichao.evilgodxu.data.music.playback.UsbExclusiveDeviceInfo
-import com.yichao.evilgodxu.data.music.playback.outputEncodingOfBitDepth
-import com.yichao.evilgodxu.data.music.playback.defaultHardwareVolume
+import com.yichao.evilgodxu.data.music.playback.audio.UsbExclusiveDeviceInfo
+import com.yichao.evilgodxu.data.music.playback.audio.outputEncodingOfBitDepth
+import com.yichao.evilgodxu.data.music.playback.audio.defaultHardwareVolume
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.utils.ignoreFailure
 

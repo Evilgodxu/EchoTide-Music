@@ -1,6 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.automix
 
-import com.yichao.evilgodxu.data.music.playback.PcmTrimmer
+import com.yichao.evilgodxu.data.music.playback.pcm.PcmTrimmer
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
 import com.yichao.evilgodxu.data.music.playback.container.DemuxRead
 import com.yichao.evilgodxu.data.music.playback.container.PacketBuffer

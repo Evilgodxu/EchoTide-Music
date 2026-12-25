@@ -45,7 +45,7 @@ import com.yichao.evilgodxu.data.music.panel.MetadataFillOutcome
 import com.yichao.evilgodxu.data.music.panel.applyMetadataFill
 import com.yichao.evilgodxu.data.music.panel.searchMetadataCandidates
 import com.yichao.evilgodxu.data.music.playback.AudioSignalPathFormat
-import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
+import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.permission.ensureTrackFileWritable
 import com.yichao.evilgodxu.permission.rememberAllFilesAccessRequest
 import com.yichao.evilgodxu.screens.home.component.playlist.EmptyHint

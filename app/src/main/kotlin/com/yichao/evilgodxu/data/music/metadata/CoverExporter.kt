@@ -1,7 +1,7 @@
 package com.yichao.evilgodxu.data.music.metadata
 
 import android.content.Context
-import com.yichao.evilgodxu.data.music.download.sanitizeFileName
+import com.yichao.evilgodxu.utils.sanitizeFileName
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

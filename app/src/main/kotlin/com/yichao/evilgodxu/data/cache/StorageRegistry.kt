@@ -5,10 +5,10 @@ import com.yichao.evilgodxu.data.music.metadata.CurrentCoverCache
 import com.yichao.evilgodxu.data.music.metadata.LargeCoverStore
 import com.yichao.evilgodxu.data.music.metadata.MusicMetadataCache
 import com.yichao.evilgodxu.data.music.metadata.ThumbnailDiskCache
-import com.yichao.evilgodxu.data.music.playback.BOOT_MIRROR_STORE
-import com.yichao.evilgodxu.data.music.playback.PLAYBACK_QUEUE_STORE
-import com.yichao.evilgodxu.data.music.playback.RECENT_PLAYED_STORE
-import com.yichao.evilgodxu.data.music.playback.SEARCH_HISTORY_STORE
+import com.yichao.evilgodxu.data.music.playback.store.BOOT_MIRROR_STORE
+import com.yichao.evilgodxu.data.music.playback.store.PLAYBACK_QUEUE_STORE
+import com.yichao.evilgodxu.data.music.playback.store.RECENT_PLAYED_STORE
+import com.yichao.evilgodxu.data.music.playback.search.SEARCH_HISTORY_STORE
 import com.yichao.evilgodxu.data.music.playback.automix.MixProfileStore
 import com.yichao.evilgodxu.data.music.proxy.PROXY_SOURCE_STORE
 import com.yichao.evilgodxu.data.persistence.PersistedData

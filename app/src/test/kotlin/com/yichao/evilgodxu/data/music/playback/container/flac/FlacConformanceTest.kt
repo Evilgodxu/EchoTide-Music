@@ -1,6 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.container.flac
 
-import com.yichao.evilgodxu.data.music.playback.PcmSampleEncoding
+import com.yichao.evilgodxu.data.music.playback.pcm.PcmSampleEncoding
 import com.yichao.evilgodxu.data.music.playback.container.DemuxRead
 import com.yichao.evilgodxu.data.music.playback.container.FlacStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.MemorySource

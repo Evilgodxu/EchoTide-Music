@@ -78,9 +78,9 @@ import com.yichao.evilgodxu.data.settings.LyricAlignment
 import com.yichao.evilgodxu.data.settings.LyricLayoutDefaults
 import com.yichao.evilgodxu.data.settings.lyricContentModeFlow
 import com.yichao.evilgodxu.data.settings.wordByWordRenderingFlow
-import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
+import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.navigation.LocalScreenActive
-import com.yichao.evilgodxu.data.music.playback.seekToAndPlay
+import com.yichao.evilgodxu.data.music.playback.state.seekToAndPlay
 import com.yichao.evilgodxu.R
 import kotlin.math.abs
 import kotlin.math.floor

@@ -1,6 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.usb
 
-import com.yichao.evilgodxu.data.music.playback.PlaybackBufferPolicy
+import com.yichao.evilgodxu.data.music.playback.audio.PlaybackBufferPolicy
 import java.io.Closeable
 import java.nio.ByteBuffer
 

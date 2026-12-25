@@ -1,5 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.pipeline
 
+import com.yichao.evilgodxu.data.music.playback.audio.bitDepth
 import com.yichao.evilgodxu.data.music.playback.container.AacStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.AlacStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.AmrStreamFormat

@@ -1,4 +1,5 @@
 package com.yichao.evilgodxu.data.music.download
+import com.yichao.evilgodxu.utils.sanitizeFileName
 
 import android.content.ContentValues
 import android.content.Context
@@ -14,7 +15,7 @@ import com.yichao.evilgodxu.data.music.api.isHttpUrl
 import com.yichao.evilgodxu.data.music.api.MusicHttpClient
 import com.yichao.evilgodxu.data.music.api.NeteaseMusicApi
 import com.yichao.evilgodxu.data.music.api.enrichTrackDetail
-import com.yichao.evilgodxu.data.music.PlaylistRefresher
+import com.yichao.evilgodxu.data.music.library.PlaylistRefresher
 import com.yichao.evilgodxu.data.music.metadata.CoverUpdate
 import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
 import com.yichao.evilgodxu.data.music.metadata.MusicMetadataCache
@@ -35,10 +36,10 @@ import com.yichao.evilgodxu.data.music.analysis.isLosslessFormatName
 import com.yichao.evilgodxu.data.music.analysis.TrackAudioInfoReader
 import com.yichao.evilgodxu.data.music.analysis.formatDisplayName
 import com.yichao.evilgodxu.data.music.panel.resolvePlayUrlByQuality
-import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
+import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.playback.TrackSwitchKind
-import com.yichao.evilgodxu.data.music.playback.replaceLoadedTrackSource
-import com.yichao.evilgodxu.data.music.playback.swapCurrentSourceToUri
+import com.yichao.evilgodxu.data.music.playback.state.replaceLoadedTrackSource
+import com.yichao.evilgodxu.data.music.playback.state.swapCurrentSourceToUri
 import com.yichao.evilgodxu.data.music.proxy.ProxySourceEngine
 import com.yichao.evilgodxu.data.music.proxy.ProxySourceStore
 import com.yichao.evilgodxu.data.persistence.StoragePaths
@@ -258,12 +259,6 @@ private suspend fun notifyCachedCoverReady(playbackState: MusicPlaybackState, tr
             playbackState.artworkCache.cacheCurrentCoverAndColor(current)
         }
     }
-}
-
-internal fun sanitizeFileName(name: String): String {
-    return name.replace(Regex("[/\\\\:*?\"<>|]"), "_")
-        .take(80)
-        .trim()
 }
 
 // 仅按“歌曲标题 - 艺术家”命名，除扩展名外不附加其他内容

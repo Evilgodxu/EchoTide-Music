@@ -1,6 +1,5 @@
 package com.yichao.evilgodxu.data.persistence
 
-import com.yichao.evilgodxu.data.music.clip.SpectrumImageSharing
 
 /** 共享目录名与前缀，只在此处定义 */
 object StoragePaths {
@@ -14,11 +13,14 @@ object StoragePaths {
     /** 系统基线配置文件前缀，由 profileinstaller 写入 filesDir */
     val PROFILE_FILE_PREFIXES = listOf("profile")
 
+    /** 频谱图分享中转文件前缀，须与产出方一致 */
+    const val SPECTRUM_SHARE_FILE_PREFIX = "spectrum"
+
     /** 中转文件前缀，须与各产出方一致 */
     val TEMP_FILE_PREFIXES = listOf(
         "download",
         "upgrade",
         "metadata",
-        SpectrumImageSharing.SHARE_FILE_PREFIX,
+        SPECTRUM_SHARE_FILE_PREFIX,
     )
 }

@@ -3,9 +3,9 @@ package com.yichao.evilgodxu.data.music.playback.engine
 import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.yichao.evilgodxu.data.music.playback.AudioStreamSpec
-import com.yichao.evilgodxu.data.music.playback.PlaybackMetadata
-import com.yichao.evilgodxu.data.music.playback.PlaybackQueueItem
+import com.yichao.evilgodxu.data.music.playback.audio.AudioStreamSpec
+import com.yichao.evilgodxu.data.music.playback.queue.PlaybackMetadata
+import com.yichao.evilgodxu.data.music.playback.queue.PlaybackQueueItem
 import com.yichao.evilgodxu.data.music.playback.codec.NativeCodec
 import com.yichao.evilgodxu.data.music.playback.core.TimelineRepeatMode
 import com.yichao.evilgodxu.data.music.playback.pipeline.DecoderPriority
