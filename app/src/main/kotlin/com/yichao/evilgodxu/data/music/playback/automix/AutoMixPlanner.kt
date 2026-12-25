@@ -5,17 +5,19 @@ import kotlin.math.ceil
 import kotlin.math.ln
 
 /**
- * 过渡规划器：在「直接/节拍打齐混音」「回退交叉淡化」「不混」之间做保守选择。
- * 依据：Moss (2007) 的切点 t1/t2/t3、novelty 切点与 -9dB 能量门限；Mosaikbox (2024) 的 16/32 拍段落对齐、
- * 变速匹配与低频交换；Apple AutoMix 对专辑连播/不兼容曲目的回退策略。
+ * 过渡规划器：按「人声交接 → 节拍打齐混音 → 等功率 EQ 交叉淡化」逐级降级。
+ * 不适合强对齐的曲目也要给出一个不中断播放的保守过渡，只有数据本身不足（曲目过短、B 无可用内容）才放弃。
  */
 internal object AutoMixPlanner {
-    const val MAX_RATE_DEVIATION = 0.08
+    const val MAX_RATE_DEVIATION = 0.15
     const val MIN_TEMPO_CONFIDENCE = 0.30f
     const val MIN_OVERLAP_SCORE = 0.42f
     const val MIN_TRACK_DURATION_US = 20_000_000L
     const val MIN_LOOKAHEAD_US = 1_500_000L
     const val MIN_FADE_DURATION_US = 2_000_000L
+    /** 等功率回退的最大重叠时长；拍速不一致时长时间叠加只会放大错拍噪声 */
+    const val FALLBACK_OVERLAP_US = 3_000_000L
+    const val FALLBACK_MIN_OVERLAP_US = 1_200_000L
 
     private const val MIN_VOCAL_CUE_CONFIDENCE = 0.55f
     private const val VOCAL_GRID_MIN_CONFIDENCE = 0.5f
@@ -23,6 +25,12 @@ internal object AutoMixPlanner {
     private const val MAX_PICKUP_LEAD_US = 1_200_000L
     private const val VOCAL_TAIL_FADE_US = 3_800_000L
     private const val VOCAL_BLOOM_US = 350_000L
+    private const val MAX_B_START_OFFSET_US = 40_000_000L
+    /** 调性不兼容只扣分不否决：强行拒绝会让流行歌单里大半相邻对直接失去过渡 */
+    private const val KEY_CLASH_PENALTY = 0.12f
+    private const val FALLBACK_LOOKAHEAD_US = 300_000L
+    private const val FALLBACK_PHRASE_TAIL_US = 2_500_000L
+    private const val FALLBACK_BLOOM_FRACTION = 0.85f
 
     fun plan(
         outgoing: AutoMixSegmentFeatures,
@@ -38,12 +46,14 @@ internal object AutoMixPlanner {
         val hasOutgoingPhrase = outgoing.lastPhraseEndUs > outgoing.startUs
         val hasIncomingVocal = incoming.firstVocalCueConfidence >= MIN_VOCAL_CUE_CONFIDENCE &&
             incoming.firstVocalOnsetUs >= incoming.startUs + incoming.leadingSilenceUs
-        // 任一方向有可靠人声锚点就只允许「A 唱完 → B 开唱」的人声交接；不满足宁可不混，
-        // 不回退到可能盖住 A 末句的节拍重叠，也不回退到任意位置的普通等功率交叉淡化。
+        // 有可靠人声锚点时优先「A 唱完 → B 开唱」；锚点不可用则继续尝试节拍对齐与等功率回退
         if (hasOutgoingPhrase || hasIncomingVocal) {
-            return vocalHandoffCrossfadePlan(outgoing, incoming, outgoingDurationUs, incomingDurationUs, aEndUs, currentPositionUs)
+            vocalHandoffCrossfadePlan(outgoing, incoming, outgoingDurationUs, incomingDurationUs, aEndUs, currentPositionUs)
+                ?.let { return it }
         }
-        return beatMatchPlan(outgoing, incoming, outgoingDurationUs, incomingDurationUs, currentPositionUs, aEndUs)
+        beatMatchPlan(outgoing, incoming, outgoingDurationUs, incomingDurationUs, currentPositionUs, aEndUs)
+            ?.let { return it }
+        return eqCrossfadePlan(outgoing, incoming, outgoingDurationUs, incomingDurationUs, currentPositionUs, aEndUs)
     }
 
     /** 源 B 节拍折叠到 A 节拍后所需的源/出采样速率比（m 为 B 半速/原速/倍速折叠系数） */
@@ -77,7 +87,7 @@ internal object AutoMixPlanner {
         val keyB = b.key
         val keysCompatible = keyA == null || keyB == null ||
             areMusicalKeysCompatible(keyA, keyB) || chromaCosine(a.chroma, b.chroma) >= 0.85f
-        if (!keysCompatible) return null
+        val keyPenalty = if (keysCompatible) 0f else KEY_CLASH_PENALTY
 
         var best: Candidate? = null
         for (beats in intArrayOf(32, 16, 8)) {
@@ -101,7 +111,7 @@ internal object AutoMixPlanner {
             val bContentStartUs = (b.startUs + b.leadingSilenceUs).coerceIn(0L, durationBUs)
             val minBStart = maxOf(bContentStartUs, b.startUs)
             val maxBStart = minOf(
-                bContentStartUs + 28_000_000L,
+                bContentStartUs + MAX_B_START_OFFSET_US,
                 durationBUs - overlapUs - 1_500_000L,
                 b.startUs + b.segmentDurationUs - overlapUs - 200_000L,
             )
@@ -118,7 +128,7 @@ internal object AutoMixPlanner {
                 // 重叠结束早于 B 首句人声会把交接点留在纯前奏里，直接排除该候选
                 if (bFirstVocalUs != null && bStart + overlapUs < bFirstVocalUs) continue
                 val bSectionDb = b.meanRmsDb(bStart, bStart + overlapUs)
-                // 新异度/响度规则：避免把 B 的极弱氛围引子直接抬进来盖过 A 的副歌尾
+                // 避免把 B 的极弱氛围引子直接抬进来盖过 A 的副歌尾
                 if (bSectionDb < b.referenceRmsDb - 10f) continue
 
                 val phraseScore = when {
@@ -136,7 +146,7 @@ internal object AutoMixPlanner {
                     else -> 0.02f
                 }
                 val score = phraseScore + energyScore * 0.20f + switchNovelty * 0.15f +
-                    aSectionScore * 0.15f - loudnessDeltaPenalty + durationBonus
+                    aSectionScore * 0.15f - loudnessDeltaPenalty - keyPenalty + durationBonus
                 val candidate = Candidate(aStart, bStart, overlapUs, beats, score, aAvgDb, bSectionDb)
                 if (best == null || score > best.score) best = candidate
             }
@@ -150,7 +160,10 @@ internal object AutoMixPlanner {
             incomingStartUs = chosen.bStartUs,
             overlapDurationUs = chosen.overlapUs,
             switchFraction = 0.5f,
-            matchSourceRate = rate.coerceIn(0.90f, 1.12f),
+            matchSourceRate = rate.coerceIn(
+                (1.0 - MAX_RATE_DEVIATION).toFloat(),
+                (1.0 + MAX_RATE_DEVIATION).toFloat(),
+            ),
             gainTrimB = expDb(trimDb),
         )
     }
@@ -228,6 +241,98 @@ internal object AutoMixPlanner {
             outgoingFadeEndFraction = fadeEndFraction,
             incomingFullFraction = fullFraction,
         )
+    }
+
+    /**
+     * 等功率回退：两曲拍速或调性不足以做节拍对齐时，在 A 的尾部锚点处开一段短重叠（≤3 秒）。
+     * A 若有可用的末句锚点，就保持满音量唱到末句结束再淡出（B 同时渐入），
+     * 否则做等功率淡化 + 中点低频交换；起播点尽量贴各自的节拍网格，避免在明显重拍上硬切。
+     */
+    private fun eqCrossfadePlan(
+        a: AutoMixSegmentFeatures,
+        b: AutoMixSegmentFeatures,
+        durationAUs: Long,
+        durationBUs: Long,
+        currentPositionUs: Long,
+        aEndUs: Long,
+    ): AutoMixPlan? {
+        val bContentStartUs = (b.startUs + b.leadingSilenceUs).coerceIn(0L, durationBUs)
+        val minStartUs = currentPositionUs + FALLBACK_LOOKAHEAD_US
+        val phraseEndUs = a.lastPhraseEndUs.takeIf { it > minStartUs && it < durationAUs - 100_000L }
+        // 有末句锚点时把窗口锚在「唱完 + 尾余量」上，让重叠终点正好落进尾奏而不是曲末静音
+        val tailAnchorUs = if (phraseEndUs != null) {
+            (phraseEndUs + FALLBACK_PHRASE_TAIL_US).coerceAtMost(durationAUs - 60_000L)
+        } else {
+            aEndUs
+        }
+        val overlapUs = minOf(
+            FALLBACK_OVERLAP_US,
+            tailAnchorUs - minStartUs,
+            durationBUs - bContentStartUs - 150_000L,
+        )
+        if (overlapUs < FALLBACK_MIN_OVERLAP_US) return null
+
+        var aStartUs = tailAnchorUs - overlapUs
+        snapToBeat(a, aStartUs, earliestUs = a.startUs)?.let { snapped ->
+            if (snapped + overlapUs <= durationAUs - 100_000L) aStartUs = snapped
+        }
+        var bStartUs = snapBeatAtOrAfter(b, bContentStartUs) ?: bContentStartUs
+        if (bStartUs + overlapUs > durationBUs - 100_000L) bStartUs = bContentStartUs
+        if (aStartUs < minStartUs) aStartUs = minStartUs
+        if (aStartUs + overlapUs > durationAUs) return null
+
+        val aRefEndUs = phraseEndUs?.coerceAtMost(aStartUs + overlapUs) ?: (aStartUs + overlapUs)
+        val aAvgDb = a.meanRmsDb(aStartUs, aRefEndUs.coerceAtLeast(aStartUs + 200_000L))
+        val bAvgDb = b.meanRmsDb(bStartUs, bStartUs + overlapUs)
+        val trimDb = if (aAvgDb > -85f && bAvgDb > -85f) (aAvgDb - bAvgDb).toDouble().coerceIn(-4.0, 4.0) else 0.0
+
+        if (phraseEndUs != null) {
+            val holdFraction = ((phraseEndUs - aStartUs).toFloat() / overlapUs.toFloat()).coerceIn(0.02f, 0.9f)
+            val fadeEndUs = minOf(aStartUs + overlapUs, durationAUs - 60_000L)
+            val fadeEndFraction = ((fadeEndUs - aStartUs).toFloat() / overlapUs.toFloat()).coerceIn(holdFraction, 1f)
+            return AutoMixPlan(
+                mode = AutoMixMode.EQ_CROSSFADE,
+                outgoingStartUs = aStartUs,
+                incomingStartUs = bStartUs,
+                overlapDurationUs = overlapUs,
+                switchFraction = holdFraction,
+                matchSourceRate = 1f,
+                gainTrimB = expDb(trimDb),
+                fadeCurve = AutoMixFadeCurve.VOCAL_HANDOFF,
+                outgoingHoldFraction = holdFraction,
+                outgoingFadeEndFraction = fadeEndFraction,
+                incomingFullFraction = FALLBACK_BLOOM_FRACTION,
+            )
+        }
+        return AutoMixPlan(
+            mode = AutoMixMode.EQ_CROSSFADE,
+            outgoingStartUs = aStartUs,
+            incomingStartUs = bStartUs,
+            overlapDurationUs = overlapUs,
+            switchFraction = 0.5f,
+            matchSourceRate = 1f,
+            gainTrimB = expDb(trimDb),
+        )
+    }
+
+    /** 贴到最近的节拍网格点（偏差须不超过半拍），无可靠网格返回 null */
+    private fun snapToBeat(f: AutoMixSegmentFeatures, timeUs: Long, earliestUs: Long): Long? {
+        if (f.tempoConfidence < MIN_TEMPO_CONFIDENCE || f.beatPeriodUs <= 0L) return null
+        val origin = f.startUs + f.beatOffsetUs
+        val k = kotlin.math.round((timeUs - origin).toDouble() / f.beatPeriodUs).toLong()
+        val snapped = origin + k * f.beatPeriodUs
+        if (kotlin.math.abs(snapped - timeUs) > f.beatPeriodUs / 2) return null
+        return snapped.coerceAtLeast(earliestUs)
+    }
+
+    /** 取不早于 [timeUs] 的最近节拍网格点（最多提前半拍），无可靠网格返回 null */
+    private fun snapBeatAtOrAfter(f: AutoMixSegmentFeatures, timeUs: Long): Long? {
+        if (f.tempoConfidence < MIN_TEMPO_CONFIDENCE || f.beatPeriodUs <= 0L) return null
+        val origin = f.startUs + f.beatOffsetUs
+        val k = ceil((timeUs - origin).toDouble() / f.beatPeriodUs).toLong()
+        val snapped = origin + k * f.beatPeriodUs
+        if (snapped - timeUs > f.beatPeriodUs / 2) return null
+        return snapped
     }
 
     private data class Candidate(

@@ -210,10 +210,7 @@ class AutoMixDspTest {
             }
             if (blocks < 5) firstMean += sum / n / 5
             blocks++
-            if (session.finished) {
-                // 再读一段尾均值已在累计中不可得，用上一块重新算尾均值
-                lastMean = sum / n
-            }
+            if (session.finished) lastMean = sum / n
         }
         assertEquals(0.2, firstMean, 0.02)
         assertEquals(0.4, lastMean, 0.02)

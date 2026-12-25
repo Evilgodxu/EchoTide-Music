@@ -5,9 +5,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.yichao.evilgodxu.data.music.PlaylistRefresher
+import com.yichao.evilgodxu.data.music.analysis.MixProfileBatchController
 import com.yichao.evilgodxu.data.music.analysis.ReplayGainBatchController
 import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
 import com.yichao.evilgodxu.data.music.playback.MusicPlaybackState
+import com.yichao.evilgodxu.data.music.playback.automix.MixProfileStore
+import com.yichao.evilgodxu.data.music.playback.pipeline.ContainerTrackOpener
+import com.yichao.evilgodxu.data.music.playback.pipeline.InProcessDecoderFactory
+import com.yichao.evilgodxu.data.music.playback.pipeline.androidTrackSourceOpener
 import com.yichao.evilgodxu.data.music.proxy.ProxySourceStore
 import com.yichao.evilgodxu.data.playlist.AlbumOrderStore
 import com.yichao.evilgodxu.data.playlist.ArtistOrderStore
@@ -84,6 +89,19 @@ class AppContainer(val application: Application) {
         )
     }
 
+    // 曲目混音画像缓存：播放侧与批量预分析共用同一目录
+    internal val mixProfileStore: MixProfileStore by lazy { MixProfileStore(application) }
+
+    // 混音画像批量预分析：跑在应用作用域，离开设置页不中断
+    val mixProfileBatch: MixProfileBatchController by lazy {
+        MixProfileBatchController(
+            scope = appScope,
+            opener = ContainerTrackOpener(androidTrackSourceOpener(application), InProcessDecoderFactory),
+            store = mixProfileStore,
+            libraryTracks = { playbackState.libraryTracks },
+        )
+    }
+
     val updateViewModel: UpdateViewModel by lazy {
         UpdateViewModel(application, updateStore)
     }
@@ -144,6 +162,11 @@ val LocalReplayGainBatch = staticCompositionLocalOf<ReplayGainBatchController> {
     error("ReplayGainBatchController is not provided")
 }
 
+// 混音画像批量预分析跨页共用，进度不随设置页销毁丢失
+val LocalMixProfileBatch = staticCompositionLocalOf<MixProfileBatchController> {
+    error("MixProfileBatchController is not provided")
+}
+
 // 界面树根部统一注入应用级依赖
 @Composable
 fun ProvideAppDependencies(container: AppContainer, content: @Composable () -> Unit) {
@@ -161,6 +184,7 @@ fun ProvideAppDependencies(container: AppContainer, content: @Composable () -> U
         LocalApplication provides container.application,
         LocalSettingsRepository provides container.settingsRepository,
         LocalReplayGainBatch provides container.replayGainBatch,
+        LocalMixProfileBatch provides container.mixProfileBatch,
         content = content,
     )
 }

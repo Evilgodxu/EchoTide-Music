@@ -152,6 +152,7 @@ class MusicPlaybackService : Service() {
             },
             onAutoMixHintChanged = { active -> playbackState.setAutoMixHintLead(active) },
             trackOf = { mediaId -> playbackState.trackForMediaId(mediaId) },
+            mixProfileStore = (application as App).container.mixProfileStore,
             exclusiveSession = {
                 if (exclusiveReleasePending) null
                 else if (::usbExclusiveOutput.isInitialized) usbExclusiveOutput.currentSession()

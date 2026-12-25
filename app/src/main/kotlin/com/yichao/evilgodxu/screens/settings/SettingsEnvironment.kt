@@ -5,7 +5,9 @@ import android.provider.Settings
 import com.yichao.evilgodxu.App
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.cache.CacheInventory
+import com.yichao.evilgodxu.data.music.analysis.BatchTaskState
 import com.yichao.evilgodxu.data.music.analysis.GainBatchState
+import com.yichao.evilgodxu.data.music.analysis.MixProfileBatchController
 import com.yichao.evilgodxu.data.music.analysis.ReplayGainBatchController
 import com.yichao.evilgodxu.data.music.api.MusicHttpClient
 import com.yichao.evilgodxu.data.music.proxy.ProxyParseResult
@@ -50,6 +52,17 @@ interface SettingsEnvironment {
 
     fun dismissGainBatch()
 
+    // 混音画像批量预分析：状态流与触发口，任务本身在应用作用域
+    val mixProfileBatch: StateFlow<BatchTaskState>
+
+    fun openMixProfileBatch()
+
+    fun startMixProfileBatch()
+
+    fun toggleMixProfileBatchSkipComputed()
+
+    fun dismissMixProfileBatch()
+
     fun canDrawOverlays(): Boolean
 
     fun startOverlayGrantMonitor()
@@ -65,6 +78,7 @@ class AndroidSettingsEnvironment(
     private val context: Context,
     private val proxySourceStore: ProxySourceStore,
     private val gainBatchController: ReplayGainBatchController,
+    private val mixProfileBatchController: MixProfileBatchController,
 ) : SettingsEnvironment {
 
     override val appVersion: String
@@ -121,6 +135,17 @@ class AndroidSettingsEnvironment(
     override fun toggleGainBatchSkipComputed() = gainBatchController.toggleSkipComputed()
 
     override fun dismissGainBatch() = gainBatchController.dismiss()
+
+    override val mixProfileBatch: StateFlow<BatchTaskState>
+        get() = mixProfileBatchController.state
+
+    override fun openMixProfileBatch() = mixProfileBatchController.open()
+
+    override fun startMixProfileBatch() = mixProfileBatchController.start()
+
+    override fun toggleMixProfileBatchSkipComputed() = mixProfileBatchController.toggleSkipComputed()
+
+    override fun dismissMixProfileBatch() = mixProfileBatchController.dismiss()
 
     override fun canDrawOverlays(): Boolean = Settings.canDrawOverlays(context)
 

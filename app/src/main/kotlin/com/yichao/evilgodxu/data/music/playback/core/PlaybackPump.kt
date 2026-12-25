@@ -18,6 +18,7 @@ import com.yichao.evilgodxu.data.music.playback.container.DemuxRead
 import com.yichao.evilgodxu.data.music.playback.container.PacketBuffer
 import com.yichao.evilgodxu.data.music.playback.pipeline.OutputSinkRouter
 import com.yichao.evilgodxu.data.music.playback.pipeline.PcmGainPacker
+import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.utils.ignoreFailure
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -202,6 +203,9 @@ internal class PlaybackPump(
     private var plannedPairKey: String? = null
     private var cachedPlan: AutoMixPlan? = null
     private var rejectedPairKey: String? = null
+    // 无可重叠过渡的对子：记下当前对与是否已为其启动尾部淡出
+    private var rejectedFadePairKey: String? = null
+    private var rejectedFadeApplied = false
     private val pcmToFloatPacker = PcmGainPacker()
 
     /** 曲末暂停开关：打开时当前条目播完只关闭条目并返回 [PumpResult.HELD_AT_ITEM_END]，不推进时间线 */
@@ -515,7 +519,11 @@ internal class PlaybackPump(
         val bEntry = core.timeline.entries.getOrNull(advance.index) ?: return false
         if (bEntry.entryKey == entry.entryKey || !support.pairAllowed(entry, bEntry)) return false
         val pairKey = "${entry.entryKey}>${bEntry.entryKey}"
-        if (rejectedPairKey == pairKey) return false
+        if (rejectedPairKey == pairKey) {
+            // 该对无法重叠：临近曲末时让 A 尾部淡出，避免直接硬切
+            fadeRejectedTail(laneA, pairKey)
+            return false
+        }
 
         val durationAUs = laneA.track.demuxer.info.durationUs ?: return false
         val sampleRate = laneA.track.decoder.outputSampleRate
@@ -526,6 +534,14 @@ internal class PlaybackPump(
 
         support.analyzer.request(entry, bEntry, durationAUs, true)
         val analysis = support.analyzer.peek(entry, bEntry) ?: return false
+        // 输出规格不一致的对子无法共用输出流重叠：提前拒绝，不点亮混音提示，改走尾部淡出
+        if (!analysis.overlapSupported) {
+            rejectedPairKey = pairKey
+            updateAutoMixHint(false)
+            CrashLogManager.logException("AutoMix", "跳过 $pairKey：${analysis.overlapUnsupportedReason}")
+            fadeRejectedTail(laneA, pairKey)
+            return false
+        }
         if (plannedPairKey != pairKey ||
             sinkEndAUs > (cachedPlan?.outgoingStartUs ?: 0L) + MISSED_START_TOLERANCE_US
         ) {
@@ -564,28 +580,72 @@ internal class PlaybackPump(
         val distanceUs = plan.outgoingStartUs - sinkEndAUs
         if (distanceUs > START_TOLERANCE_US || distanceUs < -MISSED_START_TOLERANCE_US) return false
 
-        // 接缝对齐到 sink 未播缓冲末尾：既不与已入队音频重叠，也不留空档；偏差过大说明缓冲异常，直接放弃本对过渡
+        // 接缝必须落在 sink 未播缓冲末尾：既不与已入队音频重叠，也不留空档；偏差过大说明缓冲异常，直接放弃本对过渡
         val seamAUs = sinkEndAUs
-        if (seamAUs - plan.outgoingStartUs > MAX_SEAM_DRIFT_US) {
-            rejectedPairKey = pairKey
+        if (kotlin.math.abs(plan.outgoingStartUs - seamAUs) > MAX_SEAM_DRIFT_US) {
+            rejectPair(pairKey, "接缝偏差过大（${(plan.outgoingStartUs - seamAUs) / 1_000}ms）")
+            return false
+        }
+        // 写出端按包推进，接缝常与规划起点差几十毫秒；不能把 A 起点硬改成接缝了事，
+        // 而是把计划重定位到接缝并同步平移 B 起点，让两曲的音乐锚点在输出时间轴上仍然重合
+        val seamPlan = plan.realignedToSeam(seamAUs)
+        if (seamPlan.incomingStartUs + seamPlan.overlapDurationUs > analysis.incomingDurationUs - 100_000L) {
+            rejectPair(pairKey, "重叠越出下一曲时长")
             return false
         }
         val aTailContentEndUs = durationAUs - analysis.outgoingTail.trailingSilenceUs.coerceAtLeast(0L)
-        // CROSSFADE 由渲染器在 A 唱完/播到 EOF 后补零直至会话结束，长度固定且由规划器限定，无需按 A 尾段提前截断
-        val effectiveOverlapUs = if (plan.mode == AutoMixMode.CROSSFADE) {
-            plan.overlapDurationUs
+        // CROSSFADE / EQ_CROSSFADE 由渲染器在 A 播到 EOF 后补零直至会话结束，长度固定且由规划器限定；
+        // 只有 BEAT_MATCH 依赖 A 的节拍网格延续，需要按 A 尾段实际内容截断
+        val effectiveOverlapUs = if (seamPlan.mode == AutoMixMode.BEAT_MATCH) {
+            minOf(seamPlan.overlapDurationUs, aTailContentEndUs - seamAUs)
         } else {
-            minOf(plan.overlapDurationUs, aTailContentEndUs - seamAUs)
+            seamPlan.overlapDurationUs
         }
-        if (effectiveOverlapUs < AutoMixPlanner.MIN_FADE_DURATION_US) {
-            rejectedPairKey = pairKey
+        val minOverlapUs = if (seamPlan.mode == AutoMixMode.BEAT_MATCH) {
+            AutoMixPlanner.MIN_FADE_DURATION_US
+        } else {
+            AutoMixPlanner.FALLBACK_MIN_OVERLAP_US
+        }
+        if (effectiveOverlapUs < minOverlapUs) {
+            rejectPair(pairKey, "可用重叠不足（${effectiveOverlapUs / 1_000}ms < ${minOverlapUs / 1_000}ms）")
             return false
         }
-        val adjustedPlan = plan.copy(
-            outgoingStartUs = seamAUs,
+        val adjustedPlan = seamPlan.copy(
             overlapDurationUs = effectiveOverlapUs,
         )
-        return startOverlap(entry, laneA, bEntry, adjustedPlan, analysis, aGain, seamAUs)
+        return startOverlap(entry, laneA, bEntry, adjustedPlan, analysis, aGain, seamAUs, durationAUs)
+    }
+
+    /** 记录并拒绝当前对子，供诊断定位无法衔接的原因 */
+    private fun rejectPair(pairKey: String, reason: String) {
+        rejectedPairKey = pairKey
+        updateAutoMixHint(false)
+        CrashLogManager.logException("AutoMix", "跳过 $pairKey：$reason")
+    }
+
+    /**
+     * 无可重叠过渡的对子在曲末补一段淡出：临近文件末尾按剩余时长启动线性淡出，
+     * 下一曲仍按常规开轨淡入，避免尾末直接硬切或长时间没有衔接。
+     */
+    private fun fadeRejectedTail(lane: Lane, pairKey: String) {
+        val sampleRate = lane.track.decoder.outputSampleRate
+        val durationUs = lane.track.demuxer.info.durationUs ?: return
+        if (sampleRate <= 0 || durationUs <= 0L) return
+        val sinkEndUs = positionBaseUsProvider() + sink.positionUs() +
+            sink.bufferedFrames() * 1_000_000L / sampleRate
+        val remainingUs = durationUs - sinkEndUs
+        if (rejectedFadePairKey != pairKey) {
+            rejectedFadePairKey = pairKey
+            rejectedFadeApplied = false
+        }
+        if (remainingUs > REJECTED_FADE_TRIGGER_US) {
+            rejectedFadeApplied = false
+            return
+        }
+        if (remainingUs <= 0L || rejectedFadeApplied) return
+        rejectedFadeApplied = true
+        val fadeMs = (remainingUs / 1_000L).coerceIn(REJECTED_FADE_MIN_MS.toLong(), REJECTED_FADE_MAX_MS.toLong()).toInt()
+        sink.beginFadeOut(fadeMs)
     }
 
     private suspend fun startOverlap(
@@ -596,13 +656,14 @@ internal class PlaybackPump(
         analysis: AutoMixPairAnalysis,
         aGain: Float,
         seamAUs: Long,
+        aDurationUs: Long,
     ): Boolean {
         val spec = sinkSpec ?: return false
         val pairKey = "${aEntry.entryKey}>${bEntry.entryKey}"
         val bTrack = try {
             opener.open(bEntry)
         } catch (_: Throwable) {
-            rejectedPairKey = pairKey
+            rejectPair(pairKey, "打开下一曲失败")
             return false
         }
         try {
@@ -614,7 +675,10 @@ internal class PlaybackPump(
                 spec.encoding != laneA.pcmEncoding ||
                 plan.overlapDurationUs <= 0L
             ) {
-                rejectedPairKey = pairKey
+                rejectPair(
+                    pairKey,
+                    "输出规格不一致（A ${sr}Hz/${channels}ch，B ${bTrack.decoder.outputSampleRate}Hz/${bTrack.decoder.channelCount}ch）",
+                )
                 ignoreFailure { bTrack.close() }
                 return false
             }
@@ -634,7 +698,7 @@ internal class PlaybackPump(
                 }
             }
             if (!probed) {
-                rejectedPairKey = pairKey
+                rejectPair(pairKey, "下一曲目标位置无可解码内容")
                 ignoreFailure { bTrack.close() }
                 return false
             }
@@ -659,6 +723,7 @@ internal class PlaybackPump(
                 channels = channels,
                 encoding = laneA.pcmEncoding,
                 aAnchorPositionUs = seamAUs,
+                aDurationUs = aDurationUs,
                 renderOut = FloatArray(session.chunkFrames * channels),
                 floatBuffer = ByteBuffer.allocateDirect(session.chunkFrames * channels * 4)
                     .order(ByteOrder.LITTLE_ENDIAN),
@@ -758,7 +823,7 @@ internal class PlaybackPump(
         val aPositionUs = minOf(
             state.aAnchorPositionUs +
                 (state.session.renderedFrames * 1_000_000L / state.sampleRate),
-            state.laneB.track.demuxer.info.durationUs ?: Long.MAX_VALUE,
+            state.aDurationUs,
         )
         abortOverlap()
         val laneA = mainLane ?: return
@@ -793,6 +858,8 @@ internal class PlaybackPump(
         val channels: Int,
         val encoding: PcmEncoding,
         val aAnchorPositionUs: Long,
+        /** A 曲目总时长上限：中止重叠恢复 A 时位置不得越过它 */
+        val aDurationUs: Long,
         val renderOut: FloatArray,
         val floatBuffer: ByteBuffer,
         val packer: PcmGainPacker,
@@ -813,5 +880,9 @@ internal class PlaybackPump(
         const val MAX_SEAM_DRIFT_US = 1_000_000L
         const val PLAN_ANCHOR_MARGIN_US = 6_000_000L
         const val PROBE_MAX_PACKETS = 64
+        // 不可重叠对子的尾部淡出：剩余不足该值时启动，长度贴合剩余时长
+        const val REJECTED_FADE_TRIGGER_US = 1_600_000L
+        const val REJECTED_FADE_MAX_MS = 1_500
+        const val REJECTED_FADE_MIN_MS = 400
     }
 }

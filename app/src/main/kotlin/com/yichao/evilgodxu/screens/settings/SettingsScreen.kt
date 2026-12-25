@@ -20,11 +20,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.yichao.evilgodxu.LocalApplication
+import com.yichao.evilgodxu.LocalMixProfileBatch
 import com.yichao.evilgodxu.LocalProxySourceStore
 import com.yichao.evilgodxu.LocalReplayGainBatch
 import com.yichao.evilgodxu.LocalSettingsRepository
 import com.yichao.evilgodxu.screens.settings.assembly.SettingsAssembly
+import com.yichao.evilgodxu.screens.settings.component.dialog.BatchTaskDialog
 import com.yichao.evilgodxu.screens.settings.component.dialog.GainBatchDialog
+import com.yichao.evilgodxu.screens.settings.component.dialog.MIX_PROFILE_BATCH_TEXTS
 import com.yichao.evilgodxu.screens.settings.component.dialog.ThemeSelectionDialog
 import com.yichao.evilgodxu.theme.LocalThemeTransitionController
 import com.yichao.evilgodxu.theme.StatusBarStyleEffect
@@ -41,12 +44,18 @@ fun SettingsScreen(
     val settingsRepository = LocalSettingsRepository.current
     val proxySourceStore = LocalProxySourceStore.current
     val replayGainBatch = LocalReplayGainBatch.current
+    val mixProfileBatch = LocalMixProfileBatch.current
     val viewModel: SettingsViewModel = viewModel(
         factory = viewModelFactory {
             initializer {
                 SettingsViewModel(
                     settingsRepository = settingsRepository,
-                    environment = AndroidSettingsEnvironment(application, proxySourceStore, replayGainBatch),
+                    environment = AndroidSettingsEnvironment(
+                        application,
+                        proxySourceStore,
+                        replayGainBatch,
+                        mixProfileBatch,
+                    ),
                 )
             }
         },
@@ -107,6 +116,7 @@ fun SettingsScreen(
         onUsbExclusiveOutputChange = viewModel::setUsbExclusiveOutput,
         onVolumeGainChange = viewModel::setVolumeGain,
         onGainBatchClick = viewModel::openGainBatch,
+        onMixProfileBatchClick = viewModel::openMixProfileBatch,
         onVersionClick = { updateViewModel.checkForUpdate(force = true) },
         onProxySourceImport = viewModel::importProxySource,
         onProxySourceToggle = viewModel::setProxySourceEnabled,
@@ -122,6 +132,17 @@ fun SettingsScreen(
             onStart = viewModel::startGainBatch,
             onToggleSkipComputed = viewModel::toggleGainBatchSkipComputed,
             onDismiss = viewModel::dismissGainBatch,
+        )
+    }
+
+    // 混音画像预分析进度：收起后任务继续
+    if (uiState.mixProfileBatch.visible) {
+        BatchTaskDialog(
+            state = uiState.mixProfileBatch,
+            texts = MIX_PROFILE_BATCH_TEXTS,
+            onStart = viewModel::startMixProfileBatch,
+            onToggleSkipComputed = viewModel::toggleMixProfileBatchSkipComputed,
+            onDismiss = viewModel::dismissMixProfileBatch,
         )
     }
 

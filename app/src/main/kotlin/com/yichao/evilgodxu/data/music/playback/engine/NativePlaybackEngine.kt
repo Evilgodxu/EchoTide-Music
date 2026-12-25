@@ -13,6 +13,7 @@ import com.yichao.evilgodxu.data.music.playback.replayGainParameterLoader
 import com.yichao.evilgodxu.data.music.playback.automix.AutoMixPlanner
 import com.yichao.evilgodxu.data.music.playback.automix.AutoMixSupport
 import com.yichao.evilgodxu.data.music.playback.automix.BackgroundAutoMixAnalyzer
+import com.yichao.evilgodxu.data.music.playback.automix.MixProfileStore
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
 import com.yichao.evilgodxu.data.music.playback.core.CoreEngineListener
 import com.yichao.evilgodxu.data.music.playback.core.CoreEngineState
@@ -85,6 +86,8 @@ internal class NativePlaybackEngine(
     /** 界面预览曲目变化（主线程触发），不改动引擎当前项与音频输出 */
     private val onAutoMixPreviewChanged: (com.yichao.evilgodxu.data.music.playback.core.TimelineEntry?) -> Unit = {},
     private val onAutoMixHintChanged: (Boolean) -> Unit = {},
+    /** 曲目混音画像缓存：预分析命中时跳过解码，临时算出的头尾段写回供复用 */
+    private val mixProfileStore: MixProfileStore? = null,
 ) : PlaybackEngine {
 
     private val appContext = context.applicationContext
@@ -136,6 +139,8 @@ internal class NativePlaybackEngine(
     private val autoMixAnalyzer = BackgroundAutoMixAnalyzer(
         opener = trackOpener,
         previewGain = { entry -> core.previewOutput(entry).linearGain },
+        profileStore = mixProfileStore,
+        trackOf = { entry -> trackOf(entry.mediaId) },
     )
     private val autoMixSupport = AutoMixSupport(
         analyzer = autoMixAnalyzer,

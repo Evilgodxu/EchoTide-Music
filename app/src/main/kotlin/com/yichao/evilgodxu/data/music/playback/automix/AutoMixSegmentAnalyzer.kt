@@ -11,8 +11,8 @@ import kotlin.math.roundToLong
 import kotlin.math.sqrt
 
 /**
- * 纯 Kotlin 声学画像提取：静音边界、频谱通量起音、节拍自相关/梳状网格、小节重音相位、
- * Krumhansl-Schmuckler 调性与 50ms 频带特征。只持有紧凑特征数组，不保留 PCM。
+ * 纯 Kotlin 声学画像提取：静音边界、频谱通量起音、节拍梳状网格、小节重音相位、
+ * 调式模板相关性调性与 50ms 频带特征。只持有紧凑特征数组，不保留 PCM。
  */
 internal object AutoMixSegmentAnalyzer {
     const val ANALYSIS_SAMPLE_RATE = 22050
@@ -126,7 +126,7 @@ internal object AutoMixSegmentAnalyzer {
         }
 
         val fps = sr.toDouble() / ONSET_HOP
-        val tempo = estimateTempoAndPhase(onset, fps, barAccentWeights = bandBass)
+        val tempo = estimateTempoAndPhase(onset, fps, barAccentOf(bandBass, onset))
 
         val (chroma, key) = estimateChromaAndKey(x, sr)
         val featureCount = (durationUs / FEATURE_STEP_US).toInt().coerceIn(1, 2000)
@@ -338,7 +338,33 @@ internal object AutoMixSegmentAnalyzer {
     }
 
     /**
-     * 首句人声起点：基于人声频段特征的局部抬升（相对前 4 秒底噪 >=7dB）+ 人声频段能量接近峰值
+     * 小节重音包络：低频能量正向变化（底鼓/贝斯落点）与宽带起音通量各自归一后等权相加。
+     * 只看低频能量会把持续铺底的贝斯当成重拍，叠加起音通量后只有真正「换拍」的位置才会突出。
+     */
+    private fun barAccentOf(bandBass: FloatArray, onset: FloatArray): FloatArray {
+        val n = bandBass.size
+        val bassFlux = FloatArray(n)
+        for (i in 0 until n) {
+            val diff = bandBass[i] - if (i > 0) bandBass[i - 1] else 0f
+            if (diff > 0f) bassFlux[i] = diff
+        }
+        var bassMax = 0f
+        var onsetMax = 0f
+        for (i in 0 until n) {
+            if (bassFlux[i] > bassMax) bassMax = bassFlux[i]
+            if (onset[i] > onsetMax) onsetMax = onset[i]
+        }
+        if (bassMax <= 1e-9f && onsetMax <= 1e-9f) return FloatArray(n)
+        val out = FloatArray(n)
+        for (i in 0 until n) {
+            val b = if (bassMax > 1e-9f) bassFlux[i] / bassMax else 0f
+            val o = if (onsetMax > 1e-9f) onset[i] / onsetMax else 0f
+            out[i] = b * 0.5f + o * 0.5f
+        }
+        return out
+    }
+
+    /** 首句人声起点：基于人声频段特征的局部抬升（相对前 4 秒底噪 >=7dB）+ 人声频段能量接近峰值
      * + 人声频段中置度 + 110–500Hz 谐波周期性联合判定，并要求随后持续约一秒不塌落。
      * 可滤除前奏中低基频贝斯/合成器重音与宽立体声间奏，只对真正的开唱抬升触发。
      */
@@ -350,7 +376,8 @@ internal object AutoMixSegmentAnalyzer {
         val n = vb.db.size
         if (n < 48) return -1L to 0f
         val minIdx = (leadingSilenceUs / FEATURE_STEP_US).toInt().coerceIn(0, n - 24)
-        val maxIdx = minOf(n - 30, (30_000_000L / FEATURE_STEP_US).toInt(), n - 24)
+        // 长前奏歌曲的首句人声常落在 30 秒之后，搜索窗覆盖整段头部分析窗
+        val maxIdx = n - 30
         if (maxIdx <= minIdx) return -1L to 0f
 
         val powerPrefix = DoubleArray(n + 1)
@@ -680,8 +707,13 @@ internal object AutoMixSegmentAnalyzer {
             var count = 0
             var pos = exactPhase + r * refinedP
             while (pos < n) {
+                // 起音峰与理论拍点有 1–2 帧抖动，取 ±2 帧内的局部峰值作该拍重音
                 val frameIndex = pos.roundToInt()
-                if (frameIndex in barAccentWeights.indices) accent += barAccentWeights[frameIndex]
+                var peak = 0f
+                val lo = (frameIndex - 2).coerceAtLeast(0)
+                val hi = (frameIndex + 2).coerceAtMost(barAccentWeights.lastIndex)
+                for (j in lo..hi) if (barAccentWeights[j] > peak) peak = barAccentWeights[j]
+                if (frameIndex in barAccentWeights.indices) accent += peak
                 count++
                 pos += refinedP * BEATS_PER_BAR
             }

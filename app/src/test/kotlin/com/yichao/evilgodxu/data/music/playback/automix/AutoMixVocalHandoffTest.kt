@@ -182,7 +182,7 @@ class AutoMixVocalHandoffTest {
     }
 
     @Test
-    fun `B 人声起点置信度不足时不回退普通淡化而是不混`() {
+    fun `B 人声起点置信度不足时不放弃过渡而是回退等功率淡化并让 A 唱完末句再淡出`() {
         val a = syntheticFeatures(
             startUs = 100_000_000L,
             durationUs = 45_000_000L,
@@ -196,11 +196,20 @@ class AutoMixVocalHandoffTest {
             firstVocalCueConfidence = 0.3f,
         )
         val plan = AutoMixPlanner.plan(a, b, 145_000_000L, 200_000_000L, currentPositionUs = 120_000_000L)
-        assertNull(plan)
+        assertNotNull(plan)
+        plan!!
+        assertEquals(AutoMixMode.EQ_CROSSFADE, plan.mode)
+        assertEquals(AutoMixFadeCurve.VOCAL_HANDOFF, plan.fadeCurve)
+        assertTrue("overlapUs=${plan.overlapDurationUs}", plan.overlapDurationUs <= AutoMixPlanner.FALLBACK_OVERLAP_US)
+        val holdUs = (plan.outgoingHoldFraction * plan.overlapDurationUs).toLong()
+        assertTrue(
+            "A 唱完时刻=${plan.outgoingStartUs + holdUs} 应贴住末句尾点 140s",
+            abs((plan.outgoingStartUs + holdUs) - 140_000_000L) <= 100_000L,
+        )
     }
 
     @Test
-    fun `B 有人声锚点但 A 缺尾句切点时不走节拍重叠而是不混`() {
+    fun `B 有人声锚点但 A 缺尾句切点时仍可走节拍对齐`() {
         val clickA = clickTrack(40.0, sr * 0.5)
         val clickB = clickTrack(40.0, sr * 0.5)
         val aBase = AutoMixSegmentAnalyzer.analyze(clickA, sr, 0L)
@@ -211,12 +220,14 @@ class AutoMixVocalHandoffTest {
         )
         val a = aBase.copy(lastPhraseEndUs = -1L)
         val plan = AutoMixPlanner.plan(a, b, 40_000_000L, 40_000_000L, currentPositionUs = 5_000_000L)
-        assertNull(plan)
+        assertNotNull(plan)
+        assertEquals(AutoMixMode.BEAT_MATCH, plan!!.mode)
+        assertTrue(plan.incomingStartUs >= 0L && plan.incomingStartUs + plan.overlapDurationUs <= 39_900_000L)
     }
 
     @Test
     fun `节拍参数相近的人声曲优先走人声交接而不让节拍重叠盖住末句`() {
-        // 复刻 LOA（88BPM）→ Lost Control（86.7BPM）结构：旧逻辑优先命中 BEAT_MATCH，从 A 末句开唱前十余秒就叠入 B
+        // A 末句在尾部、B 人声在 15.6s 前奏之后且拍速相近：仍应优先人声交接，避免节拍重叠从 A 末句开唱前十余秒就叠入 B
         val aPhraseEndUs = 222_526_190L
         val a = syntheticFeatures(
             startUs = 181_476_190L,
@@ -260,7 +271,7 @@ class AutoMixVocalHandoffTest {
     }
 
     @Test
-    fun `A 末句距当前规划锚点仅两秒出头时不被旧阈值误拒`() {
+    fun `A 末句距当前规划锚点仅两秒出头时仍安排人声交接`() {
         val aPhraseEndUs = 222_526_190L
         val a = syntheticFeatures(
             startUs = 181_476_190L,
@@ -321,7 +332,7 @@ class AutoMixVocalHandoffTest {
 
     @Test
     fun `开头短暂居中但随即变宽的渐强前奏垫音不误判为开唱`() {
-        // 复现「渐强合成器前奏」结构：0.3s 起约 1s 接近居中，随后 2s 拉宽立体声，再渐强铺垫，6s 才持续居中唱
+        // 渐强合成器前奏：0.3s 起约 1s 接近居中，随后 2s 拉宽立体声，再渐强铺垫，6s 才持续居中唱
         val durationSec = 22.0
         val count = (sr * durationSec).toInt()
         val l = FloatArray(count)
@@ -364,7 +375,7 @@ class AutoMixVocalHandoffTest {
 
     @Test
     fun `末句唱完后有长器乐尾奏时尾点兜底不收在曲末也不退回无交接淡化`() {
-        // 2–13s 主唱句，13–25s 仍有能量的纯器乐尾奏，随后缓慢指数衰减到静音；旧逻辑在强帧后 1.2s 落差不足返回 -1
+        // 2–13s 主唱句，13–25s 仍有能量的纯器乐尾奏，随后缓慢指数衰减到静音；全频最后强帧落在曲末收束上，后 1.2s 落差不足，应退回人声频段平台退场处
         val durationSec = 30.0
         val samples = FloatArray((sr * durationSec).toInt())
         for (i in samples.indices) {

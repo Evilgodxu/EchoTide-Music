@@ -451,11 +451,51 @@ class PlaybackAutoMixPumpTest {
         pump.close()
     }
 
+    @Test
+    fun `输出规格不一致的相邻对子不点亮混音提示且只在曲末淡出一次后自然换曲`() = runTest {
+        val core = PlaybackCore(TransitionPlanner(OutputParametersLoader { OutputParameters(1f) }))
+        val sink = FakeSink()
+        val hintEvents = mutableListOf<Boolean>()
+        val base = crossfadeAnalysis()
+        val unsupported = AutoMixPairAnalysis(
+            outgoingTail = base.outgoingTail,
+            incomingHead = base.incomingHead,
+            incomingDurationUs = base.incomingDurationUs,
+            incomingGain = base.incomingGain,
+            overlapSupported = false,
+            overlapUnsupportedReason = "输出规格不一致（A 48000Hz/2ch，B 44100Hz/2ch）",
+        )
+        val pump = PlaybackPump(
+            core = core,
+            opener = recordingOpener(mapOf("a" to trackSpec(sampleRate = 8_000), "b" to trackSpec(sampleRate = 8_000))),
+            sink = sink,
+            scope = this,
+            autoMixSupport = autoMixSupport(analysis = unsupported),
+            onAutoMixHintChanged = { active -> hintEvents += active },
+        )
+        core.load(this, listOf(entry("a"), entry("b")))
+        sink.positionUsValue = 23_000_000L
+
+        var iterations = 0
+        while (core.current?.mediaId != "b" && iterations < 2_000) {
+            pump.pump()
+            sink.positionUsValue += 20_000L
+            iterations++
+        }
+
+        assertEquals("b", core.current?.mediaId)
+        assertTrue(hintEvents.none { it })
+        assertEquals(1, sink.fadeOuts.size)
+        assertTrue(sink.fadeOuts.single() in 400..1_500)
+        assertEquals(2, sink.configures.size)
+        pump.close()
+    }
+
     private fun crossfadeAnalysis(): AutoMixPairAnalysis {
         val aFeatures = segmentFeatures(durationUs = 30_000_000L)
         val bFeatures = segmentFeatures(durationUs = 30_000_000L)
-        // 规划上构造 26.0s 起、长 4.0s 的人声交接：A 末句 26.2s 唱完，B 气口 0.2s（人声起点 0.2s），
-        // 保持与旧 4s 交叉淡化夹具相同的接缝与 B 播后落点（4.0s），供泵层路由与回退测试复用。
+        // 构造约 26.0s 起、长 4.0s 的人声交接：A 末句 26.2s 唱完，B 气口 0.2s（人声起点 0.2s），
+        // 接缝约 26.0s、B 播后源落点约 4.0s，供泵层路由与回退测试复用。
         return AutoMixPairAnalysis(
             outgoingTail = aFeatures.copy(trailingSilenceUs = 1_000_000L, lastPhraseEndUs = 26_200_000L),
             incomingHead = bFeatures.copy(firstVocalOnsetUs = 200_000L, firstVocalCueConfidence = 0.9f),
@@ -604,12 +644,18 @@ class PlaybackAutoMixPumpTest {
 
     private class FakeSink : PcmOutputSink {
         val configures = mutableListOf<Triple<Int, Int, PcmEncoding>>()
+        val fadeOuts = mutableListOf<Int>()
         var flushCount = 0
             private set
         var positionUsValue = 0L
 
         override fun configure(sampleRate: Int, channelCount: Int, encoding: PcmEncoding) {
             configures += Triple(sampleRate, channelCount, encoding)
+        }
+
+        override fun beginFadeOut(durationMs: Int): Int {
+            fadeOuts += durationMs
+            return durationMs
         }
 
         override fun write(pcm: ByteBuffer, gain: Float): Int {

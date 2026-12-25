@@ -9,6 +9,7 @@ import com.yichao.evilgodxu.data.music.playback.BOOT_MIRROR_STORE
 import com.yichao.evilgodxu.data.music.playback.PLAYBACK_QUEUE_STORE
 import com.yichao.evilgodxu.data.music.playback.RECENT_PLAYED_STORE
 import com.yichao.evilgodxu.data.music.playback.SEARCH_HISTORY_STORE
+import com.yichao.evilgodxu.data.music.playback.automix.MixProfileStore
 import com.yichao.evilgodxu.data.music.proxy.PROXY_SOURCE_STORE
 import com.yichao.evilgodxu.data.persistence.PersistedData
 import com.yichao.evilgodxu.data.persistence.StoragePaths
@@ -27,7 +28,7 @@ enum class StorageGroup {
     /** 封面图：可重建 */
     IMAGE,
 
-    /** 歌词与在线音频：可重建、可重下 */
+    /** 歌词、在线音频与混音画像：可重建、可重下 */
     MEDIA,
 
     /** 运行期文件：日志、中转、安装包、性能配置 */
@@ -65,6 +66,9 @@ enum class StorageCategory(val group: StorageGroup, val clearable: Boolean) {
 
     /** 歌词缓存 */
     LYRIC(StorageGroup.MEDIA, true),
+
+    /** 曲目混音画像：可由预分析或播放过程重建 */
+    MIX_PROFILE(StorageGroup.MEDIA, true),
 
     /** 中转文件，流程结束即删 */
     TEMP_FILE(StorageGroup.RUNTIME, true),
@@ -189,6 +193,8 @@ internal object StorageRegistry {
             listOf(File(MusicMetadataCache.mediaRoot(context), StoragePaths.AUDIO_DIR_NAME))
         },
         locations(StorageCategory.LYRIC) { context -> metadataLocations(context, MusicMetadataCache.lyricRoot(context)) },
+        // 混音画像：每首一个紧凑二进制文件，目录整体可重建
+        locations(StorageCategory.MIX_PROFILE) { context -> listOf(MixProfileStore.location(context)) },
         // 中转文件，残留只在存储页手动清理
         locations(StorageCategory.TEMP_FILE) { context -> tempFiles(context) },
         // 日志仅保留今日，清理时逐文件删

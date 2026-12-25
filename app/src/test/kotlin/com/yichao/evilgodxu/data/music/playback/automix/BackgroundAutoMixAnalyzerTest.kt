@@ -1,5 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.automix
 
+import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.playback.codec.InProcessDecoder
 import com.yichao.evilgodxu.data.music.playback.codec.PcmEncoding
 import com.yichao.evilgodxu.data.music.playback.container.AudioDemuxer
@@ -20,12 +21,19 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
-/** 后台预分析器：非阻塞发起、跨调度器解码分析、关闭清理 */
+/** 后台预分析器：非阻塞发起、跨调度器解码分析、关闭清理、画像缓存命中与写回 */
 @OptIn(ExperimentalCoroutinesApi::class)
 class BackgroundAutoMixAnalyzerTest {
+
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
 
     @Test
     fun `预分析在请求线程只登记意图并在 IO 调度器完成画像与增益预取`() = runTest {
@@ -53,8 +61,89 @@ class BackgroundAutoMixAnalyzerTest {
         assertNull(analyzer.peek(a, b))
     }
 
-    private fun openedTrack(): OpenedTrack {
-        val sr = 8_000
+    @Test
+    fun `首次分析写回画像缓存后再次请求不再解码`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val store = MixProfileStore(temporaryFolder.newFolder("mix_profiles"))
+        val trackA = MusicTrack(1L, "", "file:///a.flac", "a", "", 30_000L, 0L)
+        val trackB = MusicTrack(2L, "", "file:///b.flac", "b", "", 30_000L, 0L)
+        var opens = 0
+        val opener = TrackOpener { entry ->
+            opens++
+            if (entry.mediaId != "a" && entry.mediaId != "b") error("unexpected entry")
+            openedTrack()
+        }
+        val a = TimelineEntry("a", "file:///a.flac")
+        val b = TimelineEntry("b", "file:///b.flac")
+
+        val first = BackgroundAutoMixAnalyzer(
+            opener = opener,
+            previewGain = { 1f },
+            ioDispatcher = dispatcher,
+            profileStore = store,
+            trackOf = { entry -> if (entry.mediaId == "a") trackA else trackB },
+        )
+        first.request(a, b, 30_000_000L, true)
+        advanceUntilIdle()
+        assertNotNull(first.peek(a, b))
+        val opensAfterFirst = opens
+        assertTrue(opensAfterFirst > 0)
+        assertNotNull(store.read(trackA)?.tail)
+        assertNotNull(store.read(trackB)?.head)
+        first.close()
+
+        // 全新的分析器实例与空内存缓存：只能靠磁盘画像命中，不再打开任何曲目
+        val second = BackgroundAutoMixAnalyzer(
+            opener = opener,
+            previewGain = { 1f },
+            ioDispatcher = dispatcher,
+            profileStore = store,
+            trackOf = { entry -> if (entry.mediaId == "a") trackA else trackB },
+        )
+        second.request(a, b, 30_000_000L, true)
+        advanceUntilIdle()
+        val cached = second.peek(a, b)
+        assertNotNull(cached)
+        assertEquals(opensAfterFirst, opens)
+        assertEquals(30_000_000L, cached!!.incomingDurationUs)
+        assertTrue(cached.overlapSupported)
+        assertEquals(8_000, store.read(trackA)?.sampleRate)
+        assertEquals(2, store.read(trackA)?.channelCount)
+        assertEquals(8_000, store.read(trackB)?.sampleRate)
+        assertEquals(2, store.read(trackB)?.channelCount)
+        second.close()
+    }
+
+    @Test
+    fun `输出规格不一致的相邻对子标记不可重叠并写明原因`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val opener = TrackOpener { entry ->
+            when (entry.mediaId) {
+                "a" -> openedTrack(sampleRate = 8_000)
+                "b" -> openedTrack(sampleRate = 16_000)
+                else -> error("unexpected entry")
+            }
+        }
+        val analyzer = BackgroundAutoMixAnalyzer(
+            opener = opener,
+            previewGain = { 1f },
+            ioDispatcher = dispatcher,
+        )
+        val a = TimelineEntry("a", "file:///a.flac")
+        val b = TimelineEntry("b", "file:///b.flac")
+
+        analyzer.request(a, b, 30_000_000L, true)
+        advanceUntilIdle()
+        val result = analyzer.peek(a, b)
+        assertNotNull(result)
+        assertEquals(false, result!!.overlapSupported)
+        assertTrue(result.overlapUnsupportedReason.contains("8000Hz/2ch"))
+        assertTrue(result.overlapUnsupportedReason.contains("16000Hz/2ch"))
+        analyzer.close()
+    }
+
+    private fun openedTrack(sampleRate: Int = 8_000): OpenedTrack {
+        val sr = sampleRate
         val ch = 2
         val info = AudioStreamInfo(
             format = PcmStreamFormat(PcmSampleFormat.Signed16, sr, ch),

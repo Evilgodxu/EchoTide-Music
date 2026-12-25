@@ -1,5 +1,6 @@
 package com.yichao.evilgodxu.screens.settings.component.dialog
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
@@ -25,7 +26,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.data.music.analysis.GainBatchStage
+import com.yichao.evilgodxu.data.music.analysis.BatchTaskStage
+import com.yichao.evilgodxu.data.music.analysis.BatchTaskState
 import com.yichao.evilgodxu.data.music.analysis.GainBatchState
 import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.theme.AppShape
@@ -37,10 +39,41 @@ import com.yichao.evilgodxu.ui.component.AppDialog
 private val PROGRESS_SIZE = 36.dp
 private val PROGRESS_STROKE = 3.dp
 
-/**
- * 批量增益计算对话框：确认 → 处理中 → 完成，三个阶段的卡片与按钮同款。
- * 处理中收起即后台继续，入口行仍显示进度。
- */
+/** 批量任务对话框各阶段的文案：任务类型只换这一组资源，交互与布局共用 */
+internal data class BatchTaskTexts(
+    @StringRes val title: Int,
+    @StringRes val confirm: Int,
+    @StringRes val empty: Int,
+    @StringRes val skipComputed: Int,
+    @StringRes val filtering: Int,
+    @StringRes val progress: Int,
+    @StringRes val done: Int,
+    @StringRes val failedHint: Int,
+)
+
+internal val GAIN_BATCH_TEXTS = BatchTaskTexts(
+    title = R.string.settings_gain_batch_title,
+    confirm = R.string.settings_gain_batch_confirm,
+    empty = R.string.settings_gain_batch_empty,
+    skipComputed = R.string.settings_gain_batch_skip_computed,
+    filtering = R.string.settings_gain_batch_filtering,
+    progress = R.string.settings_gain_batch_progress,
+    done = R.string.settings_gain_batch_done,
+    failedHint = R.string.settings_gain_batch_failed_hint,
+)
+
+internal val MIX_PROFILE_BATCH_TEXTS = BatchTaskTexts(
+    title = R.string.settings_mix_profile_batch_title,
+    confirm = R.string.settings_mix_profile_batch_confirm,
+    empty = R.string.settings_mix_profile_batch_empty,
+    skipComputed = R.string.settings_mix_profile_batch_skip_computed,
+    filtering = R.string.settings_mix_profile_batch_filtering,
+    progress = R.string.settings_mix_profile_batch_progress,
+    done = R.string.settings_mix_profile_batch_done,
+    failedHint = R.string.settings_mix_profile_batch_failed_hint,
+)
+
+/** 增益重算对话框：沿用通用批量任务对话框 */
 @Composable
 internal fun GainBatchDialog(
     state: GainBatchState,
@@ -48,18 +81,34 @@ internal fun GainBatchDialog(
     onToggleSkipComputed: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    BatchTaskDialog(state, GAIN_BATCH_TEXTS, onStart, onToggleSkipComputed, onDismiss)
+}
+
+/**
+ * 批量任务对话框：确认 → 处理中 → 完成，三个阶段的卡片与按钮同款。
+ * 处理中收起即后台继续，入口行仍显示进度。
+ */
+@Composable
+internal fun BatchTaskDialog(
+    state: BatchTaskState,
+    texts: BatchTaskTexts,
+    onStart: () -> Unit,
+    onToggleSkipComputed: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     if (!state.visible) return
     when (state.stage) {
-        GainBatchStage.CONFIRM -> ConfirmContent(state, onStart, onToggleSkipComputed, onDismiss)
-        GainBatchStage.RUNNING -> RunningContent(state, onDismiss)
-        GainBatchStage.FINISHED -> FinishedContent(state, onDismiss)
+        BatchTaskStage.CONFIRM -> ConfirmContent(state, texts, onStart, onToggleSkipComputed, onDismiss)
+        BatchTaskStage.RUNNING -> RunningContent(state, texts, onDismiss)
+        BatchTaskStage.FINISHED -> FinishedContent(state, texts, onDismiss)
     }
 }
 
-// 开跑前交代范围：整库重写文件不轻，先给出曲目数
+// 开跑前交代范围：整库逐首解码不轻，先给出曲目数
 @Composable
 private fun ConfirmContent(
-    state: GainBatchState,
+    state: BatchTaskState,
+    texts: BatchTaskTexts,
     onStart: () -> Unit,
     onToggleSkipComputed: () -> Unit,
     onDismiss: () -> Unit,
@@ -67,7 +116,7 @@ private fun ConfirmContent(
     val empty = state.total <= 0
     AppDialog(
         onDismiss = onDismiss,
-        title = stringResource(R.string.settings_gain_batch_title),
+        title = stringResource(texts.title),
         scrollable = false,
         buttons = {
             DialogButton(
@@ -84,9 +133,9 @@ private fun ConfirmContent(
     ) {
         Text(
             text = if (empty) {
-                stringResource(R.string.settings_gain_batch_empty)
+                stringResource(texts.empty)
             } else {
-                stringResource(R.string.settings_gain_batch_confirm, state.total)
+                stringResource(texts.confirm, state.total)
             },
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 13.sp,
@@ -95,6 +144,7 @@ private fun ConfirmContent(
         )
         Spacer(Modifier.height(AppSpacing.Gap))
         SkipComputedToggle(
+            label = stringResource(texts.skipComputed),
             skipComputed = state.skipComputed,
             onToggle = onToggleSkipComputed,
         )
@@ -103,14 +153,14 @@ private fun ConfirmContent(
 
 // 细轮廓表明当前取舍：浅绿跳过已计算曲目，浅红表示全部重算
 @Composable
-private fun SkipComputedToggle(skipComputed: Boolean, onToggle: () -> Unit) {
+private fun SkipComputedToggle(label: String, skipComputed: Boolean, onToggle: () -> Unit) {
     val outlineColor = if (skipComputed) {
         LocalSuccessColor.current.copy(alpha = AppAlpha.Secondary)
     } else {
         MaterialTheme.colorScheme.error.copy(alpha = AppAlpha.Secondary)
     }
     Text(
-        text = stringResource(R.string.settings_gain_batch_skip_computed),
+        text = label,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         fontSize = 12.sp,
         modifier = Modifier
@@ -123,10 +173,10 @@ private fun SkipComputedToggle(skipComputed: Boolean, onToggle: () -> Unit) {
 
 // 处理中：进度圈 + 计数 + 当前曲名
 @Composable
-private fun RunningContent(state: GainBatchState, onBackground: () -> Unit) {
+private fun RunningContent(state: BatchTaskState, texts: BatchTaskTexts, onBackground: () -> Unit) {
     AppDialog(
         onDismiss = onBackground,
-        title = stringResource(R.string.settings_gain_batch_title),
+        title = stringResource(texts.title),
         scrollable = false,
         buttons = {
             DialogButton(
@@ -155,10 +205,10 @@ private fun RunningContent(state: GainBatchState, onBackground: () -> Unit) {
             Spacer(Modifier.height(AppSpacing.Gap))
             Text(
                 text = if (state.filtering) {
-                    stringResource(R.string.settings_gain_batch_filtering)
+                    stringResource(texts.filtering)
                 } else {
                     stringResource(
-                        R.string.settings_gain_batch_progress,
+                        texts.progress,
                         (state.done + 1).coerceAtMost(state.total),
                         state.total,
                     )
@@ -179,12 +229,12 @@ private fun RunningContent(state: GainBatchState, onBackground: () -> Unit) {
     }
 }
 
-// 完成：给出成功与失败数，失败多为解不了码的曲目
+// 完成：给出成功与失败数
 @Composable
-private fun FinishedContent(state: GainBatchState, onDismiss: () -> Unit) {
+private fun FinishedContent(state: BatchTaskState, texts: BatchTaskTexts, onDismiss: () -> Unit) {
     AppDialog(
         onDismiss = onDismiss,
-        title = stringResource(R.string.settings_gain_batch_title),
+        title = stringResource(texts.title),
         scrollable = false,
         buttons = {
             DialogButton(
@@ -196,7 +246,7 @@ private fun FinishedContent(state: GainBatchState, onDismiss: () -> Unit) {
     ) {
         Text(
             text = stringResource(
-                R.string.settings_gain_batch_done,
+                texts.done,
                 state.total - state.failed,
                 state.failed,
             ),
@@ -208,7 +258,7 @@ private fun FinishedContent(state: GainBatchState, onDismiss: () -> Unit) {
         if (state.failed > 0) {
             Spacer(Modifier.height(AppSpacing.Gap))
             Text(
-                text = stringResource(R.string.settings_gain_batch_failed_hint),
+                text = stringResource(texts.failedHint),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center,

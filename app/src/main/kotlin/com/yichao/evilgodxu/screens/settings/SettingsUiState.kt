@@ -1,5 +1,6 @@
 package com.yichao.evilgodxu.screens.settings
 
+import com.yichao.evilgodxu.data.music.analysis.BatchTaskState
 import com.yichao.evilgodxu.data.music.analysis.GainBatchState
 import com.yichao.evilgodxu.data.music.proxy.ProxySourceSpec
 import com.yichao.evilgodxu.data.settings.PlaybackSettings
@@ -33,4 +34,6 @@ data class SettingsUiState(
     val cacheTotalBytes: Long = 0L,
     // 批量增益计算进度，任务本身在应用作用域
     val gainBatch: GainBatchState = GainBatchState(),
+    // 混音画像批量预分析进度，任务本身在应用作用域
+    val mixProfileBatch: BatchTaskState = BatchTaskState(),
 )

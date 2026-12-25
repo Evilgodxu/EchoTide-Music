@@ -8,6 +8,9 @@ internal class AutoMixPairAnalysis(
     val incomingHead: AutoMixSegmentFeatures,
     val incomingDurationUs: Long,
     val incomingGain: Float,
+    /** 两曲解码输出规格一致、可做双路重叠；为 false 时泵侧直接跳过且不点亮混音提示 */
+    val overlapSupported: Boolean = true,
+    val overlapUnsupportedReason: String = "",
 )
 
 /** 自动过渡预分析源：request/peek 都必须在引擎线程非阻塞返回 */

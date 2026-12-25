@@ -44,6 +44,12 @@ class SettingsViewModel(
                 _uiState.update { it.copy(gainBatch = batch) }
             }
         }
+        // 混音画像批量预分析进度由应用级任务驱动
+        viewModelScope.launch {
+            environment.mixProfileBatch.collect { batch ->
+                _uiState.update { it.copy(mixProfileBatch = batch) }
+            }
+        }
         refreshCacheUsage()
     }
 
@@ -142,6 +148,15 @@ class SettingsViewModel(
 
     // 处理中只收起对话框，任务继续跑
     fun dismissGainBatch() = environment.dismissGainBatch()
+
+    // 混音画像批量预分析：先确认再开跑
+    fun openMixProfileBatch() = environment.openMixProfileBatch()
+
+    fun startMixProfileBatch() = environment.startMixProfileBatch()
+
+    fun toggleMixProfileBatchSkipComputed() = environment.toggleMixProfileBatchSkipComputed()
+
+    fun dismissMixProfileBatch() = environment.dismissMixProfileBatch()
 
     // 层级只记去向
     fun openPage(page: SettingsPage) {

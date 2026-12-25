@@ -598,6 +598,7 @@ private val StorageCategory.labelRes: Int
         StorageCategory.FAVORITE_ORDER -> R.string.cache_category_favorite_order
         StorageCategory.ARTIST_ORDER -> R.string.cache_category_artist_order
         StorageCategory.ALBUM_ORDER -> R.string.cache_category_album_order
+        StorageCategory.MIX_PROFILE -> R.string.cache_category_mix_profile
         StorageCategory.PROXY_SOURCE -> R.string.cache_category_proxy_source
         StorageCategory.SETTINGS -> R.string.cache_category_settings
         StorageCategory.MINI_PLAYER_LAYOUT -> R.string.cache_category_mini_player_layout

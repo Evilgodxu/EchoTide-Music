@@ -14,7 +14,7 @@ internal fun interface FloatFrameSource {
 
 /**
  * 重叠窗口混音会话：纯 Kotlin、无 Android 依赖，输入与输出同采样率、同通道数（1 或 2）。
- * BEAT_MATCH 对 B 走 WSOLA，前段锁定 A 节拍速率、后半段平滑回到 B 原速，交接后不需要变速残留。
+ * BEAT_MATCH 对 B 走 WSOLA：重叠前 80% 锁定 A 节拍速率，最后 20% 平滑回到 B 原速，交接后无变速残留。
  */
 internal class AutoMixRenderSession(
     private val plan: AutoMixPlan,
@@ -69,16 +69,19 @@ internal class AutoMixRenderSession(
         if (bRead < n) zeroFill(incomingScratch, bRead * channels, n * channels)
 
         val s = plan.switchFraction.coerceIn(0.05f, 0.95f)
+        val vocalCurve = plan.fadeCurve == AutoMixFadeCurve.VOCAL_HANDOFF
+        val vocalHoldA = plan.outgoingHoldFraction.coerceIn(0f, 0.95f)
+        val vocalFadeEndA = plan.outgoingFadeEndFraction.coerceIn(vocalHoldA, 1f)
+        val vocalFullB = plan.incomingFullFraction.coerceIn(0.05f, 1f)
+        // 等功率曲线才做分频交接；人声交接是整段跟随各自增益曲线淡入淡出，不做低频抢先
+        val bandSplit = !vocalCurve
+        val bassSwap = plan.mode == AutoMixMode.EQ_CROSSFADE
         for (i in 0 until n) {
             val p = (renderedFrames + i).toFloat() / totalFrames.toFloat()
             val u = if (p < s) (p / s) * 0.5f else 0.5f + 0.5f * ((p - s) / (1f - s))
             val angle = u * (Math.PI.toFloat() / 2f)
             val eqHighGainA = cos(angle)
             val eqHighGainB = sin(angle)
-            val vocalCurve = plan.fadeCurve == AutoMixFadeCurve.VOCAL_HANDOFF
-            val vocalHoldA = plan.outgoingHoldFraction.coerceIn(0f, 0.95f)
-            val vocalFadeEndA = plan.outgoingFadeEndFraction.coerceIn(vocalHoldA, 1f)
-            val vocalFullB = plan.incomingFullFraction.coerceIn(0.05f, 1f)
             val highGainA = if (vocalCurve) {
                 when {
                     p <= vocalHoldA -> 1f
@@ -93,8 +96,12 @@ internal class AutoMixRenderSession(
             } else {
                 eqHighGainB
             }
-            // 低频互补交接，B 的低频在 t2 前越过 A，减少两套底鼓/贝斯叠加时长
-            val lowGainA = if (p < s) 1f - 0.65f * (p / s) else 0.35f * (1f - (p - s) / (1f - s))
+            // EQ_CROSSFADE 在中点前由 A 独占低频、中点后交换给 B；BEAT_MATCH 按交点 s 互补交接
+            val lowGainA = if (bassSwap) {
+                if (p < 0.5f) 1f else cos(((p - 0.5f) / 0.5f) * (Math.PI.toFloat() / 2f))
+            } else {
+                if (p < s) 1f - 0.65f * (p / s) else 0.35f * (1f - (p - s) / (1f - s))
+            }
             val lowGainB = 1f - lowGainA
             val trimFactorB = (plan.gainTrimB + (1f - plan.gainTrimB) * p).coerceIn(0.2f, 5f)
             val gainA = outgoingGain
@@ -103,7 +110,7 @@ internal class AutoMixRenderSession(
                 val idx = i * channels + c
                 val a = outgoingScratch[idx] * gainA
                 val b = incomingScratch[idx] * gainB
-                val mixed = if (stretcher != null) {
+                val mixed = if (bandSplit) {
                     val aLow = lowFilterA.processLow(a, c)
                     val bLow = lowFilterB.processLow(b, c)
                     (aLow * lowGainA + (a - aLow) * highGainA) + (bLow * lowGainB + (b - bLow) * highGainB)

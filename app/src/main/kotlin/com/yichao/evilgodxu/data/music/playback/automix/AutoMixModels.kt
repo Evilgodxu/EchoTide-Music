@@ -8,8 +8,11 @@ internal enum class AutoMixMode {
     /** 节拍相位对齐 + WSOLA 变速不变调 + 分频交接 */
     BEAT_MATCH,
 
-    /** 节拍/调性不适合强对齐时的等功率交叉淡化 */
+    /** 人声交接：A 保持到末句唱完再淡出，B 从首句人声前气口进入 */
     CROSSFADE,
+
+    /** 拍速或调性不适合节拍对齐时的保底：等功率淡化 + 低频交接，不变速不叠拍 */
+    EQ_CROSSFADE,
 }
 
 /** 交叉淡化增益曲线：普通等功率，或人声交接（A 唱完末句再交接给 B 人声起点） */
@@ -100,10 +103,7 @@ internal data class AutoMixSegmentFeatures(
         return powerToDb(powerSum / (lastExclusive - first))
     }
 
-    /**
-     * 切点两侧一小节量级窗口的特征变化度：频带比例变化叠加响度变化。
-     * 对应自动 DJ 文献里以 novelty 峰值定位切换点（t2）的做法。
-     */
+    /** 切点两侧一小节量级窗口的特征变化度：频带比例变化叠加响度变化 */
     fun noveltyAt(trackTimeUs: Long): Float {
         if (rmsDb.isEmpty()) return 0f
         val windowUs = (if (beatPeriodUs > 0L) beatPeriodUs * 2L else 400_000L)
@@ -148,7 +148,7 @@ internal data class AutoMixSegmentFeatures(
 
 internal const val BEATS_PER_BAR: Long = 4L
 
-/** 调性兼容：同调、关系大小调、纯四/五度近邻（Camelot 相邻格） */
+/** 调性兼容：同调、关系大小调、纯四/五度近邻 */
 internal fun areMusicalKeysCompatible(a: MusicalKey, b: MusicalKey): Boolean {
     val forward = (b.pitchClass - a.pitchClass).mod(12)
     if (forward == 0) return true
@@ -175,14 +175,14 @@ internal fun chromaCosine(a: FloatArray, b: FloatArray): Float {
 
 internal data class AutoMixPlan(
     val mode: AutoMixMode,
-    /** A 曲目绝对时间：重叠起点 t1，须落在 A 节拍上（BEAT_MATCH 时） */
+    /** A 曲目绝对时间：重叠起点，BEAT_MATCH 时落在 A 节拍上 */
     val outgoingStartUs: Long,
     /** B 曲目绝对时间：重叠起点，落在 B 节拍或小节边界上 */
     val incomingStartUs: Long,
     val overlapDurationUs: Long,
-    /** t2（B 与 A 等响度交点）在重叠窗口中的比例 */
+    /** B 与 A 等响度交点在重叠窗口中的比例 */
     val switchFraction: Float,
-    /** B 在重叠前半段为贴合 A 速度使用的源/出采样速率比 */
+    /** B 为贴合 A 速度使用的源/出采样速率比（仅 BEAT_MATCH） */
     val matchSourceRate: Float,
     /** B 相对自身 ReplayGain 的响度补偿线性增益，交接时平滑回到 1 */
     val gainTrimB: Float,
@@ -196,7 +196,8 @@ internal data class AutoMixPlan(
 ) {
     /**
      * B 源媒体时间推进速率（每 1 秒重叠输出消耗的 B 源秒数）。
-     * 前 50% 保持对齐速率让 B 接管主导权，随后在交接完成前平滑回到原速 1.0。
+     * 前 80% 保持对齐速率让两曲鼓点全程咬合，A 已接近淡完的最后 20% 再平滑回到原速，
+     * 交接后 B 接着以自身原速播放，不会留下持续变速或突然跳速。
      */
     fun sourceRateAt(progress: Float): Float {
         if (mode != AutoMixMode.BEAT_MATCH) return 1f
@@ -206,6 +207,26 @@ internal data class AutoMixPlan(
         val u = ((p - RATE_HOLD_UNTIL) / rampSpan).coerceIn(0f, 1f)
         val smooth = u * u * (3f - 2f * u)
         return matchSourceRate + (1f - matchSourceRate) * smooth
+    }
+
+    /** 重叠实际开始时 B 源时间的推进速率，用于按接缝偏移把 B 起点同步平移 */
+    val sourceRateAtStart: Float
+        get() = if (mode == AutoMixMode.BEAT_MATCH) matchSourceRate else 1f
+
+    /**
+     * 以实际写出接缝 [seamUs] 为重叠起点重定位计划。写出端按包推进，接缝与规划起点之间总有小幅量化偏差；
+     * 直接改写 A 起点会让两曲的音乐锚点错位，这里改为把 A 起点对齐到接缝，并把 B 源起点按同一时间差反向平移，
+     * 使「A 的锚点与 B 的锚点在输出时间轴上重合」这件事不随接缝偏差变化。
+     */
+    fun realignedToSeam(seamUs: Long): AutoMixPlan {
+        val deltaUs = outgoingStartUs - seamUs
+        if (deltaUs == 0L) return this
+        val shiftUs = kotlin.math.round(deltaUs * sourceRateAtStart.toDouble()).toLong()
+        return copy(
+            outgoingStartUs = seamUs,
+            // B 起点已贴近文件头（≤ 接缝量化偏差）时只能夹到 0，剩余误差不超过一个缓冲包的时长
+            incomingStartUs = (incomingStartUs - shiftUs).coerceAtLeast(0L),
+        )
     }
 
     /** 输出到第 [outputFrames] 帧时，B 源时间相对重叠起点累计推进的微秒（按速率曲线精确积分） */
@@ -237,8 +258,8 @@ internal data class AutoMixPlan(
     }
 
     companion object {
-        internal val RATE_HOLD_UNTIL: Float = 0.5f
-        internal val RATE_RAMP_END: Float = 0.9f
+        internal val RATE_HOLD_UNTIL: Float = 0.8f
+        internal val RATE_RAMP_END: Float = 1.0f
     }
 }
 
