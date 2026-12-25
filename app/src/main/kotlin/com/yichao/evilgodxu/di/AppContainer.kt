@@ -10,6 +10,7 @@ import com.yichao.evilgodxu.data.music.playback.pipeline.ContainerTrackOpener
 import com.yichao.evilgodxu.data.music.playback.pipeline.InProcessDecoderFactory
 import com.yichao.evilgodxu.data.music.playback.pipeline.androidTrackSourceOpener
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.service.AndroidPlaybackServiceLauncher
 import com.yichao.evilgodxu.data.music.proxy.ProxySourceStore
 import com.yichao.evilgodxu.data.playlist.AlbumOrderStore
 import com.yichao.evilgodxu.data.playlist.ArtistOrderStore
@@ -57,6 +58,7 @@ class AppContainer(val application: Application) {
             playlistStore = playlistStore,
             proxySourceStore = proxySourceStore,
             playlistRefresher = playlistRefresher,
+            serviceLauncher = AndroidPlaybackServiceLauncher,
         )
     }
 

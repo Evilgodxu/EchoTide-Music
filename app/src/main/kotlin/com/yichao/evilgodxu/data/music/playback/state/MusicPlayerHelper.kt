@@ -1,7 +1,5 @@
 package com.yichao.evilgodxu.data.music.playback.state
 import android.content.Context
-import android.content.Intent
-import androidx.core.content.ContextCompat
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.model.PlayMode
 import com.yichao.evilgodxu.data.music.playback.TrackSwitchKind
@@ -9,7 +7,6 @@ import com.yichao.evilgodxu.data.music.playback.core.TimelineRepeatMode
 import com.yichao.evilgodxu.data.music.playback.engine.NativePlaybackEngine
 import com.yichao.evilgodxu.data.music.playback.queue.PlaybackMetadata
 import com.yichao.evilgodxu.data.music.playback.queue.PlaybackQueueItem
-import com.yichao.evilgodxu.service.MusicPlaybackService
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -23,7 +20,7 @@ private suspend fun ensureEngine(context: Context, state: MusicPlaybackState): N
     val deferred = state.engineReadyDeferred
         ?: CompletableDeferred<NativePlaybackEngine>().also { state.engineReadyDeferred = it }
     val engine = withContext(Dispatchers.Main) {
-        ContextCompat.startForegroundService(context, Intent(context, MusicPlaybackService::class.java))
+        state.serviceLauncher.start(context)
         withTimeoutOrNull(ENGINE_READY_TIMEOUT_MS) { deferred.await() }
     }
     if (engine == null) {

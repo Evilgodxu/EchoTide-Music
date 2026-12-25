@@ -1,6 +1,5 @@
 package com.yichao.evilgodxu.data.music.playback.state
 import android.content.Context
-import android.content.Intent
 import com.yichao.evilgodxu.data.music.library.PlaylistRefresher
 import com.yichao.evilgodxu.data.music.playback.AudioOutputDevice
 import com.yichao.evilgodxu.data.playlist.PlaylistSource
@@ -69,6 +68,8 @@ class MusicPlaybackState(
     internal val playlistStore: PlaylistStore,
     internal val proxySourceStore: ProxySourceStore,
     internal val playlistRefresher: PlaylistRefresher,
+    /** 播放服务启停由应用注入，避免 playback 直接引用 service 包 */
+    internal val serviceLauncher: PlaybackServiceLauncher,
 ) {
 
     companion object {
@@ -801,7 +802,7 @@ class MusicPlaybackState(
         nativeEngine = null
         engineReadyDeferred = null
         // 释放后停掉服务，下次起播重新拉起
-        appContext.stopService(Intent(appContext, com.yichao.evilgodxu.service.MusicPlaybackService::class.java))
+        serviceLauncher.stop(appContext)
         isPlaying = false
         isPrepared = false
         // 释放后复位单调基准
@@ -823,7 +824,7 @@ class MusicPlaybackState(
         engine?.stop()
         nativeEngine = null
         engineReadyDeferred = null
-        appContext.stopService(Intent(appContext, com.yichao.evilgodxu.service.MusicPlaybackService::class.java))
+        serviceLauncher.stop(appContext)
         // 进度归零并作废歌词时间轴
         progress.reset()
         lyricTimeline.invalidate()
