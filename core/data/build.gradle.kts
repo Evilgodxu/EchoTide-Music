@@ -9,7 +9,9 @@ android {
 
 dependencies {
     implementation(project(":core:model"))
-    // 数据层经 CrashLogManager 记录容错日志，失败忽略工具也来自音频内核模块
+    // 数据层经 CrashLogManager 记录容错日志，失败忽略工具来自公共模块
+    implementation(project(":core:common"))
+    // 播放状态与解码装配依赖音频内核
     implementation(project(":core:audio"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.datastore)

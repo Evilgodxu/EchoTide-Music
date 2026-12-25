@@ -15,6 +15,7 @@
 /build-logic/build
 /build-logic/convention/build
 /core/model/build
+/core/common/build
 /core/data/build
 /core/ui/build
 /core/components/build

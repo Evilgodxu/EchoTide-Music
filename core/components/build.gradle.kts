@@ -10,7 +10,7 @@ dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:data"))
     implementation(project(":core:ui"))
-    implementation(project(":core:audio"))
+    implementation(project(":core:common"))
     implementation(libs.androidx.activity.compose)
 
     testImplementation(libs.junit)

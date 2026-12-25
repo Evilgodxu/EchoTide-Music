@@ -8,6 +8,7 @@ android {
 
 dependencies {
     implementation(project(":core:audio"))
+    implementation(project(":core:common"))
     implementation(project(":core:data"))
     implementation(project(":core:ui"))
     implementation(project(":core:components"))

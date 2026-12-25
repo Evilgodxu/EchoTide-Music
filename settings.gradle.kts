@@ -32,6 +32,8 @@ dependencyResolutionManagement {
 
 rootProject.name = "EchoTideMusic"
 include(":app")
+// 公共基础设施：崩溃日志与通用小工具
+include(":core:common")
 // 模型层：跨模块共享的纯数据定义
 include(":core:model")
 // 数据层：数据源、元数据、存储与仓库实现

@@ -9,7 +9,7 @@ android {
 dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:data"))
-    implementation(project(":core:audio"))
+    implementation(project(":core:common"))
     implementation(project(":core:ui"))
     implementation(project(":core:components"))
     implementation(libs.androidx.activity.compose)
