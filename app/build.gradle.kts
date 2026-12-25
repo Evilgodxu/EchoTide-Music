@@ -252,7 +252,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
 
-    // 键值存储 DataStore
+    // 键值存储 DataStore；datastore-preferences 同时出现在 :core:data 的公开签名里，消费模块须自行声明
     implementation(libs.androidx.datastore)
     implementation(libs.androidx.datastore.preferences)
 
