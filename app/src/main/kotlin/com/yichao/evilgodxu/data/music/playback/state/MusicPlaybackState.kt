@@ -73,8 +73,7 @@ class MusicPlaybackState(
 ) {
 
     companion object {
-        // 定时关闭步长与上下限（分钟）
-        const val TIMER_STEP_MINUTES = 5
+        // 定时关闭上下限（分钟），步长见 SLEEP_TIMER_STEP_MINUTES
         const val TIMER_MIN_MINUTES = 5
         const val TIMER_MAX_MINUTES = 999
     }

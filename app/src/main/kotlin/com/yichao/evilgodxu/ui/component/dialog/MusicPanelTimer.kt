@@ -24,7 +24,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.data.music.playback.state.SLEEP_TIMER_STEP_MINUTES
 import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.ui.common.DialogCard
 @Composable
@@ -74,7 +74,7 @@ private fun TimerPanelContent(
         ) {
             TimerAdjustButton(
                 text = "−",
-                onClick = { onMinutesChange(minutes - MusicPlaybackState.TIMER_STEP_MINUTES) }
+                onClick = { onMinutesChange(minutes - SLEEP_TIMER_STEP_MINUTES) }
             )
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
@@ -91,7 +91,7 @@ private fun TimerPanelContent(
             }
             TimerAdjustButton(
                 text = "+",
-                onClick = { onMinutesChange(minutes + MusicPlaybackState.TIMER_STEP_MINUTES) }
+                onClick = { onMinutesChange(minutes + SLEEP_TIMER_STEP_MINUTES) }
             )
         }
         Spacer(modifier = Modifier.height(16.dp))

@@ -28,9 +28,8 @@ fun SpectrumScreen(
         factory = viewModelFactory {
             initializer {
                 SpectrumViewModel(
-                    application = application,
-                    playbackState = playbackState,
-                    trackId = trackId,
+                    targetTrack = findSpectrumTrack(playbackState, trackId),
+                    environment = AndroidSpectrumEnvironment(application),
                 )
             }
         },
