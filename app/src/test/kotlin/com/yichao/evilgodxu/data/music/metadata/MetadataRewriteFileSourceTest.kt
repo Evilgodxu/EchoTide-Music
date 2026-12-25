@@ -239,7 +239,7 @@ class MetadataRewriteFileSourceTest {
     private fun tempDir(): File = File(System.getProperty("java.io.tmpdir"), "yichao-metadata-rewrite").apply { mkdirs() }
 
     private companion object {
-        const val FIXTURE_DIR = "src/test/resources/audio/"
+        const val FIXTURE_DIR = "../core/audio/src/test/resources/audio/"
         const val TITLE = "探针标题"
         const val TITLE_UPDATED = "探针标题（改）"
         const val ARTIST = "探针艺术家"

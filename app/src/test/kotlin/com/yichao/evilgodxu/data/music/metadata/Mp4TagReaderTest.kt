@@ -47,7 +47,7 @@ class Mp4TagReaderTest {
     @Test
     fun `写入的自由格式值读回时不含控制字节`() {
         // data 子原子只一层，多套会多读 8 字节
-        val source = java.io.File("src/test/resources/audio/sample.m4a").readBytes()
+        val source = java.io.File("../core/audio/src/test/resources/audio/sample.m4a").readBytes()
         val fields = TrackTagFields.build { put(TagField.REPLAY_GAIN_TRACK_GAIN, "-7.2 dB") }
         val rewritten = MusicMetadataWriter.writeMetadataBytes(source, fields, null)!!
         val read = Mp4TagReader.readFields(rewritten.size.toLong()) { offset, count ->

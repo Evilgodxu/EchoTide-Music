@@ -111,10 +111,8 @@ class OggOpusStreamTest {
         ((value shr 24) and 0xFF).toByte(),
     )
 
-    private fun asset(name: String): File {
-        val url = requireNotNull(javaClass.getResource("/audio/$name")) { "缺少夹具 $name" }
-        return File(url.toURI())
-    }
+    private fun asset(name: String): File =
+        File("../core/audio/src/test/resources/audio/$name").also { require(it.exists()) { "缺少夹具 $name" } }
 
     private fun startsWith(buffer: ByteArray, size: Int, magic: String): Boolean =
         size >= magic.length && magic.indices.all { buffer[it] == magic[it].code.toByte() }

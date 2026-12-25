@@ -133,7 +133,7 @@ android {
     sourceSets {
         getByName("androidTest") {
             // 真机测试复用单测的音频夹具，同一份样本不存两处
-            assets.directories.add("src/test/resources")
+            assets.directories.add("../core/audio/src/test/resources")
         }
     }
     buildFeatures {

@@ -32,7 +32,7 @@ class OpusPageLayoutTest {
     }
 
     private companion object {
-        const val FIXTURE_DIR = "src/test/resources/audio/"
+        const val FIXTURE_DIR = "../core/audio/src/test/resources/audio/"
         const val LYRICS = "[00:01.00]第一行\n[00:03.50]第二行"
         val COVER = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()) + ByteArray(60) { it.toByte() }
     }
@@ -92,7 +92,7 @@ class FormatMetadataRoundTripTest(private val fixture: String) {
         else -> LosslessContainerTags.readCover(bytes, bytes, 0L, null)
     }
 
-    private fun fixtureFile(name: String) = File("src/test/resources/audio/$name")
+    private fun fixtureFile(name: String) = File("../core/audio/src/test/resources/audio/$name")
 
     private companion object {
         const val TITLE = "探针标题"

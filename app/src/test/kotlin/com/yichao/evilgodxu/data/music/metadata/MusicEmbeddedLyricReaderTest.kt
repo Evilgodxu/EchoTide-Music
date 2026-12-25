@@ -54,7 +54,7 @@ class MusicEmbeddedLyricReaderTest {
     @Test
     fun `编码样本里的 Ogg Vorbis 歌词可解码`() {
         // 注释头包类型 3 + vorbis，无字面名
-        val bytes = File("src/test/resources/audio/sample.ogg").readBytes()
+        val bytes = File("../core/audio/src/test/resources/audio/sample.ogg").readBytes()
         assertEquals("[00:01.00]第一行\n[00:03.50]第二行", MusicEmbeddedLyricReader.extractLyrics(bytes))
     }
 
