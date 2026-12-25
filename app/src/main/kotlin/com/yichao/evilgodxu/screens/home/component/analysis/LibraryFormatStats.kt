@@ -2,7 +2,7 @@ package com.yichao.evilgodxu.screens.home.component.analysis
 
 import android.content.Context
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.data.music.analysis.trackFormatCategory
+import com.yichao.evilgodxu.data.music.playback.format.trackFormatCategory
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import kotlin.math.roundToInt
 

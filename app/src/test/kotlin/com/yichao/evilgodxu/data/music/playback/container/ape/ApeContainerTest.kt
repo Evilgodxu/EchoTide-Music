@@ -1,6 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.container.ape
 
-import com.yichao.evilgodxu.data.music.analysis.ContainerHeaderParser
+import com.yichao.evilgodxu.data.music.playback.format.ContainerHeaderParser
 import com.yichao.evilgodxu.data.music.playback.audio.bitDepth
 import com.yichao.evilgodxu.data.music.playback.container.ApeStreamFormat
 import com.yichao.evilgodxu.data.music.playback.container.DemuxException

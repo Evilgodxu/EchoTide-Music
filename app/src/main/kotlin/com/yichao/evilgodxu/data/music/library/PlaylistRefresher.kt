@@ -7,7 +7,7 @@ import com.yichao.evilgodxu.data.playlist.ArtistOrderStore
 import com.yichao.evilgodxu.data.playlist.FavoriteOrderStore
 import com.yichao.evilgodxu.data.playlist.PlaylistStore
 import com.yichao.evilgodxu.data.playlist.resolveSourceTracks
-import com.yichao.evilgodxu.data.music.analysis.trackFormatCategory
+import com.yichao.evilgodxu.data.music.playback.format.trackFormatCategory
 import com.yichao.evilgodxu.data.music.metadata.EmbeddedTagBackfill
 import com.yichao.evilgodxu.data.music.panel.normalizeTitle
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState

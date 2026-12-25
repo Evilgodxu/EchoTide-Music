@@ -1,4 +1,4 @@
-package com.yichao.evilgodxu.data.music.analysis
+package com.yichao.evilgodxu.data.music.playback.format
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

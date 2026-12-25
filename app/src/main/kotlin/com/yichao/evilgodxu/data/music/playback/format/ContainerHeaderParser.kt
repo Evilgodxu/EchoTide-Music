@@ -1,4 +1,4 @@
-package com.yichao.evilgodxu.data.music.analysis
+package com.yichao.evilgodxu.data.music.playback.format
 
 // 容器头规格：采样率、位深与声道数
 // 有损编码的位深只是名义值，故可空

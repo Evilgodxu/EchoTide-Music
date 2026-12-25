@@ -29,12 +29,12 @@ import com.yichao.evilgodxu.data.music.metadata.remapCoverCaches
 import com.yichao.evilgodxu.data.music.metadata.TrackMetadataEditor
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
-import com.yichao.evilgodxu.data.music.analysis.ContainerFormat
-import com.yichao.evilgodxu.data.music.analysis.ContainerHeaderParser
+import com.yichao.evilgodxu.data.music.playback.format.ContainerFormat
+import com.yichao.evilgodxu.data.music.playback.format.ContainerHeaderParser
 import com.yichao.evilgodxu.data.music.analysis.computeAndWriteReplayGainTags
 import com.yichao.evilgodxu.data.music.analysis.isLosslessFormatName
-import com.yichao.evilgodxu.data.music.analysis.TrackAudioInfoReader
-import com.yichao.evilgodxu.data.music.analysis.formatDisplayName
+import com.yichao.evilgodxu.data.music.playback.format.TrackAudioInfoReader
+import com.yichao.evilgodxu.data.music.playback.format.formatDisplayName
 import com.yichao.evilgodxu.data.music.panel.resolvePlayUrlByQuality
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.playback.TrackSwitchKind

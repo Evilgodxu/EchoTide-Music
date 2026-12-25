@@ -5,7 +5,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
-import com.yichao.evilgodxu.data.music.analysis.TrackAudioInfoReader
+import com.yichao.evilgodxu.data.music.playback.format.TrackAudioInfoReader
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.playback.AudioOutputDevice
 import com.yichao.evilgodxu.data.music.playback.AudioSignalPathFormat

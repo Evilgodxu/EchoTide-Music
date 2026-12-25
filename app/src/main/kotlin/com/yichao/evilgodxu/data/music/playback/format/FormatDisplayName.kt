@@ -1,4 +1,4 @@
-package com.yichao.evilgodxu.data.music.analysis
+package com.yichao.evilgodxu.data.music.playback.format
 
 // 容器扩展名定不出码流，如 .m4a
 private val CONTAINER_EXTENSIONS = setOf(

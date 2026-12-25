@@ -2,7 +2,7 @@ package com.yichao.evilgodxu.screens.home.component.playlist.info
 
 import android.content.Context
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.data.music.analysis.TrackAudioInfoReader
+import com.yichao.evilgodxu.data.music.playback.format.TrackAudioInfoReader
 import com.yichao.evilgodxu.data.music.metadata.TagField
 import com.yichao.evilgodxu.data.music.metadata.TrackMetadataEditor
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource

@@ -9,8 +9,8 @@ import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.core.net.toUri
-import com.yichao.evilgodxu.data.music.analysis.ContainerFormat
-import com.yichao.evilgodxu.data.music.analysis.ContainerHeaderParser
+import com.yichao.evilgodxu.data.music.playback.format.ContainerFormat
+import com.yichao.evilgodxu.data.music.playback.format.ContainerHeaderParser
 import com.yichao.evilgodxu.data.music.api.stableIdFromString
 import com.yichao.evilgodxu.data.music.metadata.EmbeddedTagBackfill
 import com.yichao.evilgodxu.data.music.metadata.MusicEmbeddedTagReader

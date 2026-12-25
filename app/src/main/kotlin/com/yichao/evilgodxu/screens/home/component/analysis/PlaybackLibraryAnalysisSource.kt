@@ -1,7 +1,7 @@
 package com.yichao.evilgodxu.screens.home.component.analysis
 
 import android.content.Context
-import com.yichao.evilgodxu.data.music.analysis.trackFormatCategory
+import com.yichao.evilgodxu.data.music.playback.format.trackFormatCategory
 import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
 import com.yichao.evilgodxu.data.music.playback.queue.switchToPlaylistQueue
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState

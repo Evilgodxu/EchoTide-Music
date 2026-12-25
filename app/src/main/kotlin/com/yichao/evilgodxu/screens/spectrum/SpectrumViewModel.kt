@@ -6,7 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.yichao.evilgodxu.data.music.analysis.Spectrogram
 import com.yichao.evilgodxu.data.music.analysis.SpectrogramDecoder
-import com.yichao.evilgodxu.data.music.analysis.TrackAudioInfoReader
+import com.yichao.evilgodxu.data.music.playback.format.TrackAudioInfoReader
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.playback.AudioSignalPathFormat
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState

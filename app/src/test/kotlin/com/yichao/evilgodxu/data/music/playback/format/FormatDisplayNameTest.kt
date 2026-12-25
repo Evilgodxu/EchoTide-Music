@@ -1,4 +1,6 @@
-package com.yichao.evilgodxu.data.music.analysis
+package com.yichao.evilgodxu.data.music.playback.format
+
+import com.yichao.evilgodxu.data.music.analysis.isLosslessFormatName
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

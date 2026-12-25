@@ -1,8 +1,8 @@
 package com.yichao.evilgodxu.data.music.playback.state
 import android.content.Context
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.data.music.analysis.TrackAudioInfoReader
-import com.yichao.evilgodxu.data.music.analysis.formatDisplayName
+import com.yichao.evilgodxu.data.music.playback.format.TrackAudioInfoReader
+import com.yichao.evilgodxu.data.music.playback.format.formatDisplayName
 import com.yichao.evilgodxu.data.music.panel.retryQualityPlayback
 import com.yichao.evilgodxu.data.music.playback.AudioSignalPathFormat
 import com.yichao.evilgodxu.data.music.playback.TrackSwitchKind
