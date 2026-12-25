@@ -1,7 +1,6 @@
 package com.yichao.evilgodxu.screens.home.component.playlist
 
 import android.content.Context
-import androidx.compose.runtime.snapshotFlow
 import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.playback.queue.switchToPlaylistQueue
@@ -13,9 +12,10 @@ import com.yichao.evilgodxu.data.playlist.PlaylistSource
 import com.yichao.evilgodxu.data.playlist.albumGroups
 import com.yichao.evilgodxu.data.playlist.applySavedTrackOrder
 import com.yichao.evilgodxu.data.playlist.resolveTracks
+import com.yichao.evilgodxu.ui.component.observeSnapshot
 import kotlinx.coroutines.flow.Flow
 
-// 曲库与歌手顺序都是 Compose 快照态，借 snapshotFlow 转成数据流供 ViewModel 消费；未知专辑名由 Host 从资源取
+// 曲库仍是 Compose 快照态，歌手顺序已改 StateFlow，由 observeSnapshot 合并两种来源；未知专辑名由 Host 从资源取
 internal class PlaybackArtistPlaylistSource(
     private val playbackState: MusicPlaybackState,
     private val context: Context,
@@ -48,7 +48,7 @@ internal class PlaybackArtistPlaylistSource(
         )
     }
 
-    override fun observe(): Flow<ArtistPlaylistUiState> = snapshotFlow { snapshot() }
+    override fun observe(): Flow<ArtistPlaylistUiState> = observeSnapshot(artistOrderStore.state) { snapshot() }
 
     override fun play(startTrack: MusicTrack?) {
         val tracks = snapshot().trackList.tracks

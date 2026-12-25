@@ -1,9 +1,6 @@
 package com.yichao.evilgodxu.data.playlist
 
 import android.content.Context
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.dataStore
@@ -14,6 +11,9 @@ import com.yichao.evilgodxu.data.persistence.catchPersistenceIo
 import com.yichao.evilgodxu.log.CrashLogManager
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
@@ -43,27 +43,37 @@ private val Context.playlistsDataStore: DataStore<PlaylistArchive> by dataStore(
     },
 )
 
+/** 歌单存储的内存视图，区分暂无歌单与尚未读完 */
+data class PlaylistStoreState(
+    val playlists: List<Playlist> = emptyList(),
+    val isLoaded: Boolean = false,
+)
+
 /** 歌单存储；DataStore 为准，内存态供界面 */
 class PlaylistStore(context: Context, scope: CoroutineScope) {
 
     private val appContext = context.applicationContext
     // 时间戳高 44 位 + 自增低 20 位，避免碰撞
     private val idCounter = AtomicLong(0)
+    private val mutableState = MutableStateFlow(PlaylistStoreState())
 
-    var playlists by mutableStateOf<List<Playlist>>(emptyList())
-        private set
+    /** 歌单与加载状态的变化流，供观察方订阅 */
+    val state: StateFlow<PlaylistStoreState> = mutableState.asStateFlow()
+
+    val playlists: List<Playlist> get() = mutableState.value.playlists
 
     // 区分暂无歌单与尚未读完
-    var isLoaded by mutableStateOf(false)
-        private set
+    val isLoaded: Boolean get() = mutableState.value.isLoaded
 
     init {
         scope.launch {
             appContext.playlistsDataStore.data
                 .catchPersistenceIo("PlaylistStore") { PlaylistArchive() }
                 .collect { archive ->
-                    playlists = archive.playlists.map { it.toPlaylist() }
-                    isLoaded = true
+                    mutableState.value = PlaylistStoreState(
+                        playlists = archive.playlists.map { it.toPlaylist() },
+                        isLoaded = true,
+                    )
                 }
         }
     }

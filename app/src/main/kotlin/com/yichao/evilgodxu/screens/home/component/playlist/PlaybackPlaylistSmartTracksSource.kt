@@ -1,7 +1,6 @@
 package com.yichao.evilgodxu.screens.home.component.playlist
 
 import android.content.Context
-import androidx.compose.runtime.snapshotFlow
 import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.playback.queue.switchToPlaylistQueue
@@ -11,9 +10,10 @@ import com.yichao.evilgodxu.data.playlist.FavoriteOrderStore
 import com.yichao.evilgodxu.data.playlist.PlaylistSource
 import com.yichao.evilgodxu.data.playlist.SmartPlaylistType
 import com.yichao.evilgodxu.data.playlist.resolveSourceTracks
+import com.yichao.evilgodxu.ui.component.observeSnapshot
 import kotlinx.coroutines.flow.Flow
 
-// 播放状态与收藏顺序都是 Compose 快照态，借 snapshotFlow 转成数据流供 ViewModel 消费；label 由 Host 从资源取
+// 播放状态仍是 Compose 快照态，收藏顺序已改 StateFlow，由 observeSnapshot 合并两种来源；label 由 Host 从资源取
 internal class PlaybackPlaylistSmartTracksSource(
     private val playbackState: MusicPlaybackState,
     private val context: Context,
@@ -54,7 +54,8 @@ internal class PlaybackPlaylistSmartTracksSource(
         )
     }
 
-    override fun observe(): Flow<PlaylistSmartTracksUiState> = snapshotFlow { snapshot() }
+    override fun observe(): Flow<PlaylistSmartTracksUiState> =
+        observeSnapshot(favoriteOrderStore.state) { snapshot() }
 
     override suspend fun reorder(ordered: List<MusicTrack>) {
         // 与当前过滤来源一致时实时同步播放结果顺序

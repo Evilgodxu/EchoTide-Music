@@ -1,9 +1,6 @@
 package com.yichao.evilgodxu.data.playlist
 
 import android.content.Context
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.dataStore
@@ -14,6 +11,9 @@ import com.yichao.evilgodxu.data.persistence.catchPersistenceIo
 import com.yichao.evilgodxu.log.CrashLogManager
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
@@ -42,9 +42,13 @@ class AlbumOrderStore(context: Context, scope: CoroutineScope) {
 
     private val appContext = context.applicationContext
 
+    private val mutableOrders = MutableStateFlow<Map<String, List<Long>>>(emptyMap())
+
+    /** 曲序变化流，供观察方订阅 */
+    val state: StateFlow<Map<String, List<Long>>> = mutableOrders.asStateFlow()
+
     // 分组 key → 曲目次序；只记次序，消失的 id 落空
-    var orders by mutableStateOf<Map<String, List<Long>>>(emptyMap())
-        private set
+    val orders: Map<String, List<Long>> get() = mutableOrders.value
 
     // 等首轮读盘，避免空曲序覆盖已存顺序
     private val initialLoad = CompletableDeferred<Unit>()
@@ -54,7 +58,7 @@ class AlbumOrderStore(context: Context, scope: CoroutineScope) {
             appContext.albumOrderDataStore.data
                 .catchPersistenceIo("AlbumOrderStore") { AlbumOrderArchive() }
                 .collect { archive ->
-                    orders = archive.orders
+                    mutableOrders.value = archive.orders
                     initialLoad.complete(Unit)
                 }
         }

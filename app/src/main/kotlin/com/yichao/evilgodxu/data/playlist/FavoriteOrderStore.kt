@@ -1,9 +1,6 @@
 package com.yichao.evilgodxu.data.playlist
 
 import android.content.Context
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.dataStore
@@ -14,6 +11,9 @@ import com.yichao.evilgodxu.data.persistence.catchPersistenceIo
 import com.yichao.evilgodxu.log.CrashLogManager
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
@@ -42,8 +42,12 @@ class FavoriteOrderStore(context: Context, scope: CoroutineScope) {
 
     private val appContext = context.applicationContext
 
-    var order by mutableStateOf<List<Long>>(emptyList())
-        private set
+    private val mutableOrder = MutableStateFlow<List<Long>>(emptyList())
+
+    /** 曲序变化流，供观察方订阅 */
+    val state: StateFlow<List<Long>> = mutableOrder.asStateFlow()
+
+    val order: List<Long> get() = mutableOrder.value
 
     // 等首轮读盘，避免空曲序覆盖已存顺序
     private val initialLoad = CompletableDeferred<Unit>()
@@ -53,7 +57,7 @@ class FavoriteOrderStore(context: Context, scope: CoroutineScope) {
             appContext.favoriteOrderDataStore.data
                 .catchPersistenceIo("FavoriteOrderStore") { FavoriteOrderArchive() }
                 .collect { archive ->
-                    order = archive.order
+                    mutableOrder.value = archive.order
                     initialLoad.complete(Unit)
                 }
         }
