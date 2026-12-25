@@ -50,7 +50,7 @@ import com.yichao.evilgodxu.screens.home.component.player.HomeBlendedCover
 import com.yichao.evilgodxu.screens.home.component.player.PlayerControlsHost
 import com.yichao.evilgodxu.screens.home.component.player.VolumeSwipeHud
 import com.yichao.evilgodxu.screens.home.component.player.rememberVolumeSwipeState
-import com.yichao.evilgodxu.screens.home.component.queue.PlaylistSheet
+import com.yichao.evilgodxu.screens.home.component.queue.PlaylistSheetHost
 import com.yichao.evilgodxu.ui.component.PlayModeSelectionScrim
 import com.yichao.evilgodxu.screens.home.component.progress.TrackFormatInfoSectionHost
 import com.yichao.evilgodxu.ui.component.player.CoverCarouselOverlay
@@ -199,9 +199,8 @@ fun LandscapePlayer(
                 .padding(start = 16.dp),
         )
 
-        PlaylistSheet(
+        PlaylistSheetHost(
             visible = playlistVisible,
-            playbackState = playbackState,
             mediaAudioGranted = mediaAudioGranted,
             onDismiss = { onPlaylistVisibilityChange(false) },
             onViewSpectrum = onOpenSpectrum,

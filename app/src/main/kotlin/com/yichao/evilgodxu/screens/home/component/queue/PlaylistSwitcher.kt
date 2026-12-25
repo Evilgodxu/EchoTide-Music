@@ -35,21 +35,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yichao.evilgodxu.LocalAlbumOrderStore
-import com.yichao.evilgodxu.LocalArtistOrderStore
-import com.yichao.evilgodxu.LocalPlaylistStore
+import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.music.model.MusicTrack
+import com.yichao.evilgodxu.data.playlist.Playlist
 import com.yichao.evilgodxu.data.playlist.PlaylistGroup
-import com.yichao.evilgodxu.data.playlist.PlaylistStore
+import com.yichao.evilgodxu.data.playlist.PlaylistSource
 import com.yichao.evilgodxu.data.playlist.SmartPlaylistType
 import com.yichao.evilgodxu.data.playlist.albumGroups
 import com.yichao.evilgodxu.data.playlist.artistGroups
 import com.yichao.evilgodxu.data.playlist.playlistCoverTrack
 import com.yichao.evilgodxu.data.playlist.smartTrackCount
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.data.playlist.PlaylistSource
-import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.ui.icons.AppIcons
 import com.yichao.evilgodxu.ui.component.AppDialog
 import com.yichao.evilgodxu.ui.component.DIALOG_LIST_HEIGHT_FRACTION
 import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
@@ -58,18 +53,18 @@ import com.yichao.evilgodxu.ui.component.PlaylistArt
 import com.yichao.evilgodxu.ui.component.immersiveRaisedColor
 import com.yichao.evilgodxu.ui.component.smartTypeLabel
 import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
+import com.yichao.evilgodxu.ui.icons.AppIcons
 
-// 歌单切换弹层：默认/系统/自定义，专辑与艺术家可分组
+// 歌单切换弹层：默认/系统/自定义，专辑与艺术家可分组；数据取自面板快照
 @Composable
 internal fun PlaylistSwitcher(
     visible: Boolean,
-    playbackState: MusicPlaybackState,
+    uiState: PlaylistSheetUiState,
     currentKey: String?,
     onSwitch: (PlaylistSource?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     if (!visible) return
-    val playlistStore = LocalPlaylistStore.current
     var showGroups by remember { mutableStateOf<SmartPlaylistType?>(null) }
 
     val type = showGroups
@@ -84,8 +79,10 @@ internal fun PlaylistSwitcher(
     ) {
         if (type == null) {
             PlaylistSwitchList(
-                playlistStore = playlistStore,
-                playbackState = playbackState,
+                playlists = uiState.playlists,
+                library = uiState.library,
+                likedIds = uiState.likedIds,
+                recentPlayedIds = uiState.recentPlayedIds,
                 currentKey = currentKey,
                 onSwitch = { source ->
                     onSwitch(source)
@@ -96,7 +93,9 @@ internal fun PlaylistSwitcher(
         } else {
             PlaylistSwitchGroups(
                 type = type,
-                playbackState = playbackState,
+                library = uiState.library,
+                albumOrders = uiState.albumOrders,
+                artistOrders = uiState.artistOrders,
                 currentKey = currentKey,
                 onSwitch = { source ->
                     onSwitch(source)
@@ -110,13 +109,14 @@ internal fun PlaylistSwitcher(
 // 一级列表：默认、常听/收藏、分组入口、我的歌单
 @Composable
 private fun PlaylistSwitchList(
-    playlistStore: PlaylistStore,
-    playbackState: MusicPlaybackState,
+    playlists: List<Playlist>,
+    library: List<MusicTrack>,
+    likedIds: Set<Long>,
+    recentPlayedIds: List<Long>,
     currentKey: String?,
     onSwitch: (PlaylistSource?) -> Unit,
     onOpenGroups: (SmartPlaylistType) -> Unit,
 ) {
-    val library = playbackState.libraryTracks
     // 按 id 查表取封面，避免逐行扫全库
     val libraryById = remember(library) { library.associateBy { it.id } }
     val recentLabel = stringResource(R.string.playlist_smart_recent)
@@ -146,8 +146,8 @@ private fun PlaylistSwitchList(
                 title = recentLabel,
                 subtitle = pluralStringResource(
                     R.plurals.music_panel_track_count,
-                    smartTrackCount(library, playbackState.recentPlayedIds),
-                    smartTrackCount(library, playbackState.recentPlayedIds),
+                    smartTrackCount(library, recentPlayedIds),
+                    smartTrackCount(library, recentPlayedIds),
                 ),
                 isCurrent = currentKey == "smart:RECENT",
                 onClick = {
@@ -161,8 +161,8 @@ private fun PlaylistSwitchList(
                 title = favoriteLabel,
                 subtitle = pluralStringResource(
                     R.plurals.music_panel_track_count,
-                    smartTrackCount(library, playbackState.likedIds),
-                    smartTrackCount(library, playbackState.likedIds),
+                    smartTrackCount(library, likedIds),
+                    smartTrackCount(library, likedIds),
                 ),
                 isCurrent = currentKey == "smart:FAVORITE",
                 onClick = {
@@ -201,7 +201,7 @@ private fun PlaylistSwitchList(
             )
             Spacer(modifier = Modifier.height(6.dp))
         }
-        items(playlistStore.playlists, key = { it.id }) { playlist ->
+        items(playlists, key = { it.id }) { playlist ->
             SwitchRow(
                 icon = AppIcons.QueueMusic,
                 title = playlist.name,
@@ -219,11 +219,12 @@ private fun PlaylistSwitchList(
 @Composable
 private fun PlaylistSwitchGroups(
     type: SmartPlaylistType,
-    playbackState: MusicPlaybackState,
+    library: List<MusicTrack>,
+    albumOrders: Map<String, List<Long>>,
+    artistOrders: Map<String, List<Long>>,
     currentKey: String?,
     onSwitch: (PlaylistSource?) -> Unit,
 ) {
-    val library = playbackState.libraryTracks
     val unknownAlbum = stringResource(R.string.playlist_unknown_album)
     val unknownArtist = stringResource(R.string.music_scanner_unknown_artist)
     // 分组扫描排序较重，缓存到曲库变化
@@ -235,11 +236,7 @@ private fun PlaylistSwitchGroups(
         }
     }
     val libraryById = remember(library) { library.associateBy { it.id } }
-    val savedOrders = if (type == SmartPlaylistType.ALBUM) {
-        LocalAlbumOrderStore.current.orders
-    } else {
-        LocalArtistOrderStore.current.orders
-    }
+    val savedOrders = if (type == SmartPlaylistType.ALBUM) albumOrders else artistOrders
     val icon: ImageVector = if (type == SmartPlaylistType.ALBUM) AppIcons.Album else AppIcons.Person
     LazyColumn(
         modifier = Modifier

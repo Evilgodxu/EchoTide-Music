@@ -15,11 +15,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -27,35 +25,32 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yichao.evilgodxu.LocalMetadataEnricher
-import com.yichao.evilgodxu.LocalPlaylistRefresher
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.playback.queue.PlaylistSortField
 import com.yichao.evilgodxu.ui.component.ExpandDirection
 import com.yichao.evilgodxu.ui.component.ExpandPicker
 import com.yichao.evilgodxu.ui.component.player.HeaderIconButton
 import com.yichao.evilgodxu.ui.icons.AppIcons
-import kotlinx.coroutines.launch
 
 // 面板头部：标题、歌单切换、计数、刷新、排序、关闭。
 // 排序只作用于当前队列，浏览其它歌单时置灰。
 @Composable
 internal fun PlaylistSheetHeader(
-    playbackState: MusicPlaybackState,
     trackCount: Int,
     viewedName: String?,
     followsQueue: Boolean,
+    isScanning: Boolean,
+    playlistSortField: PlaylistSortField,
+    playlistSortDescending: Boolean,
     sortMenuMaxHeight: Dp,
     onOpenSwitcher: () -> Unit,
+    onRefresh: () -> Unit,
+    onSortFieldSelected: (PlaylistSortField) -> Unit,
+    onSortDirectionToggled: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val playlistRefresher = LocalPlaylistRefresher.current
-    val metadataEnricher = LocalMetadataEnricher.current
-    val sortEnabled = followsQueue && !playbackState.isScanning
+    val sortEnabled = followsQueue && !isScanning
 
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -89,28 +84,13 @@ internal fun PlaylistSheetHeader(
             )
             HeaderIconButton(
                 icon = AppIcons.Refresh,
-                onClick = {
-                    if (!playbackState.isScanning) {
-                        scope.launch {
-                            playlistRefresher.refresh(
-                                context, playbackState, restoreCurrent = true,
-                            ) {
-                                // 刷新后后台加载封面与歌词
-                                scope.launch {
-                                    metadataEnricher.enrichAndCleanup(
-                                        context, playbackState
-                                    )
-                                }
-                            }
-                        }
-                    }
-                },
+                onClick = onRefresh,
                 modifier = Modifier.size(28.dp),
-                enabled = !playbackState.isScanning,
+                enabled = !isScanning,
             )
             ExpandPicker(
                 options = PlaylistSortField.entries,
-                selected = playbackState.playlistSortField,
+                selected = playlistSortField,
                 enabled = sortEnabled,
                 expandDirection = ExpandDirection.Down,
                 // 按钮靠右缘，菜单右对齐避免溢出
@@ -121,12 +101,7 @@ internal fun PlaylistSheetHeader(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
-                                playbackState.setPlaylistSort(
-                                    playbackState.playlistSortField,
-                                    !playbackState.playlistSortDescending,
-                                )
-                            }
+                            .clickable(onClick = onSortDirectionToggled)
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
@@ -141,14 +116,14 @@ internal fun PlaylistSheetHeader(
                             Icon(
                                 imageVector = AppIcons.SyncAlt,
                                 contentDescription = stringResource(
-                                    if (playbackState.playlistSortDescending) R.string.music_panel_sort_descending
+                                    if (playlistSortDescending) R.string.music_panel_sort_descending
                                     else R.string.music_panel_sort_ascending
                                 ),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                                 modifier = Modifier.fillMaxSize(),
                             )
                             Icon(
-                                imageVector = if (playbackState.playlistSortDescending) AppIcons.SyncAltArrowRight
+                                imageVector = if (playlistSortDescending) AppIcons.SyncAltArrowRight
                                 else AppIcons.SyncAltArrowLeft,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
@@ -181,9 +156,7 @@ internal fun PlaylistSheetHeader(
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                     )
                 },
-                onItemClick = { field ->
-                    playbackState.setPlaylistSort(field, playbackState.playlistSortDescending)
-                },
+                onItemClick = onSortFieldSelected,
             )
             IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
                 Icon(

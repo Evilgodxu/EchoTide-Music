@@ -29,7 +29,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,18 +42,11 @@ import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.data.music.clip.RingtoneUsage
 import com.yichao.evilgodxu.data.music.clip.shareTrack
 import com.yichao.evilgodxu.data.music.model.MusicTrack
-import com.yichao.evilgodxu.LocalAlbumOrderStore
-import com.yichao.evilgodxu.LocalArtistOrderStore
-import com.yichao.evilgodxu.LocalFavoriteOrderStore
-import com.yichao.evilgodxu.LocalMetadataEnricher
-import com.yichao.evilgodxu.LocalPlaylistStore
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.data.music.playback.queue.switchPlaylistSource
-import com.yichao.evilgodxu.data.playlist.isViewSourceValid
-import com.yichao.evilgodxu.data.playlist.resolveSourceTracks
-import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.data.music.playback.queue.PlaylistSortField
+import com.yichao.evilgodxu.data.playlist.PlaylistSource
 import com.yichao.evilgodxu.permission.ensureTrackFileWritable
 import com.yichao.evilgodxu.permission.rememberAllFilesAccessRequest
+import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.screens.home.component.player.libraryEmptyHint
 import com.yichao.evilgodxu.screens.home.component.player.textRes
@@ -62,7 +54,6 @@ import com.yichao.evilgodxu.ui.component.RemoveTrackDialog
 import com.yichao.evilgodxu.ui.component.immersiveBackdrop
 import com.yichao.evilgodxu.windowsize.rememberWindowLandscape
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 // 竖屏半屏、横屏满高；竖屏搜索输入时扩展满高
 private const val PORTRAIT_SHEET_HEIGHT_FRACTION = 0.5f
@@ -71,23 +62,29 @@ private const val FULL_SHEET_HEIGHT_FRACTION = 1f
 internal fun playlistSheetHeightFraction(isLandscape: Boolean, searchExpanded: Boolean): Float =
     if (isLandscape || searchExpanded) FULL_SHEET_HEIGHT_FRACTION else PORTRAIT_SHEET_HEIGHT_FRACTION
 
-// 播放列表面板：点击遮罩或关闭按钮收起
+// 无状态播放列表面板：点击遮罩或关闭按钮收起；数据与动作由 PlaylistSheetHost 传入
 @Composable
 internal fun PlaylistSheet(
     visible: Boolean,
-    playbackState: MusicPlaybackState,
+    uiState: PlaylistSheetUiState,
     // 授权状态，用于区分空列表成因
     mediaAudioGranted: Boolean,
     onDismiss: () -> Unit,
     // 「查看频谱」：跳转频谱页
-    onViewSpectrum: (Long) -> Unit = {},
+    onViewSpectrum: (Long) -> Unit,
     // 「编辑元数据」：跳转元数据页
-    onEditMetadata: (Long) -> Unit = {},
+    onEditMetadata: (Long) -> Unit,
+    onRefresh: () -> Unit,
+    onSortFieldSelected: (PlaylistSortField) -> Unit,
+    onSortDirectionToggled: () -> Unit,
+    onSourceSwitchSelected: (PlaylistSource?) -> Unit,
+    onTrackClick: (Int) -> Unit,
+    onFavoriteClick: (Long) -> Unit,
+    onPlayNextClick: (MusicTrack) -> Unit,
+    onDeleteTrack: (MusicTrack) -> Unit,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val requestAllFilesAccess = rememberAllFilesAccessRequest()
-    val metadataEnricher = LocalMetadataEnricher.current
     // 竖屏半屏，搜索输入时与键盘同步扩展全屏；横屏恒全高
     val isPortrait = !rememberWindowLandscape()
     var searchFocused by remember { mutableStateOf(false) }
@@ -113,53 +110,7 @@ internal fun PlaylistSheet(
         LocalWindowInfo.current.containerDpSize.height * targetHeightFraction * 0.8f
     // 歌单副标题点击后的快捷切换弹层
     var showSwitcher by remember { mutableStateOf(false) }
-    // 曲目：跟随队列时取队列，浏览态按来源解析，不动播放器
-    val playlistStore = LocalPlaylistStore.current
-    val albumOrders = LocalAlbumOrderStore.current.orders
-    val artistOrders = LocalArtistOrderStore.current.orders
-    val favoriteOrder = LocalFavoriteOrderStore.current.order
-    // 读盘前按空处理，避免与「暂无」混淆
-    val playlistStoreLoaded = playlistStore.isLoaded
-    val followsQueue = playbackState.viewedFollowsQueue
-    val viewedSource = playbackState.viewedSource
-    val library = playbackState.libraryTracks
-    val tracks = remember(
-        followsQueue,
-        viewedSource,
-        library,
-        playlistStore.playlists,
-        playbackState.playlist,
-        playbackState.likedIds,
-        playbackState.recentPlayedIds,
-        albumOrders,
-        artistOrders,
-        favoriteOrder,
-    ) {
-        when {
-            followsQueue -> playbackState.playlist
-            viewedSource == null -> library
-            else -> resolveSourceTracks(
-                all = library,
-                playlists = playlistStore.playlists,
-                likedIds = playbackState.likedIds,
-                recentPlayedIds = playbackState.recentPlayedIds,
-                source = viewedSource,
-                albumOrders = albumOrders,
-                artistOrders = artistOrders,
-                favoriteOrder = favoriteOrder,
-            )
-        }
-    }
-    val viewedKey = if (followsQueue) playbackState.queueFilter?.key else viewedSource?.key
-    val viewedName = if (followsQueue) playbackState.queueFilter?.name else viewedSource?.name
-    // 歌单失效时回落默认；读盘与扫描期间不算失效
-    LaunchedEffect(playlistStoreLoaded, playbackState.isScanning, followsQueue, viewedSource, tracks) {
-        if (playlistStoreLoaded && !playbackState.isScanning && !followsQueue && viewedSource != null &&
-            !isViewSourceValid(playlistStore.playlists, tracks, viewedSource)
-        ) {
-            playbackState.viewPlaylist(null)
-        }
-    }
+    val tracks = uiState.tracks
     // 长按删除目标：非空时显示确认弹窗
     var deleteTrack by remember { mutableStateOf<MusicTrack?>(null) }
     // 右滑高级菜单目标：非空时显示菜单对话框
@@ -169,19 +120,12 @@ internal fun PlaylistSheet(
     // 铃声请求，授权往返后自动续做
     var soundRequest by remember { mutableStateOf<DefaultSoundRequest?>(null) }
     val shareChooserTitle = stringResource(R.string.playlist_advanced_menu_share)
-    // 预读整份列表歌词，曲目变化即触发，已缓存跳过
-    // 封面按显示尺寸另行取图
+    // 预读整份列表歌词由 ViewModel 触发，这里只记录 id 序列供列表定位
     val playlistTrackIds = remember(tracks) { tracks.map { it.id } }
-    LaunchedEffect(playlistTrackIds) {
-        val currentId = playbackState.currentTrack?.id
-        tracks
-            .sortedBy { it.id != currentId }
-            .forEach { playbackState.requestMetadata(it) }
-    }
     // 进首页即预取歌曲封面，不等面板展开
     QueueCoverPreload(
         tracks = tracks,
-        currentTrackId = playbackState.currentTrack?.id,
+        currentTrackId = uiState.currentTrackId,
     )
     Box(Modifier.fillMaxSize()) {
         // 遮罩，点击收起
@@ -227,16 +171,21 @@ internal fun PlaylistSheet(
                     playlistSettled = true
                 }
                 PlaylistSheetHeader(
-                    playbackState = playbackState,
                     trackCount = tracks.size,
-                    viewedName = viewedName,
-                    followsQueue = followsQueue,
+                    viewedName = uiState.viewedName,
+                    followsQueue = uiState.followsQueue,
+                    isScanning = uiState.isScanning,
+                    playlistSortField = uiState.playlistSortField,
+                    playlistSortDescending = uiState.playlistSortDescending,
                     sortMenuMaxHeight = sortMenuMaxHeight,
                     onOpenSwitcher = { showSwitcher = true },
+                    onRefresh = onRefresh,
+                    onSortFieldSelected = onSortFieldSelected,
+                    onSortDirectionToggled = onSortDirectionToggled,
                     onDismiss = onDismiss,
                 )
                 Spacer(Modifier.height(4.dp))
-                if (playbackState.isScanning) {
+                if (uiState.isScanning) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center,
@@ -250,7 +199,7 @@ internal fun PlaylistSheet(
                     ) {
                         Text(
                             text = stringResource(
-                                libraryEmptyHint(mediaAudioGranted, playbackState.isScanning).textRes
+                                libraryEmptyHint(mediaAudioGranted, uiState.isScanning).textRes
                             ),
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -258,14 +207,16 @@ internal fun PlaylistSheet(
                     }
                 } else {
                     PlaylistSheetList(
-                        playbackState = playbackState,
                         tracks = tracks,
-                        followsQueue = followsQueue,
-                        viewedSource = viewedSource,
+                        currentTrackId = uiState.currentTrackId,
+                        queuedIds = uiState.queuedIds,
                         playlistSettled = playlistSettled,
                         playlistTrackIds = playlistTrackIds,
                         searchFocused = searchFocused,
                         onSearchFocusChanged = { searchFocused = it },
+                        onTrackClick = onTrackClick,
+                        onFavoriteClick = onFavoriteClick,
+                        onPlayNextClick = onPlayNextClick,
                         onDismiss = onDismiss,
                         onLongPressTrack = { track ->
                             // 删文件需权限，无权限先申请再弹框
@@ -279,23 +230,9 @@ internal fun PlaylistSheet(
         }
         PlaylistSwitcher(
             visible = showSwitcher,
-            playbackState = playbackState,
-            currentKey = viewedKey,
-            // 选来源即设为队列过滤：当前曲目在结果中则续播，否则从首曲起。
-            // 过滤生效时面板回跟随队列；来源为空才进浏览态。
-            onSwitch = { source ->
-                val applied = switchPlaylistSource(
-                    context = context,
-                    state = playbackState,
-                    source = source,
-                    playlists = playlistStore.playlists,
-                    albumOrders = albumOrders,
-                    artistOrders = artistOrders,
-                    favoriteOrder = favoriteOrder,
-                    metadataEnricher = metadataEnricher,
-                )
-                if (applied) playbackState.followPlaybackQueue() else playbackState.viewPlaylist(source)
-            },
+            uiState = uiState,
+            currentKey = uiState.viewedKey,
+            onSwitch = onSourceSwitchSelected,
             onDismiss = { showSwitcher = false },
         )
         RemoveTrackDialog(
@@ -304,14 +241,14 @@ internal fun PlaylistSheet(
             messageRes = R.string.music_panel_delete_message,
             confirmRes = R.string.music_panel_delete_confirm,
             onConfirm = { track ->
-                scope.launch { playbackState.deleteSongPermanently(context, track) }
+                onDeleteTrack(track)
                 deleteTrack = null
             },
             onDismiss = { deleteTrack = null },
         )
         TrackPlaylistDialog(
             track = playlistTarget,
-            libraryTracks = library,
+            libraryTracks = uiState.library,
             onDismiss = { playlistTarget = null },
         )
         TrackAdvancedMenuDialog(
@@ -359,4 +296,3 @@ internal fun PlaylistSheet(
 
 // 展开动画 300ms，完成后才滚动定位
 private const val PLAYLIST_EXPAND_ANIM_MS = 300L
-

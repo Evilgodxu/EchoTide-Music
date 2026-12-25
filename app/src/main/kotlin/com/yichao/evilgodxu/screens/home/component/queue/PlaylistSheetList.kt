@@ -41,20 +41,13 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yichao.evilgodxu.LocalMetadataEnricher
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.music.model.MusicTrack
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.data.playlist.PlaylistSource
-import com.yichao.evilgodxu.data.music.playback.state.playTrackAt
-import com.yichao.evilgodxu.data.music.playback.queue.switchToPlaylistQueue
-import com.yichao.evilgodxu.data.music.playback.state.togglePlayPause
 import com.yichao.evilgodxu.ui.component.CoverPrefetch
 import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_DP
 import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
@@ -76,27 +69,27 @@ private const val SEARCH_ACTION_SCROLL_RANGE = 10
 // 非搜索态悬浮按钮占位：32dp 高 + 8dp 底距；搜索隐藏后底部只留小边距
 private val PLAYLIST_ACTIONS_BOTTOM_SPACE_DP = 40.dp
 
-// 列表区：搜索过滤、歌词命中、滚动定位与行内操作
+// 列表区：搜索过滤、歌词命中、滚动定位与行内操作；点击分流由 ViewModel 按索引处理
 @Composable
 internal fun PlaylistSheetList(
-    playbackState: MusicPlaybackState,
     tracks: List<MusicTrack>,
-    followsQueue: Boolean,
-    viewedSource: PlaylistSource?,
+    currentTrackId: Long?,
+    queuedIds: Set<Long>,
     playlistSettled: Boolean,
     playlistTrackIds: List<Long>,
     searchFocused: Boolean,
     onSearchFocusChanged: (Boolean) -> Unit,
+    onTrackClick: (Int) -> Unit,
+    onFavoriteClick: (Long) -> Unit,
+    onPlayNextClick: (MusicTrack) -> Unit,
     onDismiss: () -> Unit,
     onLongPressTrack: (MusicTrack) -> Unit,
     onSwipePlaylist: (MusicTrack) -> Unit,
     onSwipeAdvanced: (MusicTrack) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
-    val metadataEnricher = LocalMetadataEnricher.current
     val listState = rememberLazyListState()
     // 搜索关键词，只过滤展示，不改队列
     var searchQuery by remember { mutableStateOf("") }
@@ -191,7 +184,7 @@ internal fun PlaylistSheetList(
                     ) { _, index ->
                         val track = tracks.getOrNull(index) ?: return@itemsIndexed
                         // 播放态按曲目 id 判定，不按列表下标
-                        val isActive = track.id == playbackState.currentTrack?.id
+                        val isActive = track.id == currentTrackId
                         // 右滑高级菜单，左滑归属；归属弹窗不隐藏列表
                         TrackSwipeRow(
                             onSwipePlaylist = { onSwipePlaylist(track) },
@@ -204,50 +197,29 @@ internal fun PlaylistSheetList(
                                 // 片段内高亮关键词，非歌词命中不高亮
                                 subtitleHighlight = lyricSnippets[index]?.let { searchQuery.trim() },
                                 isActive = isActive,
-                                isQueued = playbackState.isInPlayNext(track.id),
+                                isQueued = track.id in queuedIds,
                                 onClick = {
                                     keyboardController?.hide()
-                                    when {
-                                        // 跟随队列：切歌或播放/暂停
-                                        followsQueue && isActive -> togglePlayPause(playbackState)
-                                        followsQueue -> scope.launch {
-                                            playTrackAt(context, playbackState, index)
-                                        }
-                                        // 浏览态点当前曲目只切播放/暂停
-                                        isActive -> togglePlayPause(playbackState)
-                                        // 浏览态点其它曲目：设为过滤并起播，随后跟随队列
-                                        else -> {
-                                            switchToPlaylistQueue(
-                                                context,
-                                                playbackState,
-                                                tracks,
-                                                viewedSource,
-                                                metadataEnricher,
-                                                startTrackId = track.id,
-                                                autoPlay = true,
-                                            )
-                                            playbackState.followPlaybackQueue()
-                                        }
-                                    }
+                                    onTrackClick(index)
                                     onDismiss()
                                 },
                                 onLongClick = { onLongPressTrack(track) },
-                                onFavoriteClick = { playbackState.toggleFavorite(track.id) },
-                                onPlayNextClick = { playbackState.togglePlayNext(track) },
+                                onFavoriteClick = { onFavoriteClick(track.id) },
+                                onPlayNextClick = { onPlayNextClick(track) },
                             )
                         }
                     }
                 }
                 // 展开后居中当前曲目，用 id 序列作 key
                 LaunchedEffect(playlistSettled, playlistTrackIds) {
-                    val index = tracks.indexOfFirst { it.id == playbackState.currentTrack?.id }
+                    val index = tracks.indexOfFirst { it.id == currentTrackId }
                     if (playlistSettled && searchQuery.isBlank() && index >= 0) {
                         listState.scrollPlaylistTo(index, forceCenter = true)
                     }
                 }
                 // 切歌时不在可视区才居中，避免反复滚动
-                LaunchedEffect(playbackState.currentTrack?.id, playlistTrackIds) {
-                    val index = tracks.indexOfFirst { it.id == playbackState.currentTrack?.id }
+                LaunchedEffect(currentTrackId, playlistTrackIds) {
+                    val index = tracks.indexOfFirst { it.id == currentTrackId }
                     if (playlistSettled && searchQuery.isBlank() && index >= 0) {
                         listState.scrollPlaylistTo(index)
                     }
@@ -255,7 +227,7 @@ internal fun PlaylistSheetList(
                 // 定位播放：对齐过滤结果后居中；关键词由上游清空
                 LaunchedEffect(pendingLocate, filteredIndices) {
                     if (!pendingLocate) return@LaunchedEffect
-                    val playingIndex = tracks.indexOfFirst { it.id == playbackState.currentTrack?.id }
+                    val playingIndex = tracks.indexOfFirst { it.id == currentTrackId }
                     val position = filteredIndices.indexOf(playingIndex)
                     if (position < 0) return@LaunchedEffect
                     listState.scrollPlaylistTo(position, forceCenter = true)
@@ -269,7 +241,7 @@ internal fun PlaylistSheetList(
                     .align(Alignment.BottomEnd)
                     .padding(end = 4.dp, bottom = 8.dp),
                 atListTop = atListTop,
-                locateEnabled = tracks.any { it.id == playbackState.currentTrack?.id },
+                locateEnabled = tracks.any { it.id == currentTrackId },
                 onScrollToTop = {
                     scope.launch {
                         // 距顶较远直接跳转，避免长动画消耗
@@ -283,7 +255,7 @@ internal fun PlaylistSheetList(
                 onLocate = {
                     // 被过滤掉则先清空关键词，否则定位不到
                     val playingIndex = tracks.indexOfFirst {
-                        it.id == playbackState.currentTrack?.id
+                        it.id == currentTrackId
                     }
                     if (!filteredIndices.contains(playingIndex)) {
                         searchQuery = ""

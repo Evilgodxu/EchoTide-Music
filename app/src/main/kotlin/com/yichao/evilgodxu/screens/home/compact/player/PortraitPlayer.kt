@@ -61,7 +61,7 @@ import com.yichao.evilgodxu.screens.home.component.lyrics.PortraitLyricsSectionH
 import com.yichao.evilgodxu.screens.home.component.progress.ProgressSectionHost
 import com.yichao.evilgodxu.screens.home.component.analysis.LibraryAnalysisController
 import com.yichao.evilgodxu.screens.home.component.analysis.LibraryAnalysisSheetHost
-import com.yichao.evilgodxu.screens.home.component.queue.PlaylistSheet
+import com.yichao.evilgodxu.screens.home.component.queue.PlaylistSheetHost
 import com.yichao.evilgodxu.screens.home.component.player.PlayerControlsHost
 import com.yichao.evilgodxu.screens.home.component.player.PortraitTrackInfoSectionHost
 import com.yichao.evilgodxu.screens.home.component.player.VolumeSwipeHud
@@ -267,9 +267,8 @@ internal fun PortraitPlayer(
                 .padding(start = 12.dp),
         )
 
-        PlaylistSheet(
+        PlaylistSheetHost(
             visible = playlistVisible,
-            playbackState = playbackState,
             mediaAudioGranted = mediaAudioGranted,
             onDismiss = { onPlaylistVisibilityChange(false) },
             onViewSpectrum = onOpenSpectrum,
