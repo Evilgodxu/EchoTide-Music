@@ -37,9 +37,8 @@ internal object SpectrumShareImage {
     // 曲名与歌手之间的分隔符
     private const val CREDIT_SEPARATOR = " · "
 
-    // 绘图区左右留给刻度与色标
+    // 绘图区左右留给刻度与色标；AXIS_LABEL_WIDTH 是频标文字可用宽度
     private const val AXIS_LABEL_WIDTH = 160f
-    private const val AXIS_GAP = 12f
     private const val SCALE_LABEL_WIDTH = 100f
     private const val BAR_WIDTH = 30f
     private const val BAR_GAP = 14f
@@ -48,6 +47,12 @@ internal object SpectrumShareImage {
     // 刻度线长 12，标签最小间距 40
     private const val TICK_LINE_LENGTH = 12f
     private const val TICK_MIN_GAP = 40f
+
+    // 频率轴线与频谱的间距，与右侧色条到频谱一致
+    private const val AXIS_PLOT_GAP = 14f
+
+    // 标签与刻度线/色条的间距，左右一致
+    private const val LABEL_GAP = 12f
 
     // 各段竖向间距
     private const val LINE_GAP = 14f
@@ -73,7 +78,8 @@ internal object SpectrumShareImage {
     // 先按内容定高再逐块绘制
     private suspend fun draw(spectrogram: Spectrogram, content: SpectrumShareContent): Bitmap {
         val scale = FrequencyAxisScale.ofSampleRate(spectrogram.sampleRate)
-        val plotLeft = PAD + AXIS_LABEL_WIDTH + AXIS_GAP
+        // 频标文字位置保持原位，频谱右移一个轴间距与刻度线分开
+        val plotLeft = PAD + AXIS_LABEL_WIDTH + TICK_LINE_LENGTH + AXIS_PLOT_GAP
         val plotRight = WIDTH - PAD - SCALE_LABEL_WIDTH - BAR_WIDTH - BAR_GAP
         val plotWidth = (plotRight - plotLeft).toInt()
         val plotHeight = plotWidth / PLOT_ASPECT
@@ -140,7 +146,9 @@ internal object SpectrumShareImage {
         labelPaint: Paint,
     ) {
         val linePaint = strokePaint()
-        canvas.drawLine(plotLeft, plotTop, plotLeft, plotBottom, linePaint)
+        // 轴线与刻度线整体离开频谱，间距与右侧色条一致
+        val axisX = plotLeft - AXIS_PLOT_GAP
+        canvas.drawLine(axisX, plotTop, axisX, plotBottom, linePaint)
         layoutFrequencyTicks(
             ticks = frequencyTicks(scale),
             scale = scale,
@@ -148,11 +156,11 @@ internal object SpectrumShareImage {
             minGapPx = TICK_MIN_GAP,
         ).forEach { (tick, offsetY) ->
             val y = plotTop + offsetY
-            canvas.drawLine(plotLeft - TICK_LINE_LENGTH, y, plotLeft, y, linePaint)
+            canvas.drawLine(axisX - TICK_LINE_LENGTH, y, axisX, y, linePaint)
             val width = labelPaint.measureText(tick.label)
             canvas.drawText(
                 tick.label,
-                plotLeft - TICK_LINE_LENGTH - AXIS_GAP - width,
+                axisX - TICK_LINE_LENGTH - LABEL_GAP - width,
                 y + TEXT_SIZE * BASELINE_CENTER_RATIO,
                 labelPaint,
             )
@@ -188,7 +196,7 @@ internal object SpectrumShareImage {
             val label = if (decibel == 0f) "0" else decibel.toInt().toString()
             canvas.drawText(
                 label,
-                barRight + AXIS_GAP,
+                barRight + LABEL_GAP,
                 plotTop + plotHeight * fraction + TEXT_SIZE * BASELINE_CENTER_RATIO,
                 labelPaint,
             )
