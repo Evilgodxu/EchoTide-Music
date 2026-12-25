@@ -1,6 +1,5 @@
 package com.yichao.evilgodxu.screens.home.component.analysis
 
-import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -37,7 +36,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -45,21 +43,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import com.yichao.evilgodxu.data.music.model.MusicTrack
-import com.yichao.evilgodxu.LocalMetadataEnricher
-import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
-import com.yichao.evilgodxu.data.music.analysis.trackFormatCategory
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.data.playlist.PlaylistSource
-import com.yichao.evilgodxu.data.music.playback.queue.switchToPlaylistQueue
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.ui.component.immersiveBackdrop
 import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import java.util.Locale
-import kotlin.math.roundToInt
-import kotlinx.coroutines.launch
 
 // 导航行高 30dp，可见 3 行，超出才滚动；小列表窄渐隐并按带宽补偿高度不挤行
 private val FormatListRowHeight = 30.dp
@@ -68,22 +57,18 @@ private val FormatListTopFade = 8.dp
 private val FormatListBottomFade = 14.dp
 private val FormatListBottomPadding = 4.dp
 
-// 曲库分析：圆环统计格式占比，可按格式定位
+// 无状态曲库分析面板：圆环统计格式占比，可按格式定位；数据与切换动作由 ViewModel 接线层传入
 @Composable
 internal fun LibraryAnalysisSheet(
     visible: Boolean,
-    playbackState: MusicPlaybackState,
-    analysis: LibraryAnalysisController,
+    uiState: LibraryAnalysisUiState,
+    onFormatSelected: (FormatStat) -> Unit,
     onDismiss: () -> Unit,
 ) {
     if (!visible) return
-    val context = LocalContext.current
-    val metadataEnricher = LocalMetadataEnricher.current
     // 全量统计，切过滤来源时范围不变
-    val stats = remember(playbackState.libraryTracks) {
-        analyzeLibraryFormats(context, playbackState.libraryTracks)
-    }
-    val currentKey = playbackState.queueFilter?.key
+    val stats = uiState.stats
+    val currentKey = uiState.currentKey
 
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -182,7 +167,7 @@ internal fun LibraryAnalysisSheet(
                                 color = FORMAT_COLOR_PALETTE[index % FORMAT_COLOR_PALETTE.size],
                                 isCurrent = currentKey == formatSourceKey(stat.key),
                                 onClick = {
-                                    switchToFormat(context, playbackState, stat, metadataEnricher)
+                                    onFormatSelected(stat)
                                     onDismiss()
                                 },
                             )
@@ -214,7 +199,7 @@ internal fun LibraryAnalysisSheet(
                                 stat = stat,
                                 isCurrent = currentKey == formatSourceKey(stat.key),
                                 onClick = {
-                                    switchToFormat(context, playbackState, stat, metadataEnricher)
+                                    onFormatSelected(stat)
                                     onDismiss()
                                 },
                             )
@@ -243,7 +228,7 @@ internal fun LibraryAnalysisSheet(
                                 stat = stat,
                                 isCurrent = currentKey == formatSourceKey(stat.key),
                                 onClick = {
-                                    switchToFormat(context, playbackState, stat, metadataEnricher)
+                                    onFormatSelected(stat)
                                     onDismiss()
                                 },
                             )
@@ -252,58 +237,6 @@ internal fun LibraryAnalysisSheet(
                 }
             }
         }
-    }
-}
-
-// 把格式设为队列过滤；全局作用域执行，关闭不取消
-private fun switchToFormat(
-    context: Context,
-    playbackState: MusicPlaybackState,
-    stat: FormatStat,
-    metadataEnricher: MetadataEnricher,
-) {
-    playbackState.playbackScope.launch {
-        val tracks = playbackState.libraryTracks.filter { trackFormatCategory(context, it) == stat.name }
-        switchToPlaylistQueue(
-            context = context,
-            state = playbackState,
-            tracks = tracks,
-            source = PlaylistSource(formatSourceKey(stat.key), stat.name),
-            metadataEnricher = metadataEnricher,
-        )
-    }
-}
-
-// 格式歌单来源 key：刷新后据此重建歌单
-private fun formatSourceKey(key: String): String = "smart:FORMAT:$key"
-
-// 单格式统计；key 为标识，name 为展示名
-private data class FormatStat(
-    val key: String,
-    val name: String,
-    val count: Int,
-    val percent: Float,
-)
-
-// 按扩展名归类，取前 5 种，其余并入「其他」
-private fun analyzeLibraryFormats(context: Context, tracks: List<MusicTrack>): List<FormatStat> {
-    val counts = linkedMapOf<String, Int>()
-    tracks.forEach { track ->
-        val key = trackFormatCategory(context, track)
-        counts[key] = (counts[key] ?: 0) + 1
-    }
-    val total = counts.values.sum()
-    if (total == 0) return emptyList()
-    val sorted = counts.entries.sortedByDescending { it.value }
-    val result = sorted.take(5).associate { it.key to it.value }.toMutableMap()
-    val restCount = sorted.drop(5).sumOf { it.value }
-    val otherName = context.getString(R.string.library_analysis_other)
-    if (restCount > 0 && otherName !in result) {
-        result[otherName] = restCount
-    }
-    return result.map { (name, count) ->
-        // 占比保留一位小数
-        FormatStat(name, name, count, (count * 1000f / total).roundToInt() / 10f)
     }
 }
 

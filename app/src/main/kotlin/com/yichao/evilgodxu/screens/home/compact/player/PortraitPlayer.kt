@@ -60,7 +60,7 @@ import com.yichao.evilgodxu.screens.home.component.dialog.PlaybackLyricsRefreshS
 import com.yichao.evilgodxu.screens.home.component.lyrics.PortraitLyricsSectionHost
 import com.yichao.evilgodxu.screens.home.component.progress.ProgressSectionHost
 import com.yichao.evilgodxu.screens.home.component.analysis.LibraryAnalysisController
-import com.yichao.evilgodxu.screens.home.component.analysis.LibraryAnalysisSheet
+import com.yichao.evilgodxu.screens.home.component.analysis.LibraryAnalysisSheetHost
 import com.yichao.evilgodxu.screens.home.component.queue.PlaylistSheet
 import com.yichao.evilgodxu.screens.home.component.player.PlayerControlsHost
 import com.yichao.evilgodxu.screens.home.component.player.PortraitTrackInfoSectionHost
@@ -276,10 +276,8 @@ internal fun PortraitPlayer(
             onEditMetadata = onOpenMetadata,
         )
 
-        LibraryAnalysisSheet(
+        LibraryAnalysisSheetHost(
             visible = libraryAnalysis.visible,
-            playbackState = playbackState,
-            analysis = libraryAnalysis,
             onDismiss = { libraryAnalysis.dismiss() },
         )
 
