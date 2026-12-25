@@ -286,18 +286,15 @@ private fun PlaylistStackedPanel(
                         onRename = onRename,
                         onDelete = onDelete,
                     )
-                    is PlaylistPage.Groups -> PlaylistGroupsPage(
+                    is PlaylistPage.Groups -> PlaylistGroupsPageHost(
                         type = page.type,
-                        playbackState = playbackState,
                         onOpenGroup = { group -> go(backStack + PlaylistPage.GroupTracks(page.type, group)) },
                     )
-                    is PlaylistPage.SmartTracks -> PlaylistSmartTracksPage(
+                    is PlaylistPage.SmartTracks -> PlaylistSmartTracksPageHost(
                         type = page.type,
-                        playbackState = playbackState,
                     )
-                    is PlaylistPage.Tracks -> PlaylistTracksPage(
+                    is PlaylistPage.Tracks -> PlaylistTracksPageHost(
                         playlist = page.playlist,
-                        playbackState = playbackState,
                     )
                     // 分组页已由上方分支接管，此处仅穷举
                     is PlaylistPage.GroupTracks -> Unit

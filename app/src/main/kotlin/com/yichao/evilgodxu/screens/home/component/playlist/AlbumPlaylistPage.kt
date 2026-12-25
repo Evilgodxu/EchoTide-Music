@@ -37,12 +37,14 @@ import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.data.music.metadata.MusicMetadataWriter
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.data.music.playback.state.togglePlayPause
 import com.yichao.evilgodxu.data.playlist.PlaylistSource
 import com.yichao.evilgodxu.data.playlist.PlaylistGroup
 import com.yichao.evilgodxu.data.playlist.applySavedTrackOrder
 import com.yichao.evilgodxu.screens.home.component.playlist.info.AlbumInfoContent
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.LocalAlbumOrderStore
+import com.yichao.evilgodxu.LocalMetadataEnricher
 import com.yichao.evilgodxu.permission.ensureTrackFileWritable
 import com.yichao.evilgodxu.permission.rememberAllFilesAccessRequest
 import com.yichao.evilgodxu.ui.component.DialogCard
@@ -160,6 +162,7 @@ private fun albumHeaderSubtitle(tracks: List<MusicTrack>): String {
 }
 
 // 曲目列表：长按改专辑名，拖拽写档；两处共用
+// 暂留播放状态直连，待本页收进 ViewModel 时一并移除
 @Composable
 internal fun AlbumSongsContent(
     group: PlaylistGroup,
@@ -169,19 +172,35 @@ internal fun AlbumSongsContent(
     val albumOrderStore = LocalAlbumOrderStore.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val metadataEnricher = LocalMetadataEnricher.current
     val requestAllFilesAccess = rememberAllFilesAccessRequest()
     // 长按歌曲：编辑该歌曲的专辑元数据
     var editAlbumTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    val source = PlaylistSource(group.key, group.name)
     TracksContent(
-        tracks = orderedTracks,
-        source = PlaylistSource(group.key, group.name),
-        playbackState = playbackState,
+        trackList = TrackListUiState(
+            tracks = orderedTracks,
+            activeTrackId = playbackState.currentTrack?.id,
+            isPlaying = playbackState.isPlaying,
+            likedIds = playbackState.likedIds,
+        ),
         trailingAction = {},
+        onPlayAll = { playQueue(context, playbackState, metadataEnricher, orderedTracks, 0, source) },
+        onTrackClick = { track ->
+            if (track.id == playbackState.currentTrack?.id) {
+                togglePlayPause(playbackState)
+            } else {
+                val index = orderedTracks.indexOfFirst { it.id == track.id }
+                if (index >= 0) playQueue(context, playbackState, metadataEnricher, orderedTracks, index, source)
+            }
+        },
+        onFavoriteClick = { playbackState.toggleFavorite(it) },
         // 写文件需权限，无权限先申请再弹框
         onTrackLongClick = { track ->
             if (ensureTrackFileWritable(requestAllFilesAccess)) editAlbumTrack = track
         },
         onReorder = { ordered ->
+            if (playbackState.queueFilter?.key == source.key) playbackState.reorderPlaylist(ordered)
             scope.launch { albumOrderStore.setOrder(group.key, ordered.map { it.id }) }
         },
     )

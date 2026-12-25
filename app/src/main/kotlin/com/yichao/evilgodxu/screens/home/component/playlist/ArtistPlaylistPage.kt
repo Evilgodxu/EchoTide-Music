@@ -18,11 +18,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.data.music.playback.state.togglePlayPause
 import com.yichao.evilgodxu.data.playlist.PlaylistSource
 import com.yichao.evilgodxu.data.playlist.PlaylistGroup
 import com.yichao.evilgodxu.data.playlist.albumGroups
@@ -30,6 +32,7 @@ import com.yichao.evilgodxu.data.playlist.applySavedTrackOrder
 import com.yichao.evilgodxu.data.playlist.resolveTracks
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.LocalArtistOrderStore
+import com.yichao.evilgodxu.LocalMetadataEnricher
 import com.yichao.evilgodxu.ui.component.CoverPrefetch
 import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
 import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_TOP_DP
@@ -173,6 +176,7 @@ private fun ArtistAlbumList(
 }
 
 // 歌曲列表按存档次序，拖拽即写档；浸入页与宽屏共用
+// 暂留播放状态直连，待本页收进 ViewModel 时一并移除
 @Composable
 internal fun ArtistSongsContent(
     group: PlaylistGroup,
@@ -181,13 +185,30 @@ internal fun ArtistSongsContent(
 ) {
     val artistOrderStore = LocalArtistOrderStore.current
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val metadataEnricher = LocalMetadataEnricher.current
+    val source = PlaylistSource(group.key, group.name)
     TracksContent(
-        tracks = orderedTracks,
-        source = PlaylistSource(group.key, group.name),
-        playbackState = playbackState,
+        trackList = TrackListUiState(
+            tracks = orderedTracks,
+            activeTrackId = playbackState.currentTrack?.id,
+            isPlaying = playbackState.isPlaying,
+            likedIds = playbackState.likedIds,
+        ),
         trailingAction = {},
+        onPlayAll = { playQueue(context, playbackState, metadataEnricher, orderedTracks, 0, source) },
+        onTrackClick = { track ->
+            if (track.id == playbackState.currentTrack?.id) {
+                togglePlayPause(playbackState)
+            } else {
+                val index = orderedTracks.indexOfFirst { it.id == track.id }
+                if (index >= 0) playQueue(context, playbackState, metadataEnricher, orderedTracks, index, source)
+            }
+        },
+        onFavoriteClick = { playbackState.toggleFavorite(it) },
         onTrackLongClick = {},
         onReorder = { ordered ->
+            if (playbackState.queueFilter?.key == source.key) playbackState.reorderPlaylist(ordered)
             scope.launch { artistOrderStore.setOrder(group.name, ordered.map { it.id }) }
         },
     )

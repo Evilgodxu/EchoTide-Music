@@ -31,7 +31,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -48,24 +47,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
 import com.yichao.evilgodxu.data.music.model.MusicTrack
-import com.yichao.evilgodxu.data.playlist.Playlist
 import com.yichao.evilgodxu.data.playlist.PlaylistGroup
-import com.yichao.evilgodxu.data.playlist.SmartPlaylistType
-import com.yichao.evilgodxu.data.playlist.albumGroups
-import com.yichao.evilgodxu.data.playlist.artistGroups
-import com.yichao.evilgodxu.data.playlist.playlistCoverTrack
-import com.yichao.evilgodxu.data.playlist.resolveTracks
-import com.yichao.evilgodxu.data.playlist.resolveSourceTracks
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.data.playlist.PlaylistSource
+import com.yichao.evilgodxu.data.playlist.SmartPlaylistType
+import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.playback.queue.switchToPlaylistQueue
-import com.yichao.evilgodxu.data.music.playback.state.togglePlayPause
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.LocalMetadataEnricher
-import com.yichao.evilgodxu.LocalAlbumOrderStore
-import com.yichao.evilgodxu.LocalArtistOrderStore
-import com.yichao.evilgodxu.LocalFavoriteOrderStore
-import com.yichao.evilgodxu.LocalPlaylistStore
 import com.yichao.evilgodxu.ui.component.CoverPrefetch
 import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
 import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_TOP_DP
@@ -76,36 +63,15 @@ import com.yichao.evilgodxu.ui.component.RemoveTrackDialog
 import com.yichao.evilgodxu.ui.component.SEARCH_BAR_BORDER_ALPHA
 import com.yichao.evilgodxu.ui.component.SEARCH_BAR_FILL_ALPHA
 import com.yichao.evilgodxu.ui.component.SearchInputBar
-import com.yichao.evilgodxu.ui.component.smartTypeLabel
-import kotlinx.coroutines.launch
 
+// 专辑/歌手分组页：分组与封面由 ViewModel 提供，关键词只过滤展示
 @Composable
 internal fun PlaylistGroupsPage(
-    type: SmartPlaylistType,
-    playbackState: MusicPlaybackState,
+    uiState: PlaylistGroupsUiState,
     onOpenGroup: (PlaylistGroup) -> Unit,
 ) {
-    val library = playbackState.libraryTracks
-    val unknownAlbum = stringResource(R.string.playlist_unknown_album)
-    val unknownArtist = stringResource(R.string.music_scanner_unknown_artist)
-    // 分组扫描排序较重，缓存到曲库变化
-    val groups = remember(library, type, unknownAlbum, unknownArtist) {
-        when (type) {
-            SmartPlaylistType.ALBUM -> albumGroups(library, unknownAlbum)
-            SmartPlaylistType.ARTIST -> artistGroups(library, unknownArtist)
-            else -> emptyList()
-        }
-    }
-    // 按 id 查表取封面，避免逐行扫全库
-    val libraryById = remember(library) { library.associateBy { it.id } }
-    val albumOrders = LocalAlbumOrderStore.current.orders
-    val artistOrders = LocalArtistOrderStore.current.orders
-    // 封面与详情共用存档曲序，调整次序后同步
-    val savedOrders = when (type) {
-        SmartPlaylistType.ALBUM -> albumOrders
-        SmartPlaylistType.ARTIST -> artistOrders
-        else -> emptyMap()
-    }
+    val groups = uiState.groups
+    val type = uiState.type
     val icon: ImageVector = if (type == SmartPlaylistType.ALBUM) AppIcons.Album else AppIcons.Person
     // 列表内搜索关键词：仅过滤展示，不改变曲库
     var searchQuery by remember { mutableStateOf("") }
@@ -117,17 +83,6 @@ internal fun PlaylistGroupsPage(
             groups.filter { it.name.contains(searchQuery, ignoreCase = true) }
         }
     }
-    // 展示与预取共用同一份封面结果
-    val coverTracks = remember(groups, libraryById, savedOrders, type) {
-        groups.associate { group ->
-            val orderKey = if (type == SmartPlaylistType.ALBUM) group.key else group.name
-            group.key to playlistCoverTrack(
-                tracksById = libraryById,
-                trackIds = group.trackIds,
-                savedTrackIds = savedOrders[orderKey].orEmpty(),
-            )
-        }
-    }
     if (groups.isEmpty()) {
         EmptyHint(text = stringResource(R.string.playlist_empty))
     } else {
@@ -135,7 +90,7 @@ internal fun PlaylistGroupsPage(
         val listState = rememberLazyListState()
         // 封面预取，进入视口不闪占位符
         CoverPrefetch(listState) { index ->
-            visibleGroups.getOrNull(index)?.let { coverTracks[it.key] }
+            visibleGroups.getOrNull(index)?.let { uiState.covers[it.key] }
         }
         // 底部 inset 取 ime ∪ 导航栏，键盘只压缩列表
         Column(
@@ -172,7 +127,7 @@ internal fun PlaylistGroupsPage(
                             PlaylistGroupRow(
                                 group = group,
                                 // 与自定义歌单同口径，取当前首曲封面
-                                coverTrack = coverTracks[group.key],
+                                coverTrack = uiState.covers[group.key],
                                 fallbackIcon = icon,
                                 onClick = {
                                     keyboardController?.hide()
@@ -270,31 +225,30 @@ internal fun PlaylistGroupRow(
     }
 }
 
+// 自定义歌单页：曲目列表 + 加歌与移除弹窗，状态与动作全部来自 ViewModel
 @Composable
 internal fun PlaylistTracksPage(
-    playlist: Playlist,
-    playbackState: MusicPlaybackState,
+    uiState: PlaylistTracksUiState,
+    onAddSongsClick: () -> Unit,
+    onPickerConfirm: (List<Long>) -> Unit,
+    onPickerDismiss: () -> Unit,
+    onTrackLongClick: (MusicTrack) -> Unit,
+    onRemoveConfirm: (MusicTrack) -> Unit,
+    onRemoveDismiss: () -> Unit,
+    onPlayAll: () -> Unit,
+    onTrackClick: (MusicTrack) -> Unit,
+    onFavoriteClick: (Long) -> Unit,
+    onReorder: (List<MusicTrack>) -> Unit,
 ) {
-    val playlistStore = LocalPlaylistStore.current
-    val scope = rememberCoroutineScope()
-    // 读最新歌单，增删后立即刷新
-    val currentPlaylist = playlistStore.playlists.find { it.id == playlist.id } ?: playlist
-    val tracks = remember(playbackState.libraryTracks, currentPlaylist.trackIds) {
-        resolveTracks(playbackState.libraryTracks, currentPlaylist.trackIds)
-    }
-    var showPicker by remember { mutableStateOf(false) }
-    var removeTrack by remember { mutableStateOf<MusicTrack?>(null) }
     TracksContent(
-        tracks = tracks,
-        source = PlaylistSource("custom:${playlist.id}", currentPlaylist.name),
-        playbackState = playbackState,
+        trackList = uiState.trackList,
         trailingAction = {
             // 用紧凑点击区，避免 IconButton 撑高操作栏
             Box(
                 modifier = Modifier
                     .size(32.dp)
                     .clip(AppShape.Option)
-                    .clickable { showPicker = true },
+                    .clickable(onClick = onAddSongsClick),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -305,81 +259,55 @@ internal fun PlaylistTracksPage(
                 )
             }
         },
-        onTrackLongClick = { removeTrack = it },
-        onReorder = { ordered ->
-            scope.launch { playlistStore.setTrackOrder(playlist.id, ordered.map { it.id }) }
-        },
+        onPlayAll = onPlayAll,
+        onTrackClick = onTrackClick,
+        onFavoriteClick = onFavoriteClick,
+        onTrackLongClick = onTrackLongClick,
+        onReorder = onReorder,
     )
     AddSongsPicker(
-        visible = showPicker,
-        playlistName = currentPlaylist.name,
-        candidateTracks = playbackState.libraryTracks,
-        existingIds = currentPlaylist.trackIds.toSet(),
-        onConfirm = { ids ->
-            scope.launch { playlistStore.addTracks(playlist.id, ids) }
-            showPicker = false
-        },
-        onDismiss = { showPicker = false },
+        visible = uiState.pickerVisible,
+        playlistName = uiState.playlistName,
+        candidateTracks = uiState.libraryTracks,
+        existingIds = uiState.existingTrackIds,
+        onConfirm = onPickerConfirm,
+        onDismiss = onPickerDismiss,
     )
     RemoveTrackDialog(
-        track = removeTrack,
-        onConfirm = { track ->
-            scope.launch { playlistStore.removeTracks(playlist.id, listOf(track.id)) }
-            removeTrack = null
-        },
-        onDismiss = { removeTrack = null },
+        track = uiState.removeTarget,
+        onConfirm = onRemoveConfirm,
+        onDismiss = onRemoveDismiss,
     )
 }
 
+// 系统歌单曲目页：收藏可重排，常听长按移除
 @Composable
 internal fun PlaylistSmartTracksPage(
-    type: SmartPlaylistType,
-    playbackState: MusicPlaybackState,
+    uiState: PlaylistSmartTracksUiState,
+    onTrackLongClick: (MusicTrack) -> Unit,
+    onRemoveConfirm: (MusicTrack) -> Unit,
+    onRemoveDismiss: () -> Unit,
+    onPlayAll: () -> Unit,
+    onTrackClick: (MusicTrack) -> Unit,
+    onFavoriteClick: (Long) -> Unit,
+    onReorder: (List<MusicTrack>) -> Unit,
 ) {
-    val library = playbackState.libraryTracks
-    val favoriteOrderStore = LocalFavoriteOrderStore.current
-    val favoriteOrder = favoriteOrderStore.order
-    val scope = rememberCoroutineScope()
-    val source = PlaylistSource("smart:${type.name}", smartTypeLabel(type))
-    // type 参与缓存键，避免切类目串用旧结果
-    val tracks = remember(library, playbackState.recentPlayedIds, playbackState.likedIds, favoriteOrder, type) {
-        resolveSourceTracks(
-            all = library,
-            playlists = emptyList(),
-            likedIds = playbackState.likedIds,
-            recentPlayedIds = playbackState.recentPlayedIds,
-            source = source,
-            albumOrders = emptyMap(),
-            artistOrders = emptyMap(),
-            favoriteOrder = favoriteOrder,
-        )
-    }
     // 收藏可拖拽并落盘；常听跟随时间线，不可拖拽
-    val reorder: ((List<MusicTrack>) -> Unit)? = if (type == SmartPlaylistType.FAVORITE) {
-        { ordered -> scope.launch { favoriteOrderStore.setOrder(ordered.map { it.id }) } }
-    } else {
-        null
-    }
-    // 常听歌单长按歌曲：从常听中移除该曲目
-    var removeTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    val reorderEnabled = uiState.type == SmartPlaylistType.FAVORITE
     TracksContent(
-        tracks = tracks,
-        source = source,
-        playbackState = playbackState,
+        trackList = uiState.trackList,
         trailingAction = {},
-        onTrackLongClick = { track ->
-            if (type == SmartPlaylistType.RECENT) removeTrack = track
-        },
-        reorderEnabled = type == SmartPlaylistType.FAVORITE,
-        onReorder = reorder,
+        onPlayAll = onPlayAll,
+        onTrackClick = onTrackClick,
+        onFavoriteClick = onFavoriteClick,
+        onTrackLongClick = onTrackLongClick,
+        reorderEnabled = reorderEnabled,
+        onReorder = if (reorderEnabled) onReorder else null,
     )
     RemoveTrackDialog(
-        track = removeTrack,
-        onConfirm = { track ->
-            playbackState.removeFromRecentPlayed(track.id)
-            removeTrack = null
-        },
-        onDismiss = { removeTrack = null },
+        track = uiState.removeTarget,
+        onConfirm = onRemoveConfirm,
+        onDismiss = onRemoveDismiss,
     )
 }
 
@@ -387,19 +315,18 @@ internal fun PlaylistSmartTracksPage(
 // 不可重排时不挂手柄，否则下次解析回滚
 @Composable
 internal fun TracksContent(
-    tracks: List<MusicTrack>,
-    source: PlaylistSource?,
-    playbackState: MusicPlaybackState,
+    trackList: TrackListUiState,
     trailingAction: @Composable () -> Unit,
+    onPlayAll: () -> Unit,
+    onTrackClick: (MusicTrack) -> Unit,
+    onFavoriteClick: (Long) -> Unit,
     onTrackLongClick: (MusicTrack) -> Unit,
     reorderEnabled: Boolean = true,
     onReorder: ((List<MusicTrack>) -> Unit)? = null,
 ) {
-    val context = LocalContext.current
-    val metadataEnricher = LocalMetadataEnricher.current
     val listState = rememberLazyListState()
     // 本地可排序列表，数据源变化时重置
-    var orderedTracks by remember(tracks) { mutableStateOf(tracks) }
+    var orderedTracks by remember(trackList.tracks) { mutableStateOf(trackList.tracks) }
     // 封面预取，进入视口不闪占位符
     CoverPrefetch(listState) { index -> orderedTracks.getOrNull(index) }
     // 拖拽项跟手，其余 animateItem 让位
@@ -408,10 +335,6 @@ internal fun TracksContent(
         val moved = list.removeAt(from)
         list.add(to, moved)
         orderedTracks = list
-        // 与当前过滤来源一致时实时同步播放结果顺序
-        if (playbackState.queueFilter?.key == source?.key) {
-            playbackState.reorderPlaylist(list)
-        }
         onReorder?.invoke(list)
     }
 
@@ -423,7 +346,7 @@ internal fun TracksContent(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextButton(
-                onClick = { playQueue(context, playbackState, metadataEnricher, orderedTracks, 0, source) },
+                onClick = onPlayAll,
                 enabled = orderedTracks.isNotEmpty(),
             ) {
                 Icon(
@@ -462,24 +385,18 @@ internal fun TracksContent(
                 ),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                itemsIndexed(orderedTracks, key = { _, track -> track.audioUri }) { index, track ->
-                    val isActive = track.id == playbackState.currentTrack?.id
+                itemsIndexed(orderedTracks, key = { _, track -> track.audioUri }) { _, track ->
+                    val isActive = track.id == trackList.activeTrackId
                     ReorderableItem(reorderableState, key = track.audioUri) { isDragging ->
                         PlaylistTrackRow(
                             track = track,
                             isActive = isActive,
-                            isPlaying = isActive && playbackState.isPlaying,
-                            isLiked = track.id in playbackState.likedIds,
+                            isPlaying = isActive && trackList.isPlaying,
+                            isLiked = track.id in trackList.likedIds,
                             isDragging = isDragging,
-                            onClick = {
-                                if (isActive) {
-                                    togglePlayPause(playbackState)
-                                } else {
-                                    playQueue(context, playbackState, metadataEnricher, orderedTracks, index, source)
-                                }
-                            },
+                            onClick = { onTrackClick(track) },
                             onLongClick = { onTrackLongClick(track) },
-                            onFavoriteClick = { playbackState.toggleFavorite(track.id) },
+                            onFavoriteClick = { onFavoriteClick(track.id) },
                             dragHandleModifier = if (reorderEnabled) {
                                 Modifier.longPressDraggableHandle(reorderableState, track.audioUri)
                             } else {
@@ -505,8 +422,8 @@ internal fun EmptyHint(text: String) {
     }
 }
 
-// 设队列过滤并切入指定曲目
-private fun playQueue(
+// 设队列过滤并切入指定曲目；供尚未收进 ViewModel 的歌手/专辑页复用
+internal fun playQueue(
     context: android.content.Context,
     state: MusicPlaybackState,
     metadataEnricher: MetadataEnricher,
