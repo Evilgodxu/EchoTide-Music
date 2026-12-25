@@ -33,7 +33,7 @@ internal class PlaybackAudioInfoSource(
         timerRemainingMinutes = playbackState.timerRemaining,
     )
 
-    override fun observe(): Flow<AudioInfoUiState> = observeSnapshot(
+    override fun observe(): Flow<AudioInfoUiState> = observeSnapshot(playbackState.stateFlow, 
         playbackState.audioSignalState,
         playbackState.sleepTimerState,
     ) { snapshot() }

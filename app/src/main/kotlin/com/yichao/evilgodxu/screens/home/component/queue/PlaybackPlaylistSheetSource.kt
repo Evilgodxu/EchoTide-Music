@@ -79,7 +79,7 @@ internal class PlaybackPlaylistSheetSource(
         )
     }
 
-    override fun observe(): Flow<PlaylistSheetUiState> = observeSnapshot(
+    override fun observe(): Flow<PlaylistSheetUiState> = observeSnapshot(playbackState.stateFlow, 
         playlistStore.state,
         albumOrderStore.state,
         artistOrderStore.state,

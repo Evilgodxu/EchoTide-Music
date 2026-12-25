@@ -25,7 +25,7 @@ internal class PlaybackLyricsRefreshSource(
     )
 
     override fun observe(): Flow<LyricsRefreshUiState> =
-        observeSnapshot(playbackState.searchPanelState) { snapshot() }
+        observeSnapshot(playbackState.stateFlow, playbackState.searchPanelState) { snapshot() }
 
     override fun setSource(source: MusicSearchSource) {
         playbackState.setLyricsRefreshSource(source)

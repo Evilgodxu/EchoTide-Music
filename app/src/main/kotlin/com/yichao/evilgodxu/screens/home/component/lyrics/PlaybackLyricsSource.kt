@@ -27,7 +27,7 @@ internal class PlaybackLyricsSource(
     }
 
     override fun observe(): Flow<LyricsUiState> =
-        observeSnapshot(playbackState.autoMixTrackPreview.state) { snapshot() }
+        observeSnapshot(playbackState.stateFlow, playbackState.autoMixTrackPreview.state) { snapshot() }
 
     override fun seedLyricPosition(trackId: Long?): Long = playbackState.seedLyricPosition(trackId)
 

@@ -21,6 +21,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,9 +54,12 @@ import kotlinx.coroutines.launch
 /** 展开后的播放列表：窄列只留封面、歌名与歌手；点击即切歌 */
 @Composable
 internal fun MiniPlayerPlaylist(
-    playbackState: MusicPlaybackState,
+    rawPlaybackState: MusicPlaybackState,
     modifier: Modifier = Modifier,
 ) {
+    // 播放状态改由修订流通知：收集修订号作为重组依据，字段照旧直接读当前值
+    val playbackRevision by rawPlaybackState.stateFlow.collectAsState()
+    val playbackState = remember(rawPlaybackState, playbackRevision) { rawPlaybackState }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()

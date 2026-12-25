@@ -28,7 +28,7 @@ internal class PlaybackPortraitCoverSource(
         localCandidates = playbackState.localCoverCandidates,
     )
 
-    override fun observe(): Flow<PortraitCoverUiState> = observeSnapshot(
+    override fun observe(): Flow<PortraitCoverUiState> = observeSnapshot(playbackState.stateFlow, 
         playbackState.searchPanelState,
         playbackState.autoMixTrackPreview.state,
     ) { snapshot() }

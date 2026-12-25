@@ -29,7 +29,7 @@ internal class PlaybackTrackPlaylistSource(
     }
 
     override fun observe(): Flow<TrackPlaylistDialogUiState> =
-        observeSnapshot(playlistStore.state) { snapshot() }
+        observeSnapshot(playbackState.stateFlow, playlistStore.state) { snapshot() }
 
     override suspend fun setMember(playlistId: Long, member: Boolean) {
         if (member) {

@@ -48,7 +48,7 @@ internal class PlaybackArtistPlaylistSource(
         )
     }
 
-    override fun observe(): Flow<ArtistPlaylistUiState> = observeSnapshot(artistOrderStore.state) { snapshot() }
+    override fun observe(): Flow<ArtistPlaylistUiState> = observeSnapshot(playbackState.stateFlow, artistOrderStore.state) { snapshot() }
 
     override fun play(startTrack: MusicTrack?) {
         val tracks = snapshot().trackList.tracks

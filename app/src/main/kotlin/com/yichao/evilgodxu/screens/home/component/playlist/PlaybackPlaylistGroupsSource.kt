@@ -47,7 +47,7 @@ internal class PlaybackPlaylistGroupsSource(
         return PlaylistGroupsUiState(type = type, groups = groups, covers = covers)
     }
 
-    override fun observe(): Flow<PlaylistGroupsUiState> = observeSnapshot(
+    override fun observe(): Flow<PlaylistGroupsUiState> = observeSnapshot(playbackState.stateFlow, 
         albumOrderStore.state,
         artistOrderStore.state,
     ) { snapshot() }

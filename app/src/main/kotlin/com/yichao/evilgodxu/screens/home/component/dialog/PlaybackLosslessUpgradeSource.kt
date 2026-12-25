@@ -25,7 +25,7 @@ internal class PlaybackLosslessUpgradeSource(
     )
 
     override fun observe(): Flow<LosslessUpgradeUiState> =
-        observeSnapshot(playbackState.searchPanelState) { snapshot() }
+        observeSnapshot(playbackState.stateFlow, playbackState.searchPanelState) { snapshot() }
 
     override fun setSource(source: MusicSearchSource) {
         playbackState.losslessUpgradeSource = source

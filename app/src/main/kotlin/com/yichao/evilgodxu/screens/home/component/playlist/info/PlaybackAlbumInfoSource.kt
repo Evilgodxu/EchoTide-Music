@@ -30,7 +30,7 @@ internal class PlaybackAlbumInfoSource(
     )
 
     override fun observe(): Flow<AlbumInfoUiState> =
-        observeSnapshot(playbackState.searchPanelState) { snapshot() }
+        observeSnapshot(playbackState.stateFlow, playbackState.searchPanelState) { snapshot() }
 
     override suspend fun loadInfo(track: MusicTrack): AlbumTrackInfo = readAlbumTrackInfo(context, track)
 

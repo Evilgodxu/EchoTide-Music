@@ -33,7 +33,7 @@ internal class PlaybackOnlineSearchSource(
     )
 
     override fun observe(): Flow<OnlineSearchUiState> =
-        observeSnapshot(playbackState.searchPanelState, playbackState.searchHistoryState) { snapshot() }
+        observeSnapshot(playbackState.stateFlow, playbackState.searchPanelState, playbackState.searchHistoryState) { snapshot() }
 
     override fun setQuery(query: String) {
         playbackState.setSearchQuery(query)

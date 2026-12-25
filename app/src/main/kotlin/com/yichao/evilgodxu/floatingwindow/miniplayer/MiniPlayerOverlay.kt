@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -105,7 +106,7 @@ internal fun MiniPlayerOverlay(
             ) {
                 if (dockedEdge != null) {
                     MiniPlayerDockHandle(
-                        playbackState = playbackState,
+                        rawPlaybackState = playbackState,
                         edge = dockedEdge,
                         onRestore = onRestoreFromDock,
                         onDragStart = onDragStart,
@@ -115,14 +116,14 @@ internal fun MiniPlayerOverlay(
                 } else {
                     if (playlistExpanded && expansionUp) {
                         MiniPlayerPlaylist(
-                            playbackState = playbackState,
+                            rawPlaybackState = playbackState,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f),
                         )
                     }
                     MiniPlayerBar(
-                        playbackState = playbackState,
+                        rawPlaybackState = playbackState,
                         barHeight = barHeight,
                         playlistExpanded = playlistExpanded,
                         onTogglePlaylist = onTogglePlaylist,
@@ -135,7 +136,7 @@ internal fun MiniPlayerOverlay(
                     )
                     if (playlistExpanded && !expansionUp) {
                         MiniPlayerPlaylist(
-                            playbackState = playbackState,
+                            rawPlaybackState = playbackState,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f),
@@ -149,13 +150,16 @@ internal fun MiniPlayerOverlay(
 
 @Composable
 private fun MiniPlayerDockHandle(
-    playbackState: MusicPlaybackState,
+    rawPlaybackState: MusicPlaybackState,
     edge: HorizontalEdge,
     onRestore: () -> Unit,
     onDragStart: () -> Unit,
     onDragMove: () -> Unit,
     onDragEnd: () -> Unit,
 ) {
+    // 播放状态改由修订流通知：收集修订号作为重组依据，字段照旧直接读当前值
+    val playbackRevision by rawPlaybackState.stateFlow.collectAsState()
+    val playbackState = remember(rawPlaybackState, playbackRevision) { rawPlaybackState }
     Box(
         modifier = Modifier
             .fillMaxSize()

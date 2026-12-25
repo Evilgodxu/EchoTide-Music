@@ -1,10 +1,10 @@
 package com.yichao.evilgodxu.screens.home.component.bar
 
-import androidx.compose.runtime.snapshotFlow
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.ui.component.observeSnapshot
 import kotlinx.coroutines.flow.Flow
 
-// 播放状态里的当前曲目与收藏集合是 Compose 快照态，借 snapshotFlow 转成数据流供 ViewModel 消费
+// 播放状态里的当前曲目与收藏集合是 Compose 快照态，改以状态流通知，经 observeSnapshot 转成数据流供 ViewModel 消费
 internal class PlaybackHomeTopBarSource(
     private val playbackState: MusicPlaybackState,
 ) : HomeTopBarSource {
@@ -19,7 +19,7 @@ internal class PlaybackHomeTopBarSource(
         )
     }
 
-    override fun observe(): Flow<HomeTopBarUiState> = snapshotFlow { snapshot() }
+    override fun observe(): Flow<HomeTopBarUiState> = observeSnapshot(playbackState.stateFlow) { snapshot() }
 
     override fun toggleFavorite() {
         val track = playbackState.currentTrack ?: return

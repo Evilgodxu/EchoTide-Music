@@ -15,7 +15,7 @@ internal class PlaybackHomeTimerSource(
     )
 
     override fun observe(): Flow<HomeTimerUiState> =
-        observeSnapshot(playbackState.sleepTimerState) { snapshot() }
+        observeSnapshot(playbackState.stateFlow, playbackState.sleepTimerState) { snapshot() }
 
     override fun setMinutes(minutes: Int) {
         playbackState.setTimerMinutes(minutes)

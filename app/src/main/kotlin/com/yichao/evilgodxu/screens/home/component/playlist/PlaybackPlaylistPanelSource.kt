@@ -57,7 +57,7 @@ internal class PlaybackPlaylistPanelSource(
     }
 
     override fun observe(): Flow<PlaylistPanelUiState> =
-        observeSnapshot(playlistStore.state, playbackState.recentPlayedStore.state) { snapshot() }
+        observeSnapshot(playbackState.stateFlow, playlistStore.state, playbackState.recentPlayedStore.state) { snapshot() }
 
     override fun artistGroup(artist: String): PlaylistGroup =
         artistGroup(playbackState.libraryTracks, artist)

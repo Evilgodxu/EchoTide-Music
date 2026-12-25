@@ -19,7 +19,7 @@ internal class PlaybackPortraitTrackInfoSource(
     )
 
     override fun observe(): Flow<PortraitTrackInfoUiState> =
-        observeSnapshot(playbackState.autoMixTrackPreview.state) { snapshot() }
+        observeSnapshot(playbackState.stateFlow, playbackState.autoMixTrackPreview.state) { snapshot() }
 
     override fun renameTrack(updated: MusicTrack) {
         playbackState.renameTrackMetadata(updated)

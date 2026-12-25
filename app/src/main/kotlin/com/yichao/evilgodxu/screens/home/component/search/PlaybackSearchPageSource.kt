@@ -17,7 +17,7 @@ internal class PlaybackSearchPageSource(
     )
 
     override fun observe(): Flow<SearchPageUiState> =
-        observeSnapshot(playbackState.searchPanelState) { snapshot() }
+        observeSnapshot(playbackState.stateFlow, playbackState.searchPanelState) { snapshot() }
 
     override fun clearSearchResults() {
         playbackState.searchPanel.clearSearchResults()

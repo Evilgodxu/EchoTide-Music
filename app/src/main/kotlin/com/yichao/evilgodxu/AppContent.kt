@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
@@ -71,7 +72,8 @@ fun AppContent() {
     val updateInfo by updateViewModel.updateInfo.collectAsStateWithLifecycle()
     val showUpdateDialog by updateViewModel.showUpdateDialog.collectAsStateWithLifecycle()
     val downloadState by updateViewModel.downloadState.collectAsStateWithLifecycle()
-    val externalImportState = playbackState.externalImportState
+    // 外部导入进度来自数据层状态流，收集进组合态
+    val externalImportState by playbackState.externalImportStateFlow.collectAsState()
 
     // 手动检查提示；以文案为键重建收集以跟随语言
     val upToDateText = stringResource(R.string.update_toast_up_to_date)

@@ -80,7 +80,7 @@ internal object CoverFlowFrameStore {
             Density(state.appContext.resources.displayMetrics.density),
         )
         scope.launch {
-            observeSnapshot(state.coverRevisionFlow) { state.currentTrack to state.coverRevision }
+            observeSnapshot(state.stateFlow, state.coverRevisionFlow) { state.currentTrack to state.coverRevision }
                 // 换曲即弃掉上一轮等待与现算
                 .collectLatest { (track, revision) ->
                     track?.let { prepare(it, revision, thumbnailSizePx) }

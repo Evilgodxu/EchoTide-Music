@@ -81,7 +81,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun MiniPlayerBar(
-    playbackState: MusicPlaybackState,
+    rawPlaybackState: MusicPlaybackState,
     barHeight: Dp,
     playlistExpanded: Boolean,
     onTogglePlaylist: () -> Unit,
@@ -92,6 +92,9 @@ internal fun MiniPlayerBar(
     onDragMove: () -> Unit,
     onDragEnd: () -> Unit,
 ) {
+    // 播放状态改由修订流通知：收集修订号作为重组依据，字段照旧直接读当前值
+    val playbackRevision by rawPlaybackState.stateFlow.collectAsState()
+    val playbackState = remember(rawPlaybackState, playbackRevision) { rawPlaybackState }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     // 关闭后整行高亮

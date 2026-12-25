@@ -47,7 +47,7 @@ internal class PlaybackPlaylistTracksSource(
         )
     }
 
-    override fun observe(): Flow<PlaylistTracksUiState> = observeSnapshot(playlistStore.state) { snapshot() }
+    override fun observe(): Flow<PlaylistTracksUiState> = observeSnapshot(playbackState.stateFlow, playlistStore.state) { snapshot() }
 
     override suspend fun addTracks(ids: List<Long>) {
         playlistStore.addTracks(initialPlaylist.id, ids)

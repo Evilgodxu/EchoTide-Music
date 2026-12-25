@@ -7,7 +7,6 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
-import androidx.compose.runtime.snapshotFlow
 import com.yichao.evilgodxu.App
 import com.yichao.evilgodxu.data.music.playback.audio.AudioFault
 import com.yichao.evilgodxu.data.music.playback.audio.AudioStreamSpec
@@ -355,7 +354,7 @@ class MusicPlaybackService : Service() {
         }
         // 源位深落定后重算路由；须等格式归属当前曲目
         serviceScope.launch {
-            observeSnapshot(playbackState.audioSignalState) {
+            observeSnapshot(playbackState.stateFlow, playbackState.audioSignalState) {
                 playbackState.isAudioSignalPathCurrent to playbackState.currentSourceBitDepth
             }
                 .distinctUntilChanged()
@@ -367,7 +366,7 @@ class MusicPlaybackService : Service() {
         }
         // 曲目与封面版本变化时刷新通知与会话元数据
         serviceScope.launch {
-            observeSnapshot(playbackState.coverRevisionFlow) { playbackState.currentTrack to playbackState.coverRevision }
+            observeSnapshot(playbackState.stateFlow, playbackState.coverRevisionFlow) { playbackState.currentTrack to playbackState.coverRevision }
                 .distinctUntilChanged()
                 .collect {
                     refreshNotification()

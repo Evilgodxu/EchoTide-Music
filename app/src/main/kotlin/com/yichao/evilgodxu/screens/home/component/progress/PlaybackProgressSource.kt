@@ -31,7 +31,7 @@ internal class PlaybackProgressSource(
         )
     }
 
-    override fun observe(): Flow<ProgressUiState> = observeSnapshot(
+    override fun observe(): Flow<ProgressUiState> = observeSnapshot(playbackState.stateFlow, 
         playbackState.progressState,
         playbackState.audioSignalState,
         playbackState.autoMixTrackPreview.state,

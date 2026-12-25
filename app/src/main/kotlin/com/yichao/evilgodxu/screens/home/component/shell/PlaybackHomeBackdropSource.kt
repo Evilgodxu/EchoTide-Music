@@ -16,7 +16,7 @@ internal class PlaybackHomeBackdropSource(
     )
 
     override fun observe(): Flow<HomeBackdropUiState> =
-        observeSnapshot(playbackState.autoMixTrackPreview.state) { snapshot() }
+        observeSnapshot(playbackState.stateFlow, playbackState.autoMixTrackPreview.state) { snapshot() }
 
     override fun startFramePrecompute() {
         CoverFlowFrameStore.start(playbackState)

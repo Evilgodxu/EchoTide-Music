@@ -30,7 +30,7 @@ internal class PlaybackMetadataSource(
     )
 
     override fun observe(): Flow<MetadataPlaybackSnapshot> =
-        observeSnapshot(playbackState.searchPanelState) { snapshot() }
+        observeSnapshot(playbackState.stateFlow, playbackState.searchPanelState) { snapshot() }
 
     override fun track(): MusicTrack? =
         playbackState.playlist.firstOrNull { it.id == trackId }

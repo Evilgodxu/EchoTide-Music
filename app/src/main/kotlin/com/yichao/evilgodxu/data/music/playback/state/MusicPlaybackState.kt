@@ -1,10 +1,6 @@
 package com.yichao.evilgodxu.data.music.playback.state
 import android.content.Context
 import android.content.Intent
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import com.yichao.evilgodxu.data.music.library.PlaylistRefresher
 import com.yichao.evilgodxu.data.music.playback.AudioOutputDevice
 import com.yichao.evilgodxu.data.playlist.PlaylistSource
@@ -56,7 +52,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.sync.Mutex
@@ -79,12 +78,24 @@ class MusicPlaybackState(
         const val TIMER_MAX_MINUTES = 999
     }
 
+    private val mutableState = MutableStateFlow(0L)
+
+    /** 播放状态任一可观察字段变化时推进，适配器据此重算快照 */
+    internal val stateFlow: StateFlow<Long> = mutableState.asStateFlow()
+
+    private fun notifyStateChanged() {
+        mutableState.update { it + 1 }
+    }
+
+    private fun <T> observed(initial: T) = ObservedVar(initial, ::notifyStateChanged)
+
     // 冷启动恢复任务去重，多个调用方共享同一任务
     private val restoreMutex = Mutex()
     private var restoreJob: Deferred<Unit>? = null
     internal var shuffleOrderIds: List<Long> = emptyList()
     // 自研播放引擎由服务装配并托管，这里只持有引用
-    internal var nativeEngine: NativePlaybackEngine? by mutableStateOf(null)
+    private val nativeEngineValue = observed<NativePlaybackEngine?>(null)
+    internal var nativeEngine: NativePlaybackEngine? by nativeEngineValue
     internal var engineReadyDeferred: CompletableDeferred<NativePlaybackEngine>? = null
     internal var suppressAutoNext = false
     // 引擎事件在主线程分发
@@ -133,9 +144,11 @@ class MusicPlaybackState(
         autoMixTrackPreview.show(null)
     }
 
-    var isPlaying by mutableStateOf(false)
+    private val isPlayingValue = observed(false)
+    var isPlaying: Boolean by isPlayingValue
     /** 双路重叠中或播放头临近切点的提前提示，供音频信息条提前显示“混音” */
-    var isAutoMixing by mutableStateOf(false)
+    private val isAutoMixingValue = observed(false)
+    var isAutoMixing: Boolean by isAutoMixingValue
         private set
     private var autoMixOverlapActive = false
     private var autoMixHintLead = false
@@ -150,7 +163,8 @@ class MusicPlaybackState(
         autoMixHintLead = active
         isAutoMixing = autoMixOverlapActive || autoMixHintLead
     }
-    var isPrepared by mutableStateOf(false)
+    private val isPreparedValue = observed(false)
+    var isPrepared: Boolean by isPreparedValue
     val isPlayerActive: Boolean
         get() = nativeEngine?.let { engine ->
             engine.playWhenReady || engine.isPlaying || engine.playbackState == EnginePlaybackState.BUFFERING
@@ -170,28 +184,30 @@ class MusicPlaybackState(
 
     private val persistablePositionMs: Long get() = progress.persistablePositionMs
 
-    private val _playlist = mutableStateOf<List<MusicTrack>>(emptyList())
+    private val playlistValue = observed<List<MusicTrack>>(emptyList())
     // 列表版本号，后台排序据此丢弃过期快照
     internal var playlistRevision = 0
     var playlist: List<MusicTrack>
-        get() = _playlist.value
+        get() = playlistValue.value
         set(value) {
-            _playlist.value = value
+            playlistValue.value = value
             playlistRevision++
             cachedQueueItems = null
             // 无过滤时默认队列与播放队列同源
             if (queueFilter == null) defaultPlaylist = value
         }
     /** 缓存的播放队列项列表，避免重复构建 */
-    internal var cachedQueueItems by mutableStateOf<List<PlaybackQueueItem>?>(null)
-    var currentIndex by mutableIntStateOf(-1)
+    private val cachedQueueItemsValue = observed<List<PlaybackQueueItem>?>(null)
+    internal var cachedQueueItems: List<PlaybackQueueItem>? by cachedQueueItemsValue
+    private val currentIndexValue = observed(-1)
+    var currentIndex: Int by currentIndexValue
     internal val autoMixTrackPreview = AutoMixTrackPreview()
-    private var currentTrackState by mutableStateOf<MusicTrack?>(null)
+    private val currentTrackValue = observed<MusicTrack?>(null)
     var currentTrack: MusicTrack?
-        get() = currentTrackState
+        get() = currentTrackValue.value
         set(value) {
-            val previous = currentTrackState
-            currentTrackState = value
+            val previous = currentTrackValue.value
+            currentTrackValue.value = value
             autoMixTrackPreview.onCurrentTrackChanged(previous, value)
         }
 
@@ -222,16 +238,25 @@ class MusicPlaybackState(
     internal fun setAutoMixPreviewTrack(track: MusicTrack?) = autoMixTrackPreview.show(track)
 
     // 最近一次切换类型，须与曲目状态同帧写入
-    var lastSwitchKind by mutableStateOf(TrackSwitchKind.Select)
+    private val lastSwitchKindValue = observed(TrackSwitchKind.Select)
+    var lastSwitchKind: TrackSwitchKind by lastSwitchKindValue
         private set
-    var playMode by mutableStateOf(PlayMode.RepeatAll)
-    var errorMsg by mutableStateOf<String?>(null)
-    var isScanning by mutableStateOf(false)
+    private val playModeValue = observed(PlayMode.RepeatAll)
+    var playMode: PlayMode by playModeValue
+    private val errorMsgValue = observed<String?>(null)
+    var errorMsg: String? by errorMsgValue
+    private val isScanningValue = observed(false)
+    var isScanning: Boolean by isScanningValue
     // 元数据补全进行中，曲库分析据此让路
-    var isEnrichingMetadata by mutableStateOf(false)
+    private val isEnrichingMetadataValue = observed(false)
+    var isEnrichingMetadata: Boolean by isEnrichingMetadataValue
     // 外部打开/分享音频的导入进度，界面据此弹出进度对话框
-    var externalImportState by mutableStateOf<ExternalImportState>(ExternalImportState.Idle)
+    private val externalImportValue = observed<ExternalImportState>(ExternalImportState.Idle)
+    var externalImportState: ExternalImportState by externalImportValue
         internal set
+
+    /** 外部导入进度变化流，供界面收集 */
+    val externalImportStateFlow: StateFlow<ExternalImportState> get() = externalImportValue.state
 
     // 搜索态转发 SearchPanelState
     internal val searchPanel = SearchPanelState()
@@ -365,7 +390,8 @@ class MusicPlaybackState(
     var exclusiveVolumeMaxStep by audioSignal::exclusiveVolumeMaxStep
     internal var exclusiveVolumeScale by audioSignal::exclusiveVolumeScale
 
-    var likedIds by mutableStateOf<Set<Long>>(emptySet())
+    private val likedIdsValue = observed<Set<Long>>(emptySet())
+    var likedIds: Set<Long> by likedIdsValue
 
     internal val recentPlayedStore = RecentPlayedStore(
         context = appContext,
@@ -471,18 +497,24 @@ class MusicPlaybackState(
     val searchHistoryState: StateFlow<List<String>> get() = searchHistoryStore.state
 
     // 默认队列过滤来源，null 为不过滤
-    var queueFilter by mutableStateOf<PlaylistSource?>(null)
+    private val queueFilterValue = observed<PlaylistSource?>(null)
+    var queueFilter: PlaylistSource? by queueFilterValue
     // 面板浏览态：true 显示队列，false 显示来源
-    var viewedFollowsQueue by mutableStateOf(true)
+    private val viewedFollowsQueueValue = observed(true)
+    var viewedFollowsQueue: Boolean by viewedFollowsQueueValue
         private set
     // 面板浏览的歌单来源，null 为默认列表
-    var viewedSource by mutableStateOf<PlaylistSource?>(null)
+    private val viewedSourceValue = observed<PlaylistSource?>(null)
+    var viewedSource: PlaylistSource? by viewedSourceValue
         private set
     // 排序规则，仅作用于默认全量列表
-    var playlistSortField by mutableStateOf(PlaylistSortField.DEFAULT)
-    var playlistSortDescending by mutableStateOf(false)
+    private val playlistSortFieldValue = observed(PlaylistSortField.DEFAULT)
+    var playlistSortField: PlaylistSortField by playlistSortFieldValue
+    private val playlistSortDescendingValue = observed(false)
+    var playlistSortDescending: Boolean by playlistSortDescendingValue
     // 默认播放队列本体，过滤只作用于播放结果
-    var defaultPlaylist by mutableStateOf<List<MusicTrack>>(emptyList())
+    private val defaultPlaylistValue = observed<List<MusicTrack>>(emptyList())
+    var defaultPlaylist: List<MusicTrack> by defaultPlaylistValue
     // 全量库，过滤期间仍保持完整
     val libraryTracks: List<MusicTrack>
         get() = defaultPlaylist

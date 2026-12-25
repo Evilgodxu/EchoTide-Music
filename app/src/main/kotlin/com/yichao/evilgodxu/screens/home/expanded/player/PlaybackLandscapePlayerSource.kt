@@ -20,7 +20,7 @@ internal class PlaybackLandscapePlayerSource(
     )
 
     override fun observe(): Flow<LandscapePlayerUiState> =
-        observeSnapshot(playbackState.autoMixTrackPreview.state) { snapshot() }
+        observeSnapshot(playbackState.stateFlow, playbackState.autoMixTrackPreview.state) { snapshot() }
 
     override suspend fun playTrack(index: Int) {
         playTrackAt(context, playbackState, index)
