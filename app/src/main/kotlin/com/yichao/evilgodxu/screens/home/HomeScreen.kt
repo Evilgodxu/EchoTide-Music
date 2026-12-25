@@ -24,6 +24,8 @@ import com.yichao.evilgodxu.screens.home.component.panel.HomePage
 import com.yichao.evilgodxu.screens.home.component.panel.HomePanelState
 import com.yichao.evilgodxu.screens.home.component.panel.rememberHomePanelState
 import com.yichao.evilgodxu.screens.home.component.permission.StartupPermissionChain
+import com.yichao.evilgodxu.screens.home.component.search.SearchPageViewModel
+import com.yichao.evilgodxu.screens.home.component.search.homeSearchPageViewModel
 import com.yichao.evilgodxu.screens.home.expanded.ExpandedAssembly
 import com.yichao.evilgodxu.theme.LocalIsDarkTheme
 import com.yichao.evilgodxu.theme.SystemBarAppearance
@@ -85,8 +87,10 @@ fun HomeScreen(
     }
 
     HomeSystemBarsEffect(panelState, isTopLayer)
-    HomeBackHandlers(panelState, enabled = isTopLayer && !expandedForm)
-    SearchPageSyncEffects(panelState)
+    // 搜索页的返回分流、离开清理与回播放器请求
+    val searchPageViewModel = homeSearchPageViewModel()
+    HomeBackHandlers(panelState, searchPageViewModel, enabled = isTopLayer && !expandedForm)
+    SearchPageSyncEffects(panelState, searchPageViewModel)
 
     if (expandedForm) {
         ExpandedAssembly(
@@ -163,20 +167,14 @@ private fun HomeSystemBarsEffect(panelState: HomePanelState, isTopLayer: Boolean
 
 // 两级返回：搜索页先清内容，歌单页直接回；覆盖层压住时让出
 @Composable
-private fun HomeBackHandlers(panelState: HomePanelState, enabled: Boolean) {
-    val playbackState = LocalPlaybackState.current
+private fun HomeBackHandlers(
+    panelState: HomePanelState,
+    searchPageViewModel: SearchPageViewModel,
+    enabled: Boolean,
+) {
     BackHandler(enabled = enabled && panelState.currentPage == HomePage.SEARCH) {
-        val hasSearchContent = playbackState.searchQuery.isNotBlank() ||
-            playbackState.searchResults.isNotEmpty() ||
-            playbackState.showSearchResults
-        if (hasSearchContent) {
-            playbackState.searchPanel.clearSearchResults()
-            playbackState.setErrorMsg(null)
-        } else {
-            panelState.closePanels()
-            playbackState.setSearchResultsVisible(false)
-            playbackState.setErrorMsg(null)
-        }
+        // 有搜索内容先清空并留在搜索页，没有内容再关闭面板回播放器
+        if (!searchPageViewModel.onBack()) panelState.closePanels()
     }
     BackHandler(enabled = enabled && panelState.currentPage == HomePage.PLAYLIST) {
         panelState.closePanels()
@@ -185,19 +183,19 @@ private fun HomeBackHandlers(panelState: HomePanelState, enabled: Boolean) {
 
 // 离开搜索页清空结果与错误；起播成功才回播放器
 @Composable
-private fun SearchPageSyncEffects(panelState: HomePanelState) {
-    val playbackState = LocalPlaybackState.current
+private fun SearchPageSyncEffects(
+    panelState: HomePanelState,
+    searchPageViewModel: SearchPageViewModel,
+) {
     val pagerState = panelState.pagerState
     LaunchedEffect(pagerState.currentPage) {
-        if (pagerState.currentPage != HomePage.SEARCH.ordinal) {
-            playbackState.setSearchResultsVisible(false)
-            playbackState.setErrorMsg(null)
-        }
+        if (pagerState.currentPage != HomePage.SEARCH.ordinal) searchPageViewModel.onPageLeft()
     }
     // 由起播请求驱动而非 isPlaying：已在播放时切歌不产生状态变化，回页会丢失
-    LaunchedEffect(playbackState.returnToPlayerRequested) {
-        if (!playbackState.returnToPlayerRequested) return@LaunchedEffect
-        playbackState.returnToPlayerRequested = false
+    val uiState by searchPageViewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(uiState.returnToPlayerRequested) {
+        if (!uiState.returnToPlayerRequested) return@LaunchedEffect
+        searchPageViewModel.onReturnToPlayerRequested()
         if (panelState.currentPage == HomePage.SEARCH) panelState.closePanels()
     }
 }
