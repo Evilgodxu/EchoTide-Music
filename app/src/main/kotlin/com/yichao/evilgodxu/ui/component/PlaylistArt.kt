@@ -7,7 +7,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.yichao.evilgodxu.LocalPlaybackState
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 
 // 列表行淡入 200ms；防闪靠邻域预取
@@ -21,10 +20,10 @@ private fun SystemCoverArt(
     thumbnailSize: Int,
     placeholderIconSize: Dp,
 ) {
-    val playbackState = LocalPlaybackState.current
+    val coverVisuals = LocalCoverVisuals.current
     val thumb = rememberSystemThumbnail(track, thumbnailSize)
     LaunchedEffect(track?.id) {
-        track?.let { playbackState.requestMetadata(it) }
+        track?.let { coverVisuals.requestMetadata(it) }
     }
     // 与首页同一过渡；命中缓存时短路直接落图
     CoverTransition(

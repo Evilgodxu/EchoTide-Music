@@ -6,9 +6,9 @@ import com.yichao.evilgodxu.data.music.metadata.CoverExporter
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.RecentCover
 import com.yichao.evilgodxu.data.music.panel.applyCoverCandidate
+import com.yichao.evilgodxu.data.music.panel.applyLocalCover
 import com.yichao.evilgodxu.data.music.panel.searchCoverCandidates
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.ui.component.player.applyLocalCover
 import com.yichao.evilgodxu.ui.component.player.loadRecentCovers
 import kotlinx.coroutines.flow.Flow
 

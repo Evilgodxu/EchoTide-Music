@@ -66,7 +66,6 @@ import com.yichao.evilgodxu.ui.component.playModeMenuOrder
 import com.yichao.evilgodxu.ui.component.PlayModeOptionButton
 import com.yichao.evilgodxu.ui.component.PlayModeToggleButton
 import com.yichao.evilgodxu.ui.component.PlaylistToggleIcon
-import com.yichao.evilgodxu.ui.component.selectPlayMode
 import com.yichao.evilgodxu.ui.component.TrackSwitchStyle
 import com.yichao.evilgodxu.ui.component.TrackSwitchTransition
 import com.yichao.evilgodxu.ui.component.rememberTrackSwitchAnchor
@@ -334,7 +333,7 @@ internal fun MiniPlayerBar(
                         mode = mode,
                         selected = mode == playbackState.playMode,
                         onClick = {
-                            selectPlayMode(playbackState, mode)
+                            playbackState.selectPlayMode(mode)
                             playModeSelectorExpanded = false
                         },
                         size = MINI_BUTTON_DP.dp,

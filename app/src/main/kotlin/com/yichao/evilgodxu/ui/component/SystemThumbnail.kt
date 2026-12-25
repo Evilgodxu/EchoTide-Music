@@ -12,7 +12,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import com.yichao.evilgodxu.LocalPlaybackState
 import com.yichao.evilgodxu.data.music.metadata.CoverColorCache
 import com.yichao.evilgodxu.data.music.metadata.CurrentCoverCache
 import com.yichao.evilgodxu.data.music.metadata.LargeCoverStore
@@ -46,7 +45,7 @@ internal data class ThumbnailState(
 internal fun rememberThumbnailState(track: MusicTrack?, sizePx: Int): ThumbnailState {
     val context = LocalContext.current
     val audioUri = track?.audioUri
-    val coverRevision = LocalPlaybackState.current.coverRevision
+    val coverRevision = LocalCoverVisuals.current.revision
     // 初值同步取回，避免闪占位符；键带封面版本号
     val thumbnail = remember(audioUri, track?.id, sizePx, coverRevision) {
         val target = track
@@ -97,9 +96,9 @@ internal fun rememberThumbnailState(track: MusicTrack?, sizePx: Int): ThumbnailS
 @Composable
 internal fun rememberLargeCoverState(track: MusicTrack?): LargeCoverState {
     val context = LocalContext.current
-    val playbackState = LocalPlaybackState.current
+    val coverVisuals = LocalCoverVisuals.current
     val audioUri = track?.audioUri
-    val coverRevision = playbackState.coverRevision
+    val coverRevision = coverVisuals.revision
     // 底图与列表行同档，预取过的直接命中
     val baseSizePx = listCoverThumbnailSize(LocalDensity.current)
     // 初值同步取回，命中即首帧高清
@@ -120,7 +119,7 @@ internal fun rememberLargeCoverState(track: MusicTrack?): LargeCoverState {
     }
     // 占位底色与背景同源，可观察
     val sharedColor = track?.let {
-        CoverColorCache.get(it.audioUri)?.representative ?: playbackState.restoredBackgroundColorFor(it)
+        CoverColorCache.get(it.audioUri)?.representative ?: coverVisuals.restoredColor(it)
     }
     // 两处都没命中时由底图现算
     var derivedColor by remember(audioUri, track?.id, coverRevision) { mutableStateOf<Color?>(null) }

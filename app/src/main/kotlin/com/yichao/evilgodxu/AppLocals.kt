@@ -3,6 +3,7 @@ package com.yichao.evilgodxu
 import android.app.Application
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.yichao.evilgodxu.data.music.analysis.MixProfileBatchController
 import com.yichao.evilgodxu.data.music.analysis.ReplayGainBatchController
@@ -17,6 +18,8 @@ import com.yichao.evilgodxu.data.playlist.PlaylistStore
 import com.yichao.evilgodxu.data.repository.SettingsRepository
 import com.yichao.evilgodxu.di.AppContainer
 import com.yichao.evilgodxu.floatingwindow.LocalMiniPlayerController
+import com.yichao.evilgodxu.ui.component.CoverVisuals
+import com.yichao.evilgodxu.ui.component.LocalCoverVisuals
 import com.yichao.evilgodxu.update.LocalUpdateViewModel
 
 // 依赖由 ProvideAppDependencies 提供
@@ -73,7 +76,17 @@ val LocalMixProfileBatch = staticCompositionLocalOf<MixProfileBatchController> {
 // 界面树根部统一注入应用级依赖
 @Composable
 fun ProvideAppDependencies(container: AppContainer, content: @Composable () -> Unit) {
+    // 封面版本与落盘色收成界面层窄接口，共享封面组件不直接依赖播放状态
+    val playbackState = container.playbackState
+    val coverVisuals = remember(playbackState) {
+        CoverVisuals(
+            revisionProvider = { playbackState.coverRevision },
+            restoredColorProvider = { playbackState.restoredBackgroundColorFor(it) },
+            metadataRequester = { playbackState.requestMetadata(it) },
+        )
+    }
     CompositionLocalProvider(
+        LocalCoverVisuals provides coverVisuals,
         LocalMiniPlayerController provides container.miniPlayerController,
         LocalUpdateViewModel provides container.updateViewModel,
         LocalPlaybackState provides container.playbackState,

@@ -7,7 +7,6 @@ import com.yichao.evilgodxu.data.music.playback.TrackSwitchKind
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.playback.state.playTrackAt
 import com.yichao.evilgodxu.data.music.playback.state.togglePlayPause
-import com.yichao.evilgodxu.ui.component.selectPlayMode
 import kotlinx.coroutines.flow.Flow
 
 // 播放状态里的模式与播放态是 Compose 快照态，借 snapshotFlow 转成数据流供 ViewModel 消费
@@ -29,7 +28,7 @@ internal class PlaybackPlayerControlsSource(
     }
 
     override fun selectPlayMode(mode: PlayMode) {
-        selectPlayMode(playbackState, mode)
+        playbackState.selectPlayMode(mode)
     }
 
     override suspend fun playPrevious() {

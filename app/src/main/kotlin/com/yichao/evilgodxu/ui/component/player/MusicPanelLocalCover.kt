@@ -28,12 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.yichao.evilgodxu.data.music.metadata.MusicMetadataWriter
-import com.yichao.evilgodxu.permission.hasAllFilesAccess
-import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.model.RecentCover
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.ui.component.DialogCard
 import com.yichao.evilgodxu.ui.component.RemoteCover
@@ -61,32 +56,6 @@ internal suspend fun loadRecentCovers(context: Context): List<RecentCover> = wit
         }
     }
     result
-}
-
-internal suspend fun applyLocalCover(
-    context: Context,
-    playbackState: MusicPlaybackState,
-    track: MusicTrack,
-    cover: RecentCover,
-): Boolean = withContext(Dispatchers.IO) {
-    try {
-        // 写音频文件需全部文件访问，缺权限则放弃
-        if (!hasAllFilesAccess()) return@withContext false
-        val bytes = context.contentResolver.openInputStream(cover.uri)?.use { it.readBytes() } ?: return@withContext false
-        // 写入文件后系统重建缩略图，并作废旧缩略图
-        val writeSuccess = MusicMetadataWriter.writeCover(context, track, bytes)
-        if (!writeSuccess) return@withContext false
-        withContext(Dispatchers.Main) {
-            // 清掉在线封面地址，改用文件内封面
-            playbackState.updateTrack(track.copy(neteaseCoverUrl = ""))
-            playbackState.coverCache.bumpCoverRevision()
-            playbackState.setLocalCoverCandidates(emptyList())
-        }
-        true
-    } catch (e: Exception) {
-        CrashLogManager.logException("MusicPanelLocalCover", "应用本地封面失败: 歌曲=${track.title} 路径=${track.path}", e)
-        false
-    }
 }
 
 @Composable

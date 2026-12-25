@@ -33,8 +33,8 @@ import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.ui.component.CoverTransition
 import com.yichao.evilgodxu.ui.component.immersiveBackdrop
 import com.yichao.evilgodxu.ui.component.menuEdgePositionProvider
+import com.yichao.evilgodxu.ui.component.LocalCoverVisuals
 import com.yichao.evilgodxu.ui.component.rememberSystemThumbnail
-import com.yichao.evilgodxu.LocalPlaybackState
 
 // 索引取系统缩略图，否则内嵌封面
 @Composable
@@ -45,11 +45,11 @@ private fun SystemCoverArt(
     placeholderIconSize: Dp,
     animated: Boolean,
 ) {
-    val playbackState = LocalPlaybackState.current
+    val coverVisuals = LocalCoverVisuals.current
     val thumb = rememberSystemThumbnail(track, thumbnailSize)
     // 滚入视口时按需补全元数据
     LaunchedEffect(track?.id) {
-        track?.let { playbackState.requestMetadata(it) }
+        track?.let { coverVisuals.requestMetadata(it) }
     }
     CoverTransition(
         bitmap = thumb,

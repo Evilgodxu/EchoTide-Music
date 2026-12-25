@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.createBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.yichao.evilgodxu.LocalPlaybackState
 import com.yichao.evilgodxu.data.music.metadata.CoverBackgroundColors
 import com.yichao.evilgodxu.data.music.metadata.CoverColorCache
 import com.yichao.evilgodxu.data.music.metadata.extractCoverBackgroundColors
@@ -203,11 +202,11 @@ internal fun SongImmersiveBackground(
     backdrop: ImmersiveBackdropState? = null,
 ) {
     val context = LocalContext.current
-    val playbackState = LocalPlaybackState.current
+    val coverVisuals = LocalCoverVisuals.current
     val audioUri = track?.audioUri
-    val coverRevision = playbackState.coverRevision
+    val coverRevision = coverVisuals.revision
     // 该曲上次落盘的代表色，取不到色时整幅铺它
-    val restoredColor = playbackState.restoredBackgroundColorFor(track)
+    val restoredColor = coverVisuals.restoredColor(track)
     // 预取取色，切歌首帧即可用
     val cachedColors = remember(audioUri, coverRevision) { audioUri?.let { CoverColorCache.get(it) } }
     // 与列表共用同一小图档，避免背景单独再解一份 64px

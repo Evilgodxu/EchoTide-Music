@@ -961,6 +961,14 @@ class MusicPlaybackState(
             }
         }
     }
+    // 切换播放模式：同步 native 引擎并落盘
+    fun selectPlayMode(mode: PlayMode) {
+        setPlayMode(mode)
+        nativeEngine?.let { engine ->
+            applyPlaybackMode(engine, playMode)
+        }
+        persistState()
+    }
     @JvmName("updateSearchResultsVisible")
     fun setSearchResultsVisible(visible: Boolean) { showSearchResults = visible }
     @JvmName("updateSearchQuery")
