@@ -50,10 +50,12 @@ private const val COVER_CENTER_X = 0.25f
 private const val LYRICS_AREA_X = 0.8f
 private const val LYRICS_AREA_Y = 0.5f
 
-// 沉浸标题栏高度：状态栏 + 顶栏
-private const val TOP_APP_BAR_HEIGHT_DP = 64f
-// 首行中心 52dp；行高 40dp
-private const val GROUP_ROW_CENTER_DP = 52f
+// 上滑播放键唤出播放面板的位移
+private const val PANEL_SWIPE_DP = 96f
+// 歌单分组页标题行高度：上 8dp + 16sp 文本行高 24dp + 下 2dp
+private const val PANEL_HEADER_HEIGHT_DP = 34f
+// 分组行高 40dp，取半高
+private const val GROUP_ROW_CENTER_DP = 20f
 
 /**
  * 生成基准与启动配置，覆盖核心场景：
@@ -93,11 +95,8 @@ class BaselineProfileGenerator {
         swipeToPage(PAGE_PLAYER)
         swipeToPage(PAGE_PLAYLIST)
         swipeToPage(PAGE_PLAYER)
-        // 点艺术家进歌手页，再逐级回退
-        if (tapArtistRow()) {
-            goBack()
-            goBack()
-        }
+        // 点艺术家进歌手页，返回直接回播放器
+        if (tapArtistRow()) goBack()
     }
 
     /** 竖屏歌单：总览与三类系统歌单下钻 */
@@ -201,15 +200,43 @@ private fun MacrobenchmarkScope.awaitHome() {
 }
 
 /**
- * 竖屏切横屏：唤出标题栏点横屏，直到实际转横。
- * 栏两秒后自动收起，故成组重试。
+ * 竖屏切横屏：上滑播放键唤出播放面板点横屏开关，转横后收起面板。
+ * 面板由开关项出现判定，成组重试。
  */
 private fun MacrobenchmarkScope.toLandscape() {
     repeat(RETRY_TIMES) {
-        revealTopBar()
-        if (tap("home_landscape_mode") && awaitRotation(landscape = true)) return
+        if (openPlaybackPanel() && tap("home_landscape_mode") && awaitRotation(landscape = true)) {
+            dismissPlaybackPanel()
+            return
+        }
     }
     Log.w(TAG, "MISS switch to landscape")
+}
+
+/** 上滑播放键唤出播放面板；以横屏开关项出现为展开态 */
+private fun MacrobenchmarkScope.openPlaybackPanel(): Boolean {
+    if (device.findObject(By.text(label("home_landscape_mode"))) != null) return true
+    val button = device.wait(Until.findObjects(By.desc(label("home_player_pause"))), UI_TIMEOUT_MS)
+        ?.firstOrNull()
+        ?: device.wait(Until.findObjects(By.desc(label("home_player_play"))), UI_TIMEOUT_MS)?.firstOrNull()
+    if (button == null) {
+        Log.i(TAG, "MISS play button")
+        settle()
+        return false
+    }
+    val bounds = button.visibleBounds
+    val x = bounds.centerX()
+    val fromY = bounds.centerY()
+    device.swipe(x, fromY, x, (fromY - dpPx(PANEL_SWIPE_DP)).coerceAtLeast(0), SWIPE_STEPS)
+    settle()
+    return awaitText("home_landscape_mode")
+}
+
+/** 收起播放面板：返回键由面板接管，未展开时不动 */
+private fun MacrobenchmarkScope.dismissPlaybackPanel() {
+    if (device.findObject(By.text(label("home_landscape_mode"))) == null) return
+    device.pressBack()
+    settle()
 }
 
 /**
@@ -229,12 +256,6 @@ private fun MacrobenchmarkScope.toPortrait() {
     val rotated = awaitRotation(landscape = false)
     device.executeShellCommand("wm user-rotation free")
     if (!rotated) Log.w(TAG, "MISS switch to portrait")
-}
-
-/** 点播放器页顶部唤出标题栏；该处为封面区 */
-private fun MacrobenchmarkScope.revealTopBar() {
-    device.click(device.displayWidth / 2, (device.displayHeight * 0.07f).toInt())
-    settle()
 }
 
 /** 点歌词区空白处切换标题栏与控制栏显隐 */
@@ -400,16 +421,20 @@ private fun MacrobenchmarkScope.tapCoverForCarousel() {
     settle()
 }
 
-/** 按坐标点分组首行下钻；未命中只日志 */
+/** 按坐标点分组首行下钻；点未中换邻档重试，以播放入口确认 */
 private fun MacrobenchmarkScope.tapFirstGroupRow() {
     val centerXPx = device.displayWidth / 2
-    // 窄屏内容自标题栏下方开始
-    val contentTopPx = statusBarHeightPx() + dpPx(TOP_APP_BAR_HEIGHT_DP)
-    val y = contentTopPx + dpPx(GROUP_ROW_CENTER_DP)
-    Log.i(TAG, "TAP group row first x=$centerXPx y=$y")
-    device.click(centerXPx, y)
-    settle()
-    awaitText("playlist_play_all")
+    // 窄屏非播放页已无悬浮顶栏，内容自状态栏下方开始，仅避让面板标题行
+    val headerBottomPx = statusBarHeightPx() + dpPx(PANEL_HEADER_HEIGHT_DP)
+    val baseY = headerBottomPx + dpPx(GROUP_ROW_CENTER_DP)
+    Log.i(TAG, "TAP group row first x=$centerXPx y=$baseY headerBottom=$headerBottomPx")
+    // 列表滚动后行位置不固定，点空或落在行间距时按档位偏移
+    listOf(0f, 8f, -8f, 16f).forEach { offset ->
+        val y = baseY + dpPx(offset)
+        device.click(centerXPx, y)
+        settle()
+        if (awaitText("playlist_play_all")) return
+    }
 }
 
 /**
