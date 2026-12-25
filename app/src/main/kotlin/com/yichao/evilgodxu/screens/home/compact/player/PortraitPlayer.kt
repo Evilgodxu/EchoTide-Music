@@ -154,7 +154,7 @@ internal fun PortraitPlayer(
     // 模式展开态；点其它区域或选定后收起
     var playModeSelectorExpanded by remember { mutableStateOf(false) }
     // 播放键横向滑动调音量，浮层贴左侧竖向显示
-    val volumeSwipe = rememberVolumeSwipeState(playbackState)
+    val volumeSwipe = rememberVolumeSwipeState()
     // 控制栏实测高度，遮罩据此剔除该区域
     var controlsHeightPx by remember { mutableIntStateOf(0) }
 

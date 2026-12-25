@@ -88,7 +88,7 @@ fun LandscapePlayer(
 ) {
     var showLosslessUpgrade by remember { mutableStateOf(false) }
     // 播放键横向滑动调音量，浮层贴左侧竖向显示
-    val volumeSwipe = rememberVolumeSwipeState(playbackState)
+    val volumeSwipe = rememberVolumeSwipeState()
     // 点击层与封面的窗口坐标，判定是否命中
     var tapBounds by remember { mutableStateOf<Rect?>(null) }
     var coverBounds by remember { mutableStateOf<Rect?>(null) }

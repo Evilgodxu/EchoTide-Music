@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yichao.evilgodxu.LocalPlaybackState
 import com.yichao.evilgodxu.data.music.playback.audio.EXCLUSIVE_VOLUME_STEPS
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.theme.AppAlpha
@@ -155,8 +156,10 @@ private fun VolumeScale.toOverlay(): VolumeOverlay = VolumeOverlay(
     maxLabel = label(max),
 )
 
+// 音量手势状态是界面态而非业务状态：播放状态在这里取自 CompositionLocal，调用方不必经手
 @Composable
-internal fun rememberVolumeSwipeState(playbackState: MusicPlaybackState): VolumeSwipeState {
+internal fun rememberVolumeSwipeState(): VolumeSwipeState {
+    val playbackState = LocalPlaybackState.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val rangePx = with(LocalDensity.current) { VOLUME_SWIPE_RANGE.toPx() }
