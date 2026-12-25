@@ -45,7 +45,7 @@ import com.yichao.evilgodxu.data.settings.LyricLayoutDefaults
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.playback.state.playTrackAt
 import com.yichao.evilgodxu.navigation.LocalIsTopLayer
-import com.yichao.evilgodxu.screens.home.component.dialog.LosslessUpgradeDialog
+import com.yichao.evilgodxu.screens.home.component.dialog.LosslessUpgradeDialogHost
 import com.yichao.evilgodxu.screens.home.component.player.HomeBlendedCover
 import com.yichao.evilgodxu.screens.home.component.player.PlayerControls
 import com.yichao.evilgodxu.screens.home.component.player.VolumeSwipeHud
@@ -217,9 +217,8 @@ fun LandscapePlayer(
         )
 
         // 音频信息条点击触发的无损升级确认对话框
-        LosslessUpgradeDialog(
+        LosslessUpgradeDialogHost(
             visible = showLosslessUpgrade,
-            playbackState = playbackState,
             onDismiss = { showLosslessUpgrade = false },
         )
 

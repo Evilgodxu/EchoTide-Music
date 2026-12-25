@@ -23,26 +23,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
-import com.yichao.evilgodxu.data.music.download.upgradeTrackToLossless
-import com.yichao.evilgodxu.data.music.panel.searchLosslessUpgradeCandidates
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.ui.component.DialogCard
 import com.yichao.evilgodxu.ui.component.ExpandDirection
@@ -50,32 +41,22 @@ import com.yichao.evilgodxu.ui.component.ExpandPicker
 import com.yichao.evilgodxu.ui.component.RemoteCover
 import com.yichao.evilgodxu.ui.component.rememberOnlinePlatformOptions
 import com.yichao.evilgodxu.ui.icons.AppIcons
-import kotlinx.coroutines.launch
 
 // 无损升级：按来源搜原曲，确认后下载无损版替换本地文件。
-// 升级中不可关闭，失败保留供重试。
+// 升级中不可关闭，失败保留供重试；状态来自 ViewModel，本组件只负责渲染
 @Composable
 internal fun LosslessUpgradeDialog(
     visible: Boolean,
-    playbackState: MusicPlaybackState,
+    uiState: LosslessUpgradeUiState,
+    onSourceSelect: (MusicSearchSource) -> Unit,
+    onRefresh: () -> Unit,
+    onCandidateSelect: (NeteaseSongSearchResult) -> Unit,
+    onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val track = playbackState.currentTrack
-    var selectedCandidate by remember { mutableStateOf<NeteaseSongSearchResult?>(null) }
-    val upgradeFailedMessage = stringResource(R.string.home_upgrade_lossless_failed)
-
-    // 打开且曲目/来源变化时自动搜索候选
-    LaunchedEffect(visible, track?.id, playbackState.losslessUpgradeSource) {
-        if (visible && track != null) {
-            selectedCandidate = null
-            searchLosslessUpgradeCandidates(playbackState, track, playbackState.losslessUpgradeSource)
-        }
-    }
-
-    if (!visible || track == null) return
-    DialogCard(onDismiss = { if (!playbackState.losslessUpgradeBusy) onDismiss() }) {
+    if (!visible || uiState.trackId == null) return
+    val actionsEnabled = !uiState.isSearching && !uiState.busy
+    DialogCard(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -87,13 +68,13 @@ internal fun LosslessUpgradeDialog(
             Box(Modifier.fillMaxWidth()) {
                 val platformOptions = rememberOnlinePlatformOptions()
                 // 当前平台不在候选时回退平台键
-                val currentPlatformName = platformOptions.firstOrNull { it.source == playbackState.losslessUpgradeSource }?.name
-                    ?: playbackState.losslessUpgradeSource.key
-                val currentPlatform = platformOptions.firstOrNull { it.source == playbackState.losslessUpgradeSource }
+                val currentPlatformName = platformOptions.firstOrNull { it.source == uiState.source }?.name
+                    ?: uiState.source.key
+                val currentPlatform = platformOptions.firstOrNull { it.source == uiState.source }
                 ExpandPicker(
                     options = platformOptions,
                     selected = currentPlatform,
-                    enabled = !playbackState.isLosslessUpgradeSearching && !playbackState.losslessUpgradeBusy,
+                    enabled = actionsEnabled,
                     expandDirection = ExpandDirection.Down,
                     modifier = Modifier.align(Alignment.Center),
                     trigger = {
@@ -114,20 +95,11 @@ internal fun LosslessUpgradeDialog(
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                         )
                     },
-                    onItemClick = { platform ->
-                        if (platform.source != playbackState.losslessUpgradeSource) {
-                            playbackState.losslessUpgradeSource = platform.source
-                        }
-                    },
+                    onItemClick = { platform -> onSourceSelect(platform.source) },
                 )
                 IconButton(
-                    onClick = {
-                        selectedCandidate = null
-                        scope.launch {
-                            searchLosslessUpgradeCandidates(playbackState, track, playbackState.losslessUpgradeSource)
-                        }
-                    },
-                    enabled = !playbackState.isLosslessUpgradeSearching && !playbackState.losslessUpgradeBusy,
+                    onClick = onRefresh,
+                    enabled = actionsEnabled,
                     modifier = Modifier.align(Alignment.CenterEnd),
                 ) {
                     Icon(
@@ -139,10 +111,10 @@ internal fun LosslessUpgradeDialog(
             }
             // 候选卡片：封面/标题/艺术家，点击选中
             when {
-                playbackState.isLosslessUpgradeSearching -> {
+                uiState.isSearching -> {
                     CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
                 }
-                playbackState.losslessUpgradeCandidates.isEmpty() -> {
+                uiState.candidates.isEmpty() -> {
                     Text(
                         stringResource(R.string.home_upgrade_lossless_no_candidates),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -152,12 +124,12 @@ internal fun LosslessUpgradeDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(playbackState.losslessUpgradeCandidates, key = { it.id }) { candidate ->
-                        val selected = candidate.id == selectedCandidate?.id
+                    items(uiState.candidates, key = { it.id }) { candidate ->
+                        val selected = candidate.id == uiState.selectedCandidateId
                         Column(
                             modifier = Modifier
                                 .width(112.dp)
-                                .clickable { if (!playbackState.losslessUpgradeBusy) selectedCandidate = candidate },
+                                .clickable { onCandidateSelect(candidate) },
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Surface(
@@ -212,7 +184,7 @@ internal fun LosslessUpgradeDialog(
                 }
             }
             // 最近一次升级失败提示
-            playbackState.losslessUpgradeError?.let { error ->
+            uiState.error?.let { error ->
                 Text(
                     text = error,
                     color = MaterialTheme.colorScheme.error,
@@ -226,7 +198,7 @@ internal fun LosslessUpgradeDialog(
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f),
-                    onClick = { if (!playbackState.losslessUpgradeBusy) onDismiss() },
+                    onClick = onDismiss,
                 ) {
                     Text(
                         stringResource(R.string.home_upgrade_cancel),
@@ -236,29 +208,12 @@ internal fun LosslessUpgradeDialog(
                 }
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = if (selectedCandidate != null && !playbackState.losslessUpgradeBusy) {
+                    color = if (uiState.selectedCandidateId != null && !uiState.busy) {
                         MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.surfaceVariant
                     },
-                    onClick = {
-                        val candidate = selectedCandidate
-                        if (candidate != null && !playbackState.losslessUpgradeBusy) {
-                            scope.launch {
-                                playbackState.losslessUpgradeBusy = true
-                                playbackState.losslessUpgradeError = null
-                                val success = upgradeTrackToLossless(context, playbackState, track, candidate)
-                                playbackState.losslessUpgradeBusy = false
-                                if (success) {
-                                    playbackState.losslessUpgradeError = null
-                                    playbackState.losslessUpgradeCandidates = emptyList()
-                                    onDismiss()
-                                } else {
-                                    playbackState.losslessUpgradeError = upgradeFailedMessage
-                                }
-                            }
-                        }
-                    },
+                    onClick = onConfirm,
                 ) {
                     Box(
                         modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
@@ -266,15 +221,15 @@ internal fun LosslessUpgradeDialog(
                     ) {
                         Text(
                             stringResource(R.string.home_upgrade_lossless_confirm),
-                            color = if (playbackState.losslessUpgradeBusy) {
+                            color = if (uiState.busy) {
                                 Color.Transparent
-                            } else if (selectedCandidate != null) {
+                            } else if (uiState.selectedCandidateId != null) {
                                 MaterialTheme.colorScheme.onPrimary
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
                         )
-                        if (playbackState.losslessUpgradeBusy) {
+                        if (uiState.busy) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(18.dp),
                                 strokeWidth = 2.dp,

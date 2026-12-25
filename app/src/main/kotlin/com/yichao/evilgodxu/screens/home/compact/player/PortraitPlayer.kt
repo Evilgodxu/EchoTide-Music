@@ -50,7 +50,7 @@ import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.permission.ensureTrackFileWritable
 import com.yichao.evilgodxu.permission.rememberAllFilesAccessRequest
 import com.yichao.evilgodxu.navigation.LocalIsTopLayer
-import com.yichao.evilgodxu.screens.home.component.dialog.LosslessUpgradeDialog
+import com.yichao.evilgodxu.screens.home.component.dialog.LosslessUpgradeDialogHost
 import com.yichao.evilgodxu.screens.home.component.analysis.LibraryAnalysisController
 import com.yichao.evilgodxu.screens.home.component.analysis.LibraryAnalysisSheet
 import com.yichao.evilgodxu.screens.home.component.queue.PlaylistSheet
@@ -280,9 +280,8 @@ internal fun PortraitPlayer(
         )
 
         // 音频信息条点击触发的无损升级确认对话框
-        LosslessUpgradeDialog(
+        LosslessUpgradeDialogHost(
             visible = showLosslessUpgrade,
-            playbackState = playbackState,
             onDismiss = { showLosslessUpgrade = false },
         )
 
