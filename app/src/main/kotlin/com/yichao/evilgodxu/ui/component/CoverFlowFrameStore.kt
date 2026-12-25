@@ -5,7 +5,6 @@ import android.util.LruCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
@@ -81,7 +80,7 @@ internal object CoverFlowFrameStore {
             Density(state.appContext.resources.displayMetrics.density),
         )
         scope.launch {
-            snapshotFlow { state.currentTrack to state.coverRevision }
+            observeSnapshot(state.coverRevisionFlow) { state.currentTrack to state.coverRevision }
                 // 换曲即弃掉上一轮等待与现算
                 .collectLatest { (track, revision) ->
                     track?.let { prepare(it, revision, thumbnailSizePx) }

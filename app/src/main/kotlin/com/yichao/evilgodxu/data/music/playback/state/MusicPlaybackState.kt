@@ -40,7 +40,6 @@ import com.yichao.evilgodxu.data.music.playback.usb.BitPerfectStatus
 import com.yichao.evilgodxu.data.music.metadata.CurrentCoverCache
 import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
 import com.yichao.evilgodxu.data.music.metadata.MusicMetadataCache
-import com.yichao.evilgodxu.data.music.model.ArgbColor
 import com.yichao.evilgodxu.data.music.model.LyricLine
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.MusicTrack
@@ -56,6 +55,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.sync.Mutex
@@ -416,7 +416,8 @@ class MusicPlaybackState(
         colorMemory = backgroundColors,
     )
     // 封面写入后自增，触发强制重载
-    var coverRevision by coverCache::coverRevision
+    val coverRevision: Int get() = coverCache.coverRevision
+    val coverRevisionFlow: StateFlow<Int> get() = coverCache.revision
     // 音量增益开关设置值，引擎线程按条目读标签时据此折算
     @Volatile
     internal var volumeGainSwitchOn = false
@@ -650,9 +651,7 @@ class MusicPlaybackState(
 
     var pendingSavedUri: String? = null
     var pendingResumePosition: Long = 0L
-    // 背景取色归 backgroundColors
-    fun restoredBackgroundColorFor(track: MusicTrack?): ArgbColor? =
-        backgroundColors.restoredColorFor(track)?.representative
+    // 背景取色归 backgroundColors，界面经其 state 流读取
 
     // 续播锚点：-1 表示真实切歌，过渡回调复位进度
     internal var resumeAnchorPosition: Long = -1L

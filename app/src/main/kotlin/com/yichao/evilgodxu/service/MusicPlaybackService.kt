@@ -34,6 +34,7 @@ import com.yichao.evilgodxu.data.settings.usbExclusiveOutputModeFlow
 import com.yichao.evilgodxu.data.settings.autoTransitionEnabledFlow
 import com.yichao.evilgodxu.data.settings.volumeGainEnabledFlow
 import com.yichao.evilgodxu.log.CrashLogManager
+import com.yichao.evilgodxu.ui.component.observeSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -366,7 +367,7 @@ class MusicPlaybackService : Service() {
         }
         // 曲目与封面版本变化时刷新通知与会话元数据
         serviceScope.launch {
-            snapshotFlow { playbackState.currentTrack to playbackState.coverRevision }
+            observeSnapshot(playbackState.coverRevisionFlow) { playbackState.currentTrack to playbackState.coverRevision }
                 .distinctUntilChanged()
                 .collect {
                     refreshNotification()

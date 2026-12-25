@@ -3,6 +3,8 @@ package com.yichao.evilgodxu
 import android.app.Application
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.yichao.evilgodxu.data.music.analysis.MixProfileBatchController
@@ -76,12 +78,15 @@ val LocalMixProfileBatch = staticCompositionLocalOf<MixProfileBatchController> {
 // 界面树根部统一注入应用级依赖
 @Composable
 fun ProvideAppDependencies(container: AppContainer, content: @Composable () -> Unit) {
-    // 封面版本与落盘色收成界面层窄接口，共享封面组件不直接依赖播放状态
+    // 封面版本与落盘色收成界面层窄接口，共享封面组件不直接依赖播放状态；
+    // 两者来自数据层状态流，先收集进组合态，版本号或取色变化时重装接口触发重取
     val playbackState = container.playbackState
-    val coverVisuals = remember(playbackState) {
+    val coverRevision by playbackState.coverRevisionFlow.collectAsState()
+    val savedBackgroundColor by playbackState.backgroundColors.state.collectAsState()
+    val coverVisuals = remember(playbackState, coverRevision, savedBackgroundColor) {
         CoverVisuals(
-            revisionProvider = { playbackState.coverRevision },
-            restoredColorProvider = { playbackState.restoredBackgroundColorFor(it) },
+            revisionProvider = { coverRevision },
+            restoredColorProvider = { savedBackgroundColor.colorsFor(it)?.representative },
             metadataRequester = { playbackState.requestMetadata(it) },
         )
     }

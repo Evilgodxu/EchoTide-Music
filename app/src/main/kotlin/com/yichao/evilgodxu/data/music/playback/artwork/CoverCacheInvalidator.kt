@@ -1,8 +1,5 @@
 package com.yichao.evilgodxu.data.music.playback.artwork
 import android.content.Context
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
 import com.yichao.evilgodxu.data.music.metadata.CoverColorCache
 import com.yichao.evilgodxu.data.music.metadata.CoverSkipRegistry
 import com.yichao.evilgodxu.data.music.metadata.CurrentCoverCache
@@ -10,6 +7,10 @@ import com.yichao.evilgodxu.data.music.metadata.LargeCoverStore
 import com.yichao.evilgodxu.data.music.metadata.SystemThumbnailCache
 import com.yichao.evilgodxu.data.music.metadata.ThumbnailDiskCache
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 /** 封面写入后作废相关缓存，作废完成才自增版本号 */
@@ -18,8 +19,17 @@ internal class CoverCacheInvalidator(
     private val colorMemory: BackgroundColorMemory,
 ) {
 
+    private val mutableRevision = MutableStateFlow(0)
+
+    /** 封面版本变化流，供界面与观察方订阅 */
+    val revision: StateFlow<Int> = mutableRevision.asStateFlow()
+
     // 封面写入成功后自增，通知封面组件强制重载最新封面
-    var coverRevision by mutableIntStateOf(0)
+    val coverRevision: Int get() = mutableRevision.value
+
+    private fun bumpRevision() {
+        mutableRevision.update { it + 1 }
+    }
 
     /**
      * 某曲封面内容就绪（如在线曲缓存刚落盘内嵌封面）后刷新版本，只作废该地址的跳过标记，
@@ -27,7 +37,7 @@ internal class CoverCacheInvalidator(
      */
     fun notifyCoverReady(audioUri: String) {
         CoverSkipRegistry.clear(audioUri)
-        coverRevision++
+        bumpRevision()
     }
 
     /** 全部作废后才推进版本号；整段不可取消 */
@@ -46,6 +56,6 @@ internal class CoverCacheInvalidator(
                 ThumbnailDiskCache.clear(context)
             }
         }
-        coverRevision++
+        bumpRevision()
     }
 }

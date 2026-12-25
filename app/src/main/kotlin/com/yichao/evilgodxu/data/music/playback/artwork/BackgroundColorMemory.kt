@@ -1,8 +1,5 @@
 package com.yichao.evilgodxu.data.music.playback.artwork
 import android.content.Context
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -14,8 +11,21 @@ import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.settings.settingsDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** 落盘背景取色的内存视图：归属曲目地址与三段色一并提交 */
+internal data class SavedBackgroundColor(
+    val uri: String? = null,
+    val colors: CoverBackgroundColors? = null,
+) {
+    // 仅同源曲目返回，避免切歌后旧色闪帧
+    fun colorsFor(track: MusicTrack?): CoverBackgroundColors? =
+        if (track != null && track.audioUri == uri) colors else null
+}
 
 /** 首页背景取色：三段色随曲目落盘，首帧铺底并回填缓存 */
 internal class BackgroundColorMemory(
@@ -31,27 +41,24 @@ internal class BackgroundColorMemory(
     private val middleKey = intPreferencesKey("music_saved_gradient_middle")
     private val bottomKey = intPreferencesKey("music_saved_gradient_bottom")
 
-    private var savedColors by mutableStateOf<CoverBackgroundColors?>(null)
-    private var savedUri by mutableStateOf<String?>(null)
+    private val mutableState = MutableStateFlow(SavedBackgroundColor())
 
-    val colors: CoverBackgroundColors? get() = savedColors
-    val uri: String? get() = savedUri
+    /** 落盘取色变化流，供界面观察 */
+    val state: StateFlow<SavedBackgroundColor> = mutableState.asStateFlow()
 
-    // 仅同源曲目返回，避免切歌后旧色闪帧
-    fun restoredColorFor(track: MusicTrack?): CoverBackgroundColors? =
-        if (track != null && track.audioUri == savedUri) savedColors else null
+    val colors: CoverBackgroundColors? get() = mutableState.value.colors
+    val uri: String? get() = mutableState.value.uri
 
     /** 采纳已持久化或镜像预置的取色，同步回填缓存 */
     fun adopt(uri: String?, colors: CoverBackgroundColors?) {
-        savedUri = uri
-        savedColors = colors
+        mutableState.value = SavedBackgroundColor(uri, colors)
         if (uri != null && colors != null) CoverColorCache.put(uri, colors)
     }
 
     /** 恢复取色，与镜像同源时不覆盖 */
     fun restoreFrom(preferences: Preferences) {
         val restoredUri = preferences[uriKey]
-        if (restoredUri == savedUri) return
+        if (restoredUri == uri) return
         val top = preferences[topKey]
         val middle = preferences[middleKey]
         val bottom = preferences[bottomKey]
@@ -69,9 +76,10 @@ internal class BackgroundColorMemory(
 
     // 无损升级换 URI 时改指取色，避免背景回落默认色
     fun remapUri(fromUri: String, toUri: String) {
-        if (savedUri != fromUri) return
-        savedUri = toUri
-        val colors = savedColors ?: return
+        val saved = mutableState.value
+        if (saved.uri != fromUri) return
+        mutableState.value = saved.copy(uri = toUri)
+        val colors = saved.colors ?: return
         val context = context() ?: return
         scope().launch {
             withContext(Dispatchers.IO) {
@@ -90,8 +98,7 @@ internal class BackgroundColorMemory(
         // 回填缓存，其余显示端直接复用
         CoverColorCache.put(uri, colors)
         if (currentTrackUri() != uri) return
-        savedColors = colors
-        savedUri = uri
+        mutableState.value = SavedBackgroundColor(uri, colors)
         // 同步更新镜像，冷启动首帧靠它
         onCurrentTrackColorsChanged()
         val context = context() ?: return
@@ -109,9 +116,8 @@ internal class BackgroundColorMemory(
 
     // 封面变更后作废旧色调，等重取再落盘
     fun clear() {
-        if (savedUri == null && savedColors == null) return
-        savedColors = null
-        savedUri = null
+        if (mutableState.value == SavedBackgroundColor()) return
+        mutableState.value = SavedBackgroundColor()
         // 镜像同步清掉，否则首帧仍铺旧色
         onCurrentTrackColorsChanged()
         val context = context() ?: return
