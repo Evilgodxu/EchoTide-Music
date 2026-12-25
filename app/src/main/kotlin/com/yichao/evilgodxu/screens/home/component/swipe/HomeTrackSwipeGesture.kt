@@ -20,9 +20,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.data.music.playback.TrackSwitchKind
-import com.yichao.evilgodxu.data.music.playback.state.playTrackAt
+import com.yichao.evilgodxu.LocalPlaybackState
 import com.yichao.evilgodxu.data.settings.swipeToChangeTrackFlow
 import com.yichao.evilgodxu.R
 import kotlin.math.abs
@@ -36,11 +34,20 @@ private val TRACK_PREVIEW_MIN_DISTANCE = 8.dp
 // 持续按住 200ms 才显示预览，短于此直接切歌
 private const val TRACK_PREVIEW_FLICK_HOLD_MS = 200L
 
+/** 切相邻曲目的播放侧出口：生产实现桥接播放状态，测试可替换为 fake */
+internal interface TrackSwipePlayback {
+    fun nextIndex(): Int
+
+    fun previousIndex(): Int
+
+    // 起播第 index 首，next 为 true 表示切下一首
+    suspend fun play(index: Int, next: Boolean)
+}
+
 /** 纵向切歌：上下一首、下上一首，横向让给 Pager */
 @Stable
 internal class HomeTrackSwipeGesture(
-    private val playbackState: MusicPlaybackState,
-    private val context: Context,
+    private val playback: TrackSwipePlayback,
     private val scope: CoroutineScope,
     private val swipeToChangeTrack: State<Boolean>,
     private val sheetVisible: State<Boolean>,
@@ -118,16 +125,9 @@ internal class HomeTrackSwipeGesture(
     /** 切相邻曲目；偏好关闭或面板展开时不切 */
     fun switchTrack(next: Boolean) {
         if (!swipeToChangeTrack.value || sheetVisible.value) return
-        val index = if (next) playbackState.nextIndex() else playbackState.previousIndex()
+        val index = if (next) playback.nextIndex() else playback.previousIndex()
         if (index >= 0) {
-            scope.launch {
-                playTrackAt(
-                    context,
-                    playbackState,
-                    index,
-                    switchKind = if (next) TrackSwitchKind.Next else TrackSwitchKind.Previous,
-                )
-            }
+            scope.launch { playback.play(index, next) }
         }
     }
 
@@ -143,18 +143,19 @@ internal class HomeTrackSwipeGesture(
 
     // 按方向返回预览，无目标不显示
     private fun directionPreviewText(swipeY: Float): String? = if (swipeY < 0f) {
-        if (playbackState.nextIndex() >= 0) nextPreviewText.value else null
+        if (playback.nextIndex() >= 0) nextPreviewText.value else null
     } else {
-        if (playbackState.previousIndex() >= 0) previousPreviewText.value else null
+        if (playback.previousIndex() >= 0) previousPreviewText.value else null
     }
 }
 
+// 播放状态在这里取自 CompositionLocal，调用方不必经手
 @Composable
 internal fun rememberHomeTrackSwipeGesture(
-    playbackState: MusicPlaybackState,
     // 底部弹层可见时让出手势
     sheetVisible: Boolean,
 ): HomeTrackSwipeGesture {
+    val playbackState = LocalPlaybackState.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // 滑切歌开关，手势协程读实时值
@@ -172,8 +173,7 @@ internal fun rememberHomeTrackSwipeGesture(
     val previewMinDistancePx = with(density) { TRACK_PREVIEW_MIN_DISTANCE.toPx() }
     return remember(playbackState, context, cancelDistancePx, previewMinDistancePx) {
         HomeTrackSwipeGesture(
-            playbackState = playbackState,
-            context = context,
+            playback = PlaybackTrackSwipePlayback(playbackState, context),
             scope = scope,
             swipeToChangeTrack = swipeToChangeTrackState,
             sheetVisible = sheetVisibleState,

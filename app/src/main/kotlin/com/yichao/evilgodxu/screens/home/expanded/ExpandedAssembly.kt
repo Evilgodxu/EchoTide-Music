@@ -7,12 +7,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,17 +17,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yichao.evilgodxu.screens.home.HomeUiState
 import com.yichao.evilgodxu.screens.home.component.audioinfo.AudioInfoSheetHost
-import com.yichao.evilgodxu.screens.home.component.bar.HomeTopBar
+import com.yichao.evilgodxu.screens.home.component.bar.HomeTopBarHost
 import com.yichao.evilgodxu.screens.home.component.dialog.HomeDialogs
 import com.yichao.evilgodxu.screens.home.component.panel.HomePanelState
-import com.yichao.evilgodxu.screens.home.component.player.MarqueeInfoLine
 import com.yichao.evilgodxu.screens.home.component.shell.HomeShell
 import com.yichao.evilgodxu.screens.home.component.swipe.rememberHomeTrackSwipeGesture
 import com.yichao.evilgodxu.screens.home.component.timer.homeTimerViewModel
@@ -54,15 +45,11 @@ internal fun ExpandedAssembly(
     onAutoTransitionChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val playbackState = panelState.playbackState
     // 定时关闭：标题栏倒计时、定时对话框与播放面板开关共用同一份状态
     val timerViewModel = homeTimerViewModel()
     val timerState by timerViewModel.uiState.collectAsStateWithLifecycle()
-    val currentTrackId = playbackState.currentTrack?.id
-    val isLiked = currentTrackId?.let { playbackState.likedIds.contains(it) } ?: false
     // 纵切歌手势挂播放页
     val trackSwipe = rememberHomeTrackSwipeGesture(
-        playbackState = playbackState,
         sheetVisible = panelState.playlistVisible || panelState.audioInfoVisible,
     )
     // 横屏下标题栏与控制栏的统一显隐状态
@@ -136,38 +123,13 @@ internal fun ExpandedAssembly(
             enter = slideInVertically(animationSpec = tween(300)) { -it } + fadeIn(),
             exit = slideOutVertically(animationSpec = tween(300)) { -it } + fadeOut(),
         ) {
-            HomeTopBar(
+            HomeTopBarHost(
                 timerRemainingMinutes = timerState.remainingMinutes,
                 onShowTimer = timerViewModel::onDialogOpen,
                 onStopTimer = timerViewModel::onStopTimer,
-                isLiked = isLiked,
-                favoriteEnabled = currentTrackId != null,
                 windowInsets = WindowInsets(0, 0, 0, 0),
-                onToggleFavorite = { currentTrackId?.let { playbackState.toggleFavorite(it) } },
                 onToggleLandscape = onToggleLandscape,
                 onOpenSettings = onOpenSettings,
-                // 曲名与艺术家居中，随标题栏显隐
-                centerContent = {
-                    playbackState.currentTrack?.let { track ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            MarqueeInfoLine(
-                                text = track.title,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            MarqueeInfoLine(
-                                text = track.artist,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color.White.copy(alpha = 0.72f),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    }
-                },
             )
         }
         HomeDialogs()

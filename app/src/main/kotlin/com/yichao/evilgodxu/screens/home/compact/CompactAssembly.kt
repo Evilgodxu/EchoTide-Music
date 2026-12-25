@@ -85,7 +85,6 @@ internal fun CompactAssembly(
     val scope = rememberCoroutineScope()
     // 纵切歌手势挂播放页，横向交给 Pager
     val trackSwipe = rememberHomeTrackSwipeGesture(
-        playbackState = playbackState,
         sheetVisible = panelState.playlistVisible || panelState.audioInfoVisible,
     )
 
