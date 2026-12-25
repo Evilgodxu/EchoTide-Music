@@ -15,7 +15,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -54,8 +53,9 @@ internal fun MetadataCoverOverlays(
     CoverRefreshDialog(
         visible = uiState.coverRefreshVisible,
         track = track,
-        playbackState = playbackState,
-        context = LocalContext.current,
+        searching = playbackState.isCoverSearching || uiState.coverRefreshSaving,
+        candidates = playbackState.coverCandidates,
+        source = playbackState.coverRefreshSource,
         selectedId = uiState.coverRefreshSelectedId,
         saving = uiState.coverRefreshSaving,
         onCandidateSelected = onCoverRefreshCandidateSelected,

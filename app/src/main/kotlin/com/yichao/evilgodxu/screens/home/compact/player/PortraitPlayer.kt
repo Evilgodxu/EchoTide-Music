@@ -53,6 +53,7 @@ import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.permission.ensureTrackFileWritable
 import com.yichao.evilgodxu.permission.rememberAllFilesAccessRequest
 import com.yichao.evilgodxu.navigation.LocalIsTopLayer
+import com.yichao.evilgodxu.screens.home.component.cover.PortraitCoverSectionHost
 import com.yichao.evilgodxu.screens.home.component.dialog.LosslessUpgradeDialogHost
 import com.yichao.evilgodxu.screens.home.component.dialog.LyricsRefreshViewModel
 import com.yichao.evilgodxu.screens.home.component.dialog.PlaybackLyricsRefreshSource
@@ -173,8 +174,7 @@ internal fun PortraitPlayer(
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             // 封面全宽置顶，仅下缘渐隐；不强制填充，高度上限为全宽正方形
-            PortraitCoverSection(
-                playbackState = playbackState,
+            PortraitCoverSectionHost(
                 topBarInset = topBarInset,
                 swipePreviewText = swipePreviewText,
                 modifier = Modifier

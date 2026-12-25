@@ -1,6 +1,5 @@
 package com.yichao.evilgodxu.ui.component.player
 
-import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -35,7 +35,6 @@ import com.yichao.evilgodxu.LocalProxySourceStore
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.proxy.OnlinePlatformRegistry
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.ui.component.DialogCard
@@ -45,12 +44,14 @@ import com.yichao.evilgodxu.ui.component.RemoteCover
 // 换封面预览显示边长
 private val COVER_PREVIEW_DP = 96.dp
 
+// 换封面候选对话框：状态由调用方（ViewModel）提供，本组件只负责渲染
 @Composable
 internal fun CoverRefreshDialog(
     visible: Boolean,
     track: MusicTrack?,
-    playbackState: MusicPlaybackState,
-    context: Context,
+    searching: Boolean,
+    candidates: List<NeteaseSongSearchResult>,
+    source: MusicSearchSource,
     selectedId: Long?,
     saving: Boolean,
     onCandidateSelected: (NeteaseSongSearchResult) -> Unit,
@@ -59,15 +60,16 @@ internal fun CoverRefreshDialog(
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
+    val context = LocalContext.current
     val proxySources by LocalProxySourceStore.current.sources.collectAsStateWithLifecycle()
     RefreshCandidateDialog(
         visible = visible && track != null,
-        searching = playbackState.isCoverSearching || saving,
+        searching = searching,
         saving = saving,
-        candidates = playbackState.coverCandidates,
+        candidates = candidates,
         selectedId = selectedId,
-        source = playbackState.coverRefreshSource,
-        titleText = OnlinePlatformRegistry.displayName(context, proxySources, playbackState.coverRefreshSource),
+        source = source,
+        titleText = OnlinePlatformRegistry.displayName(context, proxySources, source),
         refreshLabel = stringResource(R.string.music_panel_refresh_cover),
         noCandidatesText = stringResource(R.string.music_panel_cover_no_candidates),
         onSourceSelected = onSourceSelected,

@@ -17,11 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -32,54 +28,69 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.data.music.metadata.CoverExporter
-import com.yichao.evilgodxu.data.music.metadata.isMediaStoreIndexed
+import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.data.music.model.RecentCover
-import com.yichao.evilgodxu.data.music.panel.applyCoverCandidate
-import com.yichao.evilgodxu.data.music.panel.searchCoverCandidates
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.permission.ensureTrackFileWritable
 import com.yichao.evilgodxu.permission.hasImageAccess
 import com.yichao.evilgodxu.permission.mediaImagePermission
 import com.yichao.evilgodxu.permission.rememberAllFilesAccessRequest
+import com.yichao.evilgodxu.screens.home.component.cover.CoverSaveToast
+import com.yichao.evilgodxu.screens.home.component.cover.PortraitCoverUiState
 import com.yichao.evilgodxu.screens.home.component.player.HomeImmersiveCover
 import com.yichao.evilgodxu.ui.component.player.CoverContextMenu
 import com.yichao.evilgodxu.ui.component.player.CoverRefreshDialog
 import com.yichao.evilgodxu.ui.component.player.CoverReplaceDialog
 import com.yichao.evilgodxu.ui.component.player.LocalCoverDialog
 import com.yichao.evilgodxu.ui.component.player.MusicErrorBanner
-import com.yichao.evilgodxu.ui.component.player.applyLocalCover
-import com.yichao.evilgodxu.ui.component.player.loadRecentCovers
-import kotlinx.coroutines.launch
 
-// 竖屏封面：长按开菜单，刷新/本地/保存/替换在此闭环
+// 竖屏封面：长按开菜单，刷新/本地/保存/替换在此闭环；状态来自 ViewModel，本组件只负责渲染
 @Composable
 internal fun PortraitCoverSection(
-    playbackState: MusicPlaybackState,
+    uiState: PortraitCoverUiState,
+    onOpenMenu: () -> Unit,
+    onDismissMenu: () -> Unit,
+    onOnlineCover: () -> Unit,
+    onLocalCover: () -> Unit,
+    onLoadLocalCovers: () -> Unit,
+    onSaveCover: () -> Unit,
+    onLocalCoverSelected: (RecentCover) -> Unit,
+    onLocalCoverConfirm: () -> Unit,
+    onLocalCoverCancel: () -> Unit,
+    onCandidateSelected: (NeteaseSongSearchResult) -> Unit,
+    onSourceSelected: (MusicSearchSource) -> Unit,
+    onRefresh: () -> Unit,
+    onCandidateConfirm: () -> Unit,
+    onCandidateCancel: () -> Unit,
+    onReplaceConfirm: () -> Unit,
+    onReplaceCancel: () -> Unit,
+    onDismissSaveFailed: () -> Unit,
+    onToastConsumed: () -> Unit,
     topBarInset: Dp,
     swipePreviewText: String?,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val requestAllFilesAccess = rememberAllFilesAccessRequest()
     val coverSavedMessage = stringResource(R.string.music_panel_save_cover_success)
     val coverNoEmbeddedMessage = stringResource(R.string.music_panel_save_cover_no_embedded)
-    var showCoverMenu by remember { mutableStateOf(false) }
-    var showCoverRefresh by remember { mutableStateOf(false) }
-    var showLocalCover by remember { mutableStateOf(false) }
-    var showCoverReplace by remember { mutableStateOf(false) }
-    var selectedCoverCandidate by remember { mutableStateOf<NeteaseSongSearchResult?>(null) }
-    var selectedLocalCover by remember { mutableStateOf<RecentCover?>(null) }
-    var coverSaving by remember { mutableStateOf(false) }
-    var coverSaveFailed by remember { mutableStateOf(false) }
-    var coverTargetId by remember { mutableStateOf<Long?>(null) }
     // 缺图片权限先申请，授权后重载候选
     val localCoverPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) scope.launch { playbackState.setLocalCoverCandidates(loadRecentCovers(context)) }
+        if (granted) onLoadLocalCovers()
+    }
+    // 保存封面成功只在 Toast 提示一次
+    val toastMessage = when (uiState.toast) {
+        CoverSaveToast.Saved -> coverSavedMessage
+        CoverSaveToast.NoEmbeddedCover -> coverNoEmbeddedMessage
+        null -> null
+    }
+    LaunchedEffect(uiState.toast) {
+        if (toastMessage != null) {
+            Toast.makeText(context, toastMessage, Toast.LENGTH_SHORT).show()
+            onToastConsumed()
+        }
     }
 
     Box(
@@ -87,57 +98,29 @@ internal fun PortraitCoverSection(
             onClick = {},
             onLongClick = {
                 // 写文件需权限，无权限先申请再展开
-                val track = playbackState.currentTrack
-                if (track != null && ensureTrackFileWritable(requestAllFilesAccess)) showCoverMenu = true
+                if (uiState.currentTrack != null && ensureTrackFileWritable(requestAllFilesAccess)) onOpenMenu()
             },
         ),
     ) {
         HomeImmersiveCover(
-            track = playbackState.displayTrack,
-            kind = playbackState.displayTrackSwitchKind,
+            track = uiState.displayTrack,
+            kind = uiState.displayTrackSwitchKind,
             modifier = Modifier.fillMaxSize(),
         )
         // 长按菜单锚定封面，显示在封面底部
         CoverContextMenu(
-            visible = showCoverMenu,
-            onOnlineCover = {
-                showCoverMenu = false
-                coverTargetId = playbackState.currentTrack?.id
-                showCoverRefresh = true
-                playbackState.currentTrack?.let { track ->
-                    scope.launch { searchCoverCandidates(playbackState, track, playbackState.coverRefreshSource) }
-                }
-            },
+            visible = uiState.menuVisible,
+            onOnlineCover = onOnlineCover,
             onLocalCover = {
-                showCoverMenu = false
-                coverTargetId = playbackState.currentTrack?.id
-                selectedLocalCover = null
-                showLocalCover = true
+                onLocalCover()
                 if (hasImageAccess(context)) {
-                    scope.launch { playbackState.setLocalCoverCandidates(loadRecentCovers(context)) }
+                    onLoadLocalCovers()
                 } else {
                     localCoverPermissionLauncher.launch(mediaImagePermission())
                 }
             },
-            // 保存封面到相册，不改元数据；失败复用错误横幅
-            onSaveCover = {
-                showCoverMenu = false
-                playbackState.currentTrack?.let { track ->
-                    scope.launch {
-                        val message = when (CoverExporter.export(context, track)) {
-                            CoverExporter.Result.Saved -> coverSavedMessage
-                            CoverExporter.Result.NoEmbeddedCover -> coverNoEmbeddedMessage
-                            CoverExporter.Result.Failed -> null
-                        }
-                        if (message != null) {
-                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                        } else {
-                            coverSaveFailed = true
-                        }
-                    }
-                }
-            },
-            onDismiss = { showCoverMenu = false },
+            onSaveCover = onSaveCover,
+            onDismiss = onDismissMenu,
         )
         // 切歌预览显示在封面底部
         AnimatedVisibility(
@@ -164,118 +147,46 @@ internal fun PortraitCoverSection(
         }
 
         LocalCoverDialog(
-            visible = showLocalCover,
-            candidates = playbackState.localCoverCandidates,
-            selected = selectedLocalCover,
-            saving = coverSaving,
-            onSelected = { selectedLocalCover = it },
-            onConfirm = {
-                val cover = selectedLocalCover
-                val track = playbackState.currentTrack
-                if (cover != null && track != null && track.id == coverTargetId) {
-                    coverSaving = true
-                    coverSaveFailed = false
-                    scope.launch {
-                        if (applyLocalCover(context, playbackState, track, cover)) {
-                            showLocalCover = false
-                            selectedLocalCover = null
-                        } else {
-                            coverSaveFailed = true
-                        }
-                        coverSaving = false
-                    }
-                }
-            },
-            onCancel = {
-                showLocalCover = false
-                selectedLocalCover = null
-                playbackState.setLocalCoverCandidates(emptyList())
-            },
+            visible = uiState.localVisible,
+            candidates = uiState.localCandidates,
+            selected = uiState.selectedLocalCover,
+            saving = uiState.saving,
+            onSelected = onLocalCoverSelected,
+            onConfirm = onLocalCoverConfirm,
+            onCancel = onLocalCoverCancel,
         )
 
         CoverRefreshDialog(
-            visible = showCoverRefresh && !showCoverReplace && !showLocalCover,
-            track = playbackState.currentTrack,
-            playbackState = playbackState,
-            context = context,
-            selectedId = selectedCoverCandidate?.id,
-            saving = coverSaving,
-            onCandidateSelected = { selectedCoverCandidate = it },
-            onSourceSelected = { source ->
-                val track = playbackState.currentTrack
-                if (track != null && track.id == coverTargetId && source != playbackState.coverRefreshSource) {
-                    playbackState.setCoverRefreshSource(source)
-                    selectedCoverCandidate = null
-                    scope.launch { searchCoverCandidates(playbackState, track, source) }
-                }
-            },
-            onRefresh = {
-                val track = playbackState.currentTrack
-                if (track != null && track.id == coverTargetId) {
-                    selectedCoverCandidate = null
-                    scope.launch { searchCoverCandidates(playbackState, track, playbackState.coverRefreshSource) }
-                }
-            },
-            onConfirm = {
-                val candidate = selectedCoverCandidate
-                val track = playbackState.currentTrack
-                if (candidate != null && track != null && track.id == coverTargetId) {
-                    // 索引曲目已有封面，确认是否覆盖
-                    val hasCover = track.isMediaStoreIndexed
-                    if (hasCover) {
-                        showCoverReplace = true
-                    } else {
-                        coverSaving = true
-                        coverSaveFailed = false
-                        scope.launch {
-                            coverSaveFailed = !applyCoverCandidate(context, playbackState, track, candidate)
-                            if (!coverSaveFailed) {
-                                showCoverRefresh = false
-                                selectedCoverCandidate = null
-                            }
-                            coverSaving = false
-                        }
-                    }
-                }
-            },
-            onCancel = {
-                showCoverRefresh = false
-                selectedCoverCandidate = null
-                playbackState.setCoverCandidates(emptyList())
-            },
+            visible = uiState.refreshVisible && !uiState.replaceVisible && !uiState.localVisible,
+            track = uiState.currentTrack,
+            searching = uiState.searching || uiState.saving,
+            candidates = uiState.candidates,
+            source = uiState.source,
+            selectedId = uiState.selectedCandidate?.id,
+            saving = uiState.saving,
+            onCandidateSelected = onCandidateSelected,
+            onSourceSelected = onSourceSelected,
+            onRefresh = onRefresh,
+            onConfirm = onCandidateConfirm,
+            onCancel = onCandidateCancel,
         )
 
         CoverReplaceDialog(
-            visible = showCoverReplace,
-            track = playbackState.currentTrack,
-            candidate = selectedCoverCandidate,
-            saving = coverSaving,
-            onConfirm = {
-                val candidate = selectedCoverCandidate ?: return@CoverReplaceDialog
-                val track = playbackState.currentTrack ?: return@CoverReplaceDialog
-                if (track.id != coverTargetId) return@CoverReplaceDialog
-                coverSaving = true
-                coverSaveFailed = false
-                scope.launch {
-                    coverSaveFailed = !applyCoverCandidate(context, playbackState, track, candidate)
-                    if (!coverSaveFailed) {
-                        showCoverReplace = false
-                        showCoverRefresh = false
-                        selectedCoverCandidate = null
-                    }
-                    coverSaving = false
-                }
-            },
-            onCancel = { showCoverReplace = false },
+            visible = uiState.replaceVisible,
+            track = uiState.currentTrack,
+            candidate = uiState.selectedCandidate,
+            saving = uiState.saving,
+            onConfirm = onReplaceConfirm,
+            onCancel = onReplaceCancel,
         )
 
-        if (coverSaveFailed) {
+        if (uiState.saveFailed) {
             MusicErrorBanner(
                 message = stringResource(R.string.music_panel_cover_save_failed),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(start = 16.dp, top = topBarInset + 10.dp, end = 16.dp),
-                onDismiss = { coverSaveFailed = false },
+                onDismiss = onDismissSaveFailed,
             )
         }
     }
