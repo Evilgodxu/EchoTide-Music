@@ -1,8 +1,5 @@
 package com.yichao.evilgodxu.data.music.playback.store
 import android.content.Context
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.dataStore
@@ -15,6 +12,9 @@ import com.yichao.evilgodxu.log.CrashLogManager
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
@@ -53,7 +53,14 @@ internal class RecentPlayedStore(context: Context, scope: CoroutineScope) {
     private val writeQueue = Channel<List<PlayEvent>>(Channel.CONFLATED)
     private val loaded = CompletableDeferred<Unit>()
 
-    private var events by mutableStateOf<List<PlayEvent>>(emptyList())
+    private val mutableEvents = MutableStateFlow<List<PlayEvent>>(emptyList())
+
+    /** 播放事件变化流，供观察方订阅 */
+    val state: StateFlow<List<PlayEvent>> = mutableEvents.asStateFlow()
+
+    private var events: List<PlayEvent>
+        get() = mutableEvents.value
+        set(value) { mutableEvents.value = value }
 
     /** 窗口内达到收录次数的曲目，最近播放的在前。 */
     val ids: List<Long>

@@ -55,7 +55,7 @@ internal class PlaybackPlaylistSmartTracksSource(
     }
 
     override fun observe(): Flow<PlaylistSmartTracksUiState> =
-        observeSnapshot(favoriteOrderStore.state) { snapshot() }
+        observeSnapshot(favoriteOrderStore.state, playbackState.recentPlayedStore.state) { snapshot() }
 
     override suspend fun reorder(ordered: List<MusicTrack>) {
         // 与当前过滤来源一致时实时同步播放结果顺序
