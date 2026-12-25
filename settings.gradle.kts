@@ -40,6 +40,8 @@ include(":core:data")
 include(":core:ui")
 // 频谱分析页
 include(":feature:spectrum")
+// 设置页
+include(":feature:settings")
 // 音频内核：容器/解码/格式解析/PCM/重采样/USB 独占输出
 include(":core:audio")
 // 基准与启动配置生成模块，不参与打包

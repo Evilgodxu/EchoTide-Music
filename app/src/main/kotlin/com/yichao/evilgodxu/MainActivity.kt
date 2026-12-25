@@ -24,6 +24,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.yichao.evilgodxu.feature.settings.R as SettingsR
 import com.yichao.evilgodxu.data.music.proxy.ProxyParseResult
 import com.yichao.evilgodxu.permission.PermissionReturnMonitor
 import com.yichao.evilgodxu.permission.PermissionType
@@ -212,7 +213,7 @@ class MainActivity : ComponentActivity() {
                     is ProxyParseResult.Success ->
                         getString(R.string.settings_proxy_source_import_success)
                     is ProxyParseResult.Failure -> getString(
-                        R.string.settings_proxy_source_import_failed,
+                        SettingsR.string.settings_proxy_source_import_failed,
                         result.reason,
                     )
                 }

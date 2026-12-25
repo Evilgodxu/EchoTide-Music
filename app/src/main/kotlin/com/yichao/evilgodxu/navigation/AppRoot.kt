@@ -31,7 +31,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import com.yichao.evilgodxu.App
+import com.yichao.evilgodxu.LocalApplication
+import com.yichao.evilgodxu.LocalMixProfileBatch
 import com.yichao.evilgodxu.LocalPlaybackState
+import com.yichao.evilgodxu.LocalProxySourceStore
+import com.yichao.evilgodxu.LocalReplayGainBatch
+import com.yichao.evilgodxu.LocalSettingsRepository
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.screens.home.HomeScreen
 import com.yichao.evilgodxu.screens.metadata.MetadataScreen
@@ -39,11 +45,13 @@ import com.yichao.evilgodxu.screens.settings.SettingsScreen
 import com.yichao.evilgodxu.screens.spectrum.SpectrumScreen
 import com.yichao.evilgodxu.screens.spectrum.findSpectrumTrack
 import com.yichao.evilgodxu.theme.AppMotion
+import com.yichao.evilgodxu.theme.LocalThemeTransitionController
 import com.yichao.evilgodxu.theme.SystemBarAppearance
 import com.yichao.evilgodxu.theme.SystemBarHideMode
 import com.yichao.evilgodxu.theme.requestedSystemBarHideMode
 import com.yichao.evilgodxu.ui.component.PAGE_DISSOLVE_MS
 import com.yichao.evilgodxu.ui.component.pageDissolveTransform
+import com.yichao.evilgodxu.update.LocalUpdateViewModel
 import com.yichao.evilgodxu.windowsize.rememberWindowLandscape
 import kotlinx.coroutines.delay
 
@@ -162,7 +170,7 @@ private fun OverlayPage(
     CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
         when (destination) {
             is Home -> Unit
-            is Settings -> SettingsScreen(onBack = onBack)
+            is Settings -> SettingsHost(onBack = onBack)
             is Spectrum -> SpectrumScreen(
                     trackId = destination.trackId,
                     targetTrack = findSpectrumTrack(playbackState, destination.trackId),
@@ -171,6 +179,24 @@ private fun OverlayPage(
             is Metadata -> MetadataScreen(trackId = destination.trackId, onBack = onBack)
         }
     }
+}
+
+// 设置页的应用侧接线：仓库、应用级任务与宿主能力都在此组装
+@Composable
+private fun SettingsHost(onBack: () -> Unit) {
+    val application = LocalApplication.current as App
+    val updateViewModel = LocalUpdateViewModel.current
+    val revealTheme = LocalThemeTransitionController.current
+    SettingsScreen(
+        settingsRepository = LocalSettingsRepository.current,
+        proxySourceStore = LocalProxySourceStore.current,
+        replayGainBatch = LocalReplayGainBatch.current,
+        mixProfileBatch = LocalMixProfileBatch.current,
+        onRevealThemeAt = revealTheme::revealAt,
+        onCheckForUpdate = { updateViewModel.checkForUpdate(force = true) },
+        onRefreshLibrary = application.container::refreshLibrary,
+        onBack = onBack,
+    )
 }
 
 private class OverlayViewModelStoreOwner : ViewModelStoreOwner {

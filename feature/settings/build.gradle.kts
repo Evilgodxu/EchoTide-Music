@@ -1,0 +1,20 @@
+plugins {
+    id("echotide.android.compose")
+}
+
+android {
+    namespace = "com.yichao.evilgodxu.feature.settings"
+}
+
+dependencies {
+    implementation(project(":core:audio"))
+    implementation(project(":core:data"))
+    implementation(project(":core:ui"))
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.datastore)
+    implementation(libs.androidx.datastore.preferences)
+    implementation(libs.okhttp)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+}

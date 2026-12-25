@@ -18,6 +18,7 @@
 /core/data/build
 /core/ui/build
 /feature/spectrum/build
+/feature/settings/build
 /core/audio/build
 /app/build
 /baselineprofile/build
