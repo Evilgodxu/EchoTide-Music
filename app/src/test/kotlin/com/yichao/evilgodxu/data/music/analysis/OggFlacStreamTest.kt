@@ -1,7 +1,7 @@
 package com.yichao.evilgodxu.data.music.analysis
 
-import com.yichao.evilgodxu.data.music.playback.container.ogg.OggFixtures
-import com.yichao.evilgodxu.data.music.playback.container.ogg.OggPageHeader
+import com.yichao.evilgodxu.data.music.playback.ogg.OggFixtures
+import com.yichao.evilgodxu.data.music.playback.ogg.OggPageHeader
 import java.io.File
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals

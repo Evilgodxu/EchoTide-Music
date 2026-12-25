@@ -1,7 +1,7 @@
 package com.yichao.evilgodxu.data.music.analysis
 
 import com.yichao.evilgodxu.data.music.playback.container.DemuxException
-import com.yichao.evilgodxu.data.music.playback.container.ogg.OggFlac
+import com.yichao.evilgodxu.data.music.playback.ogg.OggFlac
 import com.yichao.evilgodxu.data.music.playback.flac.FlacSpecificConfig
 import java.io.InputStream
 

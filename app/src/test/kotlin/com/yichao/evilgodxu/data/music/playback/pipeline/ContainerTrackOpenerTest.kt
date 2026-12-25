@@ -199,7 +199,7 @@ class ContainerTrackOpenerTest {
             decoderFactory = factory,
             containers = listOf(
                 ContainerOpener { attempts += "first"; null },
-                ContainerOpener { attempts += "second"; com.yichao.evilgodxu.data.music.playback.container.wav.WavContainer.open(it) },
+                ContainerOpener { attempts += "second"; com.yichao.evilgodxu.data.music.playback.wav.WavContainer.open(it) },
             ),
         )
         val track = runBlocking { opener.open(entry) }

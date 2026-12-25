@@ -11,7 +11,7 @@ import com.yichao.evilgodxu.data.music.playback.container.DemuxRead
 import com.yichao.evilgodxu.data.music.playback.container.PacketBuffer
 import com.yichao.evilgodxu.data.music.playback.container.PcmSampleFormat
 import com.yichao.evilgodxu.data.music.playback.container.PcmStreamFormat
-import com.yichao.evilgodxu.data.music.playback.container.aiff.AiffContainer
+import com.yichao.evilgodxu.data.music.playback.aiff.AiffContainer
 import com.yichao.evilgodxu.data.music.playback.container.packetCapacityOf
 import com.yichao.evilgodxu.data.music.playback.pcm.PcmNativeDecoder
 import com.yichao.evilgodxu.data.music.playback.pipeline.FileRandomAccessSource
