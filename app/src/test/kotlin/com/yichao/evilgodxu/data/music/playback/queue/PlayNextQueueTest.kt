@@ -44,6 +44,15 @@ class PlayNextQueueTest {
     }
 
     @Test
+    fun `状态流随插队与出队同步`() {
+        val queue = PlayNextQueue()
+        queue.toggle(track(1L))
+        assertEquals(listOf(1L), queue.state.value.map { it.id })
+        queue.consumeFirst()
+        assertTrue(queue.state.value.isEmpty())
+    }
+
+    @Test
     fun `清空后重新插队只留新加入曲目`() {
         val queue = PlayNextQueue()
         queue.toggle(track(1L))

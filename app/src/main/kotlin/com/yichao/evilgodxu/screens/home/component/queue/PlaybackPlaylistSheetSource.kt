@@ -84,6 +84,7 @@ internal class PlaybackPlaylistSheetSource(
         albumOrderStore.state,
         artistOrderStore.state,
         favoriteOrderStore.state,
+        playbackState.playNext.state,
     ) { snapshot() }
 
     override fun viewPlaylist(source: PlaylistSource?) {

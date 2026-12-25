@@ -1,12 +1,12 @@
 package com.yichao.evilgodxu.screens.home.expanded.player
 
 import android.content.Context
-import androidx.compose.runtime.snapshotFlow
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.playback.state.playTrackAt
+import com.yichao.evilgodxu.ui.component.observeSnapshot
 import kotlinx.coroutines.flow.Flow
 
-// 播放状态里的曲目与队列是 Compose 快照态，借 snapshotFlow 转成数据流供 ViewModel 消费
+// 播放状态里的曲目与队列是 Compose 快照态，混音预览曲目已改 StateFlow，由 observeSnapshot 合并两种来源
 internal class PlaybackLandscapePlayerSource(
     private val playbackState: MusicPlaybackState,
     private val context: Context,
@@ -19,7 +19,8 @@ internal class PlaybackLandscapePlayerSource(
         currentIndex = playbackState.currentIndex.coerceAtLeast(0),
     )
 
-    override fun observe(): Flow<LandscapePlayerUiState> = snapshotFlow { snapshot() }
+    override fun observe(): Flow<LandscapePlayerUiState> =
+        observeSnapshot(playbackState.autoMixTrackPreview.state) { snapshot() }
 
     override suspend fun playTrack(index: Int) {
         playTrackAt(context, playbackState, index)

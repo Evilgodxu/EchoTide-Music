@@ -1,11 +1,11 @@
 package com.yichao.evilgodxu.screens.home.component.lyrics
 
-import androidx.compose.runtime.snapshotFlow
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.playback.state.seekToAndPlay
+import com.yichao.evilgodxu.ui.component.observeSnapshot
 import kotlinx.coroutines.flow.Flow
 
-// 播放状态里的曲目与播放态是 Compose 快照态，借 snapshotFlow 转成数据流供 ViewModel 消费
+// 播放状态里的曲目与播放态是 Compose 快照态，混音预览曲目已改 StateFlow，由 observeSnapshot 合并两种来源
 internal class PlaybackLyricsSource(
     private val playbackState: MusicPlaybackState,
 ) : LyricsSource {
@@ -26,7 +26,8 @@ internal class PlaybackLyricsSource(
         )
     }
 
-    override fun observe(): Flow<LyricsUiState> = snapshotFlow { snapshot() }
+    override fun observe(): Flow<LyricsUiState> =
+        observeSnapshot(playbackState.autoMixTrackPreview.state) { snapshot() }
 
     override fun seedLyricPosition(trackId: Long?): Long = playbackState.seedLyricPosition(trackId)
 

@@ -1,7 +1,6 @@
 package com.yichao.evilgodxu.screens.home.component.cover
 
 import android.content.Context
-import androidx.compose.runtime.snapshotFlow
 import com.yichao.evilgodxu.data.music.metadata.CoverExporter
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.RecentCover
@@ -9,10 +8,11 @@ import com.yichao.evilgodxu.data.music.panel.applyCoverCandidate
 import com.yichao.evilgodxu.data.music.panel.applyLocalCover
 import com.yichao.evilgodxu.data.music.panel.searchCoverCandidates
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.ui.component.observeSnapshot
 import com.yichao.evilgodxu.ui.component.player.loadRecentCovers
 import kotlinx.coroutines.flow.Flow
 
-// 播放状态里的封面字段是 Compose 快照态，借 snapshotFlow 转成数据流供 ViewModel 消费
+// 播放状态里的封面字段是 Compose 快照态，混音预览曲目已改 StateFlow，由 observeSnapshot 合并两种来源
 internal class PlaybackPortraitCoverSource(
     private val playbackState: MusicPlaybackState,
     private val context: Context,
@@ -28,7 +28,8 @@ internal class PlaybackPortraitCoverSource(
         localCandidates = playbackState.localCoverCandidates,
     )
 
-    override fun observe(): Flow<PortraitCoverUiState> = snapshotFlow { snapshot() }
+    override fun observe(): Flow<PortraitCoverUiState> =
+        observeSnapshot(playbackState.autoMixTrackPreview.state) { snapshot() }
 
     override fun setSource(source: MusicSearchSource) {
         playbackState.setCoverRefreshSource(source)

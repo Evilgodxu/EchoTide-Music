@@ -1,12 +1,12 @@
 package com.yichao.evilgodxu.screens.home.component.progress
 
-import androidx.compose.runtime.snapshotFlow
 import com.yichao.evilgodxu.data.music.analysis.isLosslessFormat
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.playback.state.seekToAndPlay
+import com.yichao.evilgodxu.ui.component.observeSnapshot
 import kotlinx.coroutines.flow.Flow
 
-// 播放状态里的进度与格式读数是 Compose 快照态，借 snapshotFlow 转成数据流供 ViewModel 消费
+// 播放状态里的进度与格式读数是 Compose 快照态，混音预览曲目已改 StateFlow，由 observeSnapshot 合并两种来源
 internal class PlaybackProgressSource(
     private val playbackState: MusicPlaybackState,
 ) : ProgressSource {
@@ -31,7 +31,8 @@ internal class PlaybackProgressSource(
         )
     }
 
-    override fun observe(): Flow<ProgressUiState> = snapshotFlow { snapshot() }
+    override fun observe(): Flow<ProgressUiState> =
+        observeSnapshot(playbackState.autoMixTrackPreview.state) { snapshot() }
 
     override fun seekTo(positionMs: Long) {
         seekToAndPlay(playbackState, positionMs)

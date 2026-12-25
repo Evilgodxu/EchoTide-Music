@@ -30,6 +30,18 @@ class AutoMixTrackPreviewTest {
     }
 
     @Test
+    fun `状态流随预览写入与撤销同步`() {
+        val preview = AutoMixTrackPreview()
+        val a = track(1)
+        val b = track(2)
+
+        preview.show(b)
+        assertEquals(b, preview.state.value)
+        preview.onCurrentTrackChanged(a, b)
+        assertNull(preview.state.value)
+    }
+
+    @Test
     fun `正式换到 B 或手动切到别的曲都会撤销预览且中止时回到 A`() {
         val preview = AutoMixTrackPreview()
         val a = track(1)
