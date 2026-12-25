@@ -19,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.ui.icons.AppIcons
 
@@ -27,10 +26,13 @@ import com.yichao.evilgodxu.ui.icons.AppIcons
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HomeTopBar(
-    playbackState: MusicPlaybackState,
+    // 倒计时剩余分钟，0 表示未在计时
+    timerRemainingMinutes: Int,
+    onShowTimer: () -> Unit,
+    // 点击剩余时间徽标直接取消倒计时
+    onStopTimer: () -> Unit,
     isLiked: Boolean,
     favoriteEnabled: Boolean,
-    onShowTimer: () -> Unit,
     onToggleFavorite: () -> Unit,
     onToggleLandscape: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -60,15 +62,15 @@ internal fun HomeTopBar(
                         )
                     }
                     // 剩余时间叠在按钮下方，不占布局空间
-                    if (playbackState.timerRemaining > 0) {
+                    if (timerRemainingMinutes > 0) {
                         Text(
-                            text = "${playbackState.timerRemaining}m",
+                            text = "${timerRemainingMinutes}m",
                             color = Color.White,
                             fontSize = 10.sp,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .offset(y = 14.dp)
-                                .clickable(enabled = interactive) { playbackState.stopTimer() }
+                                .clickable(enabled = interactive) { onStopTimer() }
                                 .padding(horizontal = 8.dp, vertical = 2.dp),
                         )
                     }

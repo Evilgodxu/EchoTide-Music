@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yichao.evilgodxu.screens.home.HomeUiState
 import com.yichao.evilgodxu.screens.home.component.audioinfo.AudioInfoSheetHost
 import com.yichao.evilgodxu.screens.home.component.bar.HomeTopBar
@@ -33,6 +34,7 @@ import com.yichao.evilgodxu.screens.home.component.panel.HomePanelState
 import com.yichao.evilgodxu.screens.home.component.player.MarqueeInfoLine
 import com.yichao.evilgodxu.screens.home.component.shell.HomeShell
 import com.yichao.evilgodxu.screens.home.component.swipe.rememberHomeTrackSwipeGesture
+import com.yichao.evilgodxu.screens.home.component.timer.homeTimerViewModel
 import com.yichao.evilgodxu.screens.home.expanded.player.LandscapePlayerHost
 import kotlinx.coroutines.delay
 
@@ -53,6 +55,9 @@ internal fun ExpandedAssembly(
     modifier: Modifier = Modifier,
 ) {
     val playbackState = panelState.playbackState
+    // 定时关闭：标题栏倒计时、定时对话框与播放面板开关共用同一份状态
+    val timerViewModel = homeTimerViewModel()
+    val timerState by timerViewModel.uiState.collectAsStateWithLifecycle()
     val currentTrackId = playbackState.currentTrack?.id
     val isLiked = currentTrackId?.let { playbackState.likedIds.contains(it) } ?: false
     // 纵切歌手势挂播放页
@@ -132,11 +137,12 @@ internal fun ExpandedAssembly(
             exit = slideOutVertically(animationSpec = tween(300)) { -it } + fadeOut(),
         ) {
             HomeTopBar(
-                playbackState = playbackState,
+                timerRemainingMinutes = timerState.remainingMinutes,
+                onShowTimer = timerViewModel::onDialogOpen,
+                onStopTimer = timerViewModel::onStopTimer,
                 isLiked = isLiked,
                 favoriteEnabled = currentTrackId != null,
                 windowInsets = WindowInsets(0, 0, 0, 0),
-                onShowTimer = { panelState.showTimer = true },
                 onToggleFavorite = { currentTrackId?.let { playbackState.toggleFavorite(it) } },
                 onToggleLandscape = onToggleLandscape,
                 onOpenSettings = onOpenSettings,
@@ -164,7 +170,7 @@ internal fun ExpandedAssembly(
                 },
             )
         }
-        HomeDialogs(panelState = panelState)
+        HomeDialogs()
         AudioInfoSheetHost(
             visible = panelState.audioInfoVisible,
             playbackSettings = uiState.playbackSettings,
@@ -172,8 +178,8 @@ internal fun ExpandedAssembly(
             onScanVideosChange = onScanVideosChange,
             onVolumeGainChange = onVolumeGainChange,
             onAutoTransitionChange = onAutoTransitionChange,
-            timerDialogVisible = panelState.showTimer,
-            onTimerSwitchChange = panelState::applyTimerSwitch,
+            timerDialogVisible = timerState.dialogVisible,
+            onTimerSwitchChange = timerViewModel::onSwitchChange,
             onLandscapeModeChange = onLandscapeModeChange,
             onDismiss = { panelState.audioInfoVisible = false },
         )

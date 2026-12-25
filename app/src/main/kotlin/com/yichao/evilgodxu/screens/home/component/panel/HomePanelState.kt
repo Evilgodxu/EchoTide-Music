@@ -12,7 +12,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.ui.platform.LocalContext
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.screens.home.component.analysis.LibraryAnalysisController
-import com.yichao.evilgodxu.screens.home.component.audioinfo.timerSwitchEffect
 import com.yichao.evilgodxu.theme.md_theme_dark_surface
 import com.yichao.evilgodxu.LocalPlaybackState
 import kotlinx.coroutines.CoroutineScope
@@ -32,7 +31,6 @@ internal class HomePanelState(
     var playlistVisible by mutableStateOf(false)
     // 音频信息面板显隐，与播放列表同为底部弹层
     var audioInfoVisible by mutableStateOf(false)
-    var showTimer by mutableStateOf(false)
     // 背景代表色，供搜索与歌单浮层复用
     var backgroundColor by mutableStateOf(md_theme_dark_surface)
     // 待打开的歌手歌单，由歌单面板消费
@@ -60,13 +58,6 @@ internal class HomePanelState(
 
     fun closePanels() {
         goToPage(HomePage.PLAYER)
-    }
-
-    // 定时关闭开关：开启照旧弹定时对话框，关闭直接重置并关闭
-    fun applyTimerSwitch(enabled: Boolean) {
-        val effect = timerSwitchEffect(enabled)
-        if (effect.stopTimer) playbackState.stopTimer()
-        showTimer = effect.showDialog
     }
 
     // 宽屏仅保留播放页：清掉其它页状态并落回播放器

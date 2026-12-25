@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yichao.evilgodxu.data.music.panel.performSearch
 import com.yichao.evilgodxu.screens.home.component.audioinfo.AudioInfoSheetHost
 import com.yichao.evilgodxu.screens.home.component.dialog.HomeDialogs
@@ -26,6 +27,7 @@ import com.yichao.evilgodxu.screens.home.component.panel.HomePanelState
 import com.yichao.evilgodxu.screens.home.component.player.PortraitPlayerHost
 import com.yichao.evilgodxu.screens.home.component.shell.HomeShell
 import com.yichao.evilgodxu.screens.home.component.swipe.rememberHomeTrackSwipeGesture
+import com.yichao.evilgodxu.screens.home.component.timer.homeTimerViewModel
 import com.yichao.evilgodxu.screens.home.HomeUiState
 import kotlinx.coroutines.launch
 
@@ -71,6 +73,9 @@ internal fun CompactAssembly(
     modifier: Modifier = Modifier,
 ) {
     val playbackState = panelState.playbackState
+    // 定时关闭：定时对话框与播放面板开关共用同一份状态
+    val timerViewModel = homeTimerViewModel()
+    val timerState by timerViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val topBarWindowInsets = rememberStatusBarTopInsets()
     val statusBarTopInset = with(LocalDensity.current) {
@@ -128,7 +133,7 @@ internal fun CompactAssembly(
                 )
             }
         }
-        HomeDialogs(panelState = panelState)
+        HomeDialogs()
         AudioInfoSheetHost(
             visible = panelState.audioInfoVisible,
             playbackSettings = uiState.playbackSettings,
@@ -136,8 +141,8 @@ internal fun CompactAssembly(
             onScanVideosChange = onScanVideosChange,
             onVolumeGainChange = onVolumeGainChange,
             onAutoTransitionChange = onAutoTransitionChange,
-            timerDialogVisible = panelState.showTimer,
-            onTimerSwitchChange = panelState::applyTimerSwitch,
+            timerDialogVisible = timerState.dialogVisible,
+            onTimerSwitchChange = timerViewModel::onSwitchChange,
             onLandscapeModeChange = onLandscapeModeChange,
             onDismiss = { panelState.audioInfoVisible = false },
         )
