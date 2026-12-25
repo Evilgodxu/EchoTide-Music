@@ -28,7 +28,7 @@ import androidx.core.view.drawToBitmap
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.navigation.LocalScreenActive
 import com.yichao.evilgodxu.screens.home.component.playlist.PlaylistPanel
-import com.yichao.evilgodxu.screens.home.component.search.OnlineSearchPanel
+import com.yichao.evilgodxu.screens.home.component.search.OnlineSearchPanelHost
 import com.yichao.evilgodxu.ui.component.TRACK_DISSOLVE_ENTER_SCALE
 import com.yichao.evilgodxu.ui.component.TRACK_DISSOLVE_EXIT_MS
 import com.yichao.evilgodxu.ui.component.TRACK_DISSOLVE_EXIT_SCALE
@@ -149,8 +149,7 @@ internal fun HomePanels(
             val pageActive = scrolling || index == currentPage
             CompositionLocalProvider(LocalScreenActive provides (ownerActive && pageActive)) {
                 when (HomePage.entries[index]) {
-                    HomePage.SEARCH -> OnlineSearchPanel(
-                        playbackState = panelState.playbackState,
+                    HomePage.SEARCH -> OnlineSearchPanelHost(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(top = topInset),

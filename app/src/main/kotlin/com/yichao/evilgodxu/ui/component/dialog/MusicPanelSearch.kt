@@ -1,6 +1,5 @@
 package com.yichao.evilgodxu.ui.component.dialog
 
-import android.content.Context
 import android.os.SystemClock
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -53,8 +52,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
-import com.yichao.evilgodxu.data.music.panel.loadMoreSearchResults
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.ui.component.LIST_COVER_FADE_IN_MS
 import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
@@ -140,19 +137,21 @@ private val SEARCH_LOAD_ROW_HEIGHT = 40.dp
 // 最短展开 500ms，避免秒回像未触发
 private const val MIN_LOAD_ROW_MS = 500L
 
-// 列表到底上拉展开提示行，松手加载下一页
+// 列表到底上拉展开提示行，松手加载下一页；是否还有更多与加载流程由调用方提供
 @Composable
 internal fun SearchResultsLazyList(
-    playbackState: MusicPlaybackState,
-    context: Context,
+    results: List<NeteaseSongSearchResult>,
+    hasMore: Boolean,
+    isSearching: Boolean,
+    onLoadMore: suspend () -> Unit,
     onResultClick: (NeteaseSongSearchResult) -> Unit,
     titleColor: Color = MaterialTheme.colorScheme.onSurface,
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     val listState = rememberLazyListState()
     // 上游兜底去重，避免 LazyColumn key 冲突
-    val uniqueResults = remember(playbackState.searchResults) {
-        playbackState.searchResults.distinctBy { it.source to it.id }
+    val uniqueResults = remember(results) {
+        results.distinctBy { it.source to it.id }
     }
     // 到底后的过拉量：取自指针位移，列表已不滚动
     // 进入底部时记锚点，之后的净上移即过拉
@@ -167,8 +166,7 @@ internal fun SearchResultsLazyList(
     fun settlePull() {
         // 加载中抬手不重复请求
         val shouldLoad = pullDistance > 0f && !loadInProgress && !listState.canScrollForward &&
-            playbackState.hasMoreSearchResults &&
-            !playbackState.isSearching && playbackState.searchResults.isNotEmpty()
+            hasMore && !isSearching && results.isNotEmpty()
         if (shouldLoad) {
             loadInProgress = true
             loadRequest++
@@ -180,7 +178,7 @@ internal fun SearchResultsLazyList(
         if (loadRequest == 0) return@LaunchedEffect
         val startedAt = SystemClock.elapsedRealtime()
         try {
-            loadMoreSearchResults(playbackState, context)
+            onLoadMore()
             val remaining = MIN_LOAD_ROW_MS - (SystemClock.elapsedRealtime() - startedAt)
             if (remaining > 0) delay(remaining)
         } finally {
@@ -191,7 +189,7 @@ internal fun SearchResultsLazyList(
     val expandFraction by animateFloatAsState(
         targetValue = when {
             loadInProgress -> 1f
-            !playbackState.hasMoreSearchResults -> 0f
+            !hasMore -> 0f
             else -> (pullDistance / fullPullPx).coerceIn(0f, 1f)
         },
         // 紧跟手指，高刚度无回弹
@@ -267,7 +265,7 @@ internal fun SearchResultsLazyList(
                 )
             }
             // 脚注只留终态，上拉提示另由浮层承担
-            if (!playbackState.hasMoreSearchResults && uniqueResults.isNotEmpty()) {
+            if (!hasMore && uniqueResults.isNotEmpty()) {
                 item(key = "search-load-end") {
                     Text(
                         text = stringResource(R.string.music_panel_search_load_all),

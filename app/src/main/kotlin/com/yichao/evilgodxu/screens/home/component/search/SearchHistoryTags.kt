@@ -21,7 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,7 +34,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,10 +41,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.data.music.panel.performSearch
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.ui.icons.AppIcons
-import kotlinx.coroutines.launch
 
 // 标签最大宽 180dp，超长关键词截断
 private val TagMaxWidth = 180.dp
@@ -78,11 +73,12 @@ private val TagScrollBlocker = object : NestedScrollConnection {
 // 搜索历史：单行横滑标签，历史增减不影响区块高度
 @Composable
 internal fun SearchHistoryTags(
-    playbackState: MusicPlaybackState,
+    history: List<String>,
+    onQueryClick: (String) -> Unit,
+    onRemove: (String) -> Unit,
+    onClear: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -99,7 +95,7 @@ internal fun SearchHistoryTags(
             SearchPanelAction(
                 icon = AppIcons.Delete,
                 label = stringResource(R.string.music_panel_search_history_clear_action),
-                onClick = { playbackState.clearSearchHistory() },
+                onClick = onClear,
             )
         }
         val listState = rememberLazyListState()
@@ -144,14 +140,11 @@ internal fun SearchHistoryTags(
                 contentPadding = PaddingValues(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(playbackState.searchHistory, key = { it }) { query ->
+                items(history, key = { it }) { query ->
                     SearchHistoryTag(
                         query = query,
-                        onClick = {
-                            playbackState.setSearchQuery(query)
-                            scope.launch { performSearch(playbackState, context) }
-                        },
-                        onRemove = { playbackState.removeSearchHistory(query) },
+                        onClick = { onQueryClick(query) },
+                        onRemove = { onRemove(query) },
                     )
                 }
             }

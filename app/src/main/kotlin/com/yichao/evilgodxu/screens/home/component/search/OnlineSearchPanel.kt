@@ -1,6 +1,5 @@
 package com.yichao.evilgodxu.screens.home.component.search
 
-import android.content.Context
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -38,10 +37,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -50,7 +47,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
@@ -62,10 +58,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.data.music.api.MusicQuality
-import com.yichao.evilgodxu.data.music.panel.performSearch
-import com.yichao.evilgodxu.data.music.panel.playSearchResultWithQuality
-import com.yichao.evilgodxu.data.music.panel.tryPlayLocalMatch
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.data.music.model.MusicSearchSource
+import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import com.yichao.evilgodxu.ui.component.AppDialog
@@ -78,8 +72,6 @@ import com.yichao.evilgodxu.ui.component.rememberSyncedTextFieldState
 import com.yichao.evilgodxu.ui.component.SEARCH_BAR_BORDER_ALPHA
 import com.yichao.evilgodxu.ui.component.SEARCH_BAR_FILL_ALPHA
 import com.yichao.evilgodxu.ui.component.dialog.SearchResultsLazyList
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 
 // 搜索条 44dp 圆角矩形，白填充与描边不依赖封面
 private val SearchBarHeight = 44.dp
@@ -90,14 +82,23 @@ private val SearchBarBorder = Color.White.copy(alpha = SEARCH_BAR_BORDER_ALPHA)
 // 面板统一区块间距 12dp，标题/搜索条/历史/结果共用
 internal val SearchPanelSectionGap = 12.dp
 
-// 在线搜索面板：输入、历史与结果在此封装
+// 在线搜索面板：输入、历史与结果在此封装；状态来自 ViewModel，本组件只负责渲染
 @Composable
 internal fun OnlineSearchPanel(
-    playbackState: MusicPlaybackState,
+    uiState: OnlineSearchUiState,
+    onQueryChange: (String) -> Unit,
+    onClearQuery: () -> Unit,
+    onSearch: () -> Unit,
+    onSourceSelect: (MusicSearchSource) -> Unit,
+    onHistoryClick: (String) -> Unit,
+    onHistoryRemove: (String) -> Unit,
+    onHistoryClear: () -> Unit,
+    onLoadMore: suspend () -> Unit,
+    onResultClick: (NeteaseSongSearchResult) -> Unit,
+    onQualitySelect: (MusicQuality) -> Unit,
+    onQualityDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     // 聚焦态，键盘展开时拦截空白点击
     var searchInputFocused by remember { mutableStateOf(false) }
@@ -127,31 +128,42 @@ internal fun OnlineSearchPanel(
         ) {
             PanelHeader()
             SearchInput(
-                playbackState = playbackState,
-                context = context,
-                scope = scope,
+                uiState = uiState,
+                onQueryChange = onQueryChange,
+                onClearQuery = onClearQuery,
+                onSearch = onSearch,
+                onSourceSelect = onSourceSelect,
                 onFocusChanged = { searchInputFocused = it },
             )
             // 历史常驻搜索条下方，结果排在历史之后
-            if (playbackState.searchHistory.isNotEmpty()) {
-                SearchHistoryTags(playbackState = playbackState)
+            if (uiState.history.isNotEmpty()) {
+                SearchHistoryTags(
+                    history = uiState.history,
+                    onQueryClick = onHistoryClick,
+                    onRemove = onHistoryRemove,
+                    onClear = onHistoryClear,
+                )
             }
-            if (playbackState.showSearchResults) {
+            if (uiState.showResults) {
                 SearchResultList(
-                    playbackState = playbackState,
-                    context = context,
-                    scope = scope,
+                    uiState = uiState,
+                    onSearch = onSearch,
+                    onLoadMore = onLoadMore,
+                    onResultClick = onResultClick,
                     modifier = Modifier.weight(1f),
                 )
-            } else if (playbackState.searchHistory.isEmpty()) {
+            } else if (uiState.history.isEmpty()) {
                 // 无历史无结果时显示空态提示
                 SearchEmptyHint(modifier = Modifier.weight(1f))
             }
             // 音质选择对话框（独立窗口，不参与面板布局）
             SearchQualityDialog(
-                playbackState = playbackState,
-                context = context,
-                scope = scope,
+                track = uiState.qualityPickTrack,
+                busy = uiState.qualityBusy,
+                pendingQuality = uiState.pendingQuality,
+                error = uiState.qualityError,
+                onQualitySelect = onQualitySelect,
+                onQualityDismiss = onQualityDismiss,
             )
         }
     }
@@ -172,21 +184,21 @@ private fun PanelHeader() {
 // 输入框：放大镜切换平台，有关键词则重搜
 @Composable
 private fun SearchInput(
-    playbackState: MusicPlaybackState,
-    context: Context,
-    scope: CoroutineScope,
+    uiState: OnlineSearchUiState,
+    onQueryChange: (String) -> Unit,
+    onClearQuery: () -> Unit,
+    onSearch: () -> Unit,
+    onSourceSelect: (MusicSearchSource) -> Unit,
     onFocusChanged: (Boolean) -> Unit,
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
     val platformOptions = rememberOnlinePlatformOptions()
     // 当前平台不在候选时回退平台键
-    val currentPlatformName = platformOptions.firstOrNull { it.source == playbackState.searchSource }?.name
-        ?: playbackState.searchSource.key
+    val currentPlatformName = platformOptions.firstOrNull { it.source == uiState.source }?.name
+        ?: uiState.source.key
     // 当前选中平台：菜单高亮以完整候选为准
-    val currentPlatform = platformOptions.firstOrNull { it.source == playbackState.searchSource }
-    val searchState = rememberSyncedTextFieldState(playbackState.searchQuery) {
-        playbackState.searchQuery = it
-    }
+    val currentPlatform = platformOptions.firstOrNull { it.source == uiState.source }
+    val searchState = rememberSyncedTextFieldState(uiState.query, onQueryChange)
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -240,13 +252,7 @@ private fun SearchInput(
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                     )
                 },
-                onItemClick = { platform ->
-                    playbackState.setSearchSource(platform.source)
-                    val query = playbackState.searchQuery.trim()
-                    if (query.isNotBlank()) {
-                        scope.launch { performSearch(playbackState, context) }
-                    }
-                },
+                onItemClick = { platform -> onSourceSelect(platform.source) },
             )
             BasicTextField(
                 state = searchState,
@@ -263,10 +269,7 @@ private fun SearchInput(
                 onKeyboardAction = KeyboardActionHandler {
                     // 回车触发搜索时收起键盘
                     keyboardController?.hide()
-                    val query = playbackState.searchQuery.trim()
-                    if (query.isNotBlank()) {
-                        scope.launch { performSearch(playbackState, context) }
-                    }
+                    onSearch()
                 },
                 lineLimits = TextFieldLineLimits.SingleLine,
                 decorator = TextFieldDecorator { innerTextField ->
@@ -284,7 +287,7 @@ private fun SearchInput(
             )
             if (searchState.text.isNotEmpty()) {
                 IconButton(
-                    onClick = { playbackState.setSearchQuery("") },
+                    onClick = onClearQuery,
                     modifier = Modifier.size(32.dp)
                 ) {
                     Icon(
@@ -317,9 +320,10 @@ private fun SearchEmptyHint(modifier: Modifier = Modifier) {
 // 搜索状态区：结果计数/刷新/加载/空/列表
 @Composable
 private fun SearchResultList(
-    playbackState: MusicPlaybackState,
-    context: Context,
-    scope: CoroutineScope,
+    uiState: OnlineSearchUiState,
+    onSearch: () -> Unit,
+    onLoadMore: suspend () -> Unit,
+    onResultClick: (NeteaseSongSearchResult) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -328,7 +332,7 @@ private fun SearchResultList(
             // 上边距取区块间距，与上方同一档
             .padding(start = 12.dp, end = 12.dp, top = SearchPanelSectionGap)
     ) {
-        val resultCount = playbackState.searchResults.size
+        val resultCount = uiState.results.size
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -346,15 +350,15 @@ private fun SearchResultList(
                 icon = AppIcons.Refresh,
                 label = stringResource(R.string.music_panel_search_refresh),
                 // 搜索中禁用，避免重复发起
-                enabled = !playbackState.isSearching,
-                onClick = { scope.launch { performSearch(playbackState, context) } },
+                enabled = !uiState.isSearching,
+                onClick = onSearch,
             )
         }
         // 加载/空/结果间淡入淡出
         AnimatedContent(
             targetState = when {
-                playbackState.isSearching -> 0
-                playbackState.searchResults.isEmpty() -> 1
+                uiState.isSearching -> 0
+                uiState.results.isEmpty() -> 1
                 else -> 2
             },
             transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -387,18 +391,11 @@ private fun SearchResultList(
                 }
                 else -> {
                     SearchResultsLazyList(
-                        playbackState = playbackState,
-                        context = context,
-                        onResultClick = { result ->
-                            // 本地命中直接播放，否则弹音质选择
-                            scope.launch {
-                                if (!tryPlayLocalMatch(result, playbackState, context, scope)) {
-                                    playbackState.qualityPickTrack = result
-                                    playbackState.qualityBusy = false
-                                    playbackState.qualityError = null
-                                }
-                            }
-                        },
+                        results = uiState.results,
+                        hasMore = uiState.hasMoreResults,
+                        isSearching = uiState.isSearching,
+                        onLoadMore = onLoadMore,
+                        onResultClick = onResultClick,
                         titleColor = Color.White,
                         tint = Color.White,
                     )
@@ -411,25 +408,19 @@ private fun SearchResultList(
 // 音质选择：失败不关闭，保留供换档重试
 @Composable
 private fun SearchQualityDialog(
-    playbackState: MusicPlaybackState,
-    context: Context,
-    scope: CoroutineScope,
+    track: NeteaseSongSearchResult?,
+    busy: Boolean,
+    pendingQuality: MusicQuality?,
+    error: String?,
+    onQualitySelect: (MusicQuality) -> Unit,
+    onQualityDismiss: () -> Unit,
 ) {
-    val track = playbackState.qualityPickTrack ?: return
-    // 尝试中的档位，加载指示挂在该行
-    var pendingQuality by remember { mutableStateOf<MusicQuality?>(null) }
-    // 尝试中不响应收起，避免丢失宿主
-    val dismiss = {
-        if (!playbackState.qualityBusy) {
-            playbackState.qualityPickTrack = null
-            playbackState.qualityError = null
-        }
-    }
+    if (track == null) return
+    // 待播歌曲信息
     AppDialog(
-        onDismiss = dismiss,
+        onDismiss = onQualityDismiss,
         title = stringResource(R.string.music_panel_quality_title),
     ) {
-        // 待播歌曲信息
         Text(
             text = listOf(track.title, track.artist)
                 .filter { it.isNotBlank() }
@@ -445,30 +436,16 @@ private fun SearchQualityDialog(
         MusicQuality.entries.filter { it.userSelectable }.forEach { quality ->
             DialogOption(
                 label = stringResource(qualityLabelRes(quality)),
-                enabled = !playbackState.qualityBusy,
+                enabled = !busy,
                 // 加载态挂在点选行，不另起一行
-                loading = playbackState.qualityBusy && pendingQuality == quality,
-                onClick = {
-                    pendingQuality = quality
-                    scope.launch {
-                        playbackState.qualityBusy = true
-                        playbackState.qualityError = null
-                        val started = playSearchResultWithQuality(
-                            track, quality, playbackState, context,
-                        )
-                        // 解析失败即提示；成功则等播放器回调结算
-                        if (!started) {
-                            playbackState.qualityBusy = false
-                            playbackState.qualityError = context.getString(R.string.music_panel_quality_failed)
-                        }
-                    }
-                },
+                loading = busy && pendingQuality == quality,
+                onClick = { onQualitySelect(quality) },
             )
         }
         // 最近一次音质尝试失败提示
-        if (playbackState.qualityError != null) {
+        if (error != null) {
             Text(
-                text = playbackState.qualityError.orEmpty(),
+                text = error,
                 color = MaterialTheme.colorScheme.error,
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center,
