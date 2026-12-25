@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -41,16 +42,20 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.yichao.evilgodxu.theme.AppAlpha
-import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
+import com.yichao.evilgodxu.LocalApplication
 import com.yichao.evilgodxu.data.music.panel.applyLocalLyrics
-import com.yichao.evilgodxu.data.music.panel.applyLyricsCandidate
-import com.yichao.evilgodxu.data.music.panel.searchLyricsCandidates
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.permission.ensureTrackFileWritable
 import com.yichao.evilgodxu.permission.rememberAllFilesAccessRequest
 import com.yichao.evilgodxu.navigation.LocalIsTopLayer
 import com.yichao.evilgodxu.screens.home.component.dialog.LosslessUpgradeDialogHost
+import com.yichao.evilgodxu.screens.home.component.dialog.LyricsRefreshViewModel
+import com.yichao.evilgodxu.screens.home.component.dialog.PlaybackLyricsRefreshSource
 import com.yichao.evilgodxu.screens.home.component.analysis.LibraryAnalysisController
 import com.yichao.evilgodxu.screens.home.component.analysis.LibraryAnalysisSheet
 import com.yichao.evilgodxu.screens.home.component.queue.PlaylistSheet
@@ -95,6 +100,20 @@ internal fun PortraitPlayer(
     onOpenMetadata: (Long) -> Unit = {},
 ) {
     val playbackState = LocalPlaybackState.current
+    // 歌词刷新对话框：工厂在非组合上下文执行，依赖先取出
+    val application = LocalApplication.current
+    val lyricsRefreshViewModel: LyricsRefreshViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer {
+                LyricsRefreshViewModel(PlaybackLyricsRefreshSource(playbackState, application))
+            }
+        },
+    )
+    val lyricsRefreshState by lyricsRefreshViewModel.uiState.collectAsStateWithLifecycle()
+    // 离开竖屏页（切横屏等）时收起对话框，避免返回时残留
+    DisposableEffect(Unit) {
+        onDispose { lyricsRefreshViewModel.onCancel() }
+    }
 
     // 弹层展开时返回键收起；被压住时让出
     BackHandler(
@@ -114,10 +133,6 @@ internal fun PortraitPlayer(
 
     // 复用播放器的歌词刷新能力
     val scope = rememberCoroutineScope()
-    val lyricsRefreshFailedMessage = stringResource(R.string.music_panel_lyrics_refresh_failed)
-    var showLyricsRefresh by remember { mutableStateOf(false) }
-    var selectedLyricsCandidate by remember { mutableStateOf<NeteaseSongSearchResult?>(null) }
-    var lyricsTargetId by remember { mutableStateOf<Long?>(null) }
     // 歌词长按菜单与本地歌词导入状态
     var showLyricsMenu by remember { mutableStateOf(false) }
     var lyricsImportFailed by remember { mutableStateOf(false) }
@@ -187,11 +202,7 @@ internal fun PortraitPlayer(
                         },
                         onOnlineSearch = {
                             showLyricsMenu = false
-                            lyricsTargetId = playbackState.currentTrack?.id
-                            showLyricsRefresh = true
-                            playbackState.currentTrack?.let { track ->
-                                scope.launch { searchLyricsCandidates(playbackState, track, playbackState.lyricsRefreshSource) }
-                            }
+                            lyricsRefreshViewModel.onOpen()
                         },
                         onLocalImport = {
                             showLyricsMenu = false
@@ -286,47 +297,18 @@ internal fun PortraitPlayer(
         )
 
         LyricsRefreshDialog(
-            visible = showLyricsRefresh,
-            track = playbackState.currentTrack,
-            playbackState = playbackState,
-            selectedId = selectedLyricsCandidate?.id,
-            context = context,
-            onCandidateSelected = { selectedLyricsCandidate = it },
-            onSourceSelected = { source ->
-                val track = playbackState.currentTrack
-                if (track != null && track.id == lyricsTargetId && source != playbackState.lyricsRefreshSource) {
-                    playbackState.setLyricsRefreshSource(source)
-                    selectedLyricsCandidate = null
-                    scope.launch { searchLyricsCandidates(playbackState, track, source) }
-                }
-            },
-            onRefresh = {
-                val track = playbackState.currentTrack
-                if (track != null && track.id == lyricsTargetId) {
-                    selectedLyricsCandidate = null
-                    scope.launch { searchLyricsCandidates(playbackState, track, playbackState.lyricsRefreshSource) }
-                }
-            },
-            onConfirm = {
-                val candidate = selectedLyricsCandidate
-                val track = playbackState.currentTrack
-                if (candidate != null && track != null && track.id == lyricsTargetId) scope.launch {
-                    val success = applyLyricsCandidate(context, playbackState, track, candidate)
-                    if (success) {
-                        showLyricsRefresh = false
-                        selectedLyricsCandidate = null
-                        playbackState.setLyricsCandidates(emptyList())
-                    } else {
-                        playbackState.setLyricsRefreshError(lyricsRefreshFailedMessage)
-                    }
-                }
-            },
-            onCancel = {
-                showLyricsRefresh = false
-                selectedLyricsCandidate = null
-                playbackState.setLyricsCandidates(emptyList())
-                playbackState.setLyricsRefreshError(null)
-            },
+            visible = lyricsRefreshState.visible && lyricsRefreshState.currentTrackId != null,
+            searching = lyricsRefreshState.isSearching,
+            candidates = lyricsRefreshState.candidates,
+            features = lyricsRefreshState.features,
+            source = lyricsRefreshState.source,
+            selectedId = lyricsRefreshState.selectedCandidateId,
+            error = lyricsRefreshState.error,
+            onCandidateSelected = lyricsRefreshViewModel::onCandidateSelected,
+            onSourceSelected = lyricsRefreshViewModel::onSourceSelected,
+            onRefresh = lyricsRefreshViewModel::onRefresh,
+            onConfirm = lyricsRefreshViewModel::onConfirm,
+            onCancel = lyricsRefreshViewModel::onCancel,
         )
 
         if (lyricsImportFailed) {

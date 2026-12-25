@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -31,11 +32,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yichao.evilgodxu.LocalProxySourceStore
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
-import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.data.music.panel.LyricsCandidateFeatures
 import com.yichao.evilgodxu.data.music.panel.candidateLyricsKey
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.proxy.OnlinePlatformRegistry
 import com.yichao.evilgodxu.data.music.proxy.ProxySourceSpec
 import com.yichao.evilgodxu.R
@@ -44,30 +43,32 @@ import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.theme.AppSpacing
 import com.yichao.evilgodxu.ui.component.RemoteCover
 
+// 歌词刷新候选对话框：状态由调用方（ViewModel）提供，本组件只负责渲染
 @Composable
 internal fun LyricsRefreshDialog(
     visible: Boolean,
-    track: MusicTrack?,
-    playbackState: MusicPlaybackState,
-    context: Context,
+    searching: Boolean,
+    candidates: List<NeteaseSongSearchResult>,
+    features: Map<String, LyricsCandidateFeatures>,
+    source: MusicSearchSource,
     selectedId: Long?,
+    error: String?,
     onCandidateSelected: (NeteaseSongSearchResult) -> Unit,
     onSourceSelected: (MusicSearchSource) -> Unit,
     onRefresh: () -> Unit,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
+    val context = LocalContext.current
     val proxySources by LocalProxySourceStore.current.sources.collectAsStateWithLifecycle()
-    val featuresByKey = playbackState.lyricsCandidateFeatures
-    val candidates = playbackState.lyricsCandidates
     RefreshCandidateDialog(
-        visible = visible && track != null,
-        searching = playbackState.isLyricsSearching || playbackState.isLyricsRefreshing,
+        visible = visible,
+        searching = searching,
         saving = false,
         candidates = candidates,
         selectedId = selectedId,
-        source = playbackState.lyricsRefreshSource,
-        titleText = OnlinePlatformRegistry.displayName(context, proxySources, playbackState.lyricsRefreshSource),
+        source = source,
+        titleText = OnlinePlatformRegistry.displayName(context, proxySources, source),
         refreshLabel = stringResource(R.string.music_panel_refresh_lyrics),
         noCandidatesText = stringResource(R.string.music_panel_lyrics_no_candidates),
         onSourceSelected = onSourceSelected,
@@ -81,14 +82,14 @@ internal fun LyricsRefreshDialog(
                 selected = selected,
                 context = context,
                 proxySources = proxySources,
-                features = featuresByKey[candidateLyricsKey(candidate)],
+                features = features[candidateLyricsKey(candidate)],
                 onSelected = onCandidateSelected,
             )
         },
         footer = {
-            playbackState.lyricsRefreshError?.let { error ->
+            error?.let { message ->
                 Text(
-                    text = error,
+                    text = message,
                     color = MaterialTheme.colorScheme.error,
                     fontSize = 12.sp,
                     textAlign = TextAlign.Center,
