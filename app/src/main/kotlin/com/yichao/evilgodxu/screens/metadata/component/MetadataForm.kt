@@ -42,7 +42,6 @@ import com.yichao.evilgodxu.data.music.metadata.TagField
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.data.music.model.RecentCover
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.screens.metadata.MetadataEditTarget
 import com.yichao.evilgodxu.screens.metadata.MetadataUiState
 import com.yichao.evilgodxu.ui.component.FillModeDialog
@@ -62,7 +61,6 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun MetadataForm(
     uiState: MetadataUiState,
-    playbackState: MusicPlaybackState,
     onEditStart: (MetadataEditTarget) -> Unit,
     onEditEnd: () -> Unit,
     onFieldChange: (TagField, String) -> Unit,
@@ -120,7 +118,6 @@ internal fun MetadataForm(
     // 封面浮层：同专辑与在线刷新
     MetadataCoverOverlays(
         uiState = uiState,
-        playbackState = playbackState,
         onSameAlbumDismiss = onSameAlbumDismiss,
         onSameAlbumSelected = onCoverSelected,
         onCoverRefreshSourceSelected = onCoverRefreshSourceSelected,
@@ -132,9 +129,9 @@ internal fun MetadataForm(
     // 在线补全：候选后二级选补全方式
     MetadataFillDialog(
         visible = uiState.fillVisible,
-        searching = playbackState.isMetadataFillSearching,
-        candidates = playbackState.metadataFillCandidates,
-        source = playbackState.metadataFillSource,
+        searching = uiState.isMetadataFillSearching,
+        candidates = uiState.metadataFillCandidates,
+        source = uiState.metadataFillSource,
         selectedId = uiState.fillSelectedId,
         onSourceSelected = onFillSourceSelected,
         onReload = onFillReload,

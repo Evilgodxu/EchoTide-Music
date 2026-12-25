@@ -2,6 +2,9 @@ package com.yichao.evilgodxu.screens.metadata
 
 import com.yichao.evilgodxu.data.music.metadata.TagField
 import com.yichao.evilgodxu.data.music.model.LyricLine
+import com.yichao.evilgodxu.data.music.model.MusicSearchSource
+import com.yichao.evilgodxu.data.music.model.MusicTrack
+import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 
 // 编辑位：字段与歌词行共用，同时只编辑一项
 sealed interface MetadataEditTarget {
@@ -22,8 +25,6 @@ sealed interface MetadataEditTarget {
 
 /** 元数据页状态：字段用映射承载，未收录按空串 */
 data class MetadataUiState(
-    // 目标曲目 id，浮层据此取回曲目
-    val trackId: Long = 0L,
     // 字段当前值，未收录按空串
     val fields: Map<TagField, String> = emptyMap(),
     // 歌词按行展示与编辑
@@ -66,6 +67,14 @@ data class MetadataUiState(
     // 保存结果提示，可被下次覆盖
     val message: String? = null,
     val messageIsError: Boolean = false,
+    // 以下来自播放侧快照：目标曲目与在线封面 / 补全候选的全局进度
+    val targetTrack: MusicTrack? = null,
+    val isCoverSearching: Boolean = false,
+    val coverCandidates: List<NeteaseSongSearchResult> = emptyList(),
+    val coverRefreshSource: MusicSearchSource = MusicSearchSource.NETEASE,
+    val isMetadataFillSearching: Boolean = false,
+    val metadataFillCandidates: List<NeteaseSongSearchResult> = emptyList(),
+    val metadataFillSource: MusicSearchSource = MusicSearchSource.NETEASE,
 ) {
     // 含 ByteArray，按引用比较以消除告警
     override fun equals(other: Any?): Boolean = this === other
@@ -75,3 +84,14 @@ data class MetadataUiState(
     /** 字段当前值，未收录即空串 */
     fun value(field: TagField): String = fields[field].orEmpty()
 }
+
+// 播放侧快照并入页面状态，组件只读 uiState
+internal fun MetadataUiState.withPlayback(snapshot: MetadataPlaybackSnapshot): MetadataUiState = copy(
+    targetTrack = snapshot.targetTrack,
+    isCoverSearching = snapshot.isCoverSearching,
+    coverCandidates = snapshot.coverCandidates,
+    coverRefreshSource = snapshot.coverRefreshSource,
+    isMetadataFillSearching = snapshot.isMetadataFillSearching,
+    metadataFillCandidates = snapshot.metadataFillCandidates,
+    metadataFillSource = snapshot.metadataFillSource,
+)

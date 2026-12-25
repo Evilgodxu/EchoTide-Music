@@ -22,7 +22,6 @@ import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.screens.metadata.MetadataUiState
 import com.yichao.evilgodxu.ui.component.DialogCard
 import com.yichao.evilgodxu.ui.component.player.CoverRefreshDialog
@@ -31,7 +30,6 @@ import com.yichao.evilgodxu.ui.component.player.CoverRefreshDialog
 @Composable
 internal fun MetadataCoverOverlays(
     uiState: MetadataUiState,
-    playbackState: MusicPlaybackState,
     onSameAlbumDismiss: () -> Unit,
     onSameAlbumSelected: (ByteArray) -> Unit,
     onCoverRefreshSourceSelected: (MusicSearchSource) -> Unit,
@@ -47,15 +45,12 @@ internal fun MetadataCoverOverlays(
         onDismiss = onSameAlbumDismiss,
         onSelected = onSameAlbumSelected,
     )
-    // 目标曲目须是本页正在编辑的那首
-    val track = playbackState.playlist.firstOrNull { it.id == uiState.trackId }
-        ?: playbackState.libraryTracks.firstOrNull { it.id == uiState.trackId }
     CoverRefreshDialog(
         visible = uiState.coverRefreshVisible,
-        track = track,
-        searching = playbackState.isCoverSearching || uiState.coverRefreshSaving,
-        candidates = playbackState.coverCandidates,
-        source = playbackState.coverRefreshSource,
+        track = uiState.targetTrack,
+        searching = uiState.isCoverSearching || uiState.coverRefreshSaving,
+        candidates = uiState.coverCandidates,
+        source = uiState.coverRefreshSource,
         selectedId = uiState.coverRefreshSelectedId,
         saving = uiState.coverRefreshSaving,
         onCandidateSelected = onCoverRefreshCandidateSelected,

@@ -1,21 +1,16 @@
 package com.yichao.evilgodxu.screens.metadata
 
 import android.app.Application
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.music.analysis.REPLAY_GAIN_REFERENCE_LUFS
-import com.yichao.evilgodxu.data.music.analysis.ReplayGainAnalyzer
-import com.yichao.evilgodxu.data.music.api.enrichTrackDetail
 import com.yichao.evilgodxu.data.music.api.parseReadingBlock
 import com.yichao.evilgodxu.data.music.api.readingEditorDraft
 import com.yichao.evilgodxu.data.music.api.reconcileReading
-import com.yichao.evilgodxu.data.music.metadata.CoverExporter
 import com.yichao.evilgodxu.data.music.metadata.CoverUpdate
 import com.yichao.evilgodxu.data.music.metadata.MusicMetadataCache
-import com.yichao.evilgodxu.data.music.metadata.METADATA_FILL_DETAIL_WAIT_MS
 import com.yichao.evilgodxu.data.music.metadata.TagField
-import com.yichao.evilgodxu.data.music.metadata.TrackMetadataEditor
 import com.yichao.evilgodxu.data.music.metadata.TrackTagFields
 import com.yichao.evilgodxu.data.music.metadata.fillPlan
 import com.yichao.evilgodxu.data.music.metadata.formatReplayGainDb
@@ -25,11 +20,7 @@ import com.yichao.evilgodxu.data.music.model.LyricLine
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
-import com.yichao.evilgodxu.data.music.panel.applyCoverCandidate
-import com.yichao.evilgodxu.data.music.panel.searchCoverCandidates
-import com.yichao.evilgodxu.data.music.panel.searchMetadataCandidates
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -41,7 +32,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 // 输入停顿 600ms 后合并落盘，避免反复重写音频
 private const val AUTO_SAVE_DEBOUNCE_MS = 600L
@@ -53,13 +43,21 @@ private const val SAME_ALBUM_COVER_LIMIT = 5
 private const val SAME_ALBUM_SCAN_LIMIT = 60
 
 /** 元数据编辑页状态：读标签回填，改动自动写回音频 */
-class MetadataViewModel(
-    application: Application,
-    private val playbackState: MusicPlaybackState,
-    private val trackId: Long,
-) : AndroidViewModel(application) {
+class MetadataViewModel internal constructor(
+    private val metadataSource: MetadataSource,
+    private val environment: MetadataEnvironment,
+) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(MetadataUiState(trackId = trackId))
+    constructor(
+        application: Application,
+        playbackState: MusicPlaybackState,
+        trackId: Long,
+    ) : this(
+        metadataSource = PlaybackMetadataSource(playbackState, application.applicationContext, trackId),
+        environment = AndroidMetadataEnvironment(application),
+    )
+
+    private val _uiState = MutableStateFlow(MetadataUiState().withPlayback(metadataSource.snapshot()))
     val uiState: StateFlow<MetadataUiState> = _uiState.asStateFlow()
 
     // 待落盘改动与在写批次：由保存状态机维护
@@ -69,6 +67,12 @@ class MetadataViewModel(
     private val writeMutex = Mutex()
 
     init {
+        // 播放侧候选与进度随时变化，并入页面状态，组件只读 uiState
+        viewModelScope.launch {
+            metadataSource.observe().collect { snapshot ->
+                _uiState.update { it.withPlayback(snapshot) }
+            }
+        }
         // 首次读取兜底：预览、测试单独构造时也有状态
         reload()
     }
@@ -118,18 +122,13 @@ class MetadataViewModel(
     }
 
     // 队列与曲库各查一次
-    private fun findTrack(): MusicTrack? {
-        val playbackState = this.playbackState
-        return playbackState.playlist.firstOrNull { it.id == trackId }
-            ?: playbackState.libraryTracks.firstOrNull { it.id == trackId }
-    }
+    private fun findTrack(): MusicTrack? = metadataSource.track()
 
     private fun loadTags(target: MusicTrack) {
         viewModelScope.launch {
-            val context = getApplication<Application>()
-            val tags = TrackMetadataEditor.read(context, target)
-            val textFields = tags?.fields
-            val lyrics = resolveLyrics(target, tags?.lyrics, tags?.lyricsModifiedMs ?: 0L)
+            val loaded = environment.load(target)
+            val textFields = loaded.fields
+            val lyrics = loaded.lyrics
             val lines = MusicMetadataCache.parseLyricsText(lyrics)
             // 有文本却解析不出行：格式错，需与无歌词区分
             val lyricsUnparsable = lyrics.isNotBlank() && lines.isEmpty()
@@ -146,7 +145,7 @@ class MetadataViewModel(
                     put(field, value)
                 }
             }
-            val cover = TrackMetadataEditor.readCover(context, target)
+            val cover = loaded.cover
             saveState.setSnapshot(initial)
             _uiState.update {
                 it.copy(
@@ -157,24 +156,6 @@ class MetadataViewModel(
                     loading = false,
                 )
             }
-        }
-    }
-
-    /** 内嵌与缓存取较新的一份；时间不可比时优先内嵌 */
-    private suspend fun resolveLyrics(target: MusicTrack, embedded: String?, embeddedMs: Long): String {
-        val cachePath = target.lyricCachePath.takeIf { MusicMetadataCache.isValid(getApplication(), it) }
-            ?: MusicMetadataCache.findLyrics(getApplication(), target.title, target.artist)
-        val cached = cachePath?.let { path ->
-            withContext(Dispatchers.IO) { MusicMetadataCache.readLyricsText(getApplication(), path) }
-                .takeIf { it.isNotBlank() }
-                ?.let { it to MusicMetadataCache.lyricsModifiedMs(getApplication(), path) }
-        }
-        return when {
-            embedded.isNullOrBlank() -> cached?.first.orEmpty()
-            cached == null -> embedded
-            // 缓存更新时用缓存，否则内嵌优先
-            cached.second > embeddedMs && embeddedMs > 0L -> cached.first
-            else -> embedded
         }
     }
 
@@ -314,13 +295,13 @@ class MetadataViewModel(
         val target = findTrack() ?: return
         _uiState.update { it.copy(exportingCover = true, message = null) }
         viewModelScope.launch {
-            val result = CoverExporter.exportBytes(getApplication(), target, bytes)
+            val saved = environment.exportCover(target, bytes)
             _uiState.update {
                 it.copy(
                     exportingCover = false,
-                    messageIsError = result != CoverExporter.Result.Saved,
+                    messageIsError = !saved,
                     message = message(
-                        if (result == CoverExporter.Result.Saved) {
+                        if (saved) {
                             R.string.metadata_cover_saved
                         } else {
                             R.string.metadata_cover_save_failed
@@ -349,10 +330,10 @@ class MetadataViewModel(
     }
 
     // 同专辑其它本地封面：按内容去重，取满即停
-    private suspend fun loadSameAlbumCovers(target: MusicTrack): List<ByteArray> = withContext(Dispatchers.IO) {
+    private suspend fun loadSameAlbumCovers(target: MusicTrack): List<ByteArray> {
         val album = target.albumName.trim()
-        if (album.isEmpty()) return@withContext emptyList()
-        val candidates = (playbackState.playlist + playbackState.libraryTracks)
+        if (album.isEmpty()) return emptyList()
+        val candidates = metadataSource.allTracks()
             .filter { it.id != target.id && it.isLocalAudioSource && it.albumName.trim().equals(album, ignoreCase = true) }
             .distinctBy { it.id }
             .take(SAME_ALBUM_SCAN_LIMIT)
@@ -360,11 +341,11 @@ class MetadataViewModel(
         val covers = mutableListOf<ByteArray>()
         for (track in candidates) {
             if (covers.size >= SAME_ALBUM_COVER_LIMIT) break
-            val bytes = TrackMetadataEditor.readCover(getApplication(), track) ?: continue
+            val bytes = environment.readCover(track) ?: continue
             val key = (bytes.size.toLong() shl 32) or (bytes.contentHashCode().toLong() and 0xffffffffL)
             if (seen.add(key)) covers += bytes
         }
-        covers
+        return covers
     }
 
     // 在线刷新封面
@@ -373,23 +354,23 @@ class MetadataViewModel(
         val target = findTrack() ?: return
         _uiState.update { it.copy(coverRefreshVisible = true, coverRefreshSelectedId = null, message = null) }
         viewModelScope.launch {
-            searchCoverCandidates(playbackState, target, playbackState.coverRefreshSource)
+            metadataSource.searchCoverCandidates(target, metadataSource.snapshot().coverRefreshSource)
         }
     }
 
     fun onCoverRefreshSourceSelected(source: MusicSearchSource) {
         val target = findTrack() ?: return
-        if (source == playbackState.coverRefreshSource) return
-        playbackState.setCoverRefreshSource(source)
+        if (source == metadataSource.snapshot().coverRefreshSource) return
+        metadataSource.setCoverRefreshSource(source)
         _uiState.update { it.copy(coverRefreshSelectedId = null) }
-        viewModelScope.launch { searchCoverCandidates(playbackState, target, source) }
+        viewModelScope.launch { metadataSource.searchCoverCandidates(target, source) }
     }
 
     fun onCoverRefreshReload() {
         val target = findTrack() ?: return
         _uiState.update { it.copy(coverRefreshSelectedId = null) }
         viewModelScope.launch {
-            searchCoverCandidates(playbackState, target, playbackState.coverRefreshSource)
+            metadataSource.searchCoverCandidates(target, metadataSource.snapshot().coverRefreshSource)
         }
     }
 
@@ -401,21 +382,21 @@ class MetadataViewModel(
     fun onCoverRefreshConfirm() {
         val state = _uiState.value
         if (state.coverRefreshSaving) return
-        val candidate = playbackState.coverCandidates.firstOrNull { it.id == state.coverRefreshSelectedId } ?: return
+        val candidate = metadataSource.snapshot().coverCandidates.firstOrNull { it.id == state.coverRefreshSelectedId } ?: return
         val target = findTrack() ?: return
         _uiState.update { it.copy(coverRefreshSaving = true) }
         viewModelScope.launch {
-            val success = applyCoverCandidate(getApplication(), playbackState, target, candidate)
+            val success = metadataSource.applyCoverCandidate(target, candidate)
             if (success) {
                 saveState.clearPendingCover()
-                val cover = TrackMetadataEditor.readCover(getApplication(), target)
+                val cover = environment.readCover(target)
                 _uiState.update {
                     it.copy(
                         coverRefreshSaving = false,
                         coverRefreshVisible = false,
                         coverRefreshSelectedId = null,
                         coverBytes = cover,
-                                messageIsError = false,
+                        messageIsError = false,
                         message = message(R.string.metadata_cover_refresh_done),
                     )
                 }
@@ -433,7 +414,7 @@ class MetadataViewModel(
 
     fun onCoverRefreshCancel() {
         _uiState.update { it.copy(coverRefreshVisible = false, coverRefreshSelectedId = null) }
-        playbackState.setCoverCandidates(emptyList())
+        metadataSource.setCoverCandidates(emptyList())
     }
 
     // 音量增益自算
@@ -445,7 +426,7 @@ class MetadataViewModel(
         val target = findTrack() ?: return
         _uiState.update { it.copy(replayGainComputing = true, message = null, messageIsError = false) }
         viewModelScope.launch {
-            val measurement = ReplayGainAnalyzer.analyze(target)
+            val measurement = environment.analyzeReplayGain(target)
             if (measurement == null) {
                 _uiState.update {
                     it.copy(
@@ -478,21 +459,25 @@ class MetadataViewModel(
     fun onFillOpen() {
         val target = findTrack() ?: return
         _uiState.update { it.copy(fillVisible = true, fillSelectedId = null, message = null) }
-        viewModelScope.launch { searchMetadataCandidates(playbackState, target, playbackState.metadataFillSource) }
+        viewModelScope.launch {
+            metadataSource.searchMetadataCandidates(target, metadataSource.snapshot().metadataFillSource)
+        }
     }
 
     fun onFillSourceSelected(source: MusicSearchSource) {
-        if (source == playbackState.metadataFillSource) return
+        if (source == metadataSource.snapshot().metadataFillSource) return
         val target = findTrack() ?: return
-        playbackState.metadataFillSource = source
+        metadataSource.setMetadataFillSource(source)
         _uiState.update { it.copy(fillSelectedId = null) }
-        viewModelScope.launch { searchMetadataCandidates(playbackState, target, source) }
+        viewModelScope.launch { metadataSource.searchMetadataCandidates(target, source) }
     }
 
     fun onFillReload() {
         val target = findTrack() ?: return
         _uiState.update { it.copy(fillSelectedId = null) }
-        viewModelScope.launch { searchMetadataCandidates(playbackState, target, playbackState.metadataFillSource) }
+        viewModelScope.launch {
+            metadataSource.searchMetadataCandidates(target, metadataSource.snapshot().metadataFillSource)
+        }
     }
 
     fun onFillCandidateSelected(candidate: NeteaseSongSearchResult) {
@@ -517,11 +502,11 @@ class MetadataViewModel(
     fun onFillApply() {
         val state = _uiState.value
         if (state.fillApplying) return
-        val candidate = playbackState.metadataFillCandidates.firstOrNull { it.id == state.fillSelectedId } ?: return
+        val candidate = metadataSource.snapshot().metadataFillCandidates.firstOrNull { it.id == state.fillSelectedId } ?: return
         _uiState.update { it.copy(fillApplying = true) }
         viewModelScope.launch {
             // 音轨号等只在详情接口，落地前补一次
-            val detailed = withTimeoutOrNull(METADATA_FILL_DETAIL_WAIT_MS) { enrichTrackDetail(candidate) } ?: candidate
+            val detailed = environment.enrichCandidate(candidate)
             val plan = fillPlan(state.fields, detailed, state.fillOverwrite)
             if (plan.isEmpty()) {
                 _uiState.update {
@@ -533,7 +518,7 @@ class MetadataViewModel(
                         message = message(R.string.metadata_fill_nothing),
                     )
                 }
-                playbackState.metadataFillCandidates = emptyList()
+                metadataSource.setMetadataFillCandidates(emptyList())
                 return@launch
             }
             plan.forEach { (field, value) -> onFieldChange(field, value) }
@@ -543,17 +528,16 @@ class MetadataViewModel(
                     fillModeVisible = false,
                     fillSelectedId = null,
                     messageIsError = false,
-                    message = getApplication<Application>()
-                        .resources.getQuantityString(R.plurals.metadata_fill_done, plan.size, plan.size),
+                    message = environment.quantityText(R.plurals.metadata_fill_done, plan.size),
                 )
             }
-            playbackState.metadataFillCandidates = emptyList()
+            metadataSource.setMetadataFillCandidates(emptyList())
         }
     }
 
     fun onFillCancel() {
         _uiState.update { it.copy(fillVisible = false, fillModeVisible = false, fillSelectedId = null) }
-        playbackState.metadataFillCandidates = emptyList()
+        metadataSource.setMetadataFillCandidates(emptyList())
     }
 
     // 落盘
@@ -587,7 +571,7 @@ class MetadataViewModel(
         saveJob?.cancel()
         saveJob = null
         if (!saveState.hasPending) return
-        playbackState.playbackScope.launch { flush() }
+        metadataSource.launchInPlaybackScope { flush() }
     }
 
     /** 整批写回并同步内存态；写入串行且不可取消，避免改动丢失 */
@@ -603,12 +587,7 @@ class MetadataViewModel(
             }
             val fields = TrackTagFields.build { batch.fields?.forEach { (field, value) -> put(field, value) } }
             _uiState.update { it.copy(saving = true, message = null, messageIsError = false) }
-            val success = TrackMetadataEditor.save(
-                context = getApplication(),
-                track = target,
-                fields = fields,
-                cover = batch.cover,
-            )
+            val success = environment.save(target, fields, batch.cover)
             if (!success) {
                 // 失败退回待写集，下次再试
                 saveState.onBatchFailed(batch)
@@ -647,27 +626,22 @@ class MetadataViewModel(
         lyrics: String?,
         coverChanged: Boolean,
     ) {
-        val state = playbackState
         var updated = target
         fields[TagField.TITLE]?.let { updated = updated.copy(title = it) }
         fields[TagField.ARTIST]?.let { updated = updated.copy(artist = it) }
         fields[TagField.ALBUM]?.let { updated = updated.copy(albumName = it) }
         if (lyrics != null) {
-            // 歌词缓存写盘切到 IO
+            // 歌词缓存写盘由环境切到 IO
             val lines = MusicMetadataCache.parseLyricsText(lyrics)
-            val path = withContext(Dispatchers.IO) {
-                MusicMetadataCache.saveLyrics(getApplication(), updated.title, updated.artist, lines)
-            }
+            val path = environment.saveLyrics(updated.title, updated.artist, lines)
             updated = updated.copy(
                 lyricLines = lines,
                 lyricCachePath = path ?: updated.lyricCachePath,
                 lyricFailed = lines.isEmpty(),
             )
         }
-        state.updateTrack(updated)
-        // 封面变化，作废显示端缓存
-        if (coverChanged) state.coverCache.bumpCoverRevision()
+        metadataSource.onTrackWritten(updated, coverChanged)
     }
 
-    private fun message(resId: Int): String = getApplication<Application>().getString(resId)
+    private fun message(resId: Int): String = environment.text(resId)
 }

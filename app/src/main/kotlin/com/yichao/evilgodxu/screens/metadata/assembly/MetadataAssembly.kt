@@ -11,7 +11,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.yichao.evilgodxu.LocalPlaybackState
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.music.metadata.TagField
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
@@ -77,7 +76,6 @@ internal fun MetadataAssembly(
         Box(Modifier.fillMaxSize()) {
             MetadataForm(
                 uiState = uiState,
-                playbackState = LocalPlaybackState.current,
                 onEditStart = onEditStart,
                 onEditEnd = onEditEnd,
                 onFieldChange = onFieldChange,
