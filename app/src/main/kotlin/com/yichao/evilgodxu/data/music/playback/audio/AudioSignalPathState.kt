@@ -5,9 +5,6 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import com.yichao.evilgodxu.data.music.analysis.TrackAudioInfoReader
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.playback.AudioOutputDevice
@@ -16,8 +13,28 @@ import com.yichao.evilgodxu.data.music.playback.usb.BitPerfectStatus
 import com.yichao.evilgodxu.data.music.playback.usb.forRoute
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
+
+/** 播放链路读数：源格式、现役解码器与写出规格、独占成色与异常归属、输出设备条件 */
+internal data class AudioSignalState(
+    val audioSignalPathFormat: AudioSignalPathFormat? = null,
+    val audioSignalPathTrackId: Long? = null,
+    val audioSignalPathSourceUri: String? = null,
+    val audioDecoderName: String? = null,
+    val audioDecodedSpec: AudioStreamSpec? = null,
+    val reportedOutputSpec: AudioStreamSpec? = null,
+    val audioFault: AudioFault = AudioFault.NONE,
+    val usbExclusiveRoute: Boolean = false,
+    val usbExclusiveClaimed: Boolean = false,
+    val usbBitPerfectStatus: BitPerfectStatus = BitPerfectStatus.INACTIVE,
+    val bluetoothOutputConnected: Boolean = false,
+    val platformOutputSampleRate: Int? = null,
+)
 
 /**
  * 播放链路状态：源格式、现役解码器与写出规格、独占成色与异常归属。
@@ -29,29 +46,50 @@ internal class AudioSignalPathState(
     private val currentTrack: () -> MusicTrack?,
 ) {
 
-    var audioSignalPathFormat by mutableStateOf<AudioSignalPathFormat?>(null)
+    private val mutableState = MutableStateFlow(AudioSignalState())
+
+    /** 链路读数变化流，供观察方订阅 */
+    val state: StateFlow<AudioSignalState> = mutableState.asStateFlow()
+
+    var audioSignalPathFormat: AudioSignalPathFormat?
+        get() = mutableState.value.audioSignalPathFormat
+        set(value) { mutableState.update { it.copy(audioSignalPathFormat = value) } }
+
     // 格式信息所属曲目
-    var audioSignalPathTrackId by mutableStateOf<Long?>(null)
+    var audioSignalPathTrackId: Long?
+        get() = mutableState.value.audioSignalPathTrackId
+        set(value) { mutableState.update { it.copy(audioSignalPathTrackId = value) } }
+
     // 格式所属音源 URI；换源时 ID 不变，须一并判定
-    var audioSignalPathSourceUri by mutableStateOf<String?>(null)
+    var audioSignalPathSourceUri: String?
+        get() = mutableState.value.audioSignalPathSourceUri
+        set(value) { mutableState.update { it.copy(audioSignalPathSourceUri = value) } }
 
     /** 现役解码器名；换曲复用同一解码器时不重复回调，只在拆流时清空 */
-    var audioDecoderName by mutableStateOf<String?>(null)
+    var audioDecoderName: String?
+        get() = mutableState.value.audioDecoderName
+        set(value) { mutableState.update { it.copy(audioDecoderName = value) } }
 
     /** 解码输出；拆流前为空 */
-    var audioDecodedSpec by mutableStateOf<AudioStreamSpec?>(null)
+    var audioDecodedSpec: AudioStreamSpec?
+        get() = mutableState.value.audioDecodedSpec
+        set(value) { mutableState.update { it.copy(audioDecodedSpec = value) } }
 
     /** 输出侧上报的原始规格；采样率是轨道请求值，不是设备输出速率 */
-    private var reportedOutputSpec by mutableStateOf<AudioStreamSpec?>(null)
+    private var reportedOutputSpec: AudioStreamSpec?
+        get() = mutableState.value.reportedOutputSpec
+        set(value) { mutableState.update { it.copy(reportedOutputSpec = value) } }
 
     /** 链路异常归属；换曲即复位 */
-    var audioFault by mutableStateOf(AudioFault.NONE)
+    var audioFault: AudioFault
+        get() = mutableState.value.audioFault
+        set(value) { mutableState.update { it.copy(audioFault = value) } }
 
     /** 拆流后清空链路读数，避免面板展示上一段流的解码器与规格 */
     fun clearChainReadings() {
-        audioDecoderName = null
-        audioDecodedSpec = null
-        reportedOutputSpec = null
+        mutableState.update {
+            it.copy(audioDecoderName = null, audioDecodedSpec = null, reportedOutputSpec = null)
+        }
     }
 
     fun recordOutputSpec(spec: AudioStreamSpec) {
@@ -59,13 +97,19 @@ internal class AudioSignalPathState(
     }
 
     /** 独占路径是否在承接写出 */
-    var usbExclusiveRoute by mutableStateOf(false)
+    var usbExclusiveRoute: Boolean
+        get() = mutableState.value.usbExclusiveRoute
+        set(value) { mutableState.update { it.copy(usbExclusiveRoute = value) } }
 
     /** 独占是否已接管设备；音量归属以此为准，不等路由成立 */
-    var usbExclusiveClaimed by mutableStateOf(false)
+    var usbExclusiveClaimed: Boolean
+        get() = mutableState.value.usbExclusiveClaimed
+        set(value) { mutableState.update { it.copy(usbExclusiveClaimed = value) } }
 
     /** 独占写出端最近上报的位完美核验快照；未接独占时由 [bitPerfectStatus] 统一改报共享输出 */
-    private var usbBitPerfectStatus by mutableStateOf(BitPerfectStatus.INACTIVE)
+    private var usbBitPerfectStatus: BitPerfectStatus
+        get() = mutableState.value.usbBitPerfectStatus
+        set(value) { mutableState.update { it.copy(usbBitPerfectStatus = value) } }
 
     fun recordBitPerfectStatus(status: BitPerfectStatus) {
         usbBitPerfectStatus = status
@@ -93,10 +137,14 @@ internal class AudioSignalPathState(
         }
 
     /** 蓝牙类输出是否接入；接入即由平台改道，无需应用切换 */
-    private var bluetoothOutputConnected by mutableStateOf(false)
+    private var bluetoothOutputConnected: Boolean
+        get() = mutableState.value.bluetoothOutputConnected
+        set(value) { mutableState.update { it.copy(bluetoothOutputConnected = value) } }
 
     /** 平台混音输出采样率，即共享模式下重采样后的真实速率；读不到为 null */
-    private var platformOutputSampleRate by mutableStateOf<Int?>(null)
+    private var platformOutputSampleRate: Int?
+        get() = mutableState.value.platformOutputSampleRate
+        set(value) { mutableState.update { it.copy(platformOutputSampleRate = value) } }
 
     private val audioManager: AudioManager? by lazy {
         context()?.getSystemService(AudioManager::class.java)
@@ -123,10 +171,13 @@ internal class AudioSignalPathState(
 
     private fun refreshOutputRouting() {
         val manager = audioManager
-        bluetoothOutputConnected = manager?.hasBluetoothOutput() == true
-        platformOutputSampleRate = manager?.let {
+        val bluetooth = manager?.hasBluetoothOutput() == true
+        val sampleRate = manager?.let {
             runCatching { it.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() }.getOrNull()
         }?.takeIf { it > 0 }
+        mutableState.update {
+            it.copy(bluetoothOutputConnected = bluetooth, platformOutputSampleRate = sampleRate)
+        }
     }
 
     /** 独占音量读写入口，由播放服务装配；会话未连上也可用 */

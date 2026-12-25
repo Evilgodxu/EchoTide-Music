@@ -1,15 +1,22 @@
 package com.yichao.evilgodxu.data.music.playback.state
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
 import com.yichao.evilgodxu.data.music.model.PlayMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** 定时关闭的读数：预设分钟数与倒计时剩余分钟数 */
+internal data class SleepTimerState(
+    val minutes: Int = 30,
+    val remainingMinutes: Int = 0,
+)
 
 /** 定时关闭：倒计时与「播完本曲即停」布防；收尾交宿主 */
 internal class SleepTimerController(
@@ -21,8 +28,18 @@ internal class SleepTimerController(
     private val onCountdownFinished: (songFinished: Boolean) -> Unit,
 ) {
 
-    var timerMinutes by mutableIntStateOf(30)
-    var timerRemaining by mutableIntStateOf(0)
+    private val mutableState = MutableStateFlow(SleepTimerState())
+
+    /** 定时读数变化流，供观察方订阅 */
+    val state: StateFlow<SleepTimerState> = mutableState.asStateFlow()
+
+    var timerMinutes: Int
+        get() = mutableState.value.minutes
+        set(value) { mutableState.update { it.copy(minutes = value) } }
+
+    var timerRemaining: Int
+        get() = mutableState.value.remainingMinutes
+        set(value) { mutableState.update { it.copy(remainingMinutes = value) } }
 
     // 收尾完成后的退出请求，由应用外壳接管
     var onSleepTimerFinished: (() -> Unit)? = null

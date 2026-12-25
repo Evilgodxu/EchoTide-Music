@@ -28,8 +28,10 @@ internal class PlaybackPortraitCoverSource(
         localCandidates = playbackState.localCoverCandidates,
     )
 
-    override fun observe(): Flow<PortraitCoverUiState> =
-        observeSnapshot(playbackState.autoMixTrackPreview.state) { snapshot() }
+    override fun observe(): Flow<PortraitCoverUiState> = observeSnapshot(
+        playbackState.searchPanelState,
+        playbackState.autoMixTrackPreview.state,
+    ) { snapshot() }
 
     override fun setSource(source: MusicSearchSource) {
         playbackState.setCoverRefreshSource(source)

@@ -13,6 +13,7 @@ import com.yichao.evilgodxu.data.music.playback.artwork.ArtworkCacheController
 import com.yichao.evilgodxu.data.music.playback.artwork.BackgroundColorMemory
 import com.yichao.evilgodxu.data.music.playback.artwork.CoverCacheInvalidator
 import com.yichao.evilgodxu.data.music.playback.audio.AudioSignalPathState
+import com.yichao.evilgodxu.data.music.playback.audio.AudioSignalState
 import com.yichao.evilgodxu.data.music.playback.audio.AudioStreamSpec
 import com.yichao.evilgodxu.data.music.playback.audio.bitDepth
 import com.yichao.evilgodxu.data.music.playback.core.EntryChangeReason
@@ -235,6 +236,9 @@ class MusicPlaybackState(
     // 搜索态转发 SearchPanelState
     internal val searchPanel = SearchPanelState()
 
+    /** 搜索面板状态变化流，供观察方订阅 */
+    internal val searchPanelState: StateFlow<Long> get() = searchPanel.state
+
     var returnToPlayerRequested by searchPanel::returnToPlayerRequested
     var searchQuery by searchPanel::searchQuery
     var searchSource by searchPanel::searchSource
@@ -345,6 +349,9 @@ class MusicPlaybackState(
 
     var audioFault by audioSignal::audioFault
 
+    /** 链路读数变化流，供观察方订阅 */
+    internal val audioSignalState: StateFlow<AudioSignalState> get() = audioSignal.state
+
     /** 拆流后清空链路读数 */
     internal fun clearChainReadings() = audioSignal.clearChainReadings()
 
@@ -453,9 +460,15 @@ class MusicPlaybackState(
         recentPlayedStore = recentPlayedStore,
     )
 
+    /** 进度读数变化流，供观察方订阅 */
+    internal val progressState: StateFlow<PlaybackProgressState> get() = progress.state
+
     // 回卷检测与进度持久化由进度跟踪器持有
 
     val recentPlayedIds: List<Long> get() = recentPlayedStore.ids
+
+    /** 搜索历史变化流，供观察方订阅 */
+    val searchHistoryState: StateFlow<List<String>> get() = searchHistoryStore.state
 
     // 默认队列过滤来源，null 为不过滤
     var queueFilter by mutableStateOf<PlaylistSource?>(null)
@@ -558,6 +571,9 @@ class MusicPlaybackState(
     )
     var timerMinutes by sleepTimer::timerMinutes
     var timerRemaining by sleepTimer::timerRemaining
+
+    /** 定时读数变化流，供观察方订阅 */
+    internal val sleepTimerState: StateFlow<SleepTimerState> get() = sleepTimer.state
     var onSleepTimerFinished by sleepTimer::onSleepTimerFinished
 
     // 播放控制作用域，用于自动下一首

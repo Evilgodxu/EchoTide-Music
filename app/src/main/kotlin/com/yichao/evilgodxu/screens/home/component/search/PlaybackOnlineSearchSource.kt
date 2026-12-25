@@ -1,7 +1,6 @@
 package com.yichao.evilgodxu.screens.home.component.search
 
 import android.content.Context
-import androidx.compose.runtime.snapshotFlow
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.music.api.MusicQuality
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
@@ -11,9 +10,10 @@ import com.yichao.evilgodxu.data.music.panel.performSearch
 import com.yichao.evilgodxu.data.music.panel.playSearchResultWithQuality
 import com.yichao.evilgodxu.data.music.panel.tryPlayLocalMatch
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.ui.component.observeSnapshot
 import kotlinx.coroutines.flow.Flow
 
-// 播放状态里的搜索字段是 Compose 快照态，借 snapshotFlow 转成数据流供 ViewModel 消费
+// 播放状态里的搜索字段是 Compose 快照态，搜索历史已改 StateFlow，由 observeSnapshot 合并两种来源
 internal class PlaybackOnlineSearchSource(
     private val playbackState: MusicPlaybackState,
     private val context: Context,
@@ -32,7 +32,8 @@ internal class PlaybackOnlineSearchSource(
         qualityError = playbackState.qualityError,
     )
 
-    override fun observe(): Flow<OnlineSearchUiState> = snapshotFlow { snapshot() }
+    override fun observe(): Flow<OnlineSearchUiState> =
+        observeSnapshot(playbackState.searchPanelState, playbackState.searchHistoryState) { snapshot() }
 
     override fun setQuery(query: String) {
         playbackState.setSearchQuery(query)

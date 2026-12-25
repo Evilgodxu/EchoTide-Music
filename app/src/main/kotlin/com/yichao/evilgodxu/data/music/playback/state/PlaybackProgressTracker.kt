@@ -1,7 +1,4 @@
 package com.yichao.evilgodxu.data.music.playback.state
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.setValue
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.playback.engine.EnginePlaybackState
 import com.yichao.evilgodxu.data.music.playback.engine.NativePlaybackEngine
@@ -9,8 +6,18 @@ import com.yichao.evilgodxu.data.music.playback.store.RecentPlayedStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+/** 进度读数：时长与单调推进的位置 */
+internal data class PlaybackProgressState(
+    val durationMs: Long = 0L,
+    val positionMs: Long = 0L,
+)
 
 /** 进度跟踪：引擎进度、轮询与循环回卷检测 */
 internal class PlaybackProgressTracker(
@@ -36,9 +43,19 @@ internal class PlaybackProgressTracker(
         const val MONO_REBASELINE_JUMP_MS = 3000L
     }
 
-    var duration by mutableLongStateOf(0L)
+    private val mutableState = MutableStateFlow(PlaybackProgressState())
+
+    /** 进度读数变化流，供观察方订阅 */
+    val state: StateFlow<PlaybackProgressState> = mutableState.asStateFlow()
+
+    var duration: Long
+        get() = mutableState.value.durationMs
+        set(value) { mutableState.update { it.copy(durationMs = value) } }
+
     // 单调推进的进度，供进度条；不可直接驱动歌词
-    var currentPosition by mutableLongStateOf(0L)
+    var currentPosition: Long
+        get() = mutableState.value.positionMs
+        set(value) { mutableState.update { it.copy(positionMs = value) } }
 
     // 上次持久化时刻，用于节流
     private var lastStatePersistAt = 0L

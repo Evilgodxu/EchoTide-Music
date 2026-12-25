@@ -1,15 +1,15 @@
 package com.yichao.evilgodxu.screens.home.component.dialog
 
 import android.content.Context
-import androidx.compose.runtime.snapshotFlow
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.panel.applyLyricsCandidate
 import com.yichao.evilgodxu.data.music.panel.searchLyricsCandidates
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.ui.component.observeSnapshot
 import kotlinx.coroutines.flow.Flow
 
-// 播放状态里的歌词刷新字段是 Compose 快照态，借 snapshotFlow 转成数据流供 ViewModel 消费
+// 当前曲仍是 Compose 快照态，歌词刷新字段已改 StateFlow，由 observeSnapshot 合并两种来源
 internal class PlaybackLyricsRefreshSource(
     private val playbackState: MusicPlaybackState,
     private val context: Context,
@@ -24,7 +24,8 @@ internal class PlaybackLyricsRefreshSource(
         error = playbackState.lyricsRefreshError,
     )
 
-    override fun observe(): Flow<LyricsRefreshUiState> = snapshotFlow { snapshot() }
+    override fun observe(): Flow<LyricsRefreshUiState> =
+        observeSnapshot(playbackState.searchPanelState) { snapshot() }
 
     override fun setSource(source: MusicSearchSource) {
         playbackState.setLyricsRefreshSource(source)

@@ -6,7 +6,7 @@ import com.yichao.evilgodxu.data.music.playback.state.seekToAndPlay
 import com.yichao.evilgodxu.ui.component.observeSnapshot
 import kotlinx.coroutines.flow.Flow
 
-// 播放状态里的进度与格式读数是 Compose 快照态，混音预览曲目已改 StateFlow，由 observeSnapshot 合并两种来源
+// 播放状态里的曲目仍是 Compose 快照态，进度与链路读数、混音预览曲目已改 StateFlow，由 observeSnapshot 合并
 internal class PlaybackProgressSource(
     private val playbackState: MusicPlaybackState,
 ) : ProgressSource {
@@ -31,8 +31,11 @@ internal class PlaybackProgressSource(
         )
     }
 
-    override fun observe(): Flow<ProgressUiState> =
-        observeSnapshot(playbackState.autoMixTrackPreview.state) { snapshot() }
+    override fun observe(): Flow<ProgressUiState> = observeSnapshot(
+        playbackState.progressState,
+        playbackState.audioSignalState,
+        playbackState.autoMixTrackPreview.state,
+    ) { snapshot() }
 
     override fun seekTo(positionMs: Long) {
         seekToAndPlay(playbackState, positionMs)

@@ -1,10 +1,10 @@
 package com.yichao.evilgodxu.screens.home.component.timer
 
-import androidx.compose.runtime.snapshotFlow
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.ui.component.observeSnapshot
 import kotlinx.coroutines.flow.Flow
 
-// 定时状态是 Compose 快照态，借 snapshotFlow 转成数据流供 ViewModel 消费
+// 定时读数已由数据层状态流承载，经 observeSnapshot 转成数据流供 ViewModel 消费
 internal class PlaybackHomeTimerSource(
     private val playbackState: MusicPlaybackState,
 ) : HomeTimerSource {
@@ -14,7 +14,8 @@ internal class PlaybackHomeTimerSource(
         remainingMinutes = playbackState.timerRemaining,
     )
 
-    override fun observe(): Flow<HomeTimerUiState> = snapshotFlow { snapshot() }
+    override fun observe(): Flow<HomeTimerUiState> =
+        observeSnapshot(playbackState.sleepTimerState) { snapshot() }
 
     override fun setMinutes(minutes: Int) {
         playbackState.setTimerMinutes(minutes)

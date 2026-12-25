@@ -1,14 +1,14 @@
 package com.yichao.evilgodxu.screens.home.component.audioinfo
 
 import android.content.Context
-import androidx.compose.runtime.snapshotFlow
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.screens.home.component.player.VolumeScale
 import com.yichao.evilgodxu.screens.home.component.player.VolumeScaleController
+import com.yichao.evilgodxu.ui.component.observeSnapshot
 import com.yichao.evilgodxu.ui.component.player.toStreamSpec
 import kotlinx.coroutines.flow.Flow
 
-// 播放状态里的链路读数是 Compose 快照态，借 snapshotFlow 转成数据流供 ViewModel 消费
+// 链路读数与定时读数已由数据层状态流承载，经 observeSnapshot 转成数据流供 ViewModel 消费
 internal class PlaybackAudioInfoSource(
     private val playbackState: MusicPlaybackState,
     context: Context,
@@ -33,7 +33,10 @@ internal class PlaybackAudioInfoSource(
         timerRemainingMinutes = playbackState.timerRemaining,
     )
 
-    override fun observe(): Flow<AudioInfoUiState> = snapshotFlow { snapshot() }
+    override fun observe(): Flow<AudioInfoUiState> = observeSnapshot(
+        playbackState.audioSignalState,
+        playbackState.sleepTimerState,
+    ) { snapshot() }
 
     override fun readVolumeScale(): VolumeScale = volumeController.read()
 

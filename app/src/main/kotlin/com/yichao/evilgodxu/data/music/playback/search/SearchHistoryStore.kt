@@ -1,8 +1,5 @@
 package com.yichao.evilgodxu.data.music.playback.search
 import android.content.Context
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.dataStore
@@ -14,6 +11,9 @@ import com.yichao.evilgodxu.log.CrashLogManager
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -35,7 +35,7 @@ private val Context.searchHistoryDataStore: DataStore<SearchHistoryArchive> by d
     },
 )
 
-/** 搜索历史：最近 10 条去重倒序，内存供 Compose */
+/** 搜索历史：最近 10 条去重倒序，内存副本以数据流通知 */
 internal class SearchHistoryStore(context: Context, scope: CoroutineScope) {
 
     private companion object {
@@ -46,7 +46,14 @@ internal class SearchHistoryStore(context: Context, scope: CoroutineScope) {
     private val writeQueue = Channel<List<String>>(Channel.CONFLATED)
     private val loaded = CompletableDeferred<Unit>()
 
-    private var items by mutableStateOf<List<String>>(emptyList())
+    private val mutableEntries = MutableStateFlow<List<String>>(emptyList())
+
+    /** 搜索历史变化流，供观察方订阅 */
+    val state: StateFlow<List<String>> = mutableEntries.asStateFlow()
+
+    private var items: List<String>
+        get() = mutableEntries.value
+        set(value) { mutableEntries.value = value }
 
     val entries: List<String> get() = items
 

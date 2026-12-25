@@ -19,6 +19,19 @@ class SearchPanelStateTest {
     )
 
     @Test
+    fun `字段写入变化才推进状态流，相同值不重复通知`() {
+        val state = SearchPanelState()
+        val initial = state.state.value
+
+        state.searchQuery = "晴天"
+        val afterWrite = state.state.value
+        assertEquals(initial + 1, afterWrite)
+
+        state.searchQuery = "晴天"
+        assertEquals(afterWrite, state.state.value)
+    }
+
+    @Test
     fun `在线起播就绪后清空搜索结果并请求回播放页`() {
         val state = SearchPanelState()
         state.searchQuery = "晴天"

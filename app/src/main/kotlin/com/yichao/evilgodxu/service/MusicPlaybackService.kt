@@ -355,7 +355,7 @@ class MusicPlaybackService : Service() {
         }
         // 源位深落定后重算路由；须等格式归属当前曲目
         serviceScope.launch {
-            snapshotFlow {
+            observeSnapshot(playbackState.audioSignalState) {
                 playbackState.isAudioSignalPathCurrent to playbackState.currentSourceBitDepth
             }
                 .distinctUntilChanged()

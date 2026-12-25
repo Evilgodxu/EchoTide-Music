@@ -1,7 +1,6 @@
 package com.yichao.evilgodxu.screens.home.component.playlist.info
 
 import android.content.Context
-import androidx.compose.runtime.snapshotFlow
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.music.analysis.TrackAudioInfoReader
 import com.yichao.evilgodxu.data.music.metadata.TagField
@@ -13,11 +12,12 @@ import com.yichao.evilgodxu.data.music.panel.MetadataFillOutcome
 import com.yichao.evilgodxu.data.music.panel.applyMetadataFill
 import com.yichao.evilgodxu.data.music.panel.searchMetadataCandidates
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.ui.component.observeSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 
-// 补全候选/搜索中都是播放状态里的全局快照态，借 snapshotFlow 转成数据流供 ViewModel 消费
+// 补全候选/搜索中已改 StateFlow，经 observeSnapshot 转成数据流供 ViewModel 消费
 internal class PlaybackAlbumInfoSource(
     private val playbackState: MusicPlaybackState,
     private val context: Context,
@@ -29,7 +29,8 @@ internal class PlaybackAlbumInfoSource(
         fillCandidates = playbackState.metadataFillCandidates,
     )
 
-    override fun observe(): Flow<AlbumInfoUiState> = snapshotFlow { snapshot() }
+    override fun observe(): Flow<AlbumInfoUiState> =
+        observeSnapshot(playbackState.searchPanelState) { snapshot() }
 
     override suspend fun loadInfo(track: MusicTrack): AlbumTrackInfo = readAlbumTrackInfo(context, track)
 
