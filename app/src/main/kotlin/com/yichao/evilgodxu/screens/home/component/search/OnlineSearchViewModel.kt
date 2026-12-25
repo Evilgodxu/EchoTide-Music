@@ -22,6 +22,9 @@ internal interface OnlineSearchSource {
 
     fun setQuery(query: String)
 
+    // 立即切到结果视图（发起搜索前先摆出加载指示器）
+    fun setSearchResultsVisible(visible: Boolean)
+
     fun setSource(source: MusicSearchSource)
 
     fun removeHistory(query: String)
@@ -71,6 +74,13 @@ internal class OnlineSearchViewModel(
 
     fun onClearQuery() {
         source.setQuery("")
+    }
+
+    // 由曲目信息发起在线搜索：写入关键词、切到结果视图并直接搜索
+    fun onSearchFor(query: String) {
+        source.setQuery(query)
+        source.setSearchResultsVisible(true)
+        viewModelScope.launch { source.search() }
     }
 
     // 回车与刷新共用：刚写入的关键词可能还没进 StateFlow，校验读源快照

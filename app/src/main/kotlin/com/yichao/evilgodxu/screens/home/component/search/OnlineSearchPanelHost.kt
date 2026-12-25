@@ -10,18 +10,24 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.yichao.evilgodxu.LocalApplication
 import com.yichao.evilgodxu.LocalPlaybackState
 
-// 搜索页接线：工厂在非组合上下文执行，依赖先取出
+// 在线搜索 VM 接线：搜索页面板与播放页「在线搜索」入口共用同一 Activity 作用域实例
 @Composable
-internal fun OnlineSearchPanelHost(modifier: Modifier = Modifier) {
+internal fun onlineSearchViewModel(): OnlineSearchViewModel {
     val application = LocalApplication.current
     val playbackState = LocalPlaybackState.current
-    val viewModel: OnlineSearchViewModel = viewModel(
+    return viewModel(
         factory = viewModelFactory {
             initializer {
                 OnlineSearchViewModel(PlaybackOnlineSearchSource(playbackState, application))
             }
         },
     )
+}
+
+// 搜索页接线：工厂在非组合上下文执行，依赖先取出
+@Composable
+internal fun OnlineSearchPanelHost(modifier: Modifier = Modifier) {
+    val viewModel = onlineSearchViewModel()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     OnlineSearchPanel(
         uiState = uiState,

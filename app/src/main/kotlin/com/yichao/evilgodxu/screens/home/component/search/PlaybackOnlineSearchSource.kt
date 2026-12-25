@@ -38,6 +38,10 @@ internal class PlaybackOnlineSearchSource(
         playbackState.setSearchQuery(query)
     }
 
+    override fun setSearchResultsVisible(visible: Boolean) {
+        playbackState.setSearchResultsVisible(visible)
+    }
+
     override fun setSource(source: MusicSearchSource) {
         playbackState.setSearchSource(source)
     }

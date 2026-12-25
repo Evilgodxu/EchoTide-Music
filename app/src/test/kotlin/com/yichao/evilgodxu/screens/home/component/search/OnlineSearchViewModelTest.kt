@@ -277,11 +277,26 @@ class OnlineSearchViewModelTest {
 
         assertEquals(listOf(track), viewModel.uiState.value.results)
     }
+
+    @Test
+    fun `由曲目信息发起搜索写入关键词并直接搜`() = runTest(dispatcher) {
+        val source = FakeOnlineSearchSource()
+        val viewModel = OnlineSearchViewModel(source)
+        runCurrent()
+
+        viewModel.onSearchFor("晴天")
+        advanceUntilIdle()
+
+        assertEquals("晴天", source.snapshot().query)
+        assertEquals(listOf(true), source.resultsVisibleCalls)
+        assertEquals(1, source.searchCalls)
+    }
 }
 
 private class FakeOnlineSearchSource : OnlineSearchSource {
     private val _state = MutableStateFlow(OnlineSearchUiState())
     var searchCalls = 0
+    val resultsVisibleCalls = mutableListOf<Boolean>()
     var loadMoreCalls = 0
     var tryLocalCalls = 0
     var localMatch = false
@@ -296,6 +311,11 @@ private class FakeOnlineSearchSource : OnlineSearchSource {
 
     override fun setQuery(query: String) {
         _state.value = _state.value.copy(query = query)
+    }
+
+    override fun setSearchResultsVisible(visible: Boolean) {
+        resultsVisibleCalls += visible
+        _state.value = _state.value.copy(showResults = visible)
     }
 
     override fun setSource(source: MusicSearchSource) {

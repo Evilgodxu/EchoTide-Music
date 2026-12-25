@@ -9,14 +9,15 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yichao.evilgodxu.navigation.LocalScreenActive
 import com.yichao.evilgodxu.screens.home.component.panel.HomePanelState
-import com.yichao.evilgodxu.ui.component.CoverFlowFrameStore
 import com.yichao.evilgodxu.ui.component.ImmersiveBackdropState
 import com.yichao.evilgodxu.ui.component.LocalImmersiveBackdrop
 import com.yichao.evilgodxu.ui.component.SongImmersiveBackground
@@ -31,10 +32,11 @@ internal fun HomeShell(
     topBar: @Composable () -> Unit = {},
     content: @Composable BoxScope.(topInset: Dp) -> Unit,
 ) {
+    val backdropViewModel = homeBackdropViewModel()
+    val backdropState by backdropViewModel.uiState.collectAsStateWithLifecycle()
     Box(modifier = modifier.fillMaxSize()) {
-        val playbackState = panelState.playbackState
         // 首页在场即代算背景帧，补后台时组合停摆，重复调用无副作用
-        LaunchedEffect(Unit) { CoverFlowFrameStore.start(playbackState) }
+        LaunchedEffect(Unit) { backdropViewModel.onStart() }
         // 弹窗复用本页正在渲染的背景帧
         val backdrop = remember { ImmersiveBackdropState() }
         // 搜索页与歌单页的内容透出背景，三页都推进相位
@@ -45,11 +47,9 @@ internal fun HomeShell(
                 LocalScreenActive provides (ownerActive && !backgroundSuppressed),
             ) {
                 SongImmersiveBackground(
-                    track = playbackState.displayTrack,
+                    track = backdropState.displayTrack,
                     onBackgroundColor = { panelState.backgroundColor = it },
-                    onExtractedColors = { audioUri, colors ->
-                        playbackState.backgroundColors.saveFor(audioUri, colors)
-                    },
+                    onExtractedColors = backdropViewModel::onExtractedColors,
                     backdrop = backdrop,
                 )
             }

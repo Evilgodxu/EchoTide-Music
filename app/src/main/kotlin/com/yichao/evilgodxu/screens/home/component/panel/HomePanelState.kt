@@ -10,17 +10,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.platform.LocalContext
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.screens.home.component.analysis.LibraryAnalysisController
 import com.yichao.evilgodxu.theme.md_theme_dark_surface
-import com.yichao.evilgodxu.LocalPlaybackState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 // 跨形态共享状态：旋转不重建 Activity，页面位置需保持
 @Stable
 internal class HomePanelState(
-    val playbackState: MusicPlaybackState,
     // 曲库分析对话框显隐，关闭仅收起
     val libraryAnalysis: LibraryAnalysisController,
     // 并列页面位置，页面本身不感知滑动
@@ -80,15 +77,13 @@ internal class HomePanelState(
 @Composable
 internal fun rememberHomePanelState(): HomePanelState {
     val context = LocalContext.current
-    val playbackState = LocalPlaybackState.current
     val scope = rememberCoroutineScope()
     // 默认播放器页，两侧页靠滑动进入
     val pagerState = rememberPagerState(initialPage = HomePage.PLAYER.ordinal) {
         HomePage.entries.size
     }
-    return remember(context, playbackState, pagerState) {
+    return remember(context, pagerState) {
         HomePanelState(
-            playbackState = playbackState,
             libraryAnalysis = LibraryAnalysisController(),
             pagerState = pagerState,
             scope = scope,

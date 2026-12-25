@@ -10,26 +10,23 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.yichao.evilgodxu.data.music.panel.performSearch
 import com.yichao.evilgodxu.screens.home.component.audioinfo.AudioInfoSheetHost
 import com.yichao.evilgodxu.screens.home.component.dialog.HomeDialogs
 import com.yichao.evilgodxu.screens.home.component.panel.HomePage
 import com.yichao.evilgodxu.screens.home.component.panel.HomePanels
 import com.yichao.evilgodxu.screens.home.component.panel.HomePanelState
 import com.yichao.evilgodxu.screens.home.component.player.PortraitPlayerHost
+import com.yichao.evilgodxu.screens.home.component.search.onlineSearchViewModel
 import com.yichao.evilgodxu.screens.home.component.shell.HomeShell
 import com.yichao.evilgodxu.screens.home.component.swipe.rememberHomeTrackSwipeGesture
 import com.yichao.evilgodxu.screens.home.component.timer.homeTimerViewModel
 import com.yichao.evilgodxu.screens.home.HomeUiState
-import kotlinx.coroutines.launch
 
 // 隐藏状态栏后系统顶部内边距归零，按实际高度补齐。
 // 否则标题栏嵌入状态栏区，切页时整体位移。
@@ -72,17 +69,15 @@ internal fun CompactAssembly(
     onAutoTransitionChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val playbackState = panelState.playbackState
     // 定时关闭：定时对话框与播放面板开关共用同一份状态
     val timerViewModel = homeTimerViewModel()
     val timerState by timerViewModel.uiState.collectAsStateWithLifecycle()
-    val context = LocalContext.current
+    // 播放页「在线搜索」入口与搜索页面板共用同一份在线搜索状态
+    val onlineSearchViewModel = onlineSearchViewModel()
     val topBarWindowInsets = rememberStatusBarTopInsets()
     val statusBarTopInset = with(LocalDensity.current) {
         topBarWindowInsets.getTop(this).toDp()
     }
-    // 标题/艺术家在线搜索等协程作用域
-    val scope = rememberCoroutineScope()
     // 纵切歌手势挂播放页，横向交给 Pager
     val trackSwipe = rememberHomeTrackSwipeGesture(
         sheetVisible = panelState.playlistVisible || panelState.audioInfoVisible,
@@ -120,10 +115,8 @@ internal fun CompactAssembly(
                     },
                     // 菜单「在线搜索」：切到搜索页并自动搜
                     onOpenOnlineSearch = { query ->
-                        playbackState.setSearchQuery(query)
-                        playbackState.setSearchResultsVisible(true)
+                        onlineSearchViewModel.onSearchFor(query)
                         panelState.goToPage(HomePage.SEARCH)
-                        scope.launch { performSearch(playbackState, context) }
                     },
                     // 点击歌手：切歌单面板并进该歌手
                     onOpenArtistPlaylist = panelState::openArtistPlaylist,
