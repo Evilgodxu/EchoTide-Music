@@ -1,6 +1,5 @@
 package com.yichao.evilgodxu.screens.spectrum
 
-import android.app.Application
 import com.yichao.evilgodxu.data.music.analysis.Spectrogram
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.music.playback.AudioSignalPathFormat
@@ -50,7 +49,7 @@ class SpectrumViewModelTest {
     @Test
     fun `目标曲目缺失时直接结束加载态`() = runTest(dispatcher) {
         val environment = FakeSpectrumEnvironment()
-        val viewModel = SpectrumViewModel(Application(), targetTrack = null, environment = environment)
+        val viewModel = SpectrumViewModel(targetTrack = null, environment = environment)
 
         assertFalse(viewModel.uiState.value.analyzing)
         assertEquals("", viewModel.uiState.value.title)
@@ -62,7 +61,7 @@ class SpectrumViewModelTest {
     fun `在线流不可分析且不触发读取与解码`() = runTest(dispatcher) {
         val online = localTrack().copy(path = "", audioUri = "https://example.com/a.flac", isOnlinePlay = true)
         val environment = FakeSpectrumEnvironment()
-        val viewModel = SpectrumViewModel(Application(), targetTrack = online, environment = environment)
+        val viewModel = SpectrumViewModel(targetTrack = online, environment = environment)
         advanceUntilIdle()
 
         assertFalse(viewModel.uiState.value.analyzing)
@@ -86,7 +85,7 @@ class SpectrumViewModelTest {
             info = SpectrumTrackInfo(signalFormat = format, sizeBytes = 12_345L)
             this.spectrogram = spectrogram
         }
-        val viewModel = SpectrumViewModel(Application(), targetTrack = localTrack(), environment = environment)
+        val viewModel = SpectrumViewModel(targetTrack = localTrack(), environment = environment)
 
         assertEquals("曲目", viewModel.uiState.value.title)
         assertEquals("歌手", viewModel.uiState.value.artist)
@@ -108,7 +107,7 @@ class SpectrumViewModelTest {
     fun `解码进度先回流且结果为空时结束加载态`() = runTest(dispatcher) {
         val decodeSignal = CompletableDeferred<Spectrogram?>()
         val environment = FakeSpectrumEnvironment().apply { decodeGate = decodeSignal }
-        val viewModel = SpectrumViewModel(Application(), targetTrack = localTrack(), environment = environment)
+        val viewModel = SpectrumViewModel(targetTrack = localTrack(), environment = environment)
 
         runCurrent()
         assertTrue(viewModel.uiState.value.analyzing)
@@ -125,7 +124,7 @@ class SpectrumViewModelTest {
     fun `信息读取晚到仍回填格式与体积`() = runTest(dispatcher) {
         val infoSignal = CompletableDeferred<SpectrumTrackInfo>()
         val environment = FakeSpectrumEnvironment().apply { infoGate = infoSignal }
-        val viewModel = SpectrumViewModel(Application(), targetTrack = localTrack(), environment = environment)
+        val viewModel = SpectrumViewModel(targetTrack = localTrack(), environment = environment)
 
         runCurrent()
         assertNull(viewModel.uiState.value.signalFormat)

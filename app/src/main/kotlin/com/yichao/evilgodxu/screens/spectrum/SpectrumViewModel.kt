@@ -1,8 +1,7 @@
 package com.yichao.evilgodxu.screens.spectrum
 
-import android.app.Application
 import android.content.Context
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yichao.evilgodxu.data.music.analysis.Spectrogram
 import com.yichao.evilgodxu.data.music.analysis.SpectrogramDecoder
@@ -45,23 +44,16 @@ internal class AndroidSpectrumEnvironment(private val context: Context) : Spectr
         }
 }
 
-// 进入即全曲分析，随作用域取消
+// 播放队列优先、其次曲库：页面接线按曲目 ID 定位要分析的曲目
+internal fun findSpectrumTrack(playbackState: MusicPlaybackState, trackId: Long): MusicTrack? =
+    playbackState.playlist.firstOrNull { it.id == trackId }
+        ?: playbackState.libraryTracks.firstOrNull { it.id == trackId }
+
+// 进入即全曲分析，随作用域取消；只依赖环境出口，不持有 Android 上下文
 class SpectrumViewModel internal constructor(
-    application: Application,
     targetTrack: MusicTrack?,
     private val environment: SpectrumEnvironment,
-) : AndroidViewModel(application) {
-
-    constructor(
-        application: Application,
-        playbackState: MusicPlaybackState,
-        trackId: Long,
-    ) : this(
-        application = application,
-        targetTrack = playbackState.playlist.firstOrNull { it.id == trackId }
-            ?: playbackState.libraryTracks.firstOrNull { it.id == trackId },
-        environment = AndroidSpectrumEnvironment(application),
-    )
+) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SpectrumUiState())
     val uiState: StateFlow<SpectrumUiState> = _uiState.asStateFlow()

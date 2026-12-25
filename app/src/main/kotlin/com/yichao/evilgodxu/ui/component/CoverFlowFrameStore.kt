@@ -13,15 +13,17 @@ import com.yichao.evilgodxu.data.music.metadata.CurrentCoverCache
 import com.yichao.evilgodxu.data.music.metadata.MusicCoverLoader
 import com.yichao.evilgodxu.data.music.metadata.extractCoverBackgroundColors
 import com.yichao.evilgodxu.data.music.model.MusicTrack
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.ui.common.observeSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** 代现算的一次更新：展示曲目与封面版本号 */
+internal data class CoverFlowFrameRequest(val track: MusicTrack?, val coverRevision: Int)
 
 /**
  * 代现算缓存：切歌起播即算好帧，显示端直接命中。
@@ -71,21 +73,19 @@ internal object CoverFlowFrameStore {
     }
 
     /**
-     * 观察切歌并代为现算，首页首次组合调用一次
+     * 观察切歌并代为现算，首页首次组合调用一次。
+     * 只收已拼好的更新流，不关心更新来自哪种播放态
      */
-    fun start(state: MusicPlaybackState) {
+    fun start(density: Float, updates: Flow<CoverFlowFrameRequest>) {
         if (started) return
         started = true
         // 与显示端同一小图档，避免多解一份不同尺寸
-        val thumbnailSizePx = listCoverThumbnailSize(
-            Density(state.appContext.resources.displayMetrics.density),
-        )
+        val thumbnailSizePx = listCoverThumbnailSize(Density(density))
         scope.launch {
-            observeSnapshot(state.stateFlow, state.coverRevisionFlow) { state.currentTrack to state.coverRevision }
-                // 换曲即弃掉上一轮等待与现算
-                .collectLatest { (track, revision) ->
-                    track?.let { prepare(it, revision, thumbnailSizePx) }
-                }
+            // 换曲即弃掉上一轮等待与现算
+            updates.collectLatest { request ->
+                request.track?.let { prepare(it, request.coverRevision, thumbnailSizePx) }
+            }
         }
     }
 
