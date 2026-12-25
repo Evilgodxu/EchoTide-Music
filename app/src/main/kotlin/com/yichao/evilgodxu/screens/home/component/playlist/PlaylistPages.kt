@@ -45,13 +45,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.playlist.PlaylistGroup
-import com.yichao.evilgodxu.data.playlist.PlaylistSource
 import com.yichao.evilgodxu.data.playlist.SmartPlaylistType
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.data.music.playback.queue.switchToPlaylistQueue
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.ui.component.CoverPrefetch
 import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
@@ -420,26 +416,4 @@ internal fun EmptyHint(text: String) {
             fontSize = 12.sp,
         )
     }
-}
-
-// 设队列过滤并切入指定曲目；供尚未收进 ViewModel 的歌手/专辑页复用
-internal fun playQueue(
-    context: android.content.Context,
-    state: MusicPlaybackState,
-    metadataEnricher: MetadataEnricher,
-    tracks: List<MusicTrack>,
-    startIndex: Int,
-    source: PlaylistSource?,
-) {
-    if (tracks.isEmpty()) return
-    val startTrackId = tracks[startIndex.coerceIn(0, tracks.lastIndex)].id
-    switchToPlaylistQueue(
-        context = context,
-        state = state,
-        tracks = tracks,
-        source = source,
-        metadataEnricher = metadataEnricher,
-        startTrackId = startTrackId,
-        autoPlay = true,
-    )
 }

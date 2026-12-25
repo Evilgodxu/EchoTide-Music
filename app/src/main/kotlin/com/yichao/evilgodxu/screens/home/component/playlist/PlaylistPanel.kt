@@ -238,9 +238,8 @@ private fun PlaylistStackedPanel(
         if (immersiveGroup != null) {
             // 自带整屏骨架，头图铺到标题栏后方，不套顶部内边距
             if (immersiveGroup.type == SmartPlaylistType.ARTIST) {
-                ArtistPlaylistPage(
+                ArtistPlaylistPageHost(
                     group = immersiveGroup.group,
-                    playbackState = playbackState,
                     onOpenAlbum = { album ->
                         go(backStack + PlaylistPage.GroupTracks(SmartPlaylistType.ALBUM, album))
                     },
@@ -248,9 +247,8 @@ private fun PlaylistStackedPanel(
                     onSwipeBack = { goBack() },
                 )
             } else {
-                AlbumPlaylistPage(
+                AlbumPlaylistPageHost(
                     group = immersiveGroup.group,
-                    playbackState = playbackState,
                     // 歌曲标签已无分页去向，右滑回退
                     onSwipeBack = { goBack() },
                 )

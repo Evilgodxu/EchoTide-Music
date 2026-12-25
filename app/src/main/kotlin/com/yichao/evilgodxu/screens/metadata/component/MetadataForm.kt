@@ -132,7 +132,9 @@ internal fun MetadataForm(
     // 在线补全：候选后二级选补全方式
     MetadataFillDialog(
         visible = uiState.fillVisible,
-        playbackState = playbackState,
+        searching = playbackState.isMetadataFillSearching,
+        candidates = playbackState.metadataFillCandidates,
+        source = playbackState.metadataFillSource,
         selectedId = uiState.fillSelectedId,
         onSourceSelected = onFillSourceSelected,
         onReload = onFillReload,

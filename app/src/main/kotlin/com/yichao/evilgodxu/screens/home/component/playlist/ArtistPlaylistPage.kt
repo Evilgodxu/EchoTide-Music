@@ -14,25 +14,15 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.yichao.evilgodxu.data.music.model.MusicTrack
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.data.music.playback.state.togglePlayPause
-import com.yichao.evilgodxu.data.playlist.PlaylistSource
 import com.yichao.evilgodxu.data.playlist.PlaylistGroup
-import com.yichao.evilgodxu.data.playlist.albumGroups
-import com.yichao.evilgodxu.data.playlist.applySavedTrackOrder
-import com.yichao.evilgodxu.data.playlist.resolveTracks
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.LocalArtistOrderStore
-import com.yichao.evilgodxu.LocalMetadataEnricher
 import com.yichao.evilgodxu.ui.component.CoverPrefetch
 import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
 import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_TOP_DP
@@ -51,32 +41,21 @@ private enum class ArtistTab(@StringRes val labelRes: Int) {
 /**
  * 歌手页：沉浸头图 + 歌曲/专辑标签，翻页由本页接管
  * 曲序＝曲库套存档，拖拽即写档；背景取色不回报
- * 标题栏恒隐藏，返回键与「歌曲」右滑退出
+ * 标题栏恒隐藏，返回键与「歌曲」右滑退出；数据与动作全部来自 ViewModel
  */
 @Composable
 internal fun ArtistPlaylistPage(
-    group: PlaylistGroup,
-    playbackState: MusicPlaybackState,
+    uiState: ArtistPlaylistUiState,
     onOpenAlbum: (PlaylistGroup) -> Unit,
     // 歌曲为首标签，右滑转为回退一级
     onSwipeBack: () -> Unit,
+    onPlayAll: () -> Unit,
+    onTrackClick: (MusicTrack) -> Unit,
+    onFavoriteClick: (Long) -> Unit,
+    onReorder: (List<MusicTrack>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
-    val artistOrderStore = LocalArtistOrderStore.current
-    // 按分组 trackIds 解析，避免多歌手曲目被过滤
-    val libraryById = remember(playbackState.libraryTracks) {
-        playbackState.libraryTracks.associateBy { it.id }
-    }
-    val tracks = remember(playbackState.libraryTracks, group.key) {
-        resolveTracks(playbackState.libraryTracks, group.trackIds)
-    }
-    // 顺序＝曲库顺序套存档，头图/背景/列表同源
-    val savedOrder = artistOrderStore.orders[group.name].orEmpty()
-    val orderedTracks = remember(tracks, savedOrder) { applySavedTrackOrder(tracks, savedOrder) }
-    val unknownAlbum = stringResource(R.string.playlist_unknown_album)
-    // 专辑按曲库顺序分组，封面不随歌曲排序变
-    val albums = remember(tracks, unknownAlbum) { albumGroups(tracks, unknownAlbum) }
     // 标签分页由系统结算拖动与吸附
     val tabPagerState = rememberPagerState { ArtistTab.entries.size }
     // 歌曲标签归位时才接管右滑；专辑页右滑归分页
@@ -95,15 +74,16 @@ internal fun ArtistPlaylistPage(
     ) {
         val headerHeight = immersiveHeaderHeight(maxWidth = maxWidth, maxHeight = maxHeight)
         // 整屏沉浸背景，与头图同源
-        SongImmersiveBackground(track = orderedTracks.firstOrNull(), modifier = Modifier.fillMaxSize())
+        SongImmersiveBackground(track = uiState.headerTrack, modifier = Modifier.fillMaxSize())
         Column(modifier = Modifier.fillMaxSize()) {
+            val trackCount = uiState.trackList.tracks.size
             ImmersiveGroupHeader(
-                track = orderedTracks.firstOrNull(),
-                title = group.name,
+                track = uiState.headerTrack,
+                title = uiState.title,
                 subtitle = pluralStringResource(
                     R.plurals.music_panel_track_count,
-                    orderedTracks.size,
-                    orderedTracks.size,
+                    trackCount,
+                    trackCount,
                 ),
                 height = headerHeight,
             )
@@ -120,14 +100,18 @@ internal fun ArtistPlaylistPage(
                 key = { ArtistTab.entries[it] },
             ) { index ->
                 when (ArtistTab.entries[index]) {
-                    ArtistTab.SONGS -> ArtistSongsContent(
-                        group = group,
-                        orderedTracks = orderedTracks,
-                        playbackState = playbackState,
+                    ArtistTab.SONGS -> TracksContent(
+                        trackList = uiState.trackList,
+                        trailingAction = {},
+                        onPlayAll = onPlayAll,
+                        onTrackClick = onTrackClick,
+                        onFavoriteClick = onFavoriteClick,
+                        onTrackLongClick = {},
+                        onReorder = onReorder,
                     )
                     ArtistTab.ALBUMS -> ArtistAlbumList(
-                        albums = albums,
-                        libraryById = libraryById,
+                        albums = uiState.albums,
+                        libraryById = uiState.libraryById,
                         onOpenAlbum = onOpenAlbum,
                     )
                 }
@@ -173,43 +157,4 @@ private fun ArtistAlbumList(
             )
         }
     }
-}
-
-// 歌曲列表按存档次序，拖拽即写档；浸入页与宽屏共用
-// 暂留播放状态直连，待本页收进 ViewModel 时一并移除
-@Composable
-internal fun ArtistSongsContent(
-    group: PlaylistGroup,
-    orderedTracks: List<MusicTrack>,
-    playbackState: MusicPlaybackState,
-) {
-    val artistOrderStore = LocalArtistOrderStore.current
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val metadataEnricher = LocalMetadataEnricher.current
-    val source = PlaylistSource(group.key, group.name)
-    TracksContent(
-        trackList = TrackListUiState(
-            tracks = orderedTracks,
-            activeTrackId = playbackState.currentTrack?.id,
-            isPlaying = playbackState.isPlaying,
-            likedIds = playbackState.likedIds,
-        ),
-        trailingAction = {},
-        onPlayAll = { playQueue(context, playbackState, metadataEnricher, orderedTracks, 0, source) },
-        onTrackClick = { track ->
-            if (track.id == playbackState.currentTrack?.id) {
-                togglePlayPause(playbackState)
-            } else {
-                val index = orderedTracks.indexOfFirst { it.id == track.id }
-                if (index >= 0) playQueue(context, playbackState, metadataEnricher, orderedTracks, index, source)
-            }
-        },
-        onFavoriteClick = { playbackState.toggleFavorite(it) },
-        onTrackLongClick = {},
-        onReorder = { ordered ->
-            if (playbackState.queueFilter?.key == source.key) playbackState.reorderPlaylist(ordered)
-            scope.launch { artistOrderStore.setOrder(group.name, ordered.map { it.id }) }
-        },
-    )
 }

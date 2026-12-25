@@ -27,18 +27,20 @@ import com.yichao.evilgodxu.LocalProxySourceStore
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.proxy.OnlinePlatformRegistry
 import com.yichao.evilgodxu.ui.component.player.CoverCandidateItem
 import com.yichao.evilgodxu.ui.component.player.RefreshCandidateDialog
 
 /**
  * 在线补全候选对话框：与刷新封面同一控件，确认后另选补全方式
+ * 补全状态由调用方摊平传入，组件只负责渲染
  */
 @Composable
 internal fun MetadataFillDialog(
     visible: Boolean,
-    playbackState: MusicPlaybackState,
+    searching: Boolean,
+    candidates: List<NeteaseSongSearchResult>,
+    source: MusicSearchSource,
     selectedId: Long?,
     onSourceSelected: (MusicSearchSource) -> Unit,
     onReload: () -> Unit,
@@ -50,13 +52,13 @@ internal fun MetadataFillDialog(
     val proxySources by LocalProxySourceStore.current.sources.collectAsStateWithLifecycle()
     RefreshCandidateDialog(
         visible = visible,
-        searching = playbackState.isMetadataFillSearching,
+        searching = searching,
         // 写入在二级对话框，这里没有保存中态
         saving = false,
-        candidates = playbackState.metadataFillCandidates,
+        candidates = candidates,
         selectedId = selectedId,
-        source = playbackState.metadataFillSource,
-        titleText = OnlinePlatformRegistry.displayName(context, proxySources, playbackState.metadataFillSource),
+        source = source,
+        titleText = OnlinePlatformRegistry.displayName(context, proxySources, source),
         refreshLabel = stringResource(R.string.metadata_fill_refresh),
         noCandidatesText = stringResource(R.string.metadata_fill_no_candidates),
         onSourceSelected = onSourceSelected,

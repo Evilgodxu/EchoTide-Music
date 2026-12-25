@@ -27,24 +27,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yichao.evilgodxu.data.music.metadata.MusicMetadataWriter
 import com.yichao.evilgodxu.data.music.model.MusicTrack
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.data.music.playback.state.togglePlayPause
-import com.yichao.evilgodxu.data.playlist.PlaylistSource
-import com.yichao.evilgodxu.data.playlist.PlaylistGroup
-import com.yichao.evilgodxu.data.playlist.applySavedTrackOrder
-import com.yichao.evilgodxu.screens.home.component.playlist.info.AlbumInfoContent
+import com.yichao.evilgodxu.screens.home.component.playlist.info.AlbumInfoHost
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.LocalAlbumOrderStore
-import com.yichao.evilgodxu.LocalMetadataEnricher
 import com.yichao.evilgodxu.permission.ensureTrackFileWritable
 import com.yichao.evilgodxu.permission.rememberAllFilesAccessRequest
 import com.yichao.evilgodxu.ui.component.DialogCard
@@ -61,22 +52,23 @@ private enum class AlbumTab(@StringRes val labelRes: Int) {
 /**
  * 专辑页：与歌手页共用骨架，同源背景、头图与标签
  * 以 albumId 认身份；曲序＝曲库套存档，拖拽即写档
- * 标题栏恒隐藏，返回键与「歌曲」右滑退出
+ * 标题栏恒隐藏，返回键与「歌曲」右滑退出；数据与动作全部来自 ViewModel
  */
 @Composable
 internal fun AlbumPlaylistPage(
-    group: PlaylistGroup,
-    playbackState: MusicPlaybackState,
+    uiState: AlbumPlaylistUiState,
     // 歌曲为首标签，右滑转为回退一级
     onSwipeBack: () -> Unit,
+    onPlayAll: () -> Unit,
+    onTrackClick: (MusicTrack) -> Unit,
+    onFavoriteClick: (Long) -> Unit,
+    onReorder: (List<MusicTrack>) -> Unit,
+    onEditAlbumRequest: (MusicTrack) -> Unit,
+    onEditAlbumConfirm: (MusicTrack, String) -> Unit,
+    onEditAlbumDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
-    val albumOrderStore = LocalAlbumOrderStore.current
-    val tracks = rememberAlbumTracks(group, playbackState)
-    // 顺序＝曲库顺序套存档，头图/背景/列表同源
-    val savedOrder = albumOrderStore.orders[group.key].orEmpty()
-    val orderedTracks = remember(tracks, savedOrder) { applySavedTrackOrder(tracks, savedOrder) }
     // 标签分页由系统结算拖动与吸附
     val tabPagerState = rememberPagerState { AlbumTab.entries.size }
     // 歌曲标签归位时才接管右滑；信息页右滑归分页
@@ -94,18 +86,13 @@ internal fun AlbumPlaylistPage(
             ),
     ) {
         val headerHeight = immersiveHeaderHeight(maxWidth = maxWidth, maxHeight = maxHeight)
-        // 头图取正在播放那首，否则首曲
-        val playingId = playbackState.currentTrack
-            ?.takeIf { current -> orderedTracks.any { it.id == current.id } }
-            ?.id
-        val displayTrack = orderedTracks.firstOrNull { it.id == playingId } ?: orderedTracks.firstOrNull()
         // 整屏沉浸背景，与头图同源
-        SongImmersiveBackground(track = displayTrack, modifier = Modifier.fillMaxSize())
+        SongImmersiveBackground(track = uiState.displayTrack, modifier = Modifier.fillMaxSize())
         Column(modifier = Modifier.fillMaxSize()) {
             ImmersiveGroupHeader(
-                track = displayTrack,
-                title = group.name,
-                subtitle = albumHeaderSubtitle(orderedTracks),
+                track = uiState.displayTrack,
+                title = uiState.title,
+                subtitle = albumHeaderSubtitle(uiState.trackList.tracks),
                 height = headerHeight,
             )
             ImmersiveTabBar(
@@ -122,32 +109,27 @@ internal fun AlbumPlaylistPage(
             ) { index ->
                 when (AlbumTab.entries[index]) {
                     AlbumTab.SONGS -> AlbumSongsContent(
-                        group = group,
-                        orderedTracks = orderedTracks,
-                        playbackState = playbackState,
+                        trackList = uiState.trackList,
+                        onPlayAll = onPlayAll,
+                        onTrackClick = onTrackClick,
+                        onFavoriteClick = onFavoriteClick,
+                        onReorder = onReorder,
+                        onEditAlbumRequest = onEditAlbumRequest,
                     )
-                    AlbumTab.INFO -> AlbumInfoContent(
-                        track = displayTrack,
-                        playbackState = playbackState,
+                    AlbumTab.INFO -> AlbumInfoHost(
+                        track = uiState.displayTrack,
+                        // 不可见时不读文件；两页常驻合成树
                         visible = tabPagerState.currentPage == AlbumTab.INFO.ordinal,
                     )
                 }
             }
         }
     }
-}
-
-// 按 albumId 实时筛曲目，改名即离开本页
-@Composable
-private fun rememberAlbumTracks(
-    group: PlaylistGroup,
-    playbackState: MusicPlaybackState,
-): List<MusicTrack> {
-    val library = playbackState.libraryTracks
-    return remember(library, group.key) {
-        val albumId = group.key.removePrefix("album:").toLongOrNull()
-        if (albumId == null) emptyList() else library.filter { it.albumId == albumId }
-    }
+    EditAlbumDialog(
+        track = uiState.editAlbumTrack,
+        onConfirm = onEditAlbumConfirm,
+        onDismiss = onEditAlbumDismiss,
+    )
 }
 
 // 副标题＝首曲歌手 + 曲目数；无署名只留数量
@@ -161,58 +143,28 @@ private fun albumHeaderSubtitle(tracks: List<MusicTrack>): String {
     }
 }
 
-// 曲目列表：长按改专辑名，拖拽写档；两处共用
-// 暂留播放状态直连，待本页收进 ViewModel 时一并移除
+// 曲目列表：长按改专辑名（权限在界面侧确认），拖拽写档走回调
 @Composable
 internal fun AlbumSongsContent(
-    group: PlaylistGroup,
-    orderedTracks: List<MusicTrack>,
-    playbackState: MusicPlaybackState,
+    trackList: TrackListUiState,
+    onPlayAll: () -> Unit,
+    onTrackClick: (MusicTrack) -> Unit,
+    onFavoriteClick: (Long) -> Unit,
+    onReorder: (List<MusicTrack>) -> Unit,
+    onEditAlbumRequest: (MusicTrack) -> Unit,
 ) {
-    val albumOrderStore = LocalAlbumOrderStore.current
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val metadataEnricher = LocalMetadataEnricher.current
     val requestAllFilesAccess = rememberAllFilesAccessRequest()
-    // 长按歌曲：编辑该歌曲的专辑元数据
-    var editAlbumTrack by remember { mutableStateOf<MusicTrack?>(null) }
-    val source = PlaylistSource(group.key, group.name)
     TracksContent(
-        trackList = TrackListUiState(
-            tracks = orderedTracks,
-            activeTrackId = playbackState.currentTrack?.id,
-            isPlaying = playbackState.isPlaying,
-            likedIds = playbackState.likedIds,
-        ),
+        trackList = trackList,
         trailingAction = {},
-        onPlayAll = { playQueue(context, playbackState, metadataEnricher, orderedTracks, 0, source) },
-        onTrackClick = { track ->
-            if (track.id == playbackState.currentTrack?.id) {
-                togglePlayPause(playbackState)
-            } else {
-                val index = orderedTracks.indexOfFirst { it.id == track.id }
-                if (index >= 0) playQueue(context, playbackState, metadataEnricher, orderedTracks, index, source)
-            }
-        },
-        onFavoriteClick = { playbackState.toggleFavorite(it) },
+        onPlayAll = onPlayAll,
+        onTrackClick = onTrackClick,
+        onFavoriteClick = onFavoriteClick,
         // 写文件需权限，无权限先申请再弹框
         onTrackLongClick = { track ->
-            if (ensureTrackFileWritable(requestAllFilesAccess)) editAlbumTrack = track
+            if (ensureTrackFileWritable(requestAllFilesAccess)) onEditAlbumRequest(track)
         },
-        onReorder = { ordered ->
-            if (playbackState.queueFilter?.key == source.key) playbackState.reorderPlaylist(ordered)
-            scope.launch { albumOrderStore.setOrder(group.key, ordered.map { it.id }) }
-        },
-    )
-    EditAlbumDialog(
-        track = editAlbumTrack,
-        onConfirm = { track, albumName ->
-            playbackState.updateTrack(track.copy(albumName = albumName))
-            editAlbumTrack = null
-            // 将专辑名写回音频文件标签
-            scope.launch { MusicMetadataWriter.writeAlbum(context, track, albumName) }
-        },
-        onDismiss = { editAlbumTrack = null },
+        onReorder = onReorder,
     )
 }
 
