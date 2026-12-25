@@ -14,7 +14,7 @@ import androidx.compose.runtime.snapshotFlow
  * 内容一致时不回写，避免光标跳到末尾。
  */
 @Composable
-internal fun rememberSyncedTextFieldState(
+fun rememberSyncedTextFieldState(
     text: String,
     onTextChange: (String) -> Unit,
 ): TextFieldState {

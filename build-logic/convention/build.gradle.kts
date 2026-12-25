@@ -25,6 +25,10 @@ gradlePlugin {
             id = "echotide.android.application"
             implementationClass = "EchoTideAndroidApplicationConventionPlugin"
         }
+        register("androidCompose") {
+            id = "echotide.android.compose"
+            implementationClass = "EchoTideAndroidComposeConventionPlugin"
+        }
         register("androidLibrary") {
             id = "echotide.android.library"
             implementationClass = "EchoTideAndroidLibraryConventionPlugin"

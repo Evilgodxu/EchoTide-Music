@@ -4,7 +4,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
 // 渐隐带占封面边长 0.3，竖屏横屏同口径
-internal const val COVER_FADE_RATIO = 0.3f
+const val COVER_FADE_RATIO = 0.3f
 
 // 渐隐采样 16 段，单段透明度差不足 1/255
 private const val FADE_SAMPLE_SEGMENTS = 16
@@ -12,7 +12,7 @@ private const val FADE_SAMPLE_SEGMENTS = 16
 /**
  * 平滑渐隐曲线，两端导数为 0
  */
-internal fun smoothFadeAlpha(t: Float): Float {
+fun smoothFadeAlpha(t: Float): Float {
     val x = t.coerceIn(0f, 1f)
     return 1f - x * x * x * (x * (x * 6f - 15f) + 10f)
 }
@@ -76,19 +76,19 @@ private fun edgeFeatherStops(color: Color, ratio: Float): Array<Pair<Float, Colo
 /**
  * 竖直单边渐隐，用于封面下缘
  */
-internal fun coverFadeBrush(color: Color, start: Float, end: Float): Brush =
+fun coverFadeBrush(color: Color, start: Float, end: Float): Brush =
     Brush.verticalGradient(colorStops = fadeOutStops(color, start, end))
 
 /**
  * 顶边渐入，如展开列表蒙层
  */
-internal fun edgeFadeInBrush(color: Color, end: Float): Brush =
+fun edgeFadeInBrush(color: Color, end: Float): Brush =
     Brush.verticalGradient(colorStops = fadeInStops(color, end))
 
 /** 上下边缘羽化 */
-internal fun coverTopBottomFadeBrush(color: Color, ratio: Float = COVER_FADE_RATIO): Brush =
+fun coverTopBottomFadeBrush(color: Color, ratio: Float = COVER_FADE_RATIO): Brush =
     Brush.verticalGradient(colorStops = edgeFeatherStops(color, ratio))
 
 /** 左右边缘羽化 */
-internal fun coverLeftRightFadeBrush(color: Color, ratio: Float = COVER_FADE_RATIO): Brush =
+fun coverLeftRightFadeBrush(color: Color, ratio: Float = COVER_FADE_RATIO): Brush =
     Brush.horizontalGradient(colorStops = edgeFeatherStops(color, ratio))

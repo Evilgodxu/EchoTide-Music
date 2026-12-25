@@ -13,7 +13,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 // 可见会话序号：不可见期间的变更不补播过渡
 // 取 ON_START，对话框与输入法不打断
 @Composable
-internal fun rememberVisibleSession(): Int {
+fun rememberVisibleSession(): Int {
     val lifecycleOwner = LocalLifecycleOwner.current
     var session by remember { mutableIntStateOf(0) }
     DisposableEffect(lifecycleOwner) {

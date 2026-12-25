@@ -6,17 +6,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.SideEffect
-import com.yichao.evilgodxu.LocalAppUiState
-import com.yichao.evilgodxu.data.settings.ThemeMode
-import com.yichao.evilgodxu.ui.component.ScreenRevealController
-import com.yichao.evilgodxu.ui.component.ScreenRevealHost
-
-// 主题切换整屏揭示入口；圆心为点击位置
-val LocalThemeTransitionController = androidx.compose.runtime.staticCompositionLocalOf<ScreenRevealController> {
-    error("ThemeTransitionController is not provided")
-}
 
 // 成功态配色（随主题切换）
 val LocalSuccessColor = androidx.compose.runtime.staticCompositionLocalOf { md_theme_light_success }
@@ -145,36 +135,22 @@ val DarkColorScheme = darkColorScheme(
     scrim = md_theme_dark_scrim,
 )
 
+// 只决定深浅色与配色；主题模式从哪来、整屏揭示如何挂载由应用侧组合
 @Composable
-fun MyApplicationTheme(
+fun EchoTideTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    val appUiState = LocalAppUiState.current
-
-    val isDarkTheme = when (appUiState.themeMode) {
-        ThemeMode.DARK -> true
-        ThemeMode.LIGHT -> false
-        else -> darkTheme
-    }
-
-    // 整屏揭示：点击瞬间交出新旧主题对照点
-    val revealController = remember { ScreenRevealController() }
-
     CompositionLocalProvider(
-        LocalThemeTransitionController provides revealController,
-        LocalSuccessColor provides if (isDarkTheme) md_theme_dark_success else md_theme_light_success,
-        LocalIsDarkTheme provides isDarkTheme,
+        LocalSuccessColor provides if (darkTheme) md_theme_dark_success else md_theme_light_success,
+        LocalIsDarkTheme provides darkTheme,
         // 状态栏默认跟随主题
-        LocalStatusBarLight provides !isDarkTheme,
+        LocalStatusBarLight provides !darkTheme,
     ) {
         MaterialTheme(
-            colorScheme = if (isDarkTheme) DarkColorScheme else LightColorScheme,
+            colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
             typography = Typography,
-        ) {
-            ScreenRevealHost(controller = revealController) {
-                content()
-            }
-        }
+            content = content,
+        )
     }
 }

@@ -36,7 +36,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.core.ui.R
 import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.theme.AppSpacing
@@ -45,14 +45,14 @@ import com.yichao.evilgodxu.ui.icons.AppIcons
 // 内容区最大高度 320dp，超出滚动
 private val DIALOG_CONTENT_MAX_HEIGHT = 320.dp
 // 列表类对话框高度占屏幕 36%
-internal const val DIALOG_LIST_HEIGHT_FRACTION = 0.36f
+const val DIALOG_LIST_HEIGHT_FRACTION = 0.36f
 // 标题栏与图标按钮 32dp，保持紧凑
 private val DIALOG_HEADER_HEIGHT = 32.dp
 private val DIALOG_HEADER_ICON_SIZE = 32.dp
 
 // 统一对话框：卡片 + 居中标题，按钮均为可选
 @Composable
-internal fun AppDialog(
+fun AppDialog(
     onDismiss: () -> Unit,
     title: String,
     onBack: (() -> Unit)? = null,
@@ -200,7 +200,7 @@ private fun AppDialogHeaderIcon(
 
 // 选项行：选中只以底色高亮与加粗表示
 @Composable
-internal fun DialogOption(
+fun DialogOption(
     label: String,
     onClick: () -> Unit,
     icon: ImageVector? = null,

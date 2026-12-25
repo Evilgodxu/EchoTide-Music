@@ -233,6 +233,7 @@ dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:audio"))
     implementation(project(":core:data"))
+    implementation(project(":core:ui"))
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)

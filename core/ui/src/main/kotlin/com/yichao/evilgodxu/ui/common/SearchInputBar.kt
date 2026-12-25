@@ -41,18 +41,18 @@ import android.view.ViewTreeObserver
 import com.yichao.evilgodxu.ui.icons.AppIcons
 
 // 操作区与搜索框间距
-internal val SEARCH_ACTION_GAP_DP = 6.dp
+val SEARCH_ACTION_GAP_DP = 6.dp
 
 // 搜索条底色与描边透明度
-internal const val SEARCH_BAR_FILL_ALPHA = 0.08f
-internal const val SEARCH_BAR_BORDER_ALPHA = 0.22f
+const val SEARCH_BAR_FILL_ALPHA = 0.08f
+const val SEARCH_BAR_BORDER_ALPHA = 0.22f
 
 // 可见区缩减超 15% 视为键盘弹出
 private const val KEYBOARD_VISIBLE_RATIO = 0.15f
 
 // 圆角矩形搜索框；深色面板可传入浅色填充
 @Composable
-internal fun SearchInputBar(
+fun SearchInputBar(
     placeholder: String,
     query: String,
     onQueryChange: (String) -> Unit,

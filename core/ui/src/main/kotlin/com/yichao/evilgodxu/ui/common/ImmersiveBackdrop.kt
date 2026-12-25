@@ -26,7 +26,7 @@ import com.yichao.evilgodxu.theme.AppAlpha
 import kotlin.math.roundToInt
 
 // 浮层复用当前背景帧的出口：由根背景写入，浮层在绘制阶段读取；无背景可用时为空
-internal class ImmersiveBackdropState {
+class ImmersiveBackdropState {
     val frame: MutableState<ImageBitmap?> = mutableStateOf(null)
 
     // 帧在屏幕上的覆盖范围，跨窗口（Dialog / Popup）也能对齐到浮层正下方的背景
@@ -34,14 +34,14 @@ internal class ImmersiveBackdropState {
     var screenSize: IntSize = IntSize.Zero
 }
 
-internal val LocalImmersiveBackdrop = compositionLocalOf<ImmersiveBackdropState?> { null }
+val LocalImmersiveBackdrop = compositionLocalOf<ImmersiveBackdropState?> { null }
 
 /**
  * 磨砂浮层底色：把背景帧按屏幕坐标原位铺在浮层下方，再叠一层均匀的基色收拢对比度。
  * 不拉伸整张帧、不做上下异色渐变，滑入时背景相对位置随浮层同步移动，像一块磨砂玻璃掠过原画面。
  */
 @Composable
-internal fun Modifier.immersiveBackdrop(
+fun Modifier.immersiveBackdrop(
     shape: Shape,
     baseColor: Color = MaterialTheme.colorScheme.surface,
     baseAlpha: Float = AppAlpha.ImmersiveSheet,
@@ -78,7 +78,7 @@ internal fun Modifier.immersiveBackdrop(
 
 /** 浮层内的抬升条目底色：用前景色薄叠，避免半透明白卡盖在彩色背景上发灰发花 */
 @Composable
-internal fun immersiveRaisedColor(): Color =
+fun immersiveRaisedColor(): Color =
     if (LocalImmersiveBackdrop.current != null) {
         MaterialTheme.colorScheme.onSurface.copy(alpha = AppAlpha.ImmersiveRaised)
     } else {

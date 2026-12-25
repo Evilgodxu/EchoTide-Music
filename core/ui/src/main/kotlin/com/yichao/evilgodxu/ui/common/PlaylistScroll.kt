@@ -8,7 +8,7 @@ private const val SCROLL_NEAR_ITEM_RANGE = 10
 /**
  * 定位到指定曲目并居中；已在可视区且不强制时不动
  */
-internal suspend fun LazyListState.scrollPlaylistTo(index: Int, forceCenter: Boolean = false) {
+suspend fun LazyListState.scrollPlaylistTo(index: Int, forceCenter: Boolean = false) {
     val layout = layoutInfo
     val visible = layout.visibleItemsInfo
     if (!forceCenter && visible.any { it.index == index }) return

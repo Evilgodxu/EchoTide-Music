@@ -38,7 +38,7 @@ private const val MARQUEE_EDGE_PAUSE_MS = 1200L
  * 单行跑马灯：超宽时往返滚动，未溢出时静态左对齐
  */
 @Composable
-internal fun MarqueeText(
+fun MarqueeText(
     text: String,
     color: Color,
     style: TextStyle,

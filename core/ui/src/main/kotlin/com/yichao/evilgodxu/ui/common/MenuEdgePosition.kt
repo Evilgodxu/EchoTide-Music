@@ -12,7 +12,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 
 // 菜单居中于锚点贴边，2dp 间隔，可向内展开
 @Composable
-internal fun menuEdgePositionProvider(
+fun menuEdgePositionProvider(
     atTop: Boolean,
     insideAnchor: Boolean = false,
 ): PopupPositionProvider {

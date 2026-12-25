@@ -19,7 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.core.ui.R
 import com.yichao.evilgodxu.ui.icons.AppIcons
 
 // 二级页标题栏，返回按钮防抖

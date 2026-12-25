@@ -14,7 +14,7 @@ import com.yichao.evilgodxu.theme.AppShape
 
 // 统一卡片对话框容器：首页内复用当前模糊背景帧作磨砂底
 @Composable
-internal fun DialogCard(
+fun DialogCard(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,

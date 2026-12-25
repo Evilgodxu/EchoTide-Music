@@ -19,7 +19,6 @@
     <string name="theme_dark">始终深色</string>
 
     <!-- 通用 -->
-    <string name="back">返回</string>
     <string name="back_again_go_home">再按一次返回桌面</string>
     <string name="back_again_exit">再按一次退出应用</string>
     <string name="settings_version">版本 %1$s</string>

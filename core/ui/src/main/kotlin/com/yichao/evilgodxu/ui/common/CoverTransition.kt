@@ -27,7 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.yichao.evilgodxu.ui.icons.AppIcons
 
 // 封面淡入 500ms；列表行另取更短档
-internal const val COVER_FADE_IN_MS = 500
+const val COVER_FADE_IN_MS = 500
 
 /**
  * 封面换图过渡：底层常驻不透明，新图在上层淡入。
@@ -35,7 +35,7 @@ internal const val COVER_FADE_IN_MS = 500
  * bitmap 为空时用占位色、低清底图或图标兜底。
  */
 @Composable
-internal fun CoverTransition(
+fun CoverTransition(
     bitmap: ImageBitmap?,
     contentDescription: String?,
     placeholderColor: Color,
