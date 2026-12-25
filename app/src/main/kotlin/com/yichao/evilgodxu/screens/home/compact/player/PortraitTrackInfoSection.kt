@@ -10,7 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -20,32 +19,35 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.yichao.evilgodxu.data.music.metadata.MusicMetadataWriter
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.model.parseTrackArtists
 import com.yichao.evilgodxu.data.settings.LyricLayoutDefaults
 import com.yichao.evilgodxu.data.settings.homePortraitLyricLayoutFlow
 import com.yichao.evilgodxu.permission.ensureTrackFileWritable
 import com.yichao.evilgodxu.permission.rememberAllFilesAccessRequest
 import com.yichao.evilgodxu.screens.home.component.dialog.ArtistPickerDialog
+import com.yichao.evilgodxu.screens.home.component.player.PortraitTrackInfoUiState
 import com.yichao.evilgodxu.screens.home.component.player.SweepInfoLine
 import com.yichao.evilgodxu.ui.component.player.MiniContextMenu
 import com.yichao.evilgodxu.ui.component.player.columnAlignment
 import com.yichao.evilgodxu.ui.component.player.lineTextAlign
 import com.yichao.evilgodxu.ui.component.dialog.RenameDialog
 import com.yichao.evilgodxu.ui.copyToClipboard
-import kotlinx.coroutines.launch
 
-// 竖屏歌曲信息：切歌扫光过渡，长按出菜单；表单状态在此闭环
+// 竖屏歌曲信息：切歌扫光过渡，长按出菜单；状态来自 ViewModel，本组件只负责渲染
 @Composable
 internal fun PortraitTrackInfoSection(
-    playbackState: MusicPlaybackState,
+    uiState: PortraitTrackInfoUiState,
+    onTitleLongPress: () -> Unit,
+    onArtistLongPress: () -> Unit,
+    onDismissMenu: () -> Unit,
+    onRenameRequest: () -> Unit,
+    onRenameConfirm: (String) -> Unit,
+    onRenameCancel: () -> Unit,
     onOpenOnlineSearch: (String) -> Unit,
     onOpenArtistPlaylist: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val requestAllFilesAccess = rememberAllFilesAccessRequest()
     // 对齐与歌词共用排版设置，版面保持一致
     val homePortraitLayout by context.homePortraitLyricLayoutFlow()
@@ -53,16 +55,8 @@ internal fun PortraitTrackInfoSection(
     val infoAlignment = homePortraitLayout.alignment
     val infoTextAlign = infoAlignment.lineTextAlign
     // 预览曲目变化时文本原地扫掠过渡
-    val displayTrack = playbackState.displayTrack
-
-    var showMetaMenu by remember { mutableStateOf(false) }
-    var menuText by remember { mutableStateOf("") }
-    var menuIsTitle by remember { mutableStateOf(true) }
-    var showRename by remember { mutableStateOf(false) }
-    var renameIsTitle by remember { mutableStateOf(true) }
-    var renameInitValue by remember { mutableStateOf("") }
-    var renameTargetId by remember { mutableStateOf<Long?>(null) }
-    // 待选择的歌手候选，多位时弹窗
+    val displayTrack = uiState.displayTrack
+    // 多位歌手的候选选择是即时的界面态，不涉及数据层
     var artistPicker by remember { mutableStateOf<List<String>>(emptyList()) }
 
     Column(
@@ -83,11 +77,8 @@ internal fun PortraitTrackInfoSection(
                     .combinedClickable(
                         onClick = {},
                         onLongClick = {
-                            val track = playbackState.currentTrack
-                            if (track != null && ensureTrackFileWritable(requestAllFilesAccess)) {
-                                menuText = track.title
-                                menuIsTitle = true
-                                showMetaMenu = true
+                            if (uiState.currentTrack != null && ensureTrackFileWritable(requestAllFilesAccess)) {
+                                onTitleLongPress()
                             }
                         },
                     ),
@@ -113,62 +104,40 @@ internal fun PortraitTrackInfoSection(
                                 }
                             },
                             onLongClick = {
-                                val track = playbackState.currentTrack
+                                val track = uiState.currentTrack
                                 if (track != null && !track.artist.isNullOrBlank() &&
                                     ensureTrackFileWritable(requestAllFilesAccess)
                                 ) {
-                                    menuText = track.artist
-                                    menuIsTitle = false
-                                    showMetaMenu = true
+                                    onArtistLongPress()
                                 }
                             },
                         ),
                 )
             }
             MiniContextMenu(
-                visible = showMetaMenu,
+                visible = uiState.menuVisible,
                 onCopy = {
-                    showMetaMenu = false
-                    copyToClipboard(context, menuText)
+                    onDismissMenu()
+                    copyToClipboard(context, uiState.menuText)
                 },
-                onRename = {
-                    showMetaMenu = false
-                    playbackState.currentTrack?.let { track ->
-                        renameIsTitle = menuIsTitle
-                        renameInitValue = menuText
-                        renameTargetId = track.id
-                        showRename = true
-                    }
-                },
+                onRename = onRenameRequest,
                 // 标题作唯一关键词；艺术家按分隔符拆
-                searchTargets = if (menuIsTitle) listOf(menuText) else parseTrackArtists(menuText),
+                searchTargets = if (uiState.menuIsTitle) listOf(uiState.menuText) else parseTrackArtists(uiState.menuText),
                 onSearchTarget = { target ->
-                    showMetaMenu = false
+                    onDismissMenu()
                     onOpenOnlineSearch(target)
                 },
-                onDismiss = { showMetaMenu = false },
+                onDismiss = onDismissMenu,
             )
         }
     }
 
     RenameDialog(
-        visible = showRename,
-        isTitle = renameIsTitle,
-        initialValue = renameInitValue,
-        onConfirm = { newValue ->
-            showRename = false
-            val track = playbackState.currentTrack
-            if (track != null && track.id == renameTargetId) {
-                val updated = if (renameIsTitle) track.copy(title = newValue)
-                else track.copy(artist = newValue)
-                playbackState.renameTrackMetadata(updated)
-                // 重命名后写入音频文件元数据
-                scope.launch {
-                    MusicMetadataWriter.writeTitleArtist(context, track, updated.title, updated.artist)
-                }
-            }
-        },
-        onCancel = { showRename = false },
+        visible = uiState.renameVisible,
+        isTitle = uiState.renameIsTitle,
+        initialValue = uiState.renameInitialValue,
+        onConfirm = onRenameConfirm,
+        onCancel = onRenameCancel,
     )
 
     // 点击多位歌手后弹出的选择框

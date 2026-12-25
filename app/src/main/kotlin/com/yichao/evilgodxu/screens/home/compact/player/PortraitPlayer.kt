@@ -61,6 +61,7 @@ import com.yichao.evilgodxu.screens.home.component.analysis.LibraryAnalysisContr
 import com.yichao.evilgodxu.screens.home.component.analysis.LibraryAnalysisSheet
 import com.yichao.evilgodxu.screens.home.component.queue.PlaylistSheet
 import com.yichao.evilgodxu.screens.home.component.player.PlayerControls
+import com.yichao.evilgodxu.screens.home.component.player.PortraitTrackInfoSectionHost
 import com.yichao.evilgodxu.screens.home.component.player.VolumeSwipeHud
 import com.yichao.evilgodxu.screens.home.component.player.rememberVolumeSwipeState
 import com.yichao.evilgodxu.ui.component.player.currentTrackNeedsLosslessUpgrade
@@ -220,8 +221,7 @@ internal fun PortraitPlayer(
                     .padding(bottom = bottomClearance),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                PortraitTrackInfoSection(
-                    playbackState = playbackState,
+                PortraitTrackInfoSectionHost(
                     onOpenOnlineSearch = onOpenOnlineSearch,
                     onOpenArtistPlaylist = onOpenArtistPlaylist,
                 )
