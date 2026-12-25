@@ -3,14 +3,13 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.yichao.evilgodxu.data.music.metadata.CoverBackgroundColors
 import com.yichao.evilgodxu.data.music.metadata.CoverColorCache
+import com.yichao.evilgodxu.data.music.model.ArgbColor
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.settings.settingsDataStore
 import kotlinx.coroutines.CoroutineScope
@@ -58,9 +57,9 @@ internal class BackgroundColorMemory(
         val bottom = preferences[bottomKey]
         val colors = if (top != null && middle != null && bottom != null) {
             CoverBackgroundColors(
-                top = Color(top),
-                middle = Color(middle),
-                bottom = Color(bottom),
+                top = ArgbColor(top),
+                middle = ArgbColor(middle),
+                bottom = ArgbColor(bottom),
             )
         } else {
             null
@@ -78,9 +77,9 @@ internal class BackgroundColorMemory(
             withContext(Dispatchers.IO) {
                 context.settingsDataStore.edit { preferences ->
                     preferences[uriKey] = toUri
-                    preferences[topKey] = colors.top.toArgb()
-                    preferences[middleKey] = colors.middle.toArgb()
-                    preferences[bottomKey] = colors.bottom.toArgb()
+                    preferences[topKey] = colors.top.argb
+                    preferences[middleKey] = colors.middle.argb
+                    preferences[bottomKey] = colors.bottom.argb
                 }
             }
         }
@@ -100,9 +99,9 @@ internal class BackgroundColorMemory(
             withContext(Dispatchers.IO) {
                 context.settingsDataStore.edit { preferences ->
                     preferences[uriKey] = uri
-                    preferences[topKey] = colors.top.toArgb()
-                    preferences[middleKey] = colors.middle.toArgb()
-                    preferences[bottomKey] = colors.bottom.toArgb()
+                    preferences[topKey] = colors.top.argb
+                    preferences[middleKey] = colors.middle.argb
+                    preferences[bottomKey] = colors.bottom.argb
                 }
             }
         }

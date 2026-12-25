@@ -47,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yichao.evilgodxu.data.music.metadata.CoverBackgroundColors
 import com.yichao.evilgodxu.data.music.metadata.CoverColorCache
 import com.yichao.evilgodxu.data.music.metadata.extractCoverBackgroundColors
+import com.yichao.evilgodxu.data.music.model.ArgbColor
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.settings.backgroundFlowEnabledFlow
 import com.yichao.evilgodxu.navigation.LocalScreenActive
@@ -181,7 +182,7 @@ private data class BackgroundBase(
 ) {
     // 压暗依据的色调：代表色或落盘单色
     val tone: Color?
-        get() = colors?.representative ?: solid
+        get() = colors?.representative?.toColor() ?: solid
 
     fun fill(): Brush = SolidColor(tone ?: md_theme_dark_surface)
 }
@@ -229,7 +230,7 @@ internal fun SongImmersiveBackground(
         }
     }
     val colors = extracted
-    val background = colors?.representative ?: restoredColor ?: md_theme_dark_surface
+    val background = colors?.representative?.toColor() ?: restoredColor ?: md_theme_dark_surface
     LaunchedEffect(background) { onBackgroundColor?.invoke(background) }
 
     // 帧提前渲染，静止与流动共用同一帧
@@ -573,6 +574,9 @@ internal class CoverFlowFrameRenderer {
         frame.setPixels(pixels, 0, width, 0, 0, width, height)
     }
 }
+
+// 数据层的 ARGB 值转界面层颜色
+internal fun ArgbColor.toColor(): Color = Color(argb)
 
 // 近灰主色不锚定，避免引入噪声色相
 private fun Color.anchorHueOrNull(): Float? {

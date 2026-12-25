@@ -1,7 +1,7 @@
 package com.yichao.evilgodxu.screens.home.component.shell
 
-import androidx.compose.ui.graphics.Color
 import com.yichao.evilgodxu.data.music.metadata.CoverBackgroundColors
+import com.yichao.evilgodxu.data.music.model.ArgbColor
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -90,9 +90,9 @@ class HomeBackdropViewModelTest {
     private companion object {
         // 三段颜色只用来核对转发对象
         val COLORS = CoverBackgroundColors(
-            top = Color(0xFF112233),
-            middle = Color(0xFF445566),
-            bottom = Color(0xFF778899),
+            top = ArgbColor(0xFF112233.toInt()),
+            middle = ArgbColor(0xFF445566.toInt()),
+            bottom = ArgbColor(0xFF778899.toInt()),
         )
     }
 }

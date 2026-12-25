@@ -119,7 +119,7 @@ internal fun rememberLargeCoverState(track: MusicTrack?): LargeCoverState {
     }
     // 占位底色与背景同源，可观察
     val sharedColor = track?.let {
-        CoverColorCache.get(it.audioUri)?.representative ?: coverVisuals.restoredColor(it)
+        CoverColorCache.get(it.audioUri)?.representative?.toColor() ?: coverVisuals.restoredColor(it)
     }
     // 两处都没命中时由底图现算
     var derivedColor by remember(audioUri, track?.id, coverRevision) { mutableStateOf<Color?>(null) }
@@ -162,7 +162,7 @@ internal fun rememberLargeCoverState(track: MusicTrack?): LargeCoverState {
     LaunchedEffect(audioUri, track?.id, coverRevision, baseBitmap, sharedColor) {
         if (sharedColor != null || derivedColor != null || baseBitmap == null) return@LaunchedEffect
         derivedColor = withContext(Dispatchers.IO) {
-            runCatching { extractCoverBackgroundColors(baseBitmap)?.representative }.getOrNull()
+            runCatching { extractCoverBackgroundColors(baseBitmap)?.representative?.toColor() }.getOrNull()
         }
     }
     val coverBitmap = cover.value

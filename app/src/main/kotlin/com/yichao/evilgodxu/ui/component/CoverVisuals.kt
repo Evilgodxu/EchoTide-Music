@@ -3,6 +3,7 @@ package com.yichao.evilgodxu.ui.component
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.yichao.evilgodxu.data.music.model.ArgbColor
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 
 /**
@@ -12,7 +13,7 @@ import com.yichao.evilgodxu.data.music.model.MusicTrack
 @Stable
 internal class CoverVisuals(
     private val revisionProvider: () -> Int,
-    private val restoredColorProvider: (MusicTrack?) -> Color?,
+    private val restoredColorProvider: (MusicTrack?) -> ArgbColor?,
     private val metadataRequester: (MusicTrack?) -> Unit,
 ) {
     // 封面写盘后自增，取图与取色据此重算
@@ -20,7 +21,7 @@ internal class CoverVisuals(
         get() = revisionProvider()
 
     // 该曲上次落盘的背景代表色，取不到色时兜底
-    fun restoredColor(track: MusicTrack?): Color? = restoredColorProvider(track)
+    fun restoredColor(track: MusicTrack?): Color? = restoredColorProvider(track)?.let { Color(it.argb) }
 
     // 封面上屏时按需补全元数据
     fun requestMetadata(track: MusicTrack?) {

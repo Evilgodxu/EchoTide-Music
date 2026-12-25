@@ -102,7 +102,7 @@ internal object CoverFlowFrameStore {
             ?: return
         // 相位取零点，与显示端接管后同相位
         val frame = withContext(Dispatchers.Default) {
-            renderer.render(cover, size, colors.representative, timeMs = 0L)
+            renderer.render(cover, size, colors.representative.toColor(), timeMs = 0L)
         }
         resident.put(Key(track.audioUri, coverRevision), frame)
         version++

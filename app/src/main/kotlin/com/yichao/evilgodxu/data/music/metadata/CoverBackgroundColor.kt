@@ -1,9 +1,9 @@
 package com.yichao.evilgodxu.data.music.metadata
 
 import android.graphics.Bitmap
-import androidx.compose.ui.graphics.Color
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.scale
+import com.yichao.evilgodxu.data.music.model.ArgbColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
@@ -72,12 +72,12 @@ private const val COLOR_SAMPLE_EDGE_PX = 64
 
 /** 封面边缘三段主色，已收敛为相近色 */
 internal data class CoverBackgroundColors(
-    val top: Color,
-    val middle: Color,
-    val bottom: Color,
+    val top: ArgbColor,
+    val middle: ArgbColor,
+    val bottom: ArgbColor,
 ) {
     // 取中段作代表色，供落盘与浮层底色
-    val representative: Color = middle
+    val representative: ArgbColor = middle
 }
 
 /** 取封面边缘三段主色并收敛相近色；内部先降采样 */
@@ -437,4 +437,4 @@ private fun boostSaturation(saturation: Float): Float {
 // 环形色相最短转角，避免 350° 与 10° 误判
 internal fun shortestHueDelta(from: Float, to: Float): Float = ((from - to + 540f) % 360f) - 180f
 
-private fun FloatArray.toColor(): Color = Color(ColorUtils.HSLToColor(this))
+private fun FloatArray.toColor(): ArgbColor = ArgbColor(ColorUtils.HSLToColor(this))

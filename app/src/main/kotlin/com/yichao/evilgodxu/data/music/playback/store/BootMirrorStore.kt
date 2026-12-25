@@ -1,8 +1,7 @@
 package com.yichao.evilgodxu.data.music.playback.store
 import android.content.Context
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import com.yichao.evilgodxu.data.music.metadata.CoverBackgroundColors
+import com.yichao.evilgodxu.data.music.model.ArgbColor
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.persistence.PersistedData
 import com.yichao.evilgodxu.data.persistence.PersistedFileKind
@@ -109,13 +108,13 @@ internal class BootMirrorStore(
 }
 
 private fun CoverBackgroundColors.toStoredColors(): StoredColors = StoredColors(
-    top = top.toArgb(),
-    middle = middle.toArgb(),
-    bottom = bottom.toArgb(),
+    top = top.argb,
+    middle = middle.argb,
+    bottom = bottom.argb,
 )
 
 private fun StoredColors.toCoverBackgroundColors(): CoverBackgroundColors = CoverBackgroundColors(
-    top = Color(top),
-    middle = Color(middle),
-    bottom = Color(bottom),
+    top = ArgbColor(top),
+    middle = ArgbColor(middle),
+    bottom = ArgbColor(bottom),
 )

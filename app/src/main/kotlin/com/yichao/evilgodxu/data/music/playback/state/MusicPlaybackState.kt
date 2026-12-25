@@ -5,7 +5,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
 import com.yichao.evilgodxu.data.music.library.PlaylistRefresher
 import com.yichao.evilgodxu.data.music.playback.AudioOutputDevice
 import com.yichao.evilgodxu.data.playlist.PlaylistSource
@@ -41,6 +40,7 @@ import com.yichao.evilgodxu.data.music.playback.usb.BitPerfectStatus
 import com.yichao.evilgodxu.data.music.metadata.CurrentCoverCache
 import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
 import com.yichao.evilgodxu.data.music.metadata.MusicMetadataCache
+import com.yichao.evilgodxu.data.music.model.ArgbColor
 import com.yichao.evilgodxu.data.music.model.LyricLine
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.MusicTrack
@@ -651,7 +651,7 @@ class MusicPlaybackState(
     var pendingSavedUri: String? = null
     var pendingResumePosition: Long = 0L
     // 背景取色归 backgroundColors
-    fun restoredBackgroundColorFor(track: MusicTrack?): Color? =
+    fun restoredBackgroundColorFor(track: MusicTrack?): ArgbColor? =
         backgroundColors.restoredColorFor(track)?.representative
 
     // 续播锚点：-1 表示真实切歌，过渡回调复位进度
