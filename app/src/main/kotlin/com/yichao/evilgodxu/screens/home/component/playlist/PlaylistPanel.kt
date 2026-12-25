@@ -48,11 +48,11 @@ import com.yichao.evilgodxu.data.playlist.SmartPlaylistType
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.navigation.LocalIsTopLayer
 import com.yichao.evilgodxu.ui.component.CoverPrefetch
-import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
-import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_TOP_DP
-import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
-import com.yichao.evilgodxu.ui.component.ExpandDirection
-import com.yichao.evilgodxu.ui.component.ExpandPicker
+import com.yichao.evilgodxu.ui.common.LIST_EDGE_FADE_BOTTOM_PADDING_DP
+import com.yichao.evilgodxu.ui.common.LIST_EDGE_FADE_TOP_DP
+import com.yichao.evilgodxu.ui.common.verticalListEdgeFade
+import com.yichao.evilgodxu.ui.common.ExpandDirection
+import com.yichao.evilgodxu.ui.common.ExpandPicker
 import com.yichao.evilgodxu.ui.component.PlaylistArt
 import com.yichao.evilgodxu.ui.component.pageDissolveTransform
 import com.yichao.evilgodxu.ui.component.smartTypeLabel

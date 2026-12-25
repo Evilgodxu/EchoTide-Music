@@ -10,7 +10,7 @@ import com.yichao.evilgodxu.data.music.panel.performSearch
 import com.yichao.evilgodxu.data.music.panel.playSearchResultWithQuality
 import com.yichao.evilgodxu.data.music.panel.tryPlayLocalMatch
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.ui.component.observeSnapshot
+import com.yichao.evilgodxu.ui.common.observeSnapshot
 import kotlinx.coroutines.flow.Flow
 
 // 播放状态里的搜索字段是 Compose 快照态，搜索历史已改 StateFlow，由 observeSnapshot 合并两种来源

@@ -27,8 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.music.playback.queue.PlaylistSortField
-import com.yichao.evilgodxu.ui.component.ExpandDirection
-import com.yichao.evilgodxu.ui.component.ExpandPicker
+import com.yichao.evilgodxu.ui.common.ExpandDirection
+import com.yichao.evilgodxu.ui.common.ExpandPicker
 import com.yichao.evilgodxu.ui.component.player.HeaderIconButton
 import com.yichao.evilgodxu.ui.icons.AppIcons
 

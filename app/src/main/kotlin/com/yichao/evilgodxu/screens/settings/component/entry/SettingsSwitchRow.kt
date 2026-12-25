@@ -15,8 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.theme.AppSpacing
-import com.yichao.evilgodxu.ui.component.AppSwitch
-
+import com.yichao.evilgodxu.ui.common.AppSwitch
 // 开关行：标题 + 说明 + 右侧开关
 @Composable
 fun SettingsSwitchRow(

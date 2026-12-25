@@ -1,4 +1,4 @@
-package com.yichao.evilgodxu.ui.component
+package com.yichao.evilgodxu.ui.common
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember

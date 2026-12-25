@@ -24,8 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.ui.component.DialogCard
-
+import com.yichao.evilgodxu.ui.common.DialogCard
 // 歌手选择：多位歌手时选定查看目标
 @Composable
 internal fun ArtistPickerDialog(

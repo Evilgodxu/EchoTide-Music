@@ -62,15 +62,15 @@ import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.ui.icons.AppIcons
-import com.yichao.evilgodxu.ui.component.AppDialog
-import com.yichao.evilgodxu.ui.component.DialogOption
-import com.yichao.evilgodxu.ui.component.ExpandDirection
-import com.yichao.evilgodxu.ui.component.ExpandPicker
+import com.yichao.evilgodxu.ui.common.AppDialog
+import com.yichao.evilgodxu.ui.common.DialogOption
+import com.yichao.evilgodxu.ui.common.ExpandDirection
+import com.yichao.evilgodxu.ui.common.ExpandPicker
 import com.yichao.evilgodxu.ui.component.qualityLabelRes
 import com.yichao.evilgodxu.ui.component.rememberOnlinePlatformOptions
-import com.yichao.evilgodxu.ui.component.rememberSyncedTextFieldState
-import com.yichao.evilgodxu.ui.component.SEARCH_BAR_BORDER_ALPHA
-import com.yichao.evilgodxu.ui.component.SEARCH_BAR_FILL_ALPHA
+import com.yichao.evilgodxu.ui.common.rememberSyncedTextFieldState
+import com.yichao.evilgodxu.ui.common.SEARCH_BAR_BORDER_ALPHA
+import com.yichao.evilgodxu.ui.common.SEARCH_BAR_FILL_ALPHA
 import com.yichao.evilgodxu.ui.component.dialog.SearchResultsLazyList
 
 // 搜索条 44dp 圆角矩形，白填充与描边不依赖封面

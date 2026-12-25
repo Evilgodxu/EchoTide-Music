@@ -25,8 +25,7 @@ import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.theme.AppSpacing
-import com.yichao.evilgodxu.ui.component.AppDialog
-
+import com.yichao.evilgodxu.ui.common.AppDialog
 // 更新提示：版本号单独成标签，避免与标题挤在一行被截断
 @Composable
 fun UpdateDialog(

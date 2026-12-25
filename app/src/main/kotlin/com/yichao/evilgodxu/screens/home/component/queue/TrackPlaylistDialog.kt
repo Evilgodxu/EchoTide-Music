@@ -30,13 +30,13 @@ import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.playlist.Playlist
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.ui.component.AppDialog
-import com.yichao.evilgodxu.ui.component.DIALOG_LIST_HEIGHT_FRACTION
-import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
-import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_DIALOG_TOP_DP
+import com.yichao.evilgodxu.ui.common.AppDialog
+import com.yichao.evilgodxu.ui.common.DIALOG_LIST_HEIGHT_FRACTION
+import com.yichao.evilgodxu.ui.common.LIST_EDGE_FADE_BOTTOM_PADDING_DP
+import com.yichao.evilgodxu.ui.common.LIST_EDGE_FADE_DIALOG_TOP_DP
 import com.yichao.evilgodxu.ui.component.PlaylistArt
-import com.yichao.evilgodxu.ui.component.immersiveRaisedColor
-import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
+import com.yichao.evilgodxu.ui.common.immersiveRaisedColor
+import com.yichao.evilgodxu.ui.common.verticalListEdgeFade
 import com.yichao.evilgodxu.ui.icons.AppIcons
 
 /**

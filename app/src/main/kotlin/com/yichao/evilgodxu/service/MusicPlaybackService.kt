@@ -33,7 +33,7 @@ import com.yichao.evilgodxu.data.settings.usbExclusiveOutputModeFlow
 import com.yichao.evilgodxu.data.settings.autoTransitionEnabledFlow
 import com.yichao.evilgodxu.data.settings.volumeGainEnabledFlow
 import com.yichao.evilgodxu.log.CrashLogManager
-import com.yichao.evilgodxu.ui.component.observeSnapshot
+import com.yichao.evilgodxu.ui.common.observeSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job

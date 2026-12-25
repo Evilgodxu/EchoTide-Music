@@ -17,8 +17,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.ui.component.menuEdgePositionProvider
-
+import com.yichao.evilgodxu.ui.common.menuEdgePositionProvider
 // 长按菜单：图内向上弹出，导出图片
 @Composable
 internal fun SpectrumContextMenu(

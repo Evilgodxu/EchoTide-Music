@@ -23,7 +23,7 @@ import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.screens.metadata.MetadataUiState
-import com.yichao.evilgodxu.ui.component.DialogCard
+import com.yichao.evilgodxu.ui.common.DialogCard
 import com.yichao.evilgodxu.ui.component.player.CoverRefreshDialog
 
 /** 封面浮层：同专辑选择与在线刷新候选 */

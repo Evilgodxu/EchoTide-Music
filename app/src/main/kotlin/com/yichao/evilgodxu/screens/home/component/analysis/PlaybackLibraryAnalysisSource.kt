@@ -5,7 +5,7 @@ import com.yichao.evilgodxu.data.music.playback.format.trackFormatCategory
 import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
 import com.yichao.evilgodxu.data.music.playback.queue.switchToPlaylistQueue
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.ui.component.observeSnapshot
+import com.yichao.evilgodxu.ui.common.observeSnapshot
 import com.yichao.evilgodxu.data.playlist.PlaylistSource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch

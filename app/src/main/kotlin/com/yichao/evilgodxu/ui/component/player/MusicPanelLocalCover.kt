@@ -30,7 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.yichao.evilgodxu.data.music.model.RecentCover
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.ui.component.DialogCard
+import com.yichao.evilgodxu.ui.common.DialogCard
 import com.yichao.evilgodxu.ui.component.RemoteCover
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

@@ -9,7 +9,7 @@ import com.yichao.evilgodxu.data.playlist.SmartPlaylistType
 import com.yichao.evilgodxu.data.playlist.albumGroups
 import com.yichao.evilgodxu.data.playlist.artistGroups
 import com.yichao.evilgodxu.data.playlist.playlistCoverTrack
-import com.yichao.evilgodxu.ui.component.observeSnapshot
+import com.yichao.evilgodxu.ui.common.observeSnapshot
 import kotlinx.coroutines.flow.Flow
 
 // 曲库仍是 Compose 快照态，顺序存档已改 StateFlow，由 observeSnapshot 合并两种来源

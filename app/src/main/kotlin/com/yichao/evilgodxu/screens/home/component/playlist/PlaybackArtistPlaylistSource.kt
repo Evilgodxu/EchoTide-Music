@@ -12,7 +12,7 @@ import com.yichao.evilgodxu.data.playlist.PlaylistSource
 import com.yichao.evilgodxu.data.playlist.albumGroups
 import com.yichao.evilgodxu.data.playlist.applySavedTrackOrder
 import com.yichao.evilgodxu.data.playlist.resolveTracks
-import com.yichao.evilgodxu.ui.component.observeSnapshot
+import com.yichao.evilgodxu.ui.common.observeSnapshot
 import kotlinx.coroutines.flow.Flow
 
 // 曲库仍是 Compose 快照态，歌手顺序已改 StateFlow，由 observeSnapshot 合并两种来源；未知专辑名由 Host 从资源取

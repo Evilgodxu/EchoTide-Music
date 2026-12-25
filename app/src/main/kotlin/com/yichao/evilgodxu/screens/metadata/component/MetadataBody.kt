@@ -65,7 +65,7 @@ import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.theme.AppMotion
 import com.yichao.evilgodxu.theme.AppShape
-import com.yichao.evilgodxu.ui.component.rememberSyncedTextFieldState
+import com.yichao.evilgodxu.ui.common.rememberSyncedTextFieldState
 import com.yichao.evilgodxu.utils.ignoreFailure
 import kotlinx.coroutines.delay
 

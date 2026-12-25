@@ -50,14 +50,13 @@ import androidx.compose.ui.window.Dialog
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.playlist.Playlist
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.ui.component.DialogCard
-import com.yichao.evilgodxu.ui.component.immersiveBackdrop
-import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
-import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_DIALOG_TOP_DP
+import com.yichao.evilgodxu.ui.common.DialogCard
+import com.yichao.evilgodxu.ui.common.immersiveBackdrop
+import com.yichao.evilgodxu.ui.common.LIST_EDGE_FADE_BOTTOM_PADDING_DP
+import com.yichao.evilgodxu.ui.common.LIST_EDGE_FADE_DIALOG_TOP_DP
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import com.yichao.evilgodxu.ui.component.PlaylistArt
-import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
-
+import com.yichao.evilgodxu.ui.common.verticalListEdgeFade
 // 新建歌单弹窗，提交后由 ViewModel 创建并进入新歌单
 @Composable
 internal fun CreatePlaylistDialog(

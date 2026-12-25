@@ -45,8 +45,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.theme.AppAlpha
-import com.yichao.evilgodxu.ui.component.immersiveBackdrop
-import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
+import com.yichao.evilgodxu.ui.common.immersiveBackdrop
+import com.yichao.evilgodxu.ui.common.verticalListEdgeFade
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import java.util.Locale
 

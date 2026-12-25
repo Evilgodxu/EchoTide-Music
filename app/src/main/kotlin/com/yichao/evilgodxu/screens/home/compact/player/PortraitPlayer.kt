@@ -61,8 +61,8 @@ import com.yichao.evilgodxu.screens.home.component.player.rememberVolumeSwipeSta
 import com.yichao.evilgodxu.screens.home.component.progress.ProgressSectionHost
 import com.yichao.evilgodxu.screens.home.component.queue.PlaylistSheetHost
 import com.yichao.evilgodxu.theme.AppAlpha
-import com.yichao.evilgodxu.ui.component.menuEdgePositionProvider
-import com.yichao.evilgodxu.ui.component.immersiveBackdrop
+import com.yichao.evilgodxu.ui.common.menuEdgePositionProvider
+import com.yichao.evilgodxu.ui.common.immersiveBackdrop
 import com.yichao.evilgodxu.ui.component.PlayModeSelectionScrim
 import com.yichao.evilgodxu.ui.component.player.LyricsRefreshDialog
 import com.yichao.evilgodxu.ui.component.player.MusicErrorBanner

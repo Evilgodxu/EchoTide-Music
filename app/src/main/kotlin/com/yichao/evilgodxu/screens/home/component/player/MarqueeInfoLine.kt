@@ -20,8 +20,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.TextUnit
-import com.yichao.evilgodxu.ui.component.MarqueeText
-
+import com.yichao.evilgodxu.ui.common.MarqueeText
 // 单行文本：溢出时往复跑马灯 + 首尾渐隐
 @Composable
 internal fun MarqueeInfoLine(

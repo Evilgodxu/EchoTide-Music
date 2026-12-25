@@ -52,6 +52,9 @@ import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.settings.backgroundFlowEnabledFlow
 import com.yichao.evilgodxu.navigation.LocalScreenActive
 import com.yichao.evilgodxu.theme.md_theme_dark_surface
+import com.yichao.evilgodxu.ui.common.ImmersiveBackdropState
+import com.yichao.evilgodxu.ui.common.rememberVisibleSession
+import com.yichao.evilgodxu.ui.common.smoothFadeAlpha
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.max

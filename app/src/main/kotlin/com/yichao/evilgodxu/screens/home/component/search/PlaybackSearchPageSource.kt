@@ -1,7 +1,7 @@
 package com.yichao.evilgodxu.screens.home.component.search
 
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.ui.component.observeSnapshot
+import com.yichao.evilgodxu.ui.common.observeSnapshot
 import kotlinx.coroutines.flow.Flow
 
 // 搜索面板已改 StateFlow，经 observeSnapshot 转成数据流供 ViewModel 消费

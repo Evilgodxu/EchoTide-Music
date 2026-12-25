@@ -52,7 +52,7 @@ import com.yichao.evilgodxu.theme.AppAlpha
 import com.yichao.evilgodxu.theme.AppMotion
 import com.yichao.evilgodxu.data.music.playback.AudioOutputDevice
 import com.yichao.evilgodxu.data.music.playback.AudioSignalPathFormat
-import com.yichao.evilgodxu.ui.component.rememberVisibleSession
+import com.yichao.evilgodxu.ui.common.rememberVisibleSession
 import com.yichao.evilgodxu.utils.formatTime
 import kotlin.math.abs
 import kotlin.math.PI

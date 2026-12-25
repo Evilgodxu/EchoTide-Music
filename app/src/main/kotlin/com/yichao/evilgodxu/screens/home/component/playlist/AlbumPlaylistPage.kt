@@ -38,7 +38,7 @@ import com.yichao.evilgodxu.screens.home.component.playlist.info.AlbumInfoHost
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.permission.ensureTrackFileWritable
 import com.yichao.evilgodxu.permission.rememberAllFilesAccessRequest
-import com.yichao.evilgodxu.ui.component.DialogCard
+import com.yichao.evilgodxu.ui.common.DialogCard
 import com.yichao.evilgodxu.ui.component.SongImmersiveBackground
 import com.yichao.evilgodxu.ui.gesture.swipeBack
 import kotlinx.coroutines.launch

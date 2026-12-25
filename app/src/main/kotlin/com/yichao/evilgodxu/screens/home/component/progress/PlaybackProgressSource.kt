@@ -3,7 +3,7 @@ package com.yichao.evilgodxu.screens.home.component.progress
 import com.yichao.evilgodxu.data.music.analysis.isLosslessFormat
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.playback.state.seekToAndPlay
-import com.yichao.evilgodxu.ui.component.observeSnapshot
+import com.yichao.evilgodxu.ui.common.observeSnapshot
 import kotlinx.coroutines.flow.Flow
 
 // 播放状态里的曲目仍是 Compose 快照态，进度与链路读数、混音预览曲目已改 StateFlow，由 observeSnapshot 合并

@@ -20,8 +20,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.ui.component.AppDialog
-
+import com.yichao.evilgodxu.ui.common.AppDialog
 // 导入输入框：链接单行、文本多行
 @Composable
 fun ProxySourceInputDialog(

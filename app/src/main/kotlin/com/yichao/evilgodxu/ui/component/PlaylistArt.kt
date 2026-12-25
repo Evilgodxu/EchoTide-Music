@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yichao.evilgodxu.data.music.model.MusicTrack
+import com.yichao.evilgodxu.ui.common.CoverTransition
 
 // 列表行淡入 200ms；防闪靠邻域预取
 internal const val LIST_COVER_FADE_IN_MS = 200

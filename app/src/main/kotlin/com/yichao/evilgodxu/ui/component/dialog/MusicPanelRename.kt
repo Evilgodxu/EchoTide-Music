@@ -26,8 +26,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.ui.component.DialogCard
-
+import com.yichao.evilgodxu.ui.common.DialogCard
 @Composable
 internal fun RenameDialog(
     visible: Boolean,

@@ -6,7 +6,7 @@ import com.yichao.evilgodxu.data.music.download.upgradeTrackToLossless
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.panel.searchLosslessUpgradeCandidates
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.ui.component.observeSnapshot
+import com.yichao.evilgodxu.ui.common.observeSnapshot
 import kotlinx.coroutines.flow.Flow
 
 // 当前曲仍是 Compose 快照态，升级字段已改 StateFlow，由 observeSnapshot 合并两种来源

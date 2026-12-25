@@ -33,7 +33,7 @@ import com.yichao.evilgodxu.screens.settings.component.SettingsScrollColumn
 import com.yichao.evilgodxu.screens.settings.component.dialog.ProxySourceImportDialog
 import com.yichao.evilgodxu.screens.settings.component.dialog.ProxySourceInputDialog
 import com.yichao.evilgodxu.screens.settings.component.entry.SettingsEntry
-import com.yichao.evilgodxu.ui.component.AppSwitch
+import com.yichao.evilgodxu.ui.common.AppSwitch
 import com.yichao.evilgodxu.ui.component.section.GroupCard
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import kotlinx.coroutines.delay

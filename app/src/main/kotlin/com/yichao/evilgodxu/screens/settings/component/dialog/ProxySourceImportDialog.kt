@@ -3,9 +3,8 @@ package com.yichao.evilgodxu.screens.settings.component.dialog
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.ui.component.AppDialog
-import com.yichao.evilgodxu.ui.component.DialogOption
-
+import com.yichao.evilgodxu.ui.common.AppDialog
+import com.yichao.evilgodxu.ui.common.DialogOption
 // 导入方式：本地/链接/文本
 @Composable
 fun ProxySourceImportDialog(

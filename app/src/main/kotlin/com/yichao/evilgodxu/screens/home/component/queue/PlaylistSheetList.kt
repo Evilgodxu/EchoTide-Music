@@ -49,14 +49,14 @@ import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.ui.component.CoverPrefetch
-import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_DP
-import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
-import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_TOP_DP
-import com.yichao.evilgodxu.ui.component.SEARCH_ACTION_GAP_DP
-import com.yichao.evilgodxu.ui.component.SearchInputBar
+import com.yichao.evilgodxu.ui.common.LIST_EDGE_FADE_BOTTOM_DP
+import com.yichao.evilgodxu.ui.common.LIST_EDGE_FADE_BOTTOM_PADDING_DP
+import com.yichao.evilgodxu.ui.common.LIST_EDGE_FADE_TOP_DP
+import com.yichao.evilgodxu.ui.common.SEARCH_ACTION_GAP_DP
+import com.yichao.evilgodxu.ui.common.SearchInputBar
 import com.yichao.evilgodxu.ui.component.player.PlaylistRow
-import com.yichao.evilgodxu.ui.component.scrollPlaylistTo
-import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
+import com.yichao.evilgodxu.ui.common.scrollPlaylistTo
+import com.yichao.evilgodxu.ui.common.verticalListEdgeFade
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import kotlinx.coroutines.launch
 

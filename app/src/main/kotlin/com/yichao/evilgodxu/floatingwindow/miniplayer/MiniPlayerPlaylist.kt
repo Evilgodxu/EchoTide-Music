@@ -46,8 +46,8 @@ import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.data.music.playback.state.playTrackAt
 import com.yichao.evilgodxu.ui.component.CoverPrefetch
 import com.yichao.evilgodxu.ui.component.PlaylistArt
-import com.yichao.evilgodxu.ui.component.edgeFadeInBrush
-import com.yichao.evilgodxu.ui.component.scrollPlaylistTo
+import com.yichao.evilgodxu.ui.common.edgeFadeInBrush
+import com.yichao.evilgodxu.ui.common.scrollPlaylistTo
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
