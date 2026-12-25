@@ -176,9 +176,20 @@ private fun OverlayPage(
                     targetTrack = findSpectrumTrack(playbackState, destination.trackId),
                     onBack = onBack,
                 )
-            is Metadata -> MetadataScreen(trackId = destination.trackId, onBack = onBack)
+            is Metadata -> MetadataHost(trackId = destination.trackId, onBack = onBack)
         }
     }
+}
+
+// 元数据页的应用侧接线：应用与播放状态在宿主取出后传入
+@Composable
+private fun MetadataHost(trackId: Long, onBack: () -> Unit) {
+    MetadataScreen(
+        application = LocalApplication.current,
+        playbackState = LocalPlaybackState.current,
+        trackId = trackId,
+        onBack = onBack,
+    )
 }
 
 // 设置页的应用侧接线：仓库、应用级任务与宿主能力都在此组装

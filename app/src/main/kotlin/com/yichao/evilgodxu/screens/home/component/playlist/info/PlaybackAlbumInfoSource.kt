@@ -2,6 +2,7 @@ package com.yichao.evilgodxu.screens.home.component.playlist.info
 
 import android.content.Context
 import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.feature.metadata.R as MetadataR
 import com.yichao.evilgodxu.data.music.playback.format.TrackAudioInfoReader
 import com.yichao.evilgodxu.data.music.metadata.TagField
 import com.yichao.evilgodxu.data.music.metadata.TrackMetadataEditor
@@ -85,11 +86,11 @@ private suspend fun readAlbumTrackInfo(context: Context, track: MusicTrack): Alb
 // 结果提示：成功报项数，无可写与失败分别提示
 private fun fillResultMessage(context: Context, outcome: MetadataFillOutcome): String = when (outcome) {
     is MetadataFillOutcome.Filled -> context.resources.getQuantityString(
-        R.plurals.metadata_fill_done,
+        MetadataR.plurals.metadata_fill_done,
         outcome.fieldCount,
         outcome.fieldCount,
     )
 
-    MetadataFillOutcome.NothingToFill -> context.getString(R.string.metadata_fill_nothing)
+    MetadataFillOutcome.NothingToFill -> context.getString(MetadataR.string.metadata_fill_nothing)
     MetadataFillOutcome.Failed -> context.getString(R.string.playlist_album_info_fill_failed)
 }

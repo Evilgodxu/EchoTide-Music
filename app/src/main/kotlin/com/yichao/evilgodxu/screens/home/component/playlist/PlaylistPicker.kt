@@ -50,6 +50,7 @@ import androidx.compose.ui.window.Dialog
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.playlist.Playlist
 import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.core.components.R as ComponentsR
 import com.yichao.evilgodxu.ui.common.DialogCard
 import com.yichao.evilgodxu.ui.common.immersiveBackdrop
 import com.yichao.evilgodxu.ui.common.LIST_EDGE_FADE_BOTTOM_PADDING_DP
@@ -98,7 +99,7 @@ internal fun CreatePlaylistDialog(
                     onClick = onDismiss,
                 ) {
                     Text(
-                        text = stringResource(R.string.music_panel_rename_cancel),
+                        text = stringResource(ComponentsR.string.music_panel_rename_cancel),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -169,7 +170,7 @@ internal fun RenamePlaylistDialog(
                     onClick = onDismiss,
                 ) {
                     Text(
-                        text = stringResource(R.string.music_panel_rename_cancel),
+                        text = stringResource(ComponentsR.string.music_panel_rename_cancel),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -187,7 +188,7 @@ internal fun RenamePlaylistDialog(
                     },
                 ) {
                     Text(
-                        text = stringResource(R.string.music_panel_rename_confirm),
+                        text = stringResource(ComponentsR.string.music_panel_rename_confirm),
                         color = MaterialTheme.colorScheme.onPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -239,7 +240,7 @@ internal fun DeletePlaylistDialog(
                     onClick = onDismiss,
                 ) {
                     Text(
-                        text = stringResource(R.string.music_panel_rename_cancel),
+                        text = stringResource(ComponentsR.string.music_panel_rename_cancel),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,

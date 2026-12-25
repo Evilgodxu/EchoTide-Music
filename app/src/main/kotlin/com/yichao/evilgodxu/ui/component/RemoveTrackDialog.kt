@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.core.components.R as ComponentsR
 import com.yichao.evilgodxu.ui.common.DialogCard
 
 // 曲目操作确认弹窗，文案按场景传入
@@ -67,7 +68,7 @@ internal fun RemoveTrackDialog(
                     onClick = onDismiss,
                 ) {
                     Text(
-                        text = stringResource(R.string.music_panel_rename_cancel),
+                        text = stringResource(ComponentsR.string.music_panel_rename_cancel),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,

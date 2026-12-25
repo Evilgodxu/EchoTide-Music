@@ -22,6 +22,7 @@ import com.yichao.evilgodxu.di.AppContainer
 import com.yichao.evilgodxu.floatingwindow.LocalMiniPlayerController
 import com.yichao.evilgodxu.ui.component.CoverVisuals
 import com.yichao.evilgodxu.ui.component.LocalCoverVisuals
+import com.yichao.evilgodxu.ui.component.LocalProxySources
 import com.yichao.evilgodxu.update.LocalUpdateViewModel
 
 // 依赖由 ProvideAppDependencies 提供
@@ -90,8 +91,11 @@ fun ProvideAppDependencies(container: AppContainer, content: @Composable () -> U
             metadataRequester = { playbackState.requestMetadata(it) },
         )
     }
+    // 共享对话框只认代理源列表本身，不直连数据层存储
+    val proxySources by container.proxySourceStore.sources.collectAsState()
     CompositionLocalProvider(
         LocalCoverVisuals provides coverVisuals,
+        LocalProxySources provides proxySources,
         LocalMiniPlayerController provides container.miniPlayerController,
         LocalUpdateViewModel provides container.updateViewModel,
         LocalPlaybackState provides container.playbackState,

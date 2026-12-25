@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.core.components.R as ComponentsR
 import com.yichao.evilgodxu.ui.common.DialogCard
 @Composable
 internal fun RenameDialog(
@@ -89,7 +90,7 @@ private fun RenameContent(
                 onClick = onCancel
             ) {
                 Text(
-                    text = stringResource(R.string.music_panel_rename_cancel),
+                    text = stringResource(ComponentsR.string.music_panel_rename_cancel),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -107,7 +108,7 @@ private fun RenameContent(
                 }
             ) {
                 Text(
-                    text = stringResource(R.string.music_panel_rename_confirm),
+                    text = stringResource(ComponentsR.string.music_panel_rename_confirm),
                     color = MaterialTheme.colorScheme.onPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,

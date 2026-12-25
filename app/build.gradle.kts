@@ -234,8 +234,10 @@ dependencies {
     implementation(project(":core:audio"))
     implementation(project(":core:data"))
     implementation(project(":core:ui"))
+    implementation(project(":core:components"))
     implementation(project(":feature:spectrum"))
     implementation(project(":feature:settings"))
+    implementation(project(":feature:metadata"))
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)

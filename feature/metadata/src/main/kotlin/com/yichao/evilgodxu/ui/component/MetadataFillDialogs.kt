@@ -1,0 +1,184 @@
+package com.yichao.evilgodxu.ui.component
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.yichao.evilgodxu.core.components.R as ComponentsR
+import com.yichao.evilgodxu.data.music.model.MusicSearchSource
+import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
+import com.yichao.evilgodxu.data.music.proxy.OnlinePlatformRegistry
+import com.yichao.evilgodxu.feature.metadata.R
+import com.yichao.evilgodxu.ui.common.DialogCard
+import com.yichao.evilgodxu.ui.component.player.CoverCandidateItem
+import com.yichao.evilgodxu.ui.component.player.RefreshCandidateDialog
+
+/**
+ * 在线补全候选对话框：与刷新封面同一控件，确认后另选补全方式
+ * 补全状态由调用方摊平传入，组件只负责渲染
+ */
+@Composable
+fun MetadataFillDialog(
+    visible: Boolean,
+    searching: Boolean,
+    candidates: List<NeteaseSongSearchResult>,
+    source: MusicSearchSource,
+    selectedId: Long?,
+    onSourceSelected: (MusicSearchSource) -> Unit,
+    onReload: () -> Unit,
+    onCandidateSelected: (NeteaseSongSearchResult) -> Unit,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val context = LocalContext.current
+    val proxySources = LocalProxySources.current
+    RefreshCandidateDialog(
+        visible = visible,
+        searching = searching,
+        // 写入在二级对话框，这里没有保存中态
+        saving = false,
+        candidates = candidates,
+        selectedId = selectedId,
+        source = source,
+        titleText = OnlinePlatformRegistry.displayName(context, proxySources, source),
+        refreshLabel = stringResource(R.string.metadata_fill_refresh),
+        noCandidatesText = stringResource(R.string.metadata_fill_no_candidates),
+        onSourceSelected = onSourceSelected,
+        onRefresh = onReload,
+        onCandidateSelected = onCandidateSelected,
+        onConfirm = onConfirm,
+        onCancel = onCancel,
+        candidateItem = { candidate, selected ->
+            CoverCandidateItem(candidate = candidate, selected = selected, onSelected = onCandidateSelected)
+        },
+    )
+}
+
+/**
+ * 二级对话框：选择补全方式，默认仅补全
+ */
+@Composable
+fun FillModeDialog(
+    visible: Boolean,
+    overwrite: Boolean,
+    applying: Boolean,
+    onOverwriteChange: (Boolean) -> Unit,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (!visible) return
+    DialogCard(onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.metadata_fill_mode_title),
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 15.sp,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            FillModeOption(
+                label = stringResource(R.string.metadata_fill_mode_merge),
+                hint = stringResource(R.string.metadata_fill_mode_merge_hint),
+                selected = !overwrite,
+                enabled = !applying,
+                onClick = { onOverwriteChange(false) },
+            )
+            FillModeOption(
+                label = stringResource(R.string.metadata_fill_mode_overwrite),
+                hint = stringResource(R.string.metadata_fill_mode_overwrite_hint),
+                selected = overwrite,
+                enabled = !applying,
+                onClick = { onOverwriteChange(true) },
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f),
+                    onClick = onDismiss,
+                ) {
+                    Text(
+                        text = stringResource(ComponentsR.string.music_panel_rename_cancel),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 9.dp),
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    onClick = { if (!applying) onConfirm() },
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(ComponentsR.string.music_panel_rename_confirm),
+                            color = if (applying) Color.Transparent else MaterialTheme.colorScheme.onPrimary,
+                        )
+                        if (applying) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 补全方式单选项，选中以主题色淡染
+@Composable
+private fun FillModeOption(
+    label: String,
+    hint: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.primary.copy(alpha = if (selected) 0.16f else 0.06f),
+        modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = label,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                fontSize = 13.sp,
+            )
+            Text(
+                text = hint,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 11.sp,
+            )
+        }
+    }
+}

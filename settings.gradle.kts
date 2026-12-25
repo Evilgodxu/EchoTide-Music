@@ -38,10 +38,14 @@ include(":core:model")
 include(":core:data")
 // 通用界面层：主题、图标与无业务依赖的公共组件
 include(":core:ui")
+// 业务组件层：跨功能复用的封面组件、候选对话框与权限辅助
+include(":core:components")
 // 频谱分析页
 include(":feature:spectrum")
 // 设置页
 include(":feature:settings")
+// 元数据编辑页
+include(":feature:metadata")
 // 音频内核：容器/解码/格式解析/PCM/重采样/USB 独占输出
 include(":core:audio")
 // 基准与启动配置生成模块，不参与打包

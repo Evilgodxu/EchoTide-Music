@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.feature.metadata.R as MetadataR
 import com.yichao.evilgodxu.data.music.metadata.TagField
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.permission.ensureTrackFileWritable
@@ -87,11 +88,11 @@ internal fun AlbumInfoContent(
         val loaded = uiState.info ?: return@Column
         val format = loaded.format
         // 先标签字段再文件规格，路径独占末段；曲目号由「歌曲」列表承担
-        AlbumInfoRow(stringResource(R.string.metadata_field_artist), loaded.fields[TagField.ARTIST])
-        AlbumInfoRow(stringResource(R.string.metadata_field_album), loaded.fields[TagField.ALBUM])
-        AlbumInfoRow(stringResource(R.string.metadata_field_language), loaded.fields[TagField.LANGUAGE])
-        AlbumInfoRow(stringResource(R.string.metadata_field_genre), loaded.fields[TagField.GENRE])
-        AlbumInfoRow(stringResource(R.string.metadata_field_date), loaded.fields[TagField.DATE])
+        AlbumInfoRow(stringResource(MetadataR.string.metadata_field_artist), loaded.fields[TagField.ARTIST])
+        AlbumInfoRow(stringResource(MetadataR.string.metadata_field_album), loaded.fields[TagField.ALBUM])
+        AlbumInfoRow(stringResource(MetadataR.string.metadata_field_language), loaded.fields[TagField.LANGUAGE])
+        AlbumInfoRow(stringResource(MetadataR.string.metadata_field_genre), loaded.fields[TagField.GENRE])
+        AlbumInfoRow(stringResource(MetadataR.string.metadata_field_date), loaded.fields[TagField.DATE])
         AlbumInfoRow(stringResource(R.string.playlist_album_info_track_duration), formatTime(loaded.durationMs))
         // 位深仅无损可读，不推算
         format?.bitDepth?.let {
@@ -154,7 +155,7 @@ private fun FillActionButton(
         } else {
             Icon(
                 imageVector = AppIcons.CloudSync,
-                contentDescription = stringResource(R.string.metadata_fill_action),
+                contentDescription = stringResource(MetadataR.string.metadata_fill_action),
                 tint = Color.White.copy(alpha = if (enabled) 1f else 0.4f),
                 modifier = Modifier.size(20.dp),
             )
@@ -179,7 +180,7 @@ private fun AlbumInfoRow(label: String, value: String?) {
             modifier = Modifier.weight(1f),
         )
         Text(
-            text = value ?: stringResource(R.string.metadata_field_empty),
+            text = value ?: stringResource(MetadataR.string.metadata_field_empty),
             color = Color.White,
             fontSize = 13.sp,
             maxLines = 1,
