@@ -33,7 +33,7 @@ import com.yichao.evilgodxu.screens.home.component.panel.HomePanelState
 import com.yichao.evilgodxu.screens.home.component.player.MarqueeInfoLine
 import com.yichao.evilgodxu.screens.home.component.shell.HomeShell
 import com.yichao.evilgodxu.screens.home.component.swipe.rememberHomeTrackSwipeGesture
-import com.yichao.evilgodxu.screens.home.expanded.player.LandscapePlayer
+import com.yichao.evilgodxu.screens.home.expanded.player.LandscapePlayerHost
 import kotlinx.coroutines.delay
 
 // 宽屏组装器：悬浮标题栏 + 横屏播放器主体，只保留播放页
@@ -101,8 +101,7 @@ internal fun ExpandedAssembly(
                 .fillMaxSize()
                 .then(trackSwipe.modifier),
         ) {
-            LandscapePlayer(
-                playbackState = playbackState,
+            LandscapePlayerHost(
                 mediaAudioGranted = uiState.mediaAudioGranted,
                 chromeVisible = chromeVisible,
                 onToggleChrome = { chromeVisible = !chromeVisible },

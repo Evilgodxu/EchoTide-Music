@@ -24,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
@@ -42,8 +41,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yichao.evilgodxu.data.settings.landscapeLyricLayoutFlow
 import com.yichao.evilgodxu.data.settings.LyricLayoutDefaults
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.data.music.playback.state.playTrackAt
 import com.yichao.evilgodxu.navigation.LocalIsTopLayer
 import com.yichao.evilgodxu.screens.home.component.dialog.LosslessUpgradeDialogHost
 import com.yichao.evilgodxu.screens.home.component.player.HomeBlendedCover
@@ -55,12 +52,13 @@ import com.yichao.evilgodxu.ui.component.PlayModeSelectionScrim
 import com.yichao.evilgodxu.screens.home.component.progress.TrackFormatInfoSectionHost
 import com.yichao.evilgodxu.ui.component.player.CoverCarouselOverlay
 import com.yichao.evilgodxu.screens.home.component.lyrics.LyricsPanelHost
-import kotlinx.coroutines.launch
 
 // 横屏播放器：封面 + 歌词双栏，点击弹出 chrome
 @Composable
-fun LandscapePlayer(
-    playbackState: MusicPlaybackState,
+internal fun LandscapePlayer(
+    uiState: LandscapePlayerUiState,
+    // 轮播选中曲目起播
+    onCarouselTrackSelected: (Int) -> Unit,
     // 授权状态，用于区分空列表成因
     mediaAudioGranted: Boolean,
     chromeVisible: Boolean,
@@ -92,8 +90,6 @@ fun LandscapePlayer(
     // 点击层与封面的窗口坐标，判定是否命中
     var tapBounds by remember { mutableStateOf<Rect?>(null) }
     var coverBounds by remember { mutableStateOf<Rect?>(null) }
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
 
     // 被覆盖层压住时让出返回键
     val isTopLayer = LocalIsTopLayer.current
@@ -114,11 +110,11 @@ fun LandscapePlayer(
                     .padding(start = 24.dp, end = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                val track = playbackState.displayTrack
+                val track = uiState.displayTrack
                 if (track != null) {
                     HomeBlendedCover(
                         track = track,
-                        kind = playbackState.displayTrackSwitchKind,
+                        kind = uiState.displayTrackSwitchKind,
                         modifier = Modifier
                             .size(minOf(maxWidth, maxHeight) * LANDSCAPE_COVER_FRACTION)
                             .onGloballyPositioned { coords -> coverBounds = coords.boundsInWindow() },
@@ -215,7 +211,7 @@ fun LandscapePlayer(
 
         // 3D 轮播全屏淡入 + 轻微缩放
         AnimatedVisibility(
-            visible = coverCarouselVisible && playbackState.playlist.isNotEmpty(),
+            visible = coverCarouselVisible && uiState.playlist.isNotEmpty(),
             enter = fadeIn(animationSpec = tween(300)) + scaleIn(
                 initialScale = 1.15f,
                 animationSpec = tween(300)
@@ -227,10 +223,10 @@ fun LandscapePlayer(
             modifier = Modifier.fillMaxSize(),
         ) {
             CoverCarouselOverlay(
-                playlist = playbackState.playlist,
-                currentIndex = playbackState.currentIndex.coerceAtLeast(0),
+                playlist = uiState.playlist,
+                currentIndex = uiState.currentIndex,
                 onTrackSelected = { index ->
-                    scope.launch { playTrackAt(context, playbackState, index) }
+                    onCarouselTrackSelected(index)
                     onCoverCarouselVisibilityChange(false)
                 },
                 onDismiss = { onCoverCarouselVisibilityChange(false) },
