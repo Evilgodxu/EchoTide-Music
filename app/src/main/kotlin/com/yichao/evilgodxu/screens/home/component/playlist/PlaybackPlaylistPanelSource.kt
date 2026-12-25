@@ -2,6 +2,7 @@ package com.yichao.evilgodxu.screens.home.component.playlist
 
 import android.content.Context
 import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.core.data.R as DataR
 import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.data.playlist.Playlist
 import com.yichao.evilgodxu.data.playlist.PlaylistGroup
@@ -39,7 +40,7 @@ internal class PlaybackPlaylistPanelSource(
         // 入口封面取类目首曲，不用播放队列首曲
         val firstAlbumCover = albumGroups(allTracks, context.getString(R.string.playlist_unknown_album))
             .firstOrNull()?.trackIds?.firstOrNull()?.let { libraryById[it] }
-        val firstArtistCover = artistGroups(allTracks, context.getString(R.string.music_scanner_unknown_artist))
+        val firstArtistCover = artistGroups(allTracks, context.getString(DataR.string.music_scanner_unknown_artist))
             .firstOrNull()?.trackIds?.firstOrNull()?.let { libraryById[it] }
         return PlaylistPanelUiState(
             counts = counts,

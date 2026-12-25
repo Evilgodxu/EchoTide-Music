@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.core.data.R as DataR
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.playlist.Playlist
 import com.yichao.evilgodxu.data.playlist.PlaylistGroup
@@ -226,7 +227,7 @@ private fun PlaylistSwitchGroups(
     onSwitch: (PlaylistSource?) -> Unit,
 ) {
     val unknownAlbum = stringResource(R.string.playlist_unknown_album)
-    val unknownArtist = stringResource(R.string.music_scanner_unknown_artist)
+    val unknownArtist = stringResource(DataR.string.music_scanner_unknown_artist)
     // 分组扫描排序较重，缓存到曲库变化
     val groups: List<PlaylistGroup> = remember(library, type, unknownAlbum, unknownArtist) {
         if (type == SmartPlaylistType.ALBUM) {

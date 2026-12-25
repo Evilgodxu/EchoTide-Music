@@ -2,6 +2,7 @@ package com.yichao.evilgodxu.screens.home.component.analysis
 
 import android.content.Context
 import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.core.data.R as DataR
 import com.yichao.evilgodxu.data.music.playback.format.trackFormatCategory
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import kotlin.math.roundToInt
@@ -29,7 +30,7 @@ internal fun analyzeLibraryFormats(context: Context, tracks: List<MusicTrack>): 
     val sorted = counts.entries.sortedByDescending { it.value }
     val result = sorted.take(5).associate { it.key to it.value }.toMutableMap()
     val restCount = sorted.drop(5).sumOf { it.value }
-    val otherName = context.getString(R.string.library_analysis_other)
+    val otherName = context.getString(DataR.string.library_analysis_other)
     if (restCount > 0 && otherName !in result) {
         result[otherName] = restCount
     }

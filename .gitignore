@@ -15,6 +15,7 @@
 /build-logic/build
 /build-logic/convention/build
 /core/model/build
+/core/data/build
 /core/audio/build
 /app/build
 /baselineprofile/build

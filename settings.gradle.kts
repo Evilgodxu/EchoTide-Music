@@ -34,6 +34,8 @@ rootProject.name = "EchoTideMusic"
 include(":app")
 // 模型层：跨模块共享的纯数据定义
 include(":core:model")
+// 数据层：数据源、元数据、存储与仓库实现
+include(":core:data")
 // 音频内核：容器/解码/格式解析/PCM/重采样/USB 独占输出
 include(":core:audio")
 // 基准与启动配置生成模块，不参与打包

@@ -2,6 +2,7 @@ package com.yichao.evilgodxu.screens.home.component.search
 
 import android.content.Context
 import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.core.data.R as DataR
 import com.yichao.evilgodxu.data.music.api.MusicQuality
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
@@ -89,5 +90,5 @@ internal class PlaybackOnlineSearchSource(
         playSearchResultWithQuality(result, quality, playbackState, context)
 
     override val qualityFailedMessage: String
-        get() = context.getString(R.string.music_panel_quality_failed)
+        get() = context.getString(DataR.string.music_panel_quality_failed)
 }
