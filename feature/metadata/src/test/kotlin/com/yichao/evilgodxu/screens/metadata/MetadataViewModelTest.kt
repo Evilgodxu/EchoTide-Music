@@ -1,6 +1,7 @@
 package com.yichao.evilgodxu.screens.metadata
 
 import com.yichao.evilgodxu.feature.metadata.R
+import com.yichao.evilgodxu.core.components.R as ComponentsR
 import com.yichao.evilgodxu.data.music.analysis.ReplayGainMeasurement
 import com.yichao.evilgodxu.data.music.metadata.CoverUpdate
 import com.yichao.evilgodxu.data.music.metadata.TagField
@@ -668,7 +669,7 @@ class MetadataViewModelTest {
         assertFalse(state.messageIsError)
         // 已有标题与歌手不被覆盖，只补空项
         assertEquals("曲目", state.value(TagField.TITLE))
-        assertEquals("qty-${R.plurals.metadata_fill_done}-2", state.message)
+        assertEquals("qty-${ComponentsR.plurals.metadata_fill_done}-2", state.message)
         assertTrue(source.state.value.metadataFillCandidates.isEmpty())
         advanceUntilIdle()
     }
@@ -694,7 +695,7 @@ class MetadataViewModelTest {
         assertFalse(state.fillModeVisible)
         assertNull(state.fillSelectedId)
         assertFalse(state.messageIsError)
-        assertEquals("str-${R.string.metadata_fill_nothing}", state.message)
+        assertEquals("str-${ComponentsR.string.metadata_fill_nothing}", state.message)
         assertTrue(source.state.value.metadataFillCandidates.isEmpty())
     }
 

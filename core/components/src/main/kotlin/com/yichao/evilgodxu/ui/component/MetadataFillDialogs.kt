@@ -21,11 +21,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yichao.evilgodxu.core.components.R as ComponentsR
+import com.yichao.evilgodxu.core.components.R
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
 import com.yichao.evilgodxu.data.music.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.data.music.proxy.OnlinePlatformRegistry
-import com.yichao.evilgodxu.feature.metadata.R
 import com.yichao.evilgodxu.ui.common.DialogCard
 import com.yichao.evilgodxu.ui.component.player.CoverCandidateItem
 import com.yichao.evilgodxu.ui.component.player.RefreshCandidateDialog
@@ -119,7 +118,7 @@ fun FillModeDialog(
                     onClick = onDismiss,
                 ) {
                     Text(
-                        text = stringResource(ComponentsR.string.music_panel_rename_cancel),
+                        text = stringResource(R.string.music_panel_rename_cancel),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 9.dp),
                     )
@@ -134,7 +133,7 @@ fun FillModeDialog(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = stringResource(ComponentsR.string.music_panel_rename_confirm),
+                            text = stringResource(R.string.music_panel_rename_confirm),
                             color = if (applying) Color.Transparent else MaterialTheme.colorScheme.onPrimary,
                         )
                         if (applying) {

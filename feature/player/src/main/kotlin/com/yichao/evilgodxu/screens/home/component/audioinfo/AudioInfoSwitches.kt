@@ -20,7 +20,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yichao.evilgodxu.feature.settings.R as SettingsR
+import com.yichao.evilgodxu.core.components.R as ComponentsR
 import com.yichao.evilgodxu.feature.player.R
 import com.yichao.evilgodxu.data.settings.PlaybackSettings
 import com.yichao.evilgodxu.theme.AppAlpha
@@ -71,7 +71,7 @@ internal fun AudioInfoSwitchGrid(
                 modifier = Modifier.weight(1f),
             )
             AudioInfoSwitchTile(
-                label = stringResource(SettingsR.string.audio_info_switch_scan),
+                label = stringResource(ComponentsR.string.audio_info_switch_scan),
                 checked = settings.scanVideos,
                 onCheckedChange = onScanVideosChange,
                 modifier = Modifier.weight(1f),
@@ -79,7 +79,7 @@ internal fun AudioInfoSwitchGrid(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.Gap)) {
             AudioInfoSwitchTile(
-                label = stringResource(SettingsR.string.settings_volume_gain_title),
+                label = stringResource(ComponentsR.string.settings_volume_gain_title),
                 checked = settings.volumeGain,
                 onCheckedChange = onVolumeGainChange,
                 modifier = Modifier.weight(1f),

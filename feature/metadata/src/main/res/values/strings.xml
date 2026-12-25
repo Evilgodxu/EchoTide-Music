@@ -26,12 +26,7 @@
     <string name="metadata_section_credits">参与人员</string>
     <string name="metadata_section_replay_gain">音量增益</string>
     <string name="metadata_field_title">标题</string>
-    <string name="metadata_field_artist">艺术家</string>
     <string name="metadata_field_album_artist">专辑艺术家</string>
-    <string name="metadata_field_album">专辑</string>
-    <string name="metadata_field_date">年份</string>
-    <string name="metadata_field_language">语言</string>
-    <string name="metadata_field_genre">流派</string>
     <string name="metadata_field_track_number">音轨号</string>
     <string name="metadata_field_disc_number">碟号</string>
     <string name="metadata_field_lyricist">作词</string>
@@ -44,20 +39,7 @@
     <string name="metadata_field_replay_gain_album_gain">专辑增益</string>
     <string name="metadata_field_replay_gain_album_peak">专辑峰值</string>
     <string name="metadata_field_replay_gain_reference_loudness">参考响度</string>
-    <string name="metadata_field_empty">未填写</string>
     <string name="metadata_edit_hint">点击任意条目编辑，修改后自动保存</string>
-    <string name="metadata_fill_action">补全</string>
-    <string name="metadata_fill_nothing">没有可补全的字段</string>
-    <string name="metadata_fill_no_candidates">没有找到匹配的曲目</string>
-    <string name="metadata_fill_refresh">重新搜索</string>
-    <plurals name="metadata_fill_done">
-        <item quantity="other">已补全 %1$d 项</item>
-    </plurals>
-    <string name="metadata_fill_mode_title">补全方式</string>
-    <string name="metadata_fill_mode_overwrite">全覆盖</string>
-    <string name="metadata_fill_mode_merge">仅补全</string>
-    <string name="metadata_fill_mode_merge_hint">只填空着的字段，已有内容不动</string>
-    <string name="metadata_fill_mode_overwrite_hint">用在线字段覆盖已有内容</string>
     <string name="metadata_replay_gain_compute">计算</string>
     <string name="metadata_replay_gain_recompute">重新计算</string>
     <string name="metadata_replay_gain_done">已计算并填入音量增益</string>

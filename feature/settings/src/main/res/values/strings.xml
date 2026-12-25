@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- 设置页 -->
-    <string name="settings_title">设置</string>
     <string name="settings_theme_title">主题</string>
     <string name="settings_section_appearance">外观</string>
     <string name="settings_entry_appearance">外观设置</string>
@@ -20,7 +19,6 @@
     <!-- 播放面板：上滑播放键唤出 -->
     <string name="settings_auto_mix_title">自动混音</string>
     <string name="settings_auto_mix_desc">按人声节拍无缝衔接曲目</string>
-    <string name="audio_info_switch_scan">音轨扫描</string>
 
     <!-- 首页播放器 -->
     <string name="settings_section_player">播放</string>
@@ -41,7 +39,6 @@
     <string name="settings_section_library">曲库</string>
     <string name="settings_scan_videos_desc">视频音轨作音频扫描入库</string>
     <string name="settings_section_output">输出</string>
-    <string name="settings_volume_gain_title">响度均衡</string>
     <string name="settings_volume_gain_desc">按增益标签均衡曲目响度</string>
     <string name="settings_gain_batch_title">增益重算</string>
     <string name="settings_gain_batch_desc">按 ReplayGain 2.0 标准重算曲库增益</string>

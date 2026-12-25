@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yichao.evilgodxu.feature.metadata.R
+import com.yichao.evilgodxu.core.components.R as ComponentsR
 import com.yichao.evilgodxu.data.music.analysis.REPLAY_GAIN_REFERENCE_LUFS
 import com.yichao.evilgodxu.data.music.api.parseReadingBlock
 import com.yichao.evilgodxu.data.music.api.readingEditorDraft
@@ -515,7 +516,7 @@ class MetadataViewModel internal constructor(
                         fillModeVisible = false,
                         fillSelectedId = null,
                         messageIsError = false,
-                        message = message(R.string.metadata_fill_nothing),
+                        message = message(ComponentsR.string.metadata_fill_nothing),
                     )
                 }
                 metadataSource.setMetadataFillCandidates(emptyList())
@@ -528,7 +529,7 @@ class MetadataViewModel internal constructor(
                     fillModeVisible = false,
                     fillSelectedId = null,
                     messageIsError = false,
-                    message = environment.quantityText(R.plurals.metadata_fill_done, plan.size),
+                    message = environment.quantityText(ComponentsR.plurals.metadata_fill_done, plan.size),
                 )
             }
             metadataSource.setMetadataFillCandidates(emptyList())

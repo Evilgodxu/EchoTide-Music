@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.feature.metadata.R
+import com.yichao.evilgodxu.core.components.R as ComponentsR
 import com.yichao.evilgodxu.theme.AppMotion
 import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.ui.common.rememberSyncedTextFieldState
@@ -219,7 +220,7 @@ internal fun MetadataEntry(
     onStartEdit: () -> Unit,
     onEditDone: () -> Unit,
     modifier: Modifier = Modifier,
-    placeholder: String = stringResource(R.string.metadata_field_empty),
+    placeholder: String = stringResource(ComponentsR.string.metadata_field_empty),
     singleLine: Boolean = true,
 ) {
     if (editing) {
@@ -251,7 +252,7 @@ internal fun EntryDisplayRow(
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    placeholder: String = stringResource(R.string.metadata_field_empty),
+    placeholder: String = stringResource(ComponentsR.string.metadata_field_empty),
 ) {
     MetadataRowContainer(modifier = modifier, enabled = enabled, onClick = onClick) {
         Text(

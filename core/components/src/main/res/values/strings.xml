@@ -12,4 +12,30 @@
     <string name="music_panel_rename_confirm">确定</string>
     <string name="music_panel_rename_cancel">取消</string>
     <string name="copy_success_toast">已复制: %1$s</string>
+
+    <!-- 设置项文案：设置页与播放页快捷开关共用 -->
+    <string name="settings_title">设置</string>
+    <string name="audio_info_switch_scan">音轨扫描</string>
+    <string name="settings_volume_gain_title">响度均衡</string>
+    <!-- 元数据字段文案：元数据编辑页与歌曲信息共用 -->
+    <string name="metadata_field_artist">艺术家</string>
+    <string name="metadata_field_album">专辑</string>
+    <string name="metadata_field_date">年份</string>
+    <string name="metadata_field_language">语言</string>
+    <string name="metadata_field_genre">流派</string>
+    <string name="metadata_field_empty">未填写</string>
+    <string name="metadata_fill_action">补全</string>
+    <string name="metadata_fill_nothing">没有可补全的字段</string>
+    <plurals name="metadata_fill_done">
+        <item quantity="other">已补全 %1$d 项</item>
+    </plurals>
+
+    <!-- 元数据补全对话框文案 -->
+    <string name="metadata_fill_refresh">重新搜索</string>
+    <string name="metadata_fill_no_candidates">没有找到匹配的曲目</string>
+    <string name="metadata_fill_mode_title">补全方式</string>
+    <string name="metadata_fill_mode_merge">仅补全</string>
+    <string name="metadata_fill_mode_merge_hint">只填空着的字段，已有内容不动</string>
+    <string name="metadata_fill_mode_overwrite">全覆盖</string>
+    <string name="metadata_fill_mode_overwrite_hint">用在线字段覆盖已有内容</string>
 </resources>

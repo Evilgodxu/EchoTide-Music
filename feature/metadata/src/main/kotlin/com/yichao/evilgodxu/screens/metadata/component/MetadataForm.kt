@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.feature.metadata.R
+import com.yichao.evilgodxu.core.components.R as ComponentsR
 import com.yichao.evilgodxu.data.music.metadata.MusicMetadataCache
 import com.yichao.evilgodxu.data.music.metadata.TagField
 import com.yichao.evilgodxu.data.music.model.MusicSearchSource
@@ -225,7 +226,7 @@ internal fun MetadataForm(
             action = {
                 MetadataSectionAction(
                     icon = AppIcons.CloudSync,
-                    contentDescription = stringResource(R.string.metadata_fill_action),
+                    contentDescription = stringResource(ComponentsR.string.metadata_fill_action),
                     busy = uiState.fillApplying,
                     enabled = !uiState.saving && !uiState.loading,
                     onClick = onFillOpen,
@@ -339,7 +340,7 @@ private fun RatingEntry(
         ) {
             if (rating <= 0) {
                 Text(
-                    text = stringResource(R.string.metadata_field_empty),
+                    text = stringResource(ComponentsR.string.metadata_field_empty),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 15.sp,
                 )
@@ -372,12 +373,12 @@ private const val RATING_MAX_STARS = 5
 @Composable
 private fun tagFieldLabels(): Map<TagField, String> = mapOf(
     TagField.TITLE to stringResource(R.string.metadata_field_title),
-    TagField.ARTIST to stringResource(R.string.metadata_field_artist),
+    TagField.ARTIST to stringResource(ComponentsR.string.metadata_field_artist),
     TagField.ALBUM_ARTIST to stringResource(R.string.metadata_field_album_artist),
-    TagField.ALBUM to stringResource(R.string.metadata_field_album),
-    TagField.DATE to stringResource(R.string.metadata_field_date),
-    TagField.LANGUAGE to stringResource(R.string.metadata_field_language),
-    TagField.GENRE to stringResource(R.string.metadata_field_genre),
+    TagField.ALBUM to stringResource(ComponentsR.string.metadata_field_album),
+    TagField.DATE to stringResource(ComponentsR.string.metadata_field_date),
+    TagField.LANGUAGE to stringResource(ComponentsR.string.metadata_field_language),
+    TagField.GENRE to stringResource(ComponentsR.string.metadata_field_genre),
     TagField.TRACK_NUMBER to stringResource(R.string.metadata_field_track_number),
     TagField.DISC_NUMBER to stringResource(R.string.metadata_field_disc_number),
     TagField.LYRICIST to stringResource(R.string.metadata_field_lyricist),

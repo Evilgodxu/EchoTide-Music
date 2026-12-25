@@ -15,6 +15,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import com.yichao.evilgodxu.feature.settings.R
+import com.yichao.evilgodxu.core.components.R as ComponentsR
 import com.yichao.evilgodxu.screens.settings.SettingsPage
 import com.yichao.evilgodxu.screens.settings.SettingsUiState
 import com.yichao.evilgodxu.screens.settings.component.SettingsPane
@@ -67,7 +68,7 @@ internal fun SettingsAssembly(
         topBar = {
             PageTopBar(
                 title = when (page) {
-                    SettingsPage.ROOT -> stringResource(R.string.settings_title)
+                    SettingsPage.ROOT -> stringResource(ComponentsR.string.settings_title)
                     SettingsPage.APPEARANCE ->
                         stringResource(R.string.settings_entry_appearance)
                     SettingsPage.PLAYBACK_MODE -> stringResource(R.string.settings_entry_playback_mode)

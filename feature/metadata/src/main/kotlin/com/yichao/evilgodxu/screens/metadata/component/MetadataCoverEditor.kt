@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.feature.metadata.R
+import com.yichao.evilgodxu.core.components.R as ComponentsR
 import com.yichao.evilgodxu.theme.AppShape
 import com.yichao.evilgodxu.ui.common.AppDialog
 import com.yichao.evilgodxu.ui.common.DialogOption
@@ -74,7 +75,7 @@ internal fun MetadataCoverEditor(
         }
     }
     val sizeText = remember(coverBytes) { coverPixelSize(coverBytes) }
-    val titleText = title.ifBlank { stringResource(R.string.metadata_field_empty) }
+    val titleText = title.ifBlank { stringResource(ComponentsR.string.metadata_field_empty) }
 
     Box(
         modifier = Modifier

@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.yichao.evilgodxu.feature.settings.R
+import com.yichao.evilgodxu.core.components.R as ComponentsR
 import com.yichao.evilgodxu.data.music.analysis.BatchTaskState
 import com.yichao.evilgodxu.data.music.analysis.GainBatchState
 import com.yichao.evilgodxu.screens.settings.component.SettingsScrollColumn
@@ -51,7 +52,7 @@ internal fun PlaybackModePane(
         }
         GroupCard(title = stringResource(R.string.settings_section_library)) {
             SettingsSwitchRow(
-                title = stringResource(R.string.audio_info_switch_scan),
+                title = stringResource(ComponentsR.string.audio_info_switch_scan),
                 description = stringResource(R.string.settings_scan_videos_desc),
                 checked = scanVideos,
                 onCheckedChange = onScanVideosChange,
@@ -79,7 +80,7 @@ internal fun PlaybackModePane(
                 onClick = onMixProfileBatchClick,
             )
             SettingsSwitchRow(
-                title = stringResource(R.string.settings_volume_gain_title),
+                title = stringResource(ComponentsR.string.settings_volume_gain_title),
                 description = stringResource(R.string.settings_volume_gain_desc),
                 checked = volumeGain,
                 onCheckedChange = onVolumeGainChange,
