@@ -35,7 +35,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -51,7 +50,6 @@ import androidx.compose.ui.window.Dialog
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.playlist.Playlist
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.LocalPlaylistStore
 import com.yichao.evilgodxu.ui.component.DialogCard
 import com.yichao.evilgodxu.ui.component.immersiveBackdrop
 import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
@@ -59,18 +57,15 @@ import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_DIALOG_TOP_DP
 import com.yichao.evilgodxu.ui.icons.AppIcons
 import com.yichao.evilgodxu.ui.component.PlaylistArt
 import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
-import kotlinx.coroutines.launch
 
-// 新建歌单弹窗，创建成功后回调返回新歌单
+// 新建歌单弹窗，提交后由 ViewModel 创建并进入新歌单
 @Composable
 internal fun CreatePlaylistDialog(
     visible: Boolean,
-    onCreated: (Playlist) -> Unit,
+    onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     if (!visible) return
-    val playlistStore = LocalPlaylistStore.current
-    val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf("") }
     DialogCard(onDismiss = onDismiss) {
         Column(
@@ -118,12 +113,7 @@ internal fun CreatePlaylistDialog(
                     color = MaterialTheme.colorScheme.primary,
                     onClick = {
                         val trimmed = name.trim()
-                        if (trimmed.isNotEmpty()) {
-                            scope.launch {
-                                val created = playlistStore.create(trimmed)
-                                if (created != null) onCreated(created)
-                            }
-                        }
+                        if (trimmed.isNotEmpty()) onConfirm(trimmed)
                     },
                 ) {
                     Text(
@@ -143,11 +133,10 @@ internal fun CreatePlaylistDialog(
 @Composable
 internal fun RenamePlaylistDialog(
     playlist: Playlist?,
+    onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     if (playlist == null) return
-    val playlistStore = LocalPlaylistStore.current
-    val scope = rememberCoroutineScope()
     var name by remember(playlist.id) { mutableStateOf(playlist.name) }
     DialogCard(onDismiss = onDismiss) {
         Column(
@@ -195,10 +184,7 @@ internal fun RenamePlaylistDialog(
                     color = MaterialTheme.colorScheme.primary,
                     onClick = {
                         val trimmed = name.trim()
-                        if (trimmed.isNotEmpty()) {
-                            scope.launch { playlistStore.rename(playlist.id, trimmed) }
-                            onDismiss()
-                        }
+                        if (trimmed.isNotEmpty()) onConfirm(trimmed)
                     },
                 ) {
                     Text(
@@ -218,11 +204,10 @@ internal fun RenamePlaylistDialog(
 @Composable
 internal fun DeletePlaylistDialog(
     playlist: Playlist?,
+    onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     if (playlist == null) return
-    val playlistStore = LocalPlaylistStore.current
-    val scope = rememberCoroutineScope()
     DialogCard(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
@@ -267,10 +252,7 @@ internal fun DeletePlaylistDialog(
                     modifier = Modifier.weight(1f),
                     shape = AppShape.Control,
                     color = MaterialTheme.colorScheme.error,
-                    onClick = {
-                        scope.launch { playlistStore.delete(playlist.id) }
-                        onDismiss()
-                    },
+                    onClick = onConfirm,
                 ) {
                     Text(
                         text = stringResource(R.string.playlist_delete_confirm),

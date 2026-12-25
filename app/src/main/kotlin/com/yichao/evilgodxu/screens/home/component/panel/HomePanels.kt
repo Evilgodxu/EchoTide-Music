@@ -27,7 +27,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.core.view.drawToBitmap
 import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.navigation.LocalScreenActive
-import com.yichao.evilgodxu.screens.home.component.playlist.PlaylistPanel
+import com.yichao.evilgodxu.screens.home.component.playlist.PlaylistPanelHost
 import com.yichao.evilgodxu.screens.home.component.search.OnlineSearchPanelHost
 import com.yichao.evilgodxu.ui.component.TRACK_DISSOLVE_ENTER_SCALE
 import com.yichao.evilgodxu.ui.component.TRACK_DISSOLVE_EXIT_MS
@@ -156,10 +156,9 @@ internal fun HomePanels(
                     )
 
                     HomePage.PLAYER -> playerPage()
-                    HomePage.PLAYLIST -> PlaylistPanel(
+                    HomePage.PLAYLIST -> PlaylistPanelHost(
                         // 离开歌单页即关闭，回退栈复位
                         visible = panelState.currentPage == HomePage.PLAYLIST,
-                        playbackState = panelState.playbackState,
                         // 顶部内边距由面板分配，沉浸头图铺到标题栏后方
                         topInset = topInset,
                         // 歌手页在场时让出标题栏

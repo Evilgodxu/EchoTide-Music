@@ -246,9 +246,8 @@ internal fun PlaylistSheet(
             },
             onDismiss = { deleteTrack = null },
         )
-        TrackPlaylistDialog(
+        TrackPlaylistDialogHost(
             track = playlistTarget,
-            libraryTracks = uiState.library,
             onDismiss = { playlistTarget = null },
         )
         TrackAdvancedMenuDialog(

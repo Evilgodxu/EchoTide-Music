@@ -27,11 +27,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -47,21 +42,11 @@ import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.data.playlist.Playlist
 import com.yichao.evilgodxu.data.playlist.PlaylistGroup
-import com.yichao.evilgodxu.data.playlist.PlaylistStore
 import com.yichao.evilgodxu.ui.gesture.swipeBack
 import com.yichao.evilgodxu.ui.gesture.swipeForward
 import com.yichao.evilgodxu.data.playlist.SmartPlaylistType
-import com.yichao.evilgodxu.data.playlist.albumGroups
-import com.yichao.evilgodxu.data.playlist.artistGroup
-import com.yichao.evilgodxu.data.playlist.artistGroups
-import com.yichao.evilgodxu.data.playlist.distinctAlbumCount
-import com.yichao.evilgodxu.data.playlist.distinctArtistCount
-import com.yichao.evilgodxu.data.playlist.smartTrackCount
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.LocalPlaylistStore
 import com.yichao.evilgodxu.navigation.LocalIsTopLayer
-import com.yichao.evilgodxu.theme.AppMotion
 import com.yichao.evilgodxu.ui.component.CoverPrefetch
 import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_BOTTOM_PADDING_DP
 import com.yichao.evilgodxu.ui.component.LIST_EDGE_FADE_TOP_DP
@@ -72,67 +57,67 @@ import com.yichao.evilgodxu.ui.component.PlaylistArt
 import com.yichao.evilgodxu.ui.component.pageDissolveTransform
 import com.yichao.evilgodxu.ui.component.smartTypeLabel
 import com.yichao.evilgodxu.ui.icons.AppIcons
-import kotlinx.coroutines.delay
 
 // 歌单面板：逐级下钻
-// 共享的存储与增删改弹窗收在此处。
+// 页面栈、总览数据与三个歌单管理弹窗都来自 ViewModel；此处只渲染与转发
 @Composable
 internal fun PlaylistPanel(
     visible: Boolean,
-    playbackState: MusicPlaybackState,
+    uiState: PlaylistPanelUiState,
     // 标题栏高度，非歌手页内容下移
     topInset: Dp,
-    // 标题栏是否让位，随页面栈上报
-    onImmersivePageChange: (Boolean) -> Unit,
-    // 是否接管横滑，随页面栈上报
-    onSwipeBackChange: (Boolean) -> Unit,
-    // 关闭面板回播放器；歌手页直达时直接回
-    onClose: () -> Unit,
     // 总览页继续左滑进入设置页
     onOpenSettings: () -> Unit,
+    onOpenSmart: (SmartPlaylistType) -> Unit,
+    onOpenCustom: (Playlist) -> Unit,
+    // 分组页点分组进入分组曲目页
+    onOpenGroup: (SmartPlaylistType, PlaylistGroup) -> Unit,
+    // 歌手页点专辑进入专辑页
+    onOpenAlbum: (PlaylistGroup) -> Unit,
+    // 返回键、右滑与歌手页右滑共用同一出口
+    onBack: () -> Unit,
+    onCreateClick: () -> Unit,
+    onRenameClick: (Playlist) -> Unit,
+    onDeleteClick: (Playlist) -> Unit,
+    onCreateConfirm: (String) -> Unit,
+    onCreateDismiss: () -> Unit,
+    onRenameConfirm: (String) -> Unit,
+    onRenameDismiss: () -> Unit,
+    onDeleteConfirm: () -> Unit,
+    onDeleteDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    // 待打开的歌手名，非空时跳转
-    pendingArtist: String? = null,
-    onPendingArtistHandled: () -> Unit = {},
 ) {
-    val playlistStore = LocalPlaylistStore.current
-    // 新建/重命名/删除歌单弹窗
-    var showCreate by remember { mutableStateOf(false) }
-    var renameTarget by remember { mutableStateOf<Playlist?>(null) }
-    var deleteTarget by remember { mutableStateOf<Playlist?>(null) }
-    // 新建后待进入的歌单
-    var createdPlaylist by remember { mutableStateOf<Playlist?>(null) }
-
-    Box(modifier = modifier) {
-        PlaylistStackedPanel(
-            visible = visible,
-            playbackState = playbackState,
-            playlistStore = playlistStore,
-            topInset = topInset,
-            onImmersivePageChange = onImmersivePageChange,
-            onSwipeBackChange = onSwipeBackChange,
-            onClose = onClose,
-            onOpenSettings = onOpenSettings,
-            pendingArtist = pendingArtist,
-            onPendingArtistHandled = onPendingArtistHandled,
-            pendingCreated = createdPlaylist,
-            onPendingCreatedHandled = { createdPlaylist = null },
-            onCreatePlaylist = { showCreate = true },
-            onRename = { renameTarget = it },
-            onDelete = { deleteTarget = it },
-        )
-    }
-    CreatePlaylistDialog(
-        visible = showCreate,
-        // 创建后直接进入，便于添加歌曲
-        onCreated = { playlist ->
-            showCreate = false
-            createdPlaylist = playlist
-        },
-        onDismiss = { showCreate = false },
+    PlaylistStackedPanel(
+        visible = visible,
+        uiState = uiState,
+        topInset = topInset,
+        onOpenSettings = onOpenSettings,
+        onOpenSmart = onOpenSmart,
+        onOpenCustom = onOpenCustom,
+        onOpenGroup = onOpenGroup,
+        onOpenAlbum = onOpenAlbum,
+        onBack = onBack,
+        onCreateClick = onCreateClick,
+        onRenameClick = onRenameClick,
+        onDeleteClick = onDeleteClick,
+        modifier = modifier,
     )
-    RenamePlaylistDialog(playlist = renameTarget, onDismiss = { renameTarget = null })
-    DeletePlaylistDialog(playlist = deleteTarget, onDismiss = { deleteTarget = null })
+    CreatePlaylistDialog(
+        visible = uiState.createVisible,
+        // 创建后直接进入，便于添加歌曲
+        onConfirm = onCreateConfirm,
+        onDismiss = onCreateDismiss,
+    )
+    RenamePlaylistDialog(
+        playlist = uiState.renameTarget,
+        onConfirm = onRenameConfirm,
+        onDismiss = onRenameDismiss,
+    )
+    DeletePlaylistDialog(
+        playlist = uiState.deleteTarget,
+        onConfirm = onDeleteConfirm,
+        onDismiss = onDeleteDismiss,
+    )
 }
 
 // 窄屏歌单面板：标题栏 + 页面栈逐级下钻。
@@ -140,96 +125,42 @@ internal fun PlaylistPanel(
 @Composable
 private fun PlaylistStackedPanel(
     visible: Boolean,
-    playbackState: MusicPlaybackState,
-    playlistStore: PlaylistStore,
+    uiState: PlaylistPanelUiState,
     topInset: Dp,
-    onImmersivePageChange: (Boolean) -> Unit,
-    onSwipeBackChange: (Boolean) -> Unit,
-    onClose: () -> Unit,
     onOpenSettings: () -> Unit,
-    pendingArtist: String?,
-    onPendingArtistHandled: () -> Unit,
-    pendingCreated: Playlist?,
-    onPendingCreatedHandled: () -> Unit,
-    onCreatePlaylist: () -> Unit,
-    onRename: (Playlist) -> Unit,
-    onDelete: (Playlist) -> Unit,
+    onOpenSmart: (SmartPlaylistType) -> Unit,
+    onOpenCustom: (Playlist) -> Unit,
+    onOpenGroup: (SmartPlaylistType, PlaylistGroup) -> Unit,
+    onOpenAlbum: (PlaylistGroup) -> Unit,
+    onBack: () -> Unit,
+    onCreateClick: () -> Unit,
+    onRenameClick: (Playlist) -> Unit,
+    onDeleteClick: (Playlist) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    var backStack by remember { mutableStateOf(listOf<PlaylistPage>(PlaylistPage.Overview)) }
-    // 正在复位栈：转场由面板自身的滑出承担，内部再播一层会显得快一倍
-    var stackResetting by remember { mutableStateOf(false) }
-    // 页面栈唯一入口：栈、标题栏与横滑须同次写入
-    fun go(stack: List<PlaylistPage>) {
-        backStack = stack
-        onImmersivePageChange(stack.last().immersiveGroupPage != null)
-        onSwipeBackChange(stack.size > 1)
-    }
-    // 滑出视野后再复位，退场半程里换页会露出总览
-    LaunchedEffect(visible) {
-        if (visible) {
-            stackResetting = false
-            return@LaunchedEffect
-        }
-        // 与面板滑出同长，等它离场再复位，用户看不到这一跳
-        delay(AppMotion.Standard.toLong())
-        stackResetting = true
-        go(listOf(PlaylistPage.Overview))
-    }
-    // 歌手直达该歌手曲目列表，回退直接回播放器
-    LaunchedEffect(pendingArtist) {
-        val artist = pendingArtist?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
-        // 直达是一段完整的滑入，必须走正常转场
-        stackResetting = false
-        go(
-            listOf(
-                PlaylistPage.Overview,
-                PlaylistPage.GroupTracks(SmartPlaylistType.ARTIST, artistGroup(playbackState.libraryTracks, artist)),
-            )
-        )
-        onPendingArtistHandled()
-    }
-    // 新建成功后进入该歌单，便于立即添加歌曲
-    LaunchedEffect(pendingCreated) {
-        val created = pendingCreated ?: return@LaunchedEffect
-        go(backStack + PlaylistPage.Tracks(created))
-        onPendingCreatedHandled()
-    }
-    // 回退统一出口；播放器直达歌手页时上一级就是播放器，直接关面板
-    fun goBack() {
-        val last = backStack.lastOrNull()
-        val openedFromPlayer = backStack.size == 2 &&
-            last is PlaylistPage.GroupTracks &&
-            last.type == SmartPlaylistType.ARTIST
-        if (openedFromPlayer) {
-            onClose()
-            return
-        }
-        if (backStack.size > 1) go(backStack.dropLast(1))
-    }
+    val pages = uiState.pages
     // 返回键逐级回退；被压住时让出
-    BackHandler(enabled = LocalIsTopLayer.current && visible && backStack.size > 1) {
-        goBack()
-    }
+    BackHandler(enabled = LocalIsTopLayer.current && visible && pages.size > 1, onBack = onBack)
     // 右滑回退与返回键同出口，有上级才生效
-    val backSwipe = Modifier.swipeBack(enabled = { visible && backStack.size > 1 }, onBack = { goBack() })
+    val backSwipe = Modifier.swipeBack(enabled = { visible && pages.size > 1 }, onBack = onBack)
     // 只在总览层生效，下钻层的左滑归内容
     val forwardSwipe = Modifier.swipeForward(
-        enabled = { visible && backStack.size == 1 },
+        enabled = { visible && pages.size == 1 },
         onForward = onOpenSettings,
     )
 
     // 下钻与回退一律原地叠化，与切歌同一套过渡
     AnimatedContent(
-        targetState = backStack,
+        targetState = pages,
         transitionSpec = {
             // 复位栈发生在面板滑出之后，看不见，不必再播一层
-            if (stackResetting) {
+            if (uiState.stackResetting) {
                 EnterTransition.None togetherWith ExitTransition.None
             } else {
                 pageDissolveTransform()
             }
         },
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
         label = "playlist_page",
     ) { stack ->
         val page = stack.last()
@@ -240,17 +171,15 @@ private fun PlaylistStackedPanel(
             if (immersiveGroup.type == SmartPlaylistType.ARTIST) {
                 ArtistPlaylistPageHost(
                     group = immersiveGroup.group,
-                    onOpenAlbum = { album ->
-                        go(backStack + PlaylistPage.GroupTracks(SmartPlaylistType.ALBUM, album))
-                    },
+                    onOpenAlbum = onOpenAlbum,
                     // 「歌曲」标签右滑与返回键同出口
-                    onSwipeBack = { goBack() },
+                    onSwipeBack = onBack,
                 )
             } else {
                 AlbumPlaylistPageHost(
                     group = immersiveGroup.group,
                     // 歌曲标签已无分页去向，右滑回退
-                    onSwipeBack = { goBack() },
+                    onSwipeBack = onBack,
                 )
             }
         } else {
@@ -263,68 +192,43 @@ private fun PlaylistStackedPanel(
                     .then(forwardSwipe),
             ) {
                 // 总览没有页面标题，不渲染空标题行占位
-                if (page !is PlaylistPage.Overview) {
+                if (page !is PlaylistPanelPage.Overview) {
                     PanelHeader(title = page.title())
                 }
                 when (page) {
-                    is PlaylistPage.Overview -> PlaylistOverview(
-                        playlistStore = playlistStore,
-                        playbackState = playbackState,
-                        onOpenSmart = { type ->
-                            go(
-                                backStack + if (type == SmartPlaylistType.ALBUM || type == SmartPlaylistType.ARTIST) {
-                                    PlaylistPage.Groups(type)
-                                } else {
-                                    PlaylistPage.SmartTracks(type)
-                                }
-                            )
-                        },
-                        onOpenCustom = { playlist -> go(backStack + PlaylistPage.Tracks(playlist)) },
-                        onCreatePlaylist = onCreatePlaylist,
-                        onRename = onRename,
-                        onDelete = onDelete,
+                    is PlaylistPanelPage.Overview -> PlaylistOverview(
+                        uiState = uiState,
+                        onOpenSmart = onOpenSmart,
+                        onOpenCustom = onOpenCustom,
+                        onCreatePlaylist = onCreateClick,
+                        onRename = onRenameClick,
+                        onDelete = onDeleteClick,
                     )
-                    is PlaylistPage.Groups -> PlaylistGroupsPageHost(
+                    is PlaylistPanelPage.Groups -> PlaylistGroupsPageHost(
                         type = page.type,
-                        onOpenGroup = { group -> go(backStack + PlaylistPage.GroupTracks(page.type, group)) },
+                        onOpenGroup = { group -> onOpenGroup(page.type, group) },
                     )
-                    is PlaylistPage.SmartTracks -> PlaylistSmartTracksPageHost(
+                    is PlaylistPanelPage.SmartTracks -> PlaylistSmartTracksPageHost(
                         type = page.type,
                     )
-                    is PlaylistPage.Tracks -> PlaylistTracksPageHost(
+                    is PlaylistPanelPage.Tracks -> PlaylistTracksPageHost(
                         playlist = page.playlist,
                     )
                     // 分组页已由上方分支接管，此处仅穷举
-                    is PlaylistPage.GroupTracks -> Unit
+                    is PlaylistPanelPage.GroupTracks -> Unit
                 }
             }
         }
     }
 }
 
-// 面板页面：总览、分组、智能曲目、歌单与分组曲目
-// 歌手与专辑分组走整屏骨架。
-private sealed interface PlaylistPage {
-    data object Overview : PlaylistPage
-    data class Groups(val type: SmartPlaylistType) : PlaylistPage
-    data class SmartTracks(val type: SmartPlaylistType) : PlaylistPage
-    data class Tracks(val playlist: Playlist) : PlaylistPage
-    data class GroupTracks(val type: SmartPlaylistType, val group: PlaylistGroup) : PlaylistPage
-}
-
-// 歌手/专辑分组页自带整屏骨架，标题栏恒隐藏；为空即不是
-private val PlaylistPage.immersiveGroupPage: PlaylistPage.GroupTracks?
-    get() = (this as? PlaylistPage.GroupTracks)?.takeIf {
-        it.type == SmartPlaylistType.ARTIST || it.type == SmartPlaylistType.ALBUM
-    }
-
 @Composable
-private fun PlaylistPage.title(): String = when (this) {
-    is PlaylistPage.Overview -> ""
-    is PlaylistPage.Groups -> smartTypeLabel(type)
-    is PlaylistPage.SmartTracks -> smartTypeLabel(type)
-    is PlaylistPage.Tracks -> playlist.name
-    is PlaylistPage.GroupTracks -> group.name
+private fun PlaylistPanelPage.title(): String = when (this) {
+    is PlaylistPanelPage.Overview -> ""
+    is PlaylistPanelPage.Groups -> smartTypeLabel(type)
+    is PlaylistPanelPage.SmartTracks -> smartTypeLabel(type)
+    is PlaylistPanelPage.Tracks -> playlist.name
+    is PlaylistPanelPage.GroupTracks -> group.name
 }
 
 // 面板顶部栏只显示标题，返回交给右滑与返回键
@@ -348,60 +252,21 @@ private fun PanelHeader(title: String) {
     }
 }
 
-// 计数：常听/收藏按曲目，专辑/歌手按分组
-internal data class SmartPlaylistCounts(
-    val recent: Int,
-    val favorite: Int,
-    val album: Int,
-    val artist: Int,
-)
-
-// 总览页计数，缓存到曲库或 id 表变化
-@Composable
-internal fun rememberSmartPlaylistCounts(playbackState: MusicPlaybackState): SmartPlaylistCounts {
-    val library = playbackState.libraryTracks
-    val recentIds = playbackState.recentPlayedIds
-    val likedIds = playbackState.likedIds
-    return remember(library, recentIds, likedIds) {
-        SmartPlaylistCounts(
-            recent = smartTrackCount(library, recentIds),
-            favorite = smartTrackCount(library, likedIds),
-            album = distinctAlbumCount(library),
-            artist = distinctArtistCount(library),
-        )
-    }
-}
-
 // 总览页：系统卡片 + 我的歌单 + 新建入口
 @Composable
 private fun PlaylistOverview(
-    playlistStore: PlaylistStore,
-    playbackState: MusicPlaybackState,
+    uiState: PlaylistPanelUiState,
     onOpenSmart: (SmartPlaylistType) -> Unit,
     onOpenCustom: (Playlist) -> Unit,
     onCreatePlaylist: () -> Unit,
     onRename: (Playlist) -> Unit,
     onDelete: (Playlist) -> Unit,
 ) {
-    val allTracks = playbackState.libraryTracks
-    val counts = rememberSmartPlaylistCounts(playbackState)
-    // 面板常驻合成树，分组与计数必须缓存，否则重扫全库会持续卡顿
-    val unknownAlbum = stringResource(R.string.playlist_unknown_album)
-    val unknownArtist = stringResource(R.string.music_scanner_unknown_artist)
-    val libraryById = remember(allTracks) { allTracks.associateBy { it.id } }
-    // 入口封面取类目首曲，不用播放队列首曲
-    val firstAlbumCover = remember(allTracks, unknownAlbum) {
-        albumGroups(allTracks, unknownAlbum).firstOrNull()?.trackIds?.firstOrNull()
-    }?.let { id -> libraryById[id] }
-    val firstArtistCover = remember(allTracks, unknownArtist) {
-        artistGroups(allTracks, unknownArtist).firstOrNull()?.trackIds?.firstOrNull()
-    }?.let { id -> libraryById[id] }
+    val counts = uiState.counts
     val listState = rememberLazyListState()
     // 封面取首曲并预取；下标须扣掉头部项
     CoverPrefetch(listState) { index ->
-        playlistStore.playlists.getOrNull(index - OVERVIEW_HEADER_ITEM_COUNT)
-            ?.trackIds
-            ?.firstNotNullOfOrNull { libraryById[it] }
+        uiState.playlists.getOrNull(index - OVERVIEW_HEADER_ITEM_COUNT)?.coverTrack
     }
     LazyColumn(
         state = listState,
@@ -439,14 +304,14 @@ private fun PlaylistOverview(
                         countText = pluralStringResource(R.plurals.playlist_album_count, counts.album, counts.album),
                         onClick = { onOpenSmart(SmartPlaylistType.ALBUM) },
                         modifier = Modifier.weight(1f),
-                        coverTrack = firstAlbumCover,
+                        coverTrack = uiState.firstAlbumCover,
                     )
                     SmartPlaylistCard(
                         type = SmartPlaylistType.ARTIST,
                         countText = pluralStringResource(R.plurals.playlist_artist_count, counts.artist, counts.artist),
                         onClick = { onOpenSmart(SmartPlaylistType.ARTIST) },
                         modifier = Modifier.weight(1f),
-                        coverTrack = firstArtistCover,
+                        coverTrack = uiState.firstArtistCover,
                     )
                 }
             }
@@ -461,18 +326,14 @@ private fun PlaylistOverview(
             CreatePlaylistRow(onClick = onCreatePlaylist)
             Spacer(modifier = Modifier.height(8.dp))
         }
-        items(playlistStore.playlists, key = { it.id }) { playlist ->
-            // 逐行缓存，避免 O(歌单数 × 库大小) 查表
-            val playlistTracks = remember(playlist.trackIds, libraryById) {
-                playlist.trackIds.mapNotNull { libraryById[it] }
-            }
+        items(uiState.playlists, key = { it.playlist.id }) { row ->
             PlaylistListRow(
-                playlist = playlist,
-                count = playlistTracks.size,
-                coverTrack = playlistTracks.firstOrNull(),
-                onClick = { onOpenCustom(playlist) },
-                onRename = { onRename(playlist) },
-                onDelete = { onDelete(playlist) },
+                playlist = row.playlist,
+                count = row.count,
+                coverTrack = row.coverTrack,
+                onClick = { onOpenCustom(row.playlist) },
+                onRename = { onRename(row.playlist) },
+                onDelete = { onDelete(row.playlist) },
             )
         }
         item {

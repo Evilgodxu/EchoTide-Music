@@ -18,8 +18,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
@@ -29,8 +27,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yichao.evilgodxu.LocalPlaylistStore
 import com.yichao.evilgodxu.data.music.model.MusicTrack
+import com.yichao.evilgodxu.data.playlist.Playlist
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.ui.component.AppDialog
 import com.yichao.evilgodxu.ui.component.DIALOG_LIST_HEIGHT_FRACTION
@@ -40,24 +38,19 @@ import com.yichao.evilgodxu.ui.component.PlaylistArt
 import com.yichao.evilgodxu.ui.component.immersiveRaisedColor
 import com.yichao.evilgodxu.ui.component.verticalListEdgeFade
 import com.yichao.evilgodxu.ui.icons.AppIcons
-import kotlinx.coroutines.launch
 
 /**
  * 歌单归属弹窗：勾选加入、取消移出，即时落盘
- * 只列自定义歌单，派生歌单不可手动增删
+ * 只列自定义歌单，派生歌单不可手动增删；数据与归属切换来自 ViewModel
  */
 @Composable
 internal fun TrackPlaylistDialog(
     track: MusicTrack?,
-    libraryTracks: List<MusicTrack>,
+    uiState: TrackPlaylistDialogUiState,
+    onMembershipClick: (Playlist, Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     if (track == null) return
-    val playlistStore = LocalPlaylistStore.current
-    val scope = rememberCoroutineScope()
-    val playlists = playlistStore.playlists
-    // 按 id 查表取封面，避免逐行扫全库
-    val libraryById = remember(libraryTracks) { libraryTracks.associateBy { it.id } }
     AppDialog(
         onDismiss = onDismiss,
         title = stringResource(R.string.playlist_membership_title),
@@ -75,7 +68,7 @@ internal fun TrackPlaylistDialog(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(bottom = 8.dp),
         )
-        if (playlists.isEmpty()) {
+        if (uiState.playlists.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -100,22 +93,13 @@ internal fun TrackPlaylistDialog(
                 ),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                items(playlists, key = { it.id }) { playlist ->
-                    val isMember = track.id in playlist.trackIds
+                items(uiState.playlists, key = { it.playlist.id }) { membership ->
                     PlaylistMembershipRow(
-                        name = playlist.name,
-                        count = playlist.trackIds.size,
-                        isMember = isMember,
-                        coverTrack = playlist.trackIds.firstOrNull()?.let { libraryById[it] },
-                        onClick = {
-                            scope.launch {
-                                if (isMember) {
-                                    playlistStore.removeTracks(playlist.id, listOf(track.id))
-                                } else {
-                                    playlistStore.addTracks(playlist.id, listOf(track.id))
-                                }
-                            }
-                        },
+                        name = membership.playlist.name,
+                        count = membership.count,
+                        isMember = membership.isMember,
+                        coverTrack = membership.coverTrack,
+                        onClick = { onMembershipClick(membership.playlist, membership.isMember) },
                     )
                 }
             }
