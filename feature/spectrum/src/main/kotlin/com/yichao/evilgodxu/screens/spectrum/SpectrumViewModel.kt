@@ -18,19 +18,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // 曲目容器头与文件体积，用于频谱页信息条
-internal data class SpectrumTrackInfo(
+data class SpectrumTrackInfo(
     val signalFormat: AudioSignalPathFormat? = null,
     val sizeBytes: Long = 0L,
 )
 
 /** 频谱页平台能力出口：容器头读取与整曲解码 */
-internal interface SpectrumEnvironment {
+interface SpectrumEnvironment {
     suspend fun readTrackInfo(track: MusicTrack): SpectrumTrackInfo
 
     suspend fun decode(track: MusicTrack, onProgress: (Float) -> Unit): Spectrogram?
 }
 
-internal class AndroidSpectrumEnvironment(private val context: Context) : SpectrumEnvironment {
+class AndroidSpectrumEnvironment(private val context: Context) : SpectrumEnvironment {
     override suspend fun readTrackInfo(track: MusicTrack): SpectrumTrackInfo = withContext(Dispatchers.IO) {
         SpectrumTrackInfo(
             signalFormat = TrackAudioInfoReader.readIdleFormat(context, track),
@@ -45,12 +45,12 @@ internal class AndroidSpectrumEnvironment(private val context: Context) : Spectr
 }
 
 // 播放队列优先、其次曲库：页面接线按曲目 ID 定位要分析的曲目
-internal fun findSpectrumTrack(playbackState: MusicPlaybackState, trackId: Long): MusicTrack? =
+fun findSpectrumTrack(playbackState: MusicPlaybackState, trackId: Long): MusicTrack? =
     playbackState.playlist.firstOrNull { it.id == trackId }
         ?: playbackState.libraryTracks.firstOrNull { it.id == trackId }
 
 // 进入即全曲分析，随作用域取消；只依赖环境出口，不持有 Android 上下文
-class SpectrumViewModel internal constructor(
+class SpectrumViewModel constructor(
     targetTrack: MusicTrack?,
     private val environment: SpectrumEnvironment,
 ) : ViewModel() {

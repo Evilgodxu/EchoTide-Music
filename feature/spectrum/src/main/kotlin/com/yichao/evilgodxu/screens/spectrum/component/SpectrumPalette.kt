@@ -1,7 +1,7 @@
 package com.yichao.evilgodxu.screens.spectrum.component
 
 // 强度色板：深蓝到红，图与色标共用
-internal val SPECTRUM_COLOR_STOPS = intArrayOf(
+val SPECTRUM_COLOR_STOPS = intArrayOf(
     0xFF060621.toInt(),
     0xFF14275E.toInt(),
     0xFF1B62B5.toInt(),
@@ -28,7 +28,7 @@ private val COLOR_LUT = IntArray(LUT_SIZE) { index ->
 }
 
 // 0..1 取色，越界收敛
-internal fun spectrumColor(intensity: Float): Int =
+fun spectrumColor(intensity: Float): Int =
     COLOR_LUT[(intensity * (LUT_SIZE - 1)).toInt().coerceIn(0, LUT_SIZE - 1)]
 
 // 混合两色，保持不透明

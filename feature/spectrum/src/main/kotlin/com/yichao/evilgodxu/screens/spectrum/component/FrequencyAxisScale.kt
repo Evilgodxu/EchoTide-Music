@@ -10,7 +10,7 @@ private const val MIN_FREQUENCY_HZ = 20f
 private const val MIN_LOG_SPAN = 1e-3f
 
 // 对数刻度：0 贴底、1 贴顶，超出收敛到端点
-internal class FrequencyAxisScale(
+class FrequencyAxisScale(
     val minHz: Float,
     val maxHz: Float,
 ) {

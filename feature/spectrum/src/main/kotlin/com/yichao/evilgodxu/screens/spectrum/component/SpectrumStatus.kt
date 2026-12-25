@@ -16,11 +16,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.feature.spectrum.R
 
 // 分析中：只报进度，不可取消
 @Composable
-internal fun SpectrumProgress(progress: Float, modifier: Modifier = Modifier) {
+fun SpectrumProgress(progress: Float, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -48,7 +48,7 @@ internal fun SpectrumProgress(progress: Float, modifier: Modifier = Modifier) {
 
 // 不可分析占位
 @Composable
-internal fun SpectrumUnavailable(modifier: Modifier = Modifier) {
+fun SpectrumUnavailable(modifier: Modifier = Modifier) {
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,

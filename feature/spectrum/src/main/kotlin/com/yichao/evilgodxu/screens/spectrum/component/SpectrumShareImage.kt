@@ -17,7 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 // 导出内容：曲名歌手 + 参数行，文案由界面传入
-internal class SpectrumShareContent(
+class SpectrumShareContent(
     val title: String,
     val artist: String,
     val durationMs: Long,
@@ -25,7 +25,7 @@ internal class SpectrumShareContent(
 )
 
 // 导出高清图：固定 1920px，绘图区 3:2
-internal object SpectrumShareImage {
+object SpectrumShareImage {
 
     // 固定宽 1920px，高度随内容
     private const val WIDTH = 1920

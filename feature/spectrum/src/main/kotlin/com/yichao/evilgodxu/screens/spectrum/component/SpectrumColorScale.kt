@@ -23,11 +23,11 @@ private val BAR_WIDTH = 8.dp
 private val LABEL_GAP = 4.dp
 
 // 刻度 4 档，导出图同档数
-internal const val SCALE_INTERVALS = 4
+const val SCALE_INTERVALS = 4
 
 // 色标：顶部满强度到底部下限，与图同源
 @Composable
-internal fun SpectrumColorScale(modifier: Modifier = Modifier) {
+fun SpectrumColorScale(modifier: Modifier = Modifier) {
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val labelStyle = remember(labelColor) {
         TextStyle(color = labelColor, fontSize = 11.sp)

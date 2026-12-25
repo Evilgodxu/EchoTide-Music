@@ -339,22 +339,6 @@
     <string name="metadata_save_done">元数据已写入音频文件</string>
     <string name="metadata_save_failed">写入失败：文件格式不支持或无法写入</string>
 
-    <!-- 频谱分析 -->
-    <string name="spectrum_screen_title">频谱分析</string>
-    <string name="spectrum_generating">正在生成频谱图…</string>
-    <string name="spectrum_unavailable">无法分析该音频的频谱</string>
-    <string name="spectrum_info_mono">单声道</string>
-    <string name="spectrum_info_stereo">立体声</string>
-    <plurals name="spectrum_info_channel_count">
-        <item quantity="other">%1$d 声道</item>
-    </plurals>
-    <string name="spectrum_menu_share_image">分享图片</string>
-    <string name="spectrum_menu_save_image">保存图片</string>
-    <string name="spectrum_image_saved">图片已保存到相册</string>
-    <string name="spectrum_image_save_failed">保存图片失败</string>
-    <string name="spectrum_image_share_failed">分享图片失败</string>
-    <string name="spectrum_export_name_suffix">频谱图</string>
-    <string name="spectrum_share_chooser_title">分享频谱图</string>
 
     <!-- 默认铃声 -->
     <string name="default_sound_ringtone_done">已设为来电铃声</string>

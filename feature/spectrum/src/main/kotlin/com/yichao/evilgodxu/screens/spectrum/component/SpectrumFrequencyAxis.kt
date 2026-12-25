@@ -29,7 +29,7 @@ private val MIN_TICK_GAP = 16.dp
 
 // 频率轴：贴底为下限、贴顶为奈奎斯特，与图共用坐标
 @Composable
-internal fun SpectrumFrequencyAxis(
+fun SpectrumFrequencyAxis(
     scale: FrequencyAxisScale,
     modifier: Modifier = Modifier,
 ) {
@@ -63,10 +63,10 @@ internal fun SpectrumFrequencyAxis(
 }
 
 // 刻度项：位置由频率换算
-internal class FrequencyTick(val hertz: Float, val label: String)
+class FrequencyTick(val hertz: Float, val label: String)
 
 // 候选刻度：1-2-5 取值 + 奈奎斯特，间距另行过滤
-internal fun frequencyTicks(scale: FrequencyAxisScale): List<FrequencyTick> {
+fun frequencyTicks(scale: FrequencyAxisScale): List<FrequencyTick> {
     val ticks = ArrayList<FrequencyTick>()
     var decade = 1
     while (decade <= MAX_TICK_DECADE_HZ) {
@@ -83,7 +83,7 @@ internal fun frequencyTicks(scale: FrequencyAxisScale): List<FrequencyTick> {
 }
 
 // 自顶向下挑选，间距不足则省略
-internal fun layoutFrequencyTicks(
+fun layoutFrequencyTicks(
     ticks: List<FrequencyTick>,
     scale: FrequencyAxisScale,
     plotHeightPx: Float,

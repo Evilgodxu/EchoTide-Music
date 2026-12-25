@@ -11,7 +11,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.feature.spectrum.R
 import com.yichao.evilgodxu.data.music.analysis.Spectrogram
 import com.yichao.evilgodxu.data.music.clip.SpectrumImageSharing
 import com.yichao.evilgodxu.screens.spectrum.SpectrumUiState
@@ -25,7 +25,7 @@ private val BOTTOM_INFO_TOP_GAP = 4.dp
 
 // 上区按时频状态分发，共用槽位避免跳动
 @Composable
-internal fun SpectrumBody(
+fun SpectrumBody(
     uiState: SpectrumUiState,
     modifier: Modifier = Modifier,
 ) {

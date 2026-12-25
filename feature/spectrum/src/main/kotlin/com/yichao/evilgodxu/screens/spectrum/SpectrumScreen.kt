@@ -3,12 +3,12 @@ package com.yichao.evilgodxu.screens.spectrum
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.yichao.evilgodxu.LocalApplication
-import com.yichao.evilgodxu.LocalPlaybackState
+import com.yichao.evilgodxu.data.music.model.MusicTrack
 import com.yichao.evilgodxu.screens.spectrum.assembly.SpectrumAssembly
 import com.yichao.evilgodxu.theme.StatusBarStyleEffect
 import com.yichao.evilgodxu.windowsize.rememberWindowSizeClass
@@ -17,19 +17,20 @@ import com.yichao.evilgodxu.windowsize.rememberWindowSizeClass
 @Composable
 fun SpectrumScreen(
     trackId: Long,
+    targetTrack: MusicTrack?,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val application = LocalApplication.current
-    val playbackState = LocalPlaybackState.current
+    // 只取应用上下文，避免 ViewModel 持有页面
+    val appContext = LocalContext.current.applicationContext
     val viewModel: SpectrumViewModel = viewModel(
         // 按曲目区分实例，避免复用分析状态
         key = "spectrum-$trackId",
         factory = viewModelFactory {
             initializer {
                 SpectrumViewModel(
-                    targetTrack = findSpectrumTrack(playbackState, trackId),
-                    environment = AndroidSpectrumEnvironment(application),
+                    targetTrack = targetTrack,
+                    environment = AndroidSpectrumEnvironment(appContext),
                 )
             }
         },

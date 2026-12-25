@@ -9,7 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
-import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.feature.spectrum.R
 import com.yichao.evilgodxu.data.music.playback.AudioSignalPathFormat
 import com.yichao.evilgodxu.utils.formatBytes
 
@@ -18,7 +18,7 @@ private const val ITEM_SEPARATOR = " · "
 
 // 参数行居中，置于图下方不挤横向空间
 @Composable
-internal fun SpectrumTrackInfo(
+fun SpectrumTrackInfo(
     format: AudioSignalPathFormat?,
     sizeBytes: Long,
     modifier: Modifier = Modifier,
@@ -35,7 +35,7 @@ internal fun SpectrumTrackInfo(
 }
 
 // 界面与导出共用；无可展示项返回空串
-internal fun spectrumInfoText(
+fun spectrumInfoText(
     context: Context,
     format: AudioSignalPathFormat?,
     sizeBytes: Long,

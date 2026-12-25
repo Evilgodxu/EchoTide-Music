@@ -41,7 +41,7 @@ private val RENDER_PARTS = (Runtime.getRuntime().availableProcessors() - 1).coer
 
 // 时频矩阵渲染成位图；时间向右、频率向上
 @Composable
-internal fun SpectrogramImage(
+fun SpectrogramImage(
     spectrogram: Spectrogram,
     scale: FrequencyAxisScale,
     modifier: Modifier = Modifier,
@@ -75,7 +75,7 @@ internal fun SpectrogramImage(
 }
 
 // 重采样按轴刻度取行均值；屏幕与导出共用
-internal suspend fun renderSpectrogramBitmap(
+suspend fun renderSpectrogramBitmap(
     spectrogram: Spectrogram,
     scale: FrequencyAxisScale,
     widthPx: Int,

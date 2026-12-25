@@ -40,7 +40,7 @@ private val TIME_LABEL_GAP = 4.dp
 
 // 一行内为刻度、时频图、色标，共用纵向坐标
 @Composable
-internal fun SpectrumChart(
+fun SpectrumChart(
     spectrogram: Spectrogram,
     durationMs: Long,
     onShareImage: () -> Unit,

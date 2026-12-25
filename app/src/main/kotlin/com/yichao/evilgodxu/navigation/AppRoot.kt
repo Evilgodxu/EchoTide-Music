@@ -37,6 +37,7 @@ import com.yichao.evilgodxu.screens.home.HomeScreen
 import com.yichao.evilgodxu.screens.metadata.MetadataScreen
 import com.yichao.evilgodxu.screens.settings.SettingsScreen
 import com.yichao.evilgodxu.screens.spectrum.SpectrumScreen
+import com.yichao.evilgodxu.screens.spectrum.findSpectrumTrack
 import com.yichao.evilgodxu.theme.AppMotion
 import com.yichao.evilgodxu.theme.SystemBarAppearance
 import com.yichao.evilgodxu.theme.SystemBarHideMode
@@ -153,6 +154,8 @@ private fun OverlayPage(
     onBack: () -> Unit,
 ) {
     val owner = remember(destination) { OverlayViewModelStoreOwner() }
+    // 频谱页只认目标曲目，曲目定位留在应用侧按当前播放态解析
+    val playbackState = LocalPlaybackState.current
     DisposableEffect(owner) {
         onDispose { owner.viewModelStore.clear() }
     }
@@ -160,7 +163,11 @@ private fun OverlayPage(
         when (destination) {
             is Home -> Unit
             is Settings -> SettingsScreen(onBack = onBack)
-            is Spectrum -> SpectrumScreen(trackId = destination.trackId, onBack = onBack)
+            is Spectrum -> SpectrumScreen(
+                    trackId = destination.trackId,
+                    targetTrack = findSpectrumTrack(playbackState, destination.trackId),
+                    onBack = onBack,
+                )
             is Metadata -> MetadataScreen(trackId = destination.trackId, onBack = onBack)
         }
     }

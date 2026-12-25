@@ -9,7 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.feature.spectrum.R
 import com.yichao.evilgodxu.screens.spectrum.SpectrumUiState
 import com.yichao.evilgodxu.screens.spectrum.component.SpectrumBody
 import com.yichao.evilgodxu.ui.common.PageTopBar
@@ -21,7 +21,7 @@ private val EXPANDED_CONTENT_PADDING = PaddingValues(start = 12.dp, end = 12.dp,
 
 // 组装器：Scaffold + 内容区，差异在留白
 @Composable
-internal fun SpectrumAssembly(
+fun SpectrumAssembly(
     windowSizeClass: WindowSizeClass,
     uiState: SpectrumUiState,
     onBack: () -> Unit,
