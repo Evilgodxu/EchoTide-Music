@@ -37,9 +37,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.data.settings.LyricLayoutDefaults
 import com.yichao.evilgodxu.data.settings.homePortraitLyricLayoutFlow
+import com.yichao.evilgodxu.screens.home.component.lyrics.LyricsUiState
 import com.yichao.evilgodxu.screens.home.component.player.libraryEmptyHint
 import com.yichao.evilgodxu.screens.home.component.player.textRes
 import com.yichao.evilgodxu.ui.component.player.LyricsPanel
@@ -52,11 +52,20 @@ private const val LyricFineTuneStepMs = 100L
 // 竖屏歌词区：可见行数按偏好，点击切换微调，长按开菜单
 @Composable
 internal fun PortraitLyricsSection(
-    playbackState: MusicPlaybackState,
+    uiState: LyricsUiState,
     // 授权状态，用于区分空态文案
     mediaAudioGranted: Boolean,
     onVerticalFling: ((next: Boolean) -> Unit)?,
     onLongPress: (Long) -> Unit,
+    // 歌词面板的进度取样与跳转链路
+    seedLyricPosition: (Long?) -> Long,
+    livePositionMs: () -> Long,
+    // 长按取实时位置
+    lyricPositionMs: () -> Long,
+    onLyricPositionSampled: (Long?, Long) -> Unit,
+    onRequestMetadata: () -> Unit,
+    onSeekToLyricTime: (Long) -> Unit,
+    onAdjustLyricsOffset: (Long) -> Unit,
     modifier: Modifier = Modifier,
     // 菜单须挂在本区域，Popup 以调用处为锚点
     menuContent: @Composable () -> Unit = {},
@@ -110,14 +119,23 @@ internal fun PortraitLyricsSection(
                 .height(lyricsAreaHeight),
         ) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (playbackState.displayTrack != null) {
+                if (uiState.hasDisplayTrack) {
                     LyricsPanel(
-                        playbackState = playbackState,
+                        trackId = uiState.displayTrackId,
+                        lines = uiState.lines,
+                        lyricCachePath = uiState.lyricCachePath,
+                        lyricFailed = uiState.lyricFailed,
+                        isPlaying = uiState.isPlaying,
+                        seedLyricPosition = seedLyricPosition,
+                        livePositionMs = livePositionMs,
+                        onLyricPositionSampled = onLyricPositionSampled,
+                        onRequestMetadata = onRequestMetadata,
+                        onSeekToLyricTime = onSeekToLyricTime,
                         onClick = { lyricTuneVisible = !lyricTuneVisible },
                         onLongClick = {
-                            if (playbackState.currentTrack != null) {
+                            if (uiState.currentTrackId != null) {
                                 // 长按取整曲绝对时间，避免定位错行
-                                onLongPress(playbackState.lyricPositionMs)
+                                onLongPress(lyricPositionMs())
                             }
                         },
                         fontSize = homePortraitLayout.fontSizeSp.sp,
@@ -132,7 +150,7 @@ internal fun PortraitLyricsSection(
                 } else {
                     Text(
                         text = stringResource(
-                            libraryEmptyHint(mediaAudioGranted, playbackState.isScanning).textRes
+                            libraryEmptyHint(mediaAudioGranted, uiState.isScanning).textRes
                         ),
                         fontSize = 14.sp,
                         color = Color.White,
@@ -142,10 +160,10 @@ internal fun PortraitLyricsSection(
                 }
             }
             // 左减速、右加速，每次一步长
-            if (lyricTuneVisible && playbackState.currentTrack?.lyricLines?.isNotEmpty() == true) {
+            if (lyricTuneVisible && uiState.canTuneLyrics) {
                 IconButton(
                     onClick = {
-                        playbackState.adjustLyricsOffset(LyricFineTuneStepMs)
+                        onAdjustLyricsOffset(LyricFineTuneStepMs)
                         tuneVersion++
                         tuneHintText = "+${LyricFineTuneStepMs}ms"
                         tuneHintVersion++
@@ -165,7 +183,7 @@ internal fun PortraitLyricsSection(
                 }
                 IconButton(
                     onClick = {
-                        playbackState.adjustLyricsOffset(-LyricFineTuneStepMs)
+                        onAdjustLyricsOffset(-LyricFineTuneStepMs)
                         tuneVersion++
                         tuneHintText = "-${LyricFineTuneStepMs}ms"
                         tuneHintVersion++

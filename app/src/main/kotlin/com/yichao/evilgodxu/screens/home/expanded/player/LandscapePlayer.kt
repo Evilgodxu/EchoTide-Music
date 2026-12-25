@@ -55,7 +55,7 @@ import com.yichao.evilgodxu.ui.component.PlayModeSelectionScrim
 import com.yichao.evilgodxu.ui.component.player.currentTrackNeedsLosslessUpgrade
 import com.yichao.evilgodxu.ui.component.player.TrackFormatInfoSection
 import com.yichao.evilgodxu.ui.component.player.CoverCarouselOverlay
-import com.yichao.evilgodxu.ui.component.player.LyricsPanel
+import com.yichao.evilgodxu.screens.home.component.lyrics.LyricsPanelHost
 import kotlinx.coroutines.launch
 
 // 横屏播放器：封面 + 歌词双栏，点击弹出 chrome
@@ -128,7 +128,6 @@ fun LandscapePlayer(
             }
             // 右：歌词透视区，水平居中
             LyricsPerspectiveZone(
-                playbackState = playbackState,
                 onVerticalFling = onVerticalFling,
                 modifier = Modifier
                     .weight(1f)
@@ -255,7 +254,6 @@ private const val BASE_CAMERA_DISTANCE_FACTOR = 0.15f
 // 歌词区做 3D 透视
 @Composable
 private fun LyricsPerspectiveZone(
-    playbackState: MusicPlaybackState,
     // 快速滑动切歌，交给首页手势
     onVerticalFling: ((next: Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
@@ -280,8 +278,7 @@ private fun LyricsPerspectiveZone(
             },
         contentAlignment = Alignment.Center,
     ) {
-        LyricsPanel(
-            playbackState = playbackState,
+        LyricsPanelHost(
             onClick = {},
             fontSize = landscapeLayout.fontSizeSp.sp,
             contentColor = Color.White,

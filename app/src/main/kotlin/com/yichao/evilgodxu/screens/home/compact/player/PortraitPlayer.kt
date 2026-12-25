@@ -57,6 +57,7 @@ import com.yichao.evilgodxu.screens.home.component.cover.PortraitCoverSectionHos
 import com.yichao.evilgodxu.screens.home.component.dialog.LosslessUpgradeDialogHost
 import com.yichao.evilgodxu.screens.home.component.dialog.LyricsRefreshViewModel
 import com.yichao.evilgodxu.screens.home.component.dialog.PlaybackLyricsRefreshSource
+import com.yichao.evilgodxu.screens.home.component.lyrics.PortraitLyricsSectionHost
 import com.yichao.evilgodxu.screens.home.component.analysis.LibraryAnalysisController
 import com.yichao.evilgodxu.screens.home.component.analysis.LibraryAnalysisSheet
 import com.yichao.evilgodxu.screens.home.component.queue.PlaylistSheet
@@ -183,8 +184,7 @@ internal fun PortraitPlayer(
                     .weight(1f, fill = false)
                     .heightIn(max = coverSquare),
             )
-            PortraitLyricsSection(
-                playbackState = playbackState,
+            PortraitLyricsSectionHost(
                 mediaAudioGranted = mediaAudioGranted,
                 onVerticalFling = onVerticalFling,
                 onLongPress = {
