@@ -295,6 +295,7 @@ internal object Mp4Fixtures {
         channelCount: Int = 2,
         maxFrameBytes: Int = 24_580,
         sampleRate: Int = 48_000,
+        cookieSampleRate: Int = sampleRate,
         compatibleVersion: Int = 0,
     ): ByteArray {
         val cookie = concat(
@@ -303,7 +304,7 @@ internal object Mp4Fixtures {
             u16(0),
             i32(maxFrameBytes),
             i32(0),
-            i32(sampleRate),
+            i32(cookieSampleRate),
         )
         require(cookie.size >= 24)
         val alacBox = box("alac", fullBoxPayload(0, cookie.copyOf(24)))

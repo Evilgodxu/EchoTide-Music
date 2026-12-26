@@ -1,5 +1,6 @@
 package com.yichao.evilgodxu.core.audio.alac
 
+import com.yichao.evilgodxu.core.audio.stream.PlausibleSampleRate
 import com.yichao.evilgodxu.core.audio.stream.bitDepth
 
 /**
@@ -73,7 +74,7 @@ class AlacSpecificConfig(
                 channelCount in 1..MAX_CHANNELS &&
                 kb in MIN_KB..MAX_KB &&
                 maxFrameBytes > 0 &&
-                sampleRate > 0
+                PlausibleSampleRate.accepts(sampleRate)
             if (!valid) return null
 
             return AlacSpecificConfig(

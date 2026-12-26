@@ -3,6 +3,7 @@ package com.yichao.evilgodxu.core.audio.mp4
 import com.yichao.evilgodxu.core.audio.MemorySource
 import com.yichao.evilgodxu.core.audio.Mp4Fixtures
 import com.yichao.evilgodxu.core.audio.container.AacStreamFormat
+import com.yichao.evilgodxu.core.audio.container.AlacStreamFormat
 import com.yichao.evilgodxu.core.audio.container.AudioDemuxer
 import com.yichao.evilgodxu.core.audio.container.DemuxException
 import com.yichao.evilgodxu.core.audio.container.DemuxRead
@@ -392,6 +393,55 @@ class Mp4ContainerTest {
         )
         assertThrows(DemuxException.MalformedContainer::class.java) {
             Mp4Container.open(MemorySource(badAlac))
+        }
+    }
+
+    @Test
+    fun `ALAC cookie 采样率失真时回退样本入口采样率`() {
+        val entry = Mp4Fixtures.alacEntry(sampleRate = 48_000, cookieSampleRate = 1)
+        val bytes = Mp4Fixtures.build(
+            sampleBytes(listOf(12)),
+            entry,
+            Mp4Fixtures.BuildOptions(timescale = 48_000, stts = listOf(1 to 4_096)),
+        )
+        val demuxer = checkNotNull(Mp4Container.open(MemorySource(bytes)))
+        val format = demuxer.info.format as AlacStreamFormat
+        assertEquals(48_000, format.sampleRate)
+        demuxer.close()
+    }
+
+    @Test
+    fun `ALAC 合法高采样率配置正常解析`() {
+        val entry = Mp4Fixtures.alacEntry(sampleRate = 192_000)
+        val bytes = Mp4Fixtures.build(
+            sampleBytes(listOf(12)),
+            entry,
+            Mp4Fixtures.BuildOptions(timescale = 192_000, stts = listOf(1 to 4_096)),
+        )
+        val demuxer = checkNotNull(Mp4Container.open(MemorySource(bytes)))
+        assertEquals(192_000, demuxer.info.format.sampleRate)
+        demuxer.close()
+    }
+
+    @Test
+    fun `ALAC cookie 与样本入口采样率都失真时拒绝打开`() {
+        val entry = Mp4Fixtures.alacEntry(sampleRate = 1, cookieSampleRate = 1)
+        val bytes = Mp4Fixtures.build(
+            sampleBytes(listOf(12)),
+            entry,
+            Mp4Fixtures.BuildOptions(timescale = 48_000, stts = listOf(1 to 4_096)),
+        )
+        assertThrows(DemuxException.MalformedContainer::class.java) {
+            Mp4Container.open(MemorySource(bytes))
+        }
+    }
+
+    @Test
+    fun `AAC 显式非法采样率拒绝解析`() {
+        // AOT=2、频率索引 15 后显式 24 位采样率=1 Hz、双声道
+        val asc = byteArrayOf(0x17, 0x80.toByte(), 0x00, 0x00, 0x90.toByte())
+        assertThrows(DemuxException.MalformedContainer::class.java) {
+            Mp4Codec.parseAudioSpecificConfig(asc)
         }
     }
 

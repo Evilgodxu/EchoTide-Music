@@ -2,6 +2,7 @@ package com.yichao.evilgodxu.core.audio.alac
 
 import com.yichao.evilgodxu.core.audio.stream.bitDepth
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -66,6 +67,30 @@ class AlacSpecificConfigTest {
         assertNull(
             "采样率为 0 应判为不支持",
             AlacSpecificConfig.parse(COOKIE.copyOf().also { for (i in 20..23) it[i] = 0 }),
+        )
+        assertNull(
+            "采样率低到 1 Hz 应判为不支持",
+            AlacSpecificConfig.parse(
+                COOKIE.copyOf().also {
+                    it[20] = 0; it[21] = 0; it[22] = 0; it[23] = 1
+                },
+            ),
+        )
+        assertNull(
+            "采样率超过 768 kHz 应判为不支持",
+            AlacSpecificConfig.parse(
+                COOKIE.copyOf().also {
+                    it[20] = 0; it[21] = 0x0F; it[22] = 0x42; it[23] = 0x41
+                },
+            ),
+        )
+        // 合法高采样率边界 768 kHz
+        assertNotNull(
+            AlacSpecificConfig.parse(
+                COOKIE.copyOf().also {
+                    it[20] = 0; it[21] = 0x0B; it[22] = 0xB8.toByte(); it[23] = 0
+                },
+            ),
         )
         assertNull(
             "声道数超出实现应判为不支持",

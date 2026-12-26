@@ -4,6 +4,7 @@ import com.yichao.evilgodxu.core.audio.container.AacStreamFormat
 import com.yichao.evilgodxu.core.audio.container.AlacStreamFormat
 import com.yichao.evilgodxu.core.audio.container.AudioStreamFormat
 import com.yichao.evilgodxu.core.audio.container.DemuxException
+import com.yichao.evilgodxu.core.audio.stream.PlausibleSampleRate
 import com.yichao.evilgodxu.core.audio.stream.bitDepth
 
 /** MP4 音频样本入口（stsd）解析：mp4a/esds 与 alac cookie */
@@ -121,6 +122,9 @@ object Mp4Codec {
         if (channelCount <= 0) {
             malformedBox("AudioSpecificConfig 声道数为 0")
         }
+        if (!PlausibleSampleRate.accepts(effectiveSampleRate)) {
+            malformedBox("AudioSpecificConfig 采样率非法：$effectiveSampleRate")
+        }
         return AacStreamFormat(
             sampleRate = effectiveSampleRate,
             channelCount = channelCount,
@@ -150,6 +154,7 @@ object Mp4Codec {
         if (entry.size < MP4A_ENTRY_HEADER_BYTES) {
             malformedBox("alac 样本入口过短：${entry.size}")
         }
+        val entrySampleRate = audioSampleEntryRate(data, entry)
         var offset = entry.start + MP4A_ENTRY_HEADER_BYTES
         while (offset < entry.end) {
             val child = readBox(data, offset, entry.end)
@@ -160,14 +165,22 @@ object Mp4Codec {
                 if (payload.remaining < ALAC_COOKIE_BYTES) {
                     malformedBox("alac magic cookie 过短：${payload.remaining}")
                 }
-                return parseAlacCookie(payload.readBytes(ALAC_COOKIE_BYTES))
+                // 容器头可能失真（曾见 ALAC cookie 报 1 Hz），cookie 不可信时退回样本入口采样率
+                return parseAlacCookie(payload.readBytes(ALAC_COOKIE_BYTES), entrySampleRate)
             }
             offset = child.end
         }
         return null
     }
 
-    fun parseAlacCookie(cookie: ByteArray): AlacStreamFormat {
+    /** 样本入口固定字段里的 16.16 采样率高 16 位；越界或为零返回 0 交回退逻辑判定 */
+    private fun audioSampleEntryRate(data: ByteArray, entry: Mp4Box): Int {
+        val at = entry.payloadStart + 24
+        if (at < 0 || at + 2 > entry.end || at + 2 > data.size) return 0
+        return ((data[at].toInt() and 0xFF) shl 8) or (data[at + 1].toInt() and 0xFF)
+    }
+
+    fun parseAlacCookie(cookie: ByteArray, fallbackSampleRate: Int? = null): AlacStreamFormat {
         if (cookie.size < ALAC_COOKIE_BYTES) malformedBox("alac magic cookie 过短：${cookie.size}")
         val frameLength = readInt32Be(cookie, 0)
         val compatibleVersion = cookie[4].toInt() and 0xFF
@@ -177,16 +190,20 @@ object Mp4Codec {
         val kb = cookie[8].toInt() and 0xFF
         val channelCount = cookie[9].toInt() and 0xFF
         val maxFrameBytes = readInt32Be(cookie, 12)
-        val sampleRate = readInt32Be(cookie, 20)
+        val cookieSampleRate = readInt32Be(cookie, 20)
         val valid = compatibleVersion == 0 &&
             frameLength >= 1 &&
             frameLength.toLong() * channelCount <= MAX_SAMPLES_PER_FRAME &&
             bitDepth in SUPPORTED_BIT_DEPTHS &&
             channelCount in 1..MAX_CHANNELS &&
             kb in MIN_KB..MAX_KB &&
-            maxFrameBytes > 0 &&
-            sampleRate > 0
+            maxFrameBytes > 0
         if (!valid) malformedBox("alac magic cookie 参数非法")
+        val sampleRate = when {
+            PlausibleSampleRate.accepts(cookieSampleRate) -> cookieSampleRate
+            fallbackSampleRate != null && PlausibleSampleRate.acceptsFallback(fallbackSampleRate) -> fallbackSampleRate
+            else -> malformedBox("alac magic cookie 采样率非法：$cookieSampleRate")
+        }
         return AlacStreamFormat(
             sampleRate = sampleRate,
             channelCount = channelCount,

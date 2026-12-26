@@ -1,5 +1,7 @@
 package com.yichao.evilgodxu.core.audio.container
 
+import com.yichao.evilgodxu.core.audio.stream.PlausibleSampleRate
+
 
 // 容器头规格：采样率、位深与声道数
 // 有损编码的位深只是名义值，故可空
@@ -417,7 +419,8 @@ object ContainerHeaderParser {
         // 版本 1 固定字段后另有 16 字节
         val childAt = from + AUDIO_SAMPLE_ENTRY_BYTES + if (version == 1) 16 else 0
         if (childAt + BOX_HEADER_BYTES <= to && buf.matches(childAt + 4, "alac")) {
-            parseAlacCookie(buf, childAt, to)?.let { return it.copy(codecName = ALAC_CODEC_NAME) }
+            parseAlacCookie(buf, childAt, to, sampleRate.toInt())
+                ?.let { return it.copy(codecName = ALAC_CODEC_NAME) }
         }
         COMPRESSED_ENTRY_CODEC_NAMES[entryType]?.let { codecName ->
             return containerFormatOf(sampleRate, null, channels)?.copy(codecName = codecName)
@@ -431,13 +434,24 @@ object ContainerHeaderParser {
     }
 
     // alac 盒：位深/声道/采样率在 17/21/32
-    private fun parseAlacCookie(buf: ByteArray, at: Int, to: Int): ContainerFormat? {
+    private fun parseAlacCookie(
+        buf: ByteArray,
+        at: Int,
+        to: Int,
+        entrySampleRate: Int,
+    ): ContainerFormat? {
         val range = boxRange(buf, at, to) ?: return null
         if (range.last - range.first < ALAC_CONFIG_BYTES || at + ALAC_CONFIG_BYTES + 8 > buf.size) {
             return null
         }
+        val cookieRate = u32be(buf, at + 32)
+        val sampleRate = when {
+            PlausibleSampleRate.accepts(cookieRate.toInt()) -> cookieRate
+            PlausibleSampleRate.acceptsFallback(entrySampleRate) -> entrySampleRate.toLong()
+            else -> return null
+        }
         return containerFormatOf(
-            sampleRate = u32be(buf, at + 32),
+            sampleRate = sampleRate,
             bitDepth = buf[at + 17].toInt() and 0xFF,
             channels = buf[at + 21].toInt() and 0xFF,
         )
