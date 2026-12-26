@@ -172,6 +172,10 @@ internal fun PortraitPlayer(
                 menuContent = {
                     LyricsContextMenu(
                         visible = uiState.lyricsMenuVisible,
+                        onViewSpectrum = {
+                            onDismissLyricsMenu()
+                            uiState.currentTrackId?.let(onOpenSpectrum)
+                        },
                         onEditMetadata = {
                             onDismissLyricsMenu()
                             uiState.currentTrackId?.let(onOpenMetadata)
@@ -289,10 +293,11 @@ internal fun PortraitPlayer(
     }
 }
 
-// 歌词长按菜单：三项平铺
+// 歌词长按菜单：四项平铺
 @Composable
 private fun LyricsContextMenu(
     visible: Boolean,
+    onViewSpectrum: () -> Unit,
     onEditMetadata: () -> Unit,
     onOnlineSearch: () -> Unit,
     onLocalImport: () -> Unit,
@@ -335,6 +340,10 @@ private fun LyricsContextMenu(
                     LyricsMenuItem(
                         text = stringResource(R.string.music_panel_edit_mode),
                         onClick = onEditMetadata,
+                    )
+                    LyricsMenuItem(
+                        text = stringResource(R.string.playlist_advanced_menu_spectrum),
+                        onClick = onViewSpectrum,
                     )
                 }
             }
