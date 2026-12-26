@@ -75,18 +75,18 @@
 
 - 自研解码基准为 App 内 JNI 每帧调用口径，官方基准为纯 C 流式回调口径，两者存在固定调用开销差异。
 - 官方基准关闭 MD5 校验且不落盘，与自研核“只解帧”口径一致。
-- 频谱与响度 120 秒夹具由 `tools/testdata/generated/loudness/06-FLAC-16bit.flac` 截取前 120 秒生成，仅在本机基准中使用，按项目约定不放入仓库。
+- 频谱与响度 120 秒夹具：`06-FLAC-16bit.flac` 现由 `tools/testdata/generate_loudness.py` 默认标准合成源直接生成 120 秒版本，本地生成后用 `push.ps1` 推送，不入库。
 - 本报告只记录本次实际执行过的验证；未覆盖超大 SEEKTABLE 的打开耗时专项测量。
 
 ## 6. 复现入口
 
-- 主机：`./gradlew :app:testDebugUnitTest :app:assembleDebug :app:compileDebugAndroidTestKotlin :app:lintDebug`
-- 真机基准（安装 debug 与 androidTest 包后）：
+- 主机：`./gradlew :core:audio:testDebugUnitTest :core:audio:assembleDebug :core:audio:assembleDebugAndroidTest`
+- 真机基准（`:core:audio` 模块仪器测试包已安装，或用 `:core:audio:connectedDebugAndroidTest` 执行）：
 
 ```text
-adb shell am instrument -w -e class com.yichao.evilgodxu.data.music.playback.flac.FlacDecodeBenchmarkTest com.yichao.evilgodxu.test/androidx.test.runner.AndroidJUnitRunner
-adb shell am instrument -w -e class com.yichao.evilgodxu.data.music.playback.flac.FlacNativeDecoderTest com.yichao.evilgodxu.test/androidx.test.runner.AndroidJUnitRunner
-adb shell am instrument -w -e class com.yichao.evilgodxu.data.music.analysis.ReplayGainBenchmarkTest,com.yichao.evilgodxu.data.music.analysis.SpectrumAnalysisBenchmarkTest com.yichao.evilgodxu.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w -e class com.yichao.evilgodxu.core.audio.FlacDecodeBenchmarkTest com.yichao.evilgodxu.core.audio.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w -e class com.yichao.evilgodxu.core.audio.flac.FlacNativeDecoderTest com.yichao.evilgodxu.core.audio.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w -e class com.yichao.evilgodxu.core.audio.ReplayGainBenchmarkTest,com.yichao.evilgodxu.core.audio.SpectrumAnalysisBenchmarkTest com.yichao.evilgodxu.core.audio.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-- 官方库基准：本地克隆 `tools/official-flac-1.5.0`，基准源码在 `tools/flac-bench/libflac_bench.c`；两者位于被忽略的 `tools/` 目录，不随仓库发布，按本地验证工具使用。
+- 官方库基准：官方源码快照已随仓库开源在 `tools/official-flac-1.5.0/`（BSD-3-Clause），基准源码 `tools/flac-bench/libflac_bench.c` 与交叉编译脚本 `tools/flac-bench/build.ps1` 亦随仓库开源；编译产物写入 `tools/flac-build-arm64/`（本地忽略目录）。

@@ -100,7 +100,7 @@
 
 ### 4.3 真实曲目 `DEMON'S_SHOT.wav` 高品质 Opus 三方对比（改动前 / 改动后 / 参考对象）
 
-为覆盖真实音乐而非合成 tone 夹具，从仓库 `Tmp/DEMON'S_SHOT.wav`（48 kHz / 24 bit / 立体声，255.238 s）经 `ffmpeg -c:a libopus -b:a 256k -vbr on -application audio` 生成标准高品质 Opus：
+为覆盖真实音乐而非合成 tone 夹具，取本地一首无损源 WAV（48 kHz / 24 bit / 立体声，255.238 s，源文件不入库）经 `ffmpeg -c:a libopus -b:a 256k -vbr on -application audio` 生成标准高品质 Opus：
 
 - 夹具：`tools/testdata/generated/loudness/18-Opus-256k.opus`，48 kHz 立体声、258.6 kbps、8,249,741 字节、255.2446 s、12,763 包；生成脚本已加入 `tools/testdata/generate-loudness.ps1`。
 - 真机：2107119DC（YUEFAN），Android 14；改动前为 `5842600f` 之前 4 个 Opus C++ 文件还原后同机重编，改动后为当前 HEAD，两侧使用同一测试 APK 与同一夹具。
@@ -143,7 +143,7 @@
 
 ### 4.4 自研核后续优化实测
 
-在 RFC 8251 对齐之后又做了一轮 Opus 核优化：Opus 包跳过 `MsbBitReader` 的尾部补零（区间解码器自带边界判断）；`OpusRangeDecoder` 热方法移到头文件内联；`NormaliseResidual` 用 NEON 做 int32→float 并乘增益；`echotide_codec` 开启 LTO，但 `OpusCelt.cpp` 单独 `-fno-lto` 保持浮点收缩方式不变（取舍原因见 `app/src/main/cpp/CMakeLists.txt` 注释）。真机 YUEFAN 上基线与优化 APK 交替各跑两次（`OpusTrackBenchmarkTest`，同一测试 APK 与夹具）：
+在 RFC 8251 对齐之后又做了一轮 Opus 核优化：Opus 包跳过 `MsbBitReader` 的尾部补零（区间解码器自带边界判断）；`OpusRangeDecoder` 热方法移到头文件内联；`NormaliseResidual` 用 NEON 做 int32→float 并乘增益；`echotide_codec` 开启 LTO，但 `OpusCelt.cpp` 单独 `-fno-lto` 保持浮点收缩方式不变（取舍原因见 `core/audio/src/main/cpp/CMakeLists.txt` 注释）。真机 YUEFAN 上基线与优化 APK 交替各跑两次（`OpusTrackBenchmarkTest`，同一测试 APK 与夹具）：
 
 | 指标 | 基线（`tools/bench-apk/after.apk`） | 优化后 | 变化 |
 | --- | --- | --- | --- |
@@ -171,46 +171,46 @@
 ## 5. 说明与限制
 
 - 官方 libopus 基准为纯 C 静态库在真机上的原生实现，自研核为 App 内 JNI 每包调用口径，两者存在固定调用开销差异。
-- RFC 8251 测试向量与参考 PCM 体积较大，按项目约定不随仓库发布；本机放在真机 external files 的 `bench/opus/` 下，测试在缺失时自动跳过。
-- 官方 `opus_demo` 与 `opus_compare` 为 arm64 本地验证工具，放在 `tools/opus-build-arm64/` 与真机 `/data/local/tmp/`，不随仓库发布。
-- 频谱与响度 120 秒夹具（`tone-120s.flac`、`tone-120s.m4a`、`tone-120s.opus`）只放在真机 external files 的 `bench/` 下，按项目约定不随仓库发布；其中 `tone-120s.opus` 由 `tone-120s.flac` 经 libopus 128 kbps VBR 编码生成。
-- 真实曲目夹具 `18-Opus-256k.opus` 由 `Tmp/DEMON'S_SHOT.wav` 经 libopus 256 kbps VBR 编码生成，放在 `tools/testdata/generated/loudness/` 并推真机 `bench/`；真机采集的原始报告与 PCM 留在 `tools/bench-results/{before,after}/`，`tools/` 不入库。
+- RFC 8251 测试向量与参考 PCM 体积较大，需从 Xiph 官方页 [opus-codec.org/testvectors](https://opus-codec.org/testvectors/) 下载并放在真机 external files 的 `bench/opus/` 下（测试目标包目录见下）；缺失时 `OpusRfc8251Test` 通过 JUnit `Assume.assumeTrue` 显式跳过（XML 记 `skipped`）。
+- 官方 `opus_demo` 与 `opus_compare` 可由开源脚本 `tools/opus-bench/build.ps1` 交叉编译到 `tools/opus-build-arm64/`（本地产物目录由 Git 忽略）并推到真机 `/data/local/tmp/`。
+- 频谱与响度 120 秒夹具（`tone-120s.flac`、`tone-120s.m4a`、`tone-120s.opus`）由 `tools/testdata/` 下脚本在本地生成并推送到真机 external files 的 `bench/`（生成产物不入库）；其中 `tone-120s.opus` 由 `tone-120s.flac` 经 libopus 128 kbps VBR 编码生成。
+- 真实曲目夹具 `18-Opus-256k.opus` 在上述历史验证中由本地无损源 WAV 经 libopus 256 kbps VBR 编码生成（255.238 s，不入库）；历史原始报告与 PCM 为临时验证产物（已清理）。现 `generate_loudness.py` 默认用 120 s 标准合成源生成同名夹具，测试常量已同步为 120 s；如需复现真实音乐基准，可给生成脚本传 `--source <自备无损音频>` 生成（不入库）。基准源码与脚本已随仓库开源在 `tools/opus-bench/`。
 - 本报告只记录本次实际执行过的验证。
 
 ## 6. 复现入口
 
-- 主机：`./gradlew :app:testDebugUnitTest :app:assembleDebug :app:compileDebugAndroidTestKotlin :app:lintDebug`，以及 `./gradlew :app:assembleDebug -Pechotide.lossyCodecs=true`。
-- 真机测试（安装 debug 与 androidTest 包，并将 RFC 8251 向量放到 `/sdcard/Android/data/com.yichao.evilgodxu/files/bench/opus/`）：
+- 主机：`./gradlew :core:audio:testDebugUnitTest :core:audio:assembleDebug :core:audio:assembleDebugAndroidTest`，以及 `./gradlew :core:audio:assembleDebug :core:audio:assembleDebugAndroidTest "-Pechotide.lossyCodecs=true"`（在 PowerShell 中 `-P` 参数加引号）。
+- 真机测试（安装 `:core:audio` debug 仪器测试包 `./gradlew :core:audio:installDebugAndroidTest`，并将 RFC 8251 向量放到测试目标包的 `/sdcard/Android/data/com.yichao.evilgodxu.core.audio.test/files/bench/opus/`；测试里 `targetContext` 包名为 `com.yichao.evilgodxu.core.audio.test`）：
 
 ```text
-adb shell am instrument -w -e class com.yichao.evilgodxu.data.music.playback.opus.OpusNativeDecoderTest,com.yichao.evilgodxu.data.music.playback.opus.OpusRfc8251Test com.yichao.evilgodxu.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w -e class com.yichao.evilgodxu.core.audio.opus.OpusNativeDecoderTest,com.yichao.evilgodxu.core.audio.OpusRfc8251Test com.yichao.evilgodxu.core.audio.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
 - 官方判定：带 `-e opusDump true` 运行 `OpusRfc8251Test` 后，把 `tools/opus-build-arm64/opus_compare` 推到真机，对 `bench/opus-out/` 下的 PCM 按 `run_vectors.sh` 参数（单声道 `-r 48000`、立体声 `-s -r 48000`）分别比对 `testvectorXX.dec` 与 `testvectorXXm.dec`。
 - 真机基准：
 
 ```text
-adb shell am instrument -w -e class com.yichao.evilgodxu.data.music.playback.opus.OpusDecodeBenchmarkTest com.yichao.evilgodxu.test/androidx.test.runner.AndroidJUnitRunner
-adb shell am instrument -w -e class com.yichao.evilgodxu.data.music.analysis.ReplayGainBenchmarkTest,com.yichao.evilgodxu.data.music.analysis.SpectrumAnalysisBenchmarkTest com.yichao.evilgodxu.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w -e class com.yichao.evilgodxu.core.audio.OpusDecodeBenchmarkTest com.yichao.evilgodxu.core.audio.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w -e class com.yichao.evilgodxu.core.audio.ReplayGainBenchmarkTest,com.yichao.evilgodxu.core.audio.SpectrumAnalysisBenchmarkTest com.yichao.evilgodxu.core.audio.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-- 官方库基准：`tools/official-opus-1.6.1` 与 `tools/opus-build-arm64` 为本地克隆与交叉编译产物，源码在 `tools/opus-bench/libopus_bench.c`，夹具转换脚本在 `tools/opus-bench/ogg_to_bit.py`；三者位于被忽略的 `tools/` 目录，不随仓库发布。
-- 真实曲目三方对比：
+- 官方库基准：源码快照 `tools/official-opus-1.6.1`、基准源码 `tools/opus-bench/libopus_bench.c` 与转换脚本 `tools/opus-bench/ogg_to_bit.py` 均已随仓库开源；`tools/opus-build-arm64` 为本地交叉编译产物目录（Git 忽略），可由 `tools/opus-bench/build.ps1` 重建。
+- 真实曲目三方对比（将 `<源音频路径>` 替换为自备无损 WAV，历史实测规格见 §4）：
 
 ```text
 # 生成高品质 Opus
-ffmpeg -y -i "Tmp/DEMON'S_SHOT.wav" -map_metadata -1 -map_chapters -1 \
+ffmpeg -y -i "<源音频路径>" -map_metadata -1 -map_chapters -1 \
   -c:a libopus -b:a 256k -vbr on -application audio \
   tools/testdata/generated/loudness/18-Opus-256k.opus
 
 # 真机测试（夹具推到 files/bench/18-Opus-256k.opus 后）
-adb shell am instrument -w -e class com.yichao.evilgodxu.data.music.analysis.OpusTrackBenchmarkTest \
-  com.yichao.evilgodxu.test/androidx.test.runner.AndroidJUnitRunner
-adb shell am instrument -w -e class com.yichao.evilgodxu.data.music.analysis.ReplayGainBenchmarkTest \
-  com.yichao.evilgodxu.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w -e class com.yichao.evilgodxu.core.audio.OpusTrackBenchmarkTest \
+  com.yichao.evilgodxu.core.audio.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w -e class com.yichao.evilgodxu.core.audio.ReplayGainBenchmarkTest \
+  com.yichao.evilgodxu.core.audio.test/androidx.test.runner.AndroidJUnitRunner
 adb shell am instrument -w -e class \
-  'com.yichao.evilgodxu.data.music.analysis.SpectrumAnalysisBenchmarkTest#自建核各编码端到端的耗时' \
-  com.yichao.evilgodxu.test/androidx.test.runner.AndroidJUnitRunner
+  'com.yichao.evilgodxu.core.audio.SpectrumAnalysisBenchmarkTest#自建核各编码端到端的耗时' \
+  com.yichao.evilgodxu.core.audio.test/androidx.test.runner.AndroidJUnitRunner
 
 # 官方 libopus 参考（真机 /data/local/tmp）
 /data/local/tmp/libopus_bench 2 /data/local/tmp/18-Opus-256k.bit
@@ -221,4 +221,4 @@ ffmpeg -hide_banner -nostats -i tools/testdata/generated/loudness/18-Opus-256k.o
   -filter_complex ebur128=peak=true -f null -
 ```
 
-  说明：`libopus_bench` 使用的 `.bit` 第二字段无范围校验，可由 `ogg_to_bit.py` 直接生成；`opus_demo` 会把第二字段当作编码器 final range 校验，因此给 `opus_demo` 的 `.bit` 第二字段须写 0。App 解码 PCM 由 `OpusTrackBenchmarkTest#导出官方对照 PCM` 配 `-e opusDump true` 导出，对照前按 `OpusHead` pre-skip 312 帧对齐。
+  说明：当前默认脚本生成的 `18-Opus-256k.opus` 为 120 s 标准合成源（255.238 s 为 §4 历史实测夹具时长）。`libopus_bench` 使用的 `.bit` 第二字段无范围校验，可由 `ogg_to_bit.py` 直接生成；`opus_demo` 会把第二字段当作编码器 final range 校验，因此给 `opus_demo` 的 `.bit` 第二字段须写 0。App 解码 PCM 由 `OpusTrackBenchmarkTest#导出官方对照 PCM` 配 `-e opusDump true` 导出，对照前按 `OpusHead` pre-skip 312 帧对齐。
