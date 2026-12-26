@@ -20,21 +20,7 @@ Tmp
 
 docs/archive
 
-# Python 生成物（tools/ 下的脚本工具）
+# 本地工具脚本与生成物整体不入库（含上游参考库快照与基准/夹具产物）
+/tools/
 __pycache__/
 *.py[cod]
-
-# tools 源码与官方上游源码入库；本机生成的标准夹具与构建/基准产物只留本地
-/tools/**/__pycache__/
-/tools/**/*.pyc
-/tools/testdata/generated/
-/tools/testdata/*.log
-/tools/automix-preview/
-/tools/bench-apk/
-/tools/bench-results/
-/tools/opus-build-arm64/
-/tools/flac-build-arm64/
-/tools/opus-bench/*.exe
-/tools/opus-bench/*.bit
-/tools/opus-bench/*.flac
-/tools/opus-bench/*.opus

@@ -172,9 +172,9 @@
 
 - 官方 libopus 基准为纯 C 静态库在真机上的原生实现，自研核为 App 内 JNI 每包调用口径，两者存在固定调用开销差异。
 - RFC 8251 测试向量与参考 PCM 体积较大，需从 Xiph 官方页 [opus-codec.org/testvectors](https://opus-codec.org/testvectors/) 下载并放在真机 external files 的 `bench/opus/` 下（测试目标包目录见下）；缺失时 `OpusRfc8251Test` 通过 JUnit `Assume.assumeTrue` 显式跳过（XML 记 `skipped`）。
-- 官方 `opus_demo` 与 `opus_compare` 可由开源脚本 `tools/opus-bench/build.ps1` 交叉编译到 `tools/opus-build-arm64/`（本地产物目录由 Git 忽略）并推到真机 `/data/local/tmp/`。
+- 官方 `opus_demo` 与 `opus_compare` 可由本地脚本 `tools/opus-bench/build.ps1` 交叉编译到 `tools/opus-build-arm64/`（本地产物目录由 Git 忽略）并推到真机 `/data/local/tmp/`。
 - 频谱与响度 120 秒夹具（`tone-120s.flac`、`tone-120s.m4a`、`tone-120s.opus`）由 `tools/testdata/` 下脚本在本地生成并推送到真机 external files 的 `bench/`（生成产物不入库）；其中 `tone-120s.opus` 由 `tone-120s.flac` 经 libopus 128 kbps VBR 编码生成。
-- 真实曲目夹具 `18-Opus-256k.opus` 在上述历史验证中由本地无损源 WAV 经 libopus 256 kbps VBR 编码生成（255.238 s，不入库）；历史原始报告与 PCM 为临时验证产物（已清理）。现 `generate_loudness.py` 默认用 120 s 标准合成源生成同名夹具，测试常量已同步为 120 s；如需复现真实音乐基准，可给生成脚本传 `--source <自备无损音频>` 生成（不入库）。基准源码与脚本已随仓库开源在 `tools/opus-bench/`。
+- 真实曲目夹具 `18-Opus-256k.opus` 在上述历史验证中由本地无损源 WAV 经 libopus 256 kbps VBR 编码生成（255.238 s，不入库）；历史原始报告与 PCM 为临时验证产物（已清理）。现 `generate_loudness.py` 默认用 120 s 标准合成源生成同名夹具，测试常量已同步为 120 s；如需复现真实音乐基准，可给生成脚本传 `--source <自备无损音频>` 生成（不入库）。基准源码与脚本位于本机 `tools/opus-bench/`（不入库）。
 - 本报告只记录本次实际执行过的验证。
 
 ## 6. 复现入口
@@ -194,7 +194,7 @@ adb shell am instrument -w -e class com.yichao.evilgodxu.core.audio.OpusDecodeBe
 adb shell am instrument -w -e class com.yichao.evilgodxu.core.audio.ReplayGainBenchmarkTest,com.yichao.evilgodxu.core.audio.SpectrumAnalysisBenchmarkTest com.yichao.evilgodxu.core.audio.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-- 官方库基准：源码快照 `tools/official-opus-1.6.1`、基准源码 `tools/opus-bench/libopus_bench.c` 与转换脚本 `tools/opus-bench/ogg_to_bit.py` 均已随仓库开源；`tools/opus-build-arm64` 为本地交叉编译产物目录（Git 忽略），可由 `tools/opus-bench/build.ps1` 重建。
+- 官方库基准：源码快照 `Tmp/official-opus-1.6.1`（本机目录，不入库）、基准源码 `tools/opus-bench/libopus_bench.c` 与转换脚本 `tools/opus-bench/ogg_to_bit.py` 为本地工具（不入库）；`tools/opus-build-arm64` 为本地交叉编译产物目录（Git 忽略），可由 `tools/opus-bench/build.ps1` 重建。
 - 真实曲目三方对比（将 `<源音频路径>` 替换为自备无损 WAV，历史实测规格见 §4）：
 
 ```text

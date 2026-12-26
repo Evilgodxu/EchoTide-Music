@@ -1,0 +1,2 @@
+# FDK AAC 裁剪解码子集是第三方实现（仅按项目约定在仓库内编译），不计入 GitHub 语言统计
+core/audio/src/main/cpp/echotide_codec/aac/fdk/** linguist-vendored

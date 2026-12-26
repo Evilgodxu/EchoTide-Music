@@ -98,7 +98,6 @@ The playback chain is `NativePlaybackEngine` → `PlaybackCore` → container de
 ├── build-logic/                          # Convention plugins (SDK, Java 21, allWarningsAsErrors, Compose, tests, etc.)
 ├── gradle/                               # libs.versions.toml version catalog & wrapper
 ├── docs/                                 # Proxy source spec, validation reports, build performance report, icon & screenshot assets
-├── tools/                                # Open-source tools, upstream reference sources & fixture generators (see tools/README.md)
 ├── AGENTS.md                             # Project architecture & contribution rules
 ├── LICENSE / LICENSE-EXCEPTION
 └── settings.gradle.kts / build.gradle.kts / gradle.properties
@@ -182,14 +181,9 @@ The two release variants have separate CMake and output directories, are schedul
 
 For build speed, configuration cache, build cache, incremental compilation and parallel configuration are enabled, and KGP 2.5.0's local FUS build-finish scan (which adds roughly 10s per build finish) is disabled in `gradle.properties` (an `ATTENTION` notice for `kotlin.internal.collectFUSMetrics` in console output is expected). Measured on our workstation: ~**2.0s** for an up-to-date build with configuration cache hit, ~**4.25s** for an incremental build after editing one line in a single feature module, and ~**24.64s** for `clean assembleDebug` with build cache enabled. Full method and numbers: [Build performance report (Chinese)](docs/构建性能验证报告.md).
 
-### Tools and Test Fixtures
+### Local Tooling
 
-Source code under `tools/` is open-sourced with the repository (in-house scripts under AGPL-3.0; `official-flac-1.5.0` and `official-opus-1.6.1` are unmodified upstream source snapshots under BSD-3-Clause, each carrying its `COPYING*` files). See [tools/README.md](tools/README.md) for the full mapping and commands:
-
-- **Release & hygiene**: `tools/build-release.ps1`, `check_unused_imports.py`, and the pure-stdlib `apk-optimizer` (size attribution, lossless recompression, 16 KiB alignment, and `audit` build-phase checks).
-- **Reference benchmarks**: `flac-bench/` and `opus-bench/` provide benchmark C sources and cross-compile scripts (`build.ps1`) that build arm64 reference binaries from the vendored `official-*` sources.
-- **Fixtures & pushing**: `tools/testdata/` generates multi-format fixtures from deterministic synthetic signals by default (no commercial music needed). External FFmpeg is located via `--ffmpeg`, environment variables or `PATH`. Fixtures pushed by default go to the `:core:audio` test package's `external files/bench/`; exact subdirectories and `-Package` values are listed in [tools/testdata/README.md](tools/testdata/README.md).
-- **Tool self-tests**: `python -m unittest discover -s tools/tests -v` (Python standard library only).
+Build, release, inspection and fixture scripts under `tools/` are maintained locally and are not part of this repository (Git-ignored), as are the libFLAC 1.5.0 / libopus 1.6.1 source snapshots used for benchmark builds under `Tmp/official-*`. All unit-test fixtures shipped with the repository are produced from deterministic synthetic signals, with no commercial audio.
 
 Maintainer note: attach both Standard and Full APKs to each GitHub Release with the exact filenames above so in-app updates can offer both variants, and verify each asset's SHA-256 `digest` field is populated before publishing.
 
@@ -227,6 +221,6 @@ configurations that the app follows to request resources.
 
 ## License
 
-The code is licensed under [AGPL-3.0](LICENSE) © 2026 Evilgodxu. In-house scripts in `tools/` are also AGPL-3.0, while upstream sources in `tools/official-flac-1.5.0/` and `tools/official-opus-1.6.1/` remain under their own BSD-3-Clause terms (see the `COPYING*` files inside those directories).
+The code is licensed under [AGPL-3.0](LICENSE) © 2026 Evilgodxu.
 
 Combining this Program with FDK AAC is permitted under the additional permission of AGPL section 7, see [LICENSE-EXCEPTION](LICENSE-EXCEPTION); FDK AAC itself remains under its own license, unaffected by that permission.

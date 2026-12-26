@@ -89,4 +89,4 @@ adb shell am instrument -w -e class com.yichao.evilgodxu.core.audio.flac.FlacNat
 adb shell am instrument -w -e class com.yichao.evilgodxu.core.audio.ReplayGainBenchmarkTest,com.yichao.evilgodxu.core.audio.SpectrumAnalysisBenchmarkTest com.yichao.evilgodxu.core.audio.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-- 官方库基准：官方源码快照已随仓库开源在 `tools/official-flac-1.5.0/`（BSD-3-Clause），基准源码 `tools/flac-bench/libflac_bench.c` 与交叉编译脚本 `tools/flac-bench/build.ps1` 亦随仓库开源；编译产物写入 `tools/flac-build-arm64/`（本地忽略目录）。
+- 官方库基准：官方源码快照放本机 `Tmp/official-flac-1.5.0/`（BSD-3-Clause，不入库），基准源码 `tools/flac-bench/libflac_bench.c` 与交叉编译脚本 `tools/flac-bench/build.ps1` 为本地工具（不入库）；编译产物写入 `tools/flac-build-arm64/`（本地忽略目录）。

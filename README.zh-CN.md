@@ -98,7 +98,6 @@
 ├── build-logic/                          # 约定插件（SDK、Java 21、allWarningsAsErrors、Compose、测试等统一配置）
 ├── gradle/                               # libs.versions.toml 版本目录与 wrapper
 ├── docs/                                 # 代理音源规范、验证报告、构建性能报告、图标与截图素材
-├── tools/                                # 已开源工具脚本、官方参考库源码与测试夹具生成器（见 tools/README.md）
 ├── AGENTS.md                             # 项目架构与协作约定
 ├── LICENSE / LICENSE-EXCEPTION
 └── settings.gradle.kts / build.gradle.kts / gradle.properties
@@ -182,14 +181,9 @@ APK 输出：
 
 构建性能方面已启用配置缓存、构建缓存、增量编译与并行配置，并关闭了 KGP 2.5.0 在收尾阶段耗时约 10s 的本地 FUS 扫描（控制台出现 `kotlin.internal.collectFUSMetrics` 的 `ATTENTION` 提示属预期）。本机实测：配置缓存命中空跑约 **2.0s**、单 feature 改一行后增量构建约 **4.25s**、正常开构建缓存 `clean assembleDebug` 约 **24.64s**；方法与完整数据见 [构建性能验证报告](docs/构建性能验证报告.md)。
 
-### 工具与测试夹具
+### 本地工具链
 
-`tools/` 下的工具源码随仓库开源（项目脚本为 AGPL-3.0；`official-flac-1.5.0` 与 `official-opus-1.6.1` 为 BSD-3-Clause 上游原样源码快照，各带 `COPYING*` 文件），详细对照表与命令见 [tools/README.md](tools/README.md)：
-
-- **发布与巡检**：`tools/build-release.ps1`、`check_unused_imports.py`，以及纯标准库实现的 `apk-optimizer`（体积归因、无损重压缩、16 KiB 对齐与 `audit` 构建期体检）。
-- **参考库基准**：`flac-bench/` 与 `opus-bench/` 提供基准 C 源码与交叉编译脚本（`build.ps1`），直接基于仓库内 `official-*` 源码构建 arm64 参考二进制。
-- **夹具生成与推送**：`tools/testdata/` 默认用公式合成信号生成多格式夹具，无需商业音源；外部编码器 FFmpeg 从 `--ffmpeg`、环境变量或 PATH 查找。真机夹具默认推送到 `:core:audio` 测试包的 `external files/bench/`，具体子目录与 `-Package` 参数见 [tools/testdata/README.md](tools/testdata/README.md)。
-- **工具自测**：`python -m unittest discover -s tools/tests -v`（仅用 Python 标准库）。
+`tools/` 下的构建发布、巡检、基准构建与夹具生成脚本仅在本机使用，不再随仓库开源（已被 Git 忽略）；基准对照用的 libFLAC 1.5.0 / libopus 1.6.1 源码快照同样只放本机 `Tmp/official-*`。随仓库运行的单元测试夹具全部由确定性合成信号生成，无商业音频依赖。
 
 发布维护提示：GitHub Release 附件请保持上述两个精确文件名并同时上传标准版与 Full 版，应用内更新按文件名匹配双包；发布前确认两个资产的 SHA-256 `digest` 字段非空。
 
@@ -226,6 +220,6 @@ KEY_PASSWORD=你的别名密码
 
 ## License
 
-代码主体遵循 [AGPL-3.0](LICENSE) © 2026 Evilgodxu；`tools/` 中的自研脚本同为 AGPL-3.0，其中 `tools/official-flac-1.5.0/` 与 `tools/official-opus-1.6.1/` 上游源码沿用各自 BSD-3-Clause 许可（见目录内 `COPYING*` 文件）。
+代码主体遵循 [AGPL-3.0](LICENSE) © 2026 Evilgodxu。
 
 本程序与 FDK AAC 的组合按 AGPL 第 7 条附加许可授权，见 [LICENSE-EXCEPTION](LICENSE-EXCEPTION)；FDK AAC 部分仍适用其自身许可，不因该附加许可而改变。
