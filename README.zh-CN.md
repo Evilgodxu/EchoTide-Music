@@ -45,18 +45,17 @@
 
 | 版本 | 构建类型 | 解码能力 | APK（10.0.1） |
 | --- | --- | --- | --- |
-| 标准版（默认） | `release`（`:core:audio` CMake `ECHOTIDE_LOSSY_CODECS=OFF`） | `libechotide_codec` 含 FLAC / ALAC / APE / 线性 PCM / AIFF-C 核；MP3 / AAC / Opus / Vorbis / AMR 等有损格式经平台 MediaCodec 解码 | 2.69 MiB（2,820,234 字节） |
-| Full（完整版） | `fullRelease`（`:core:audio` CMake `ECHOTIDE_LOSSY_CODECS=ON`） | 在标准版基础上编入自研 MP3 / Opus / AAC 核；AAC 为 FDK AAC 3.0.0 解码子集裁剪重编（仅解码）；自研核优先，建核或解码失败回退平台 MediaCodec | 3.35 MiB（3,508,304 字节），较标准版增加约 0.66 MiB |
+| 标准版（默认） | `release`（`:core:audio` CMake `ECHOTIDE_LOSSY_CODECS=OFF`） | `libechotide_codec` 含 FLAC / ALAC / APE / 线性 PCM / AIFF-C 核；MP3 / AAC / Opus / Vorbis / AMR 等有损格式经平台 MediaCodec 解码 | 2.69 MiB（2,820,146 字节） |
+| Full（完整版） | `fullRelease`（`:core:audio` CMake `ECHOTIDE_LOSSY_CODECS=ON`） | 在标准版基础上编入自研 MP3 / Opus / AAC 核；AAC 为 FDK AAC 3.0.0 解码子集裁剪重编（仅解码）；自研核优先，建核或解码失败回退平台 MediaCodec | 3.35 MiB（3,508,216 字节），较标准版增加约 0.66 MiB |
 
 两个变体只差 `:core:audio` 的 CMake `ECHOTIDE_LOSSY_CODECS` 开关，签名、版本名与版本码一致，可互相覆盖安装并保留应用数据。`echotide.lossyCodecs` 属性仅用于给 Debug 变体临时编入有损核做仪器测试，运行时 Kotlin 侧只判断 `NativeCodec.lossyCodecsBuilt`。
 
 播放链路为 `NativePlaybackEngine` → `PlaybackCore` → 容器解复用 → 进程内解码 → `OutputSinkRouter`（`AudioTrack` 共享输出 / USB 独占等时输出二选一）；`PlaybackMediaSession` 直接使用平台 `android.media.session.MediaSession`，`PlaybackNotification` 绘制媒体通知。
 
-### 应用内更新与更新后自动清理
+### 应用内更新
 
 - **自主选择标准版 / 完整版**：更新弹窗同时列出 Release 中的标准版（`EchoTideMusic-<版本名>-arm64-v8a.apk`）与 Full 版（`EchoTideMusic-<版本名>-full-arm64-v8a.apk`）附件，默认选中当前安装版本（按 `NativeCodec.lossyCodecsBuilt` 判定），用户可在下载前自由切换。若某次 Release 只上传了其中一个附件，对应选项明确提示不可用或回退到已提供的包，不会把标准包当 Full 包安装。
 - **哈希校验后安装**：`UpdateManager` 一次解析并缓存两个附件的下载地址与 GitHub 资产 SHA-256（`digest`），下载后核对哈希再拉起系统安装器；服务端未给出有效 SHA-256 时拒绝安装，改用浏览器打开所选附件地址。
-- **安装完成后自动清理**：系统完成包替换后，`UpdateCleanupReceiver` 响应 `android.intent.action.MY_PACKAGE_REPLACED` 调用存储页“一键清理”的同一入口 `CacheInventory.clearQuick(context)`，清理范围严格等于 `QUICK_CLEAR_CATEGORIES`（日志、更新安装包、搜索历史与各登记根下未登记的残留文件），保留音频、歌词、封面、歌单与播放状态。清理放在包替换完成后执行，确保系统安装器已读完 APK，不会误删正在安装的包。
 
 ## 原生层与体积预算
 
@@ -80,7 +79,7 @@
 │       │   ├── navigation/                   # AppRoot 分层覆盖层导航与 AppDestination
 │       │   ├── floatingwindow/               # 迷你播放器悬浮窗
 │       │   ├── service/                      # MusicPlaybackService、MediaSession、通知与 UsbAttachActivity
-│       │   └── update/                       # 标准/完整版选择下载、SHA-256 校验与 UpdateCleanupReceiver 自动清理
+│       │   └── update/                       # 标准/完整版选择下载与 SHA-256 校验
 │       └── res/                              # 应用壳资源与 Manifest 配置
 ├── core/
 │   ├── model/                            # :core:model（纯 JVM）：共享模型与纯策略
@@ -116,7 +115,7 @@
 `core:data` 的 `cache` 包维护统一缓存台账：
 
 - **分类登记**：`StorageRegistry` 登记具名持久化数据与可写落点根，按 `StorageGroup` 分组、`StorageCategory` 声明是否可清理；可写根内未被条目认领的文件归入对应的 `RESIDUE_*` 残留分类。
-- **统计与清理**：`CacheInventory.sample()` 统计各类文件数与字节数，`detail()` 列出单类最大的 30 项。存储页支持单类清理与一键清理，一键清理范围即 `QUICK_CLEAR_CATEGORIES`（日志、更新包、搜索历史与未登记残留），也是更新完成后自动清理的范围。
+- **统计与清理**：`CacheInventory.sample()` 统计各类文件数与字节数，`detail()` 列出单类最大的 30 项。存储页支持单类清理与一键清理，一键清理范围即 `QUICK_CLEAR_CATEGORIES`（日志、更新包、搜索历史与未登记残留）。
 - **淘汰与复用**：`ThumbnailDiskCache` 按文件数与字节双上限淘汰，`LargeCoverStore` 内存驻留相邻三首并落盘 WebP，`RemoteCoverLoader` 使用按字节计量的内存 LRU；封面与缩略图优先命中内存/落盘缓存。
 - **冷启动恢复**：`BootMirrorStore` 在首帧前预置曲目、进度、播放模式与背景取色；`PlaylistRefresher` 按扫描签名增量补扫；`CurrentCoverCache` 复用落盘封面结果。
 - **中转临时文件**：统一按 `StoragePaths.TEMP_FILE_PREFIXES`（`download` / `upgrade` / `metadata` / `spectrum`）登记，超过 30 分钟的残留会在后续下载或更新写入前回收，手动清理复用同一张登记表。

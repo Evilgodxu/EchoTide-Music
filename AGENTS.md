@@ -86,7 +86,7 @@
 ## 更新、发布与提交
 
 - 应用内更新（`app/update/`）从 Release 资产中按名称精确匹配标准包 `EchoTideMusic-<versionName>-arm64-v8a.apk` 与完整版 `EchoTideMusic-<versionName>-full-arm64-v8a.apk`，同时缓存两者的 URL 与 SHA-256（缺失 `digest` 哈希时拒绝安装）。弹窗默认选中当前安装变体（按 `NativeCodec.lossyCodecsBuilt`），用户可切换；缺完整版附件时禁用完整版选项而不串包。改动附件命名规则必须同步改 `selectApkAsset`。
-- 更新后自动清理由 `UpdateCleanupReceiver` 监听 `MY_PACKAGE_REPLACED` 调用 `CacheInventory.clearQuick(context)` 完成，与存储页一键清理共用 `QUICK_CLEAR_CATEGORIES`（清日志、安装包、搜索历史与未登记残留，不动音频/歌词/封面/歌单/播放现场）。禁止在拉起安装器前执行 `clearQuick`，否则删掉的安装包会导致安装失败。
+- 应用内更新不做安装后自动清理，也不注册 `MY_PACKAGE_REPLACED` 广播接收器；清理只由存储页手动触发 `CacheInventory.clearQuick`（范围 `QUICK_CLEAR_CATEGORIES`，不动音频/歌词/封面/歌单/播放现场）。禁止在拉起安装器前执行 `clearQuick`，否则删掉的安装包会导致安装失败。
 
 ### 提交与交付
 

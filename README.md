@@ -45,18 +45,17 @@
 
 | Variant | Build type | Decoding capability | APK (10.0.1) |
 | --- | --- | --- | --- |
-| Standard (default) | `release` (CMake `ECHOTIDE_LOSSY_CODECS=OFF` in `:core:audio`) | `libechotide_codec` contains FLAC / ALAC / APE / linear PCM / AIFF-C cores; MP3 / AAC / Opus / Vorbis / AMR and other lossy formats decode via platform MediaCodec | 2.69 MiB (2,820,234 bytes) |
-| Full | `fullRelease` (CMake `ECHOTIDE_LOSSY_CODECS=ON` in `:core:audio`) | Adds in-house MP3 / Opus / AAC cores on top of Standard; AAC is a trimmed rebuild of the FDK AAC 3.0.0 decoder subset (decode only); the in-house core is preferred and falls back to platform MediaCodec if creation or decoding fails | 3.35 MiB (3,508,304 bytes), about 0.66 MiB larger than Standard |
+| Standard (default) | `release` (CMake `ECHOTIDE_LOSSY_CODECS=OFF` in `:core:audio`) | `libechotide_codec` contains FLAC / ALAC / APE / linear PCM / AIFF-C cores; MP3 / AAC / Opus / Vorbis / AMR and other lossy formats decode via platform MediaCodec | 2.69 MiB (2,820,146 bytes) |
+| Full | `fullRelease` (CMake `ECHOTIDE_LOSSY_CODECS=ON` in `:core:audio`) | Adds in-house MP3 / Opus / AAC cores on top of Standard; AAC is a trimmed rebuild of the FDK AAC 3.0.0 decoder subset (decode only); the in-house core is preferred and falls back to platform MediaCodec if creation or decoding fails | 3.35 MiB (3,508,216 bytes), about 0.66 MiB larger than Standard |
 
 The two variants differ only in `:core:audio`'s CMake `ECHOTIDE_LOSSY_CODECS` switch. They share the same signature, version name and version code, and overwrite-install each other while keeping app data. The `echotide.lossyCodecs` property only enables in-house lossy cores for Debug instrumentation builds; runtime Kotlin code checks `NativeCodec.lossyCodecsBuilt`.
 
 The playback chain is `NativePlaybackEngine` → `PlaybackCore` → container demuxing → in-process decoding → `OutputSinkRouter` (`AudioTrack` shared output or USB exclusive isochronous output). `PlaybackMediaSession` talks directly to the platform `android.media.session.MediaSession`, and `PlaybackNotification` draws the media notification.
 
-### In-App Updates and Post-Update Cleanup
+### In-App Updates
 
 - **Choose Standard or Full per update**: the update dialog lists both Standard (`EchoTideMusic-<versionName>-arm64-v8a.apk`) and Full (`EchoTideMusic-<versionName>-full-arm64-v8a.apk`) assets from the GitHub Release, pre-selecting the currently installed variant (via `NativeCodec.lossyCodecsBuilt`) and letting the user switch before downloading. If a release only has one of the two assets, the missing option is shown as unavailable or falls back to the provided package—Standard is never installed as Full.
 - **SHA-256 verified install**: `UpdateManager` resolves and stores the download URLs and GitHub asset SHA-256 digests for both packages, verifies the hash after download and then launches the system installer. When the server provides no valid SHA-256 digest, in-app install is refused and the selected URL is offered in the browser instead.
-- **Automatic cleanup after install completes**: once the system finishes replacing the package, `UpdateCleanupReceiver` handles `android.intent.action.MY_PACKAGE_REPLACED` and calls the exact entry point used by the Storage page's "Quick Clear" button, `CacheInventory.clearQuick(context)`. The scope is strictly `QUICK_CLEAR_CATEGORIES` (logs, update packages, search history and unregistered residue files under registered roots), leaving audio, lyrics, covers, playlists and playback state intact. Running after replacement guarantees the installer has finished reading the APK before update-package cleanup runs.
 
 ## Native Layer and Size Budgets
 
@@ -80,7 +79,7 @@ The playback chain is `NativePlaybackEngine` → `PlaybackCore` → container de
 │       │   ├── navigation/                   # AppRoot layered-overlay navigation & AppDestination
 │       │   ├── floatingwindow/               # Mini player overlay
 │       │   ├── service/                      # MusicPlaybackService, MediaSession, notification & UsbAttachActivity
-│       │   └── update/                       # Variant-selectable download, SHA-256 check & UpdateCleanupReceiver cleanup
+│       │   └── update/                       # Variant-selectable download & SHA-256 check
 │       └── res/                              # App-shell resources
 ├── core/
 │   ├── model/                            # :core:model (pure JVM): shared models & pure policies
@@ -116,7 +115,7 @@ The interface spec for custom proxy sources lives in [忆潮代理音源规范](
 The `cache` package in `core:data` maintains the unified cache ledger:
 
 - **Category registry**: `StorageRegistry` registers named persisted data and writable roots, grouped by `StorageGroup` and marked clearable or not per `StorageCategory`; files under a writable root not claimed by an entry fall into the matching `RESIDUE_*` category.
-- **Usage & clearing**: `CacheInventory.sample()` measures file count and bytes per category, and `detail()` lists the 30 largest files in a category. The Storage page supports per-category clearing and Quick Clear; Quick Clear is `QUICK_CLEAR_CATEGORIES` (logs, update packages, search history and unregistered residue) and is also what runs automatically after an update finishes installing.
+- **Usage & clearing**: `CacheInventory.sample()` measures file count and bytes per category, and `detail()` lists the 30 largest files in a category. The Storage page supports per-category clearing and Quick Clear; Quick Clear is `QUICK_CLEAR_CATEGORIES` (logs, update packages, search history and unregistered residue).
 - **Eviction and reuse**: `ThumbnailDiskCache` evicts against file-count and byte limits, `LargeCoverStore` keeps neighbouring tracks in memory and persists WebP, and `RemoteCoverLoader` uses a byte-bounded memory LRU; covers and thumbnails hit memory/disk caches first.
 - **Cold-start restore**: `BootMirrorStore` seeds track, position, playback mode and background colours before the first frame; `PlaylistRefresher` rescans incrementally by scan signature; `CurrentCoverCache` reuses persisted cover output.
 - **Temporary files**: transient files are registered via `StoragePaths.TEMP_FILE_PREFIXES` (`download` / `upgrade` / `metadata` / `spectrum`); leftovers older than 30 minutes are reclaimed before subsequent download or update writes, and manual clearing reuses the same registry.
