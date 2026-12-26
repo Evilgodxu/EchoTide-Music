@@ -213,6 +213,71 @@ internal class MetadataViewModel internal constructor(
         scheduleLyricsSave(updated)
     }
 
+    fun onLyricsDelete() {
+        if (_uiState.value.saving || _uiState.value.loading) return
+        commitLyricDraft()
+        if (_uiState.value.lyricLines.isEmpty()) return
+        _uiState.update {
+            it.copy(
+                lyricLines = emptyList(),
+                lyricsUnparsable = false,
+                editing = null,
+                lyricLineDraft = null,
+                message = null,
+                messageIsError = false,
+            )
+        }
+        scheduleLyricsSave(emptyList())
+    }
+
+    // 删除整行连同注音与译文，按下标定位后收起当前编辑态避免草稿错位
+    fun onLyricLineDelete(index: Int) {
+        if (_uiState.value.saving || _uiState.value.loading) return
+        commitLyricDraft()
+        val lines = _uiState.value.lyricLines
+        if (index !in lines.indices) return
+        val updated = lines.toMutableList().also { it.removeAt(index) }
+        _uiState.update {
+            it.copy(
+                lyricLines = updated,
+                lyricsUnparsable = false,
+                editing = null,
+                lyricLineDraft = null,
+                message = null,
+                messageIsError = false,
+            )
+        }
+        scheduleLyricsSave(updated)
+    }
+
+    fun onLyricReadingClear(index: Int) {
+        clearLyricLineContent(index) { line -> line.copy(reading = null, readings = emptyList()) }
+    }
+
+    fun onLyricTranslationClear(index: Int) {
+        clearLyricLineContent(index) { line -> line.copy(translation = null) }
+    }
+
+    private fun clearLyricLineContent(index: Int, clear: (LyricLine) -> LyricLine) {
+        if (_uiState.value.saving || _uiState.value.loading) return
+        commitLyricDraft()
+        val lines = _uiState.value.lyricLines
+        if (index !in lines.indices) return
+        val cleared = clear(lines[index])
+        if (cleared == lines[index]) return
+        val updated = lines.toMutableList().also { it[index] = cleared }
+        _uiState.update {
+            it.copy(
+                lyricLines = updated,
+                editing = null,
+                lyricLineDraft = null,
+                message = null,
+                messageIsError = false,
+            )
+        }
+        scheduleLyricsSave(updated)
+    }
+
     /** 解析增强 LRC；失败保留原词并提示 */
     private fun commitLyricDraft() {
         val draft = _uiState.value.lyricLineDraft ?: return
@@ -637,7 +702,7 @@ internal class MetadataViewModel internal constructor(
             val path = environment.saveLyrics(updated.title, updated.artist, lines)
             updated = updated.copy(
                 lyricLines = lines,
-                lyricCachePath = path ?: updated.lyricCachePath,
+                lyricCachePath = if (lines.isEmpty()) "" else path ?: updated.lyricCachePath,
                 lyricFailed = lines.isEmpty(),
             )
         }

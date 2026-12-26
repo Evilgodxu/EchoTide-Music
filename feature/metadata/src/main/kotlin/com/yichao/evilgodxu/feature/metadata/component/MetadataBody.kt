@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -62,11 +63,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import com.yichao.evilgodxu.core.common.ignoreFailure
+import com.yichao.evilgodxu.core.ui.AppDialog
 import com.yichao.evilgodxu.core.ui.R
+import com.yichao.evilgodxu.core.ui.menuEdgePositionProvider
 import com.yichao.evilgodxu.core.ui.rememberSyncedTextFieldState
+import com.yichao.evilgodxu.core.ui.theme.AppAlpha
 import com.yichao.evilgodxu.core.ui.theme.AppMotion
 import com.yichao.evilgodxu.core.ui.theme.AppShape
+import com.yichao.evilgodxu.feature.metadata.R as MetadataR
 import kotlinx.coroutines.delay
 
 // 行水平内边距 10dp，与行底色对齐
@@ -221,6 +228,7 @@ internal fun MetadataEntry(
     modifier: Modifier = Modifier,
     placeholder: String = stringResource(R.string.metadata_field_empty),
     singleLine: Boolean = true,
+    onClear: (() -> Unit)? = null,
 ) {
     if (editing) {
         EntryTextField(
@@ -239,11 +247,12 @@ internal fun MetadataEntry(
             onClick = onStartEdit,
             modifier = modifier,
             placeholder = placeholder,
+            onClear = onClear,
         )
     }
 }
 
-// 只读展示行：左标签右取值
+// 只读展示行：左标签右取值，长按弹出清空菜单并二次确认
 @Composable
 internal fun EntryDisplayRow(
     label: String,
@@ -252,28 +261,180 @@ internal fun EntryDisplayRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     placeholder: String = stringResource(R.string.metadata_field_empty),
+    onClear: (() -> Unit)? = null,
 ) {
-    MetadataRowContainer(modifier = modifier, enabled = enabled, onClick = onClick) {
-        Text(
-            text = label,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 12.sp,
-            modifier = Modifier.weight(0.9f),
-        )
-        Text(
-            text = value.ifBlank { placeholder },
-            color = if (value.isBlank()) {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            } else {
-                MaterialTheme.colorScheme.onSurface
+    var menuVisible by remember { mutableStateOf(false) }
+    var confirmVisible by remember { mutableStateOf(false) }
+    Box(modifier = modifier) {
+        MetadataRowContainer(
+            enabled = enabled,
+            onClick = onClick,
+            onLongClick = if (onClear != null) ({ menuVisible = true }) else null,
+        ) {
+            Text(
+                text = label,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                modifier = Modifier.weight(0.9f),
+            )
+            Text(
+                text = value.ifBlank { placeholder },
+                color = if (value.isBlank()) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                fontSize = ENTRY_VALUE_FONT_SIZE,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1.3f)
+                    .padding(start = 8.dp),
+            )
+        }
+        MetadataPopupMenu(visible = menuVisible, onDismiss = { menuVisible = false }) {
+            MetadataMenuItem(
+                text = stringResource(MetadataR.string.metadata_clear_line),
+                enabled = value.isNotBlank(),
+                onClick = {
+                    menuVisible = false
+                    confirmVisible = true
+                },
+            )
+        }
+    }
+    if (confirmVisible && onClear != null) {
+        MetadataConfirmDialog(
+            title = stringResource(MetadataR.string.metadata_field_clear_title),
+            message = stringResource(MetadataR.string.metadata_field_clear_message, label),
+            confirmLabel = stringResource(MetadataR.string.metadata_confirm_clear),
+            onConfirm = {
+                confirmVisible = false
+                onClear()
             },
-            fontSize = ENTRY_VALUE_FONT_SIZE,
-            textAlign = TextAlign.End,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .weight(1.3f)
-                .padding(start = 8.dp),
+            onDismiss = { confirmVisible = false },
+        )
+    }
+}
+
+@Composable
+internal fun MetadataPopupMenu(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    content: @Composable RowScope.() -> Unit,
+) {
+    if (!visible) return
+    Popup(
+        properties = PopupProperties(
+            focusable = true,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true,
+        ),
+        onDismissRequest = onDismiss,
+        popupPositionProvider = menuEdgePositionProvider(atTop = true),
+    ) {
+        Surface(
+            shape = AppShape.Option,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 4.dp,
+            modifier = Modifier.padding(top = 2.dp),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.Center,
+                content = content,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun MetadataMenuItem(
+    text: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    destructive: Boolean = false,
+) {
+    Surface(
+        shape = AppShape.Micro,
+        color = Color.Transparent,
+        enabled = enabled,
+        onClick = onClick,
+    ) {
+        Text(
+            text = text,
+            color = when {
+                !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = AppAlpha.Disabled)
+                destructive -> MaterialTheme.colorScheme.error
+                else -> MaterialTheme.colorScheme.primary
+            },
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+        )
+    }
+}
+
+// 删除与清空共用的二次确认弹窗
+@Composable
+internal fun MetadataConfirmDialog(
+    title: String,
+    message: String,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AppDialog(
+        onDismiss = onDismiss,
+        title = title,
+        buttons = {
+            MetadataDialogButton(
+                text = stringResource(MetadataR.string.metadata_confirm_cancel),
+                primary = false,
+                onClick = onDismiss,
+            )
+            MetadataDialogButton(
+                text = confirmLabel,
+                primary = true,
+                onClick = onConfirm,
+            )
+        },
+    ) {
+        Text(
+            text = message,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun RowScope.MetadataDialogButton(
+    text: String,
+    primary: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.weight(1f),
+        shape = AppShape.Control,
+        color = if (primary) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = AppAlpha.DialogButtonSurface)
+        },
+        onClick = onClick,
+    ) {
+        Text(
+            text = text,
+            color = if (primary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(vertical = 10.dp),
         )
     }
 }
@@ -290,6 +451,7 @@ internal fun EntryTextField(
     fontSize: TextUnit = ENTRY_VALUE_FONT_SIZE,
     maxLines: Int = 1,
     confirmOnEnter: Boolean = false,
+    bringIntoViewOnFocus: Boolean = true,
 ) {
     val focusRequester = remember { FocusRequester() }
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
@@ -298,11 +460,13 @@ internal fun EntryTextField(
     val enterConfirms = singleLine || confirmOnEnter
     LaunchedEffect(Unit) {
         ignoreFailure { focusRequester.requestFocus() }
-        ignoreFailure { bringIntoViewRequester.bringIntoView() }
+        if (bringIntoViewOnFocus) ignoreFailure { bringIntoViewRequester.bringIntoView() }
     }
-    // 键盘可见后再滚动一次，避免被下缘截断
+    // 键盘可见后再滚动一次，避免被下缘截断；全文编辑需保留原滚动位置
     LaunchedEffect(imeVisible) {
-        if (imeVisible) ignoreFailure { bringIntoViewRequester.bringIntoView() }
+        if (bringIntoViewOnFocus && imeVisible) {
+            ignoreFailure { bringIntoViewRequester.bringIntoView() }
+        }
     }
     BasicTextField(
         state = textState,

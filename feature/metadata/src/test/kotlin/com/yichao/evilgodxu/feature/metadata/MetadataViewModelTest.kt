@@ -2,11 +2,13 @@ package com.yichao.evilgodxu.feature.metadata
 
 import com.yichao.evilgodxu.core.audio.analysis.ReplayGainMeasurement
 import com.yichao.evilgodxu.core.data.metadata.CoverUpdate
+import com.yichao.evilgodxu.core.data.metadata.MusicMetadataCache
 import com.yichao.evilgodxu.core.data.metadata.TagField
 import com.yichao.evilgodxu.core.data.metadata.TrackTagFields
 import com.yichao.evilgodxu.core.data.metadata.formatReplayGainDb
 import com.yichao.evilgodxu.core.data.metadata.formatReplayGainPeak
 import com.yichao.evilgodxu.core.model.LyricLine
+import com.yichao.evilgodxu.core.model.LyricReading
 import com.yichao.evilgodxu.core.model.MusicSearchSource
 import com.yichao.evilgodxu.core.model.MusicTrack
 import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
@@ -233,6 +235,139 @@ class MetadataViewModelTest {
 
         assertEquals("译文", viewModel.uiState.value.lyricLines.single().translation)
     }
+
+    private fun lyricLinesWithExtras(): List<LyricLine> = listOf(
+        LyricLine(
+            timeMs = 1000L,
+            text = "第一句",
+            translation = "译文一",
+            readings = listOf(LyricReading(text = "第一句", reading = "dì yī jù")),
+        ),
+        LyricLine(timeMs = 2000L, text = "第二句", translation = "译文二", reading = "dì èr jù"),
+    )
+
+    @Test
+    fun `删除全部歌词清空歌词行并以空串落盘`() = runTest(dispatcher) {
+        val original = lyricLinesWithExtras()
+        val environment = FakeMetadataEnvironment().apply {
+            loaded = MetadataLoadedTags(lyrics = MusicMetadataCache.encodeLyrics(original))
+        }
+        val source = FakeMetadataSource(localTrack())
+        val viewModel = MetadataViewModel(source, environment)
+        runCurrent()
+        assertEquals(2, viewModel.uiState.value.lyricLines.size)
+
+        viewModel.onLyricsDelete()
+
+        assertTrue(viewModel.uiState.value.lyricLines.isEmpty())
+        assertFalse(viewModel.uiState.value.lyricsUnparsable)
+        assertNull(viewModel.uiState.value.editing)
+        assertNull(viewModel.uiState.value.lyricLineDraft)
+        advanceTimeBy(600)
+        runCurrent()
+
+        assertEquals("", environment.saves.single().fields[TagField.LYRICS])
+        val written = source.written.single().first
+        assertTrue(written.lyricLines.isEmpty())
+        assertTrue(written.lyricFailed)
+        assertEquals("", written.lyricCachePath)
+        assertTrue(environment.savedLyrics.single().second.isEmpty())
+    }
+
+    @Test
+    fun `删除单行同时移除该行注音与译文并保留其余行`() = runTest(dispatcher) {
+        val original = lyricLinesWithExtras()
+        val environment = FakeMetadataEnvironment().apply {
+            loaded = MetadataLoadedTags(lyrics = MusicMetadataCache.encodeLyrics(original))
+        }
+        val viewModel = MetadataViewModel(FakeMetadataSource(localTrack()), environment)
+        runCurrent()
+
+        viewModel.onLyricLineDelete(5)
+        assertEquals(2, viewModel.uiState.value.lyricLines.size)
+
+        viewModel.onLyricLineDelete(0)
+        assertEquals(listOf(original[1]), viewModel.uiState.value.lyricLines)
+        advanceTimeBy(600)
+        runCurrent()
+
+        assertEquals(
+            MusicMetadataCache.encodeLyrics(listOf(original[1])),
+            environment.saves.single().fields[TagField.LYRICS],
+        )
+
+        viewModel.onLyricLineDelete(0)
+        assertTrue(viewModel.uiState.value.lyricLines.isEmpty())
+        advanceTimeBy(600)
+        runCurrent()
+        assertEquals("", environment.saves.last().fields[TagField.LYRICS])
+    }
+
+    @Test
+    fun `清空注音只移除读音并保留原文与译文`() = runTest(dispatcher) {
+        val original = lyricLinesWithExtras()
+        val environment = FakeMetadataEnvironment().apply {
+            loaded = MetadataLoadedTags(lyrics = MusicMetadataCache.encodeLyrics(original))
+        }
+        val viewModel = MetadataViewModel(FakeMetadataSource(localTrack()), environment)
+        runCurrent()
+
+        viewModel.onLyricReadingClear(0)
+        viewModel.onLyricReadingClear(0)
+        viewModel.onLyricReadingClear(99)
+
+        val line = viewModel.uiState.value.lyricLines.first()
+        assertEquals("第一句", line.text)
+        assertEquals("译文一", line.translation)
+        assertNull(line.reading)
+        assertTrue(line.readings.isEmpty())
+        advanceTimeBy(600)
+        runCurrent()
+        val savedLines = MusicMetadataCache.parseLyricsText(environment.saves.single().fields[TagField.LYRICS].orEmpty())
+        assertTrue(savedLines.first().readings.isEmpty())
+        assertNull(savedLines.first().reading)
+        assertEquals("译文一", savedLines.first().translation)
+    }
+
+    @Test
+    fun `清空译文只移除译文并保留注音`() = runTest(dispatcher) {
+        val original = lyricLinesWithExtras()
+        val environment = FakeMetadataEnvironment().apply {
+            loaded = MetadataLoadedTags(lyrics = MusicMetadataCache.encodeLyrics(original))
+        }
+        val viewModel = MetadataViewModel(FakeMetadataSource(localTrack()), environment)
+        runCurrent()
+
+        viewModel.onLyricTranslationClear(1)
+        viewModel.onLyricTranslationClear(99)
+
+        val line = viewModel.uiState.value.lyricLines.last()
+        assertEquals("第二句", line.text)
+        assertNull(line.translation)
+        assertEquals("dì èr jù", line.reading)
+        advanceTimeBy(600)
+        runCurrent()
+        val savedLines = MusicMetadataCache.parseLyricsText(environment.saves.single().fields[TagField.LYRICS].orEmpty())
+        assertNull(savedLines.last().translation)
+        assertEquals("dì èr jù", savedLines.last().reading)
+    }
+
+    @Test
+    fun `其它字段清空写空串并落盘`() = runTest(dispatcher) {
+        val environment = FakeMetadataEnvironment().apply {
+            loaded = MetadataLoadedTags(fields = TrackTagFields.build { put(TagField.COMMENT, "原备注") })
+        }
+        val viewModel = MetadataViewModel(FakeMetadataSource(localTrack()), environment)
+        runCurrent()
+
+        viewModel.onFieldChange(TagField.COMMENT, "")
+        assertEquals("", viewModel.uiState.value.value(TagField.COMMENT))
+        advanceTimeBy(600)
+        runCurrent()
+
+        assertEquals("", environment.saves.single().fields[TagField.COMMENT])
+    }
+
 
     @Test
     fun `离开页面先提交歌词草稿并立即落盘`() = runTest(dispatcher) {

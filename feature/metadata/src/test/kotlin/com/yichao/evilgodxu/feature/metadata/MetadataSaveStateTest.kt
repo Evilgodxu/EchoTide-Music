@@ -164,6 +164,31 @@ class MetadataSaveStateTest {
     }
 
     @Test
+    fun `清空歌词写入空串且改回原词后撤销待写`() {
+        val state = MetadataSaveState()
+        val original = listOf(LyricLine(timeMs = 0L, text = "你好"))
+        state.setSnapshot(snapshot(TagField.LYRICS to MusicMetadataCache.encodeLyrics(original)))
+
+        state.onLyricsChanged(emptyList())
+        assertTrue(state.hasPending)
+        assertEquals(mapOf(TagField.LYRICS to ""), state.nextBatch()?.fields)
+
+        state.onBatchSucceeded(snapshot(TagField.LYRICS to ""), MetadataSaveBatch(mapOf(TagField.LYRICS to ""), CoverUpdate.Keep))
+        state.onLyricsChanged(original)
+        assertTrue(state.hasPending)
+        assertEquals(
+            mapOf(TagField.LYRICS to MusicMetadataCache.encodeLyrics(original)),
+            state.nextBatch()?.fields,
+        )
+
+        val fresh = MetadataSaveState().apply {
+            setSnapshot(snapshot(TagField.LYRICS to ""))
+            onLyricsChanged(emptyList())
+        }
+        assertFalse(fresh.hasPending)
+    }
+
+    @Test
     fun `重置清空待写字段封面与快照`() {
         val state = MetadataSaveState()
         state.setSnapshot(snapshot(TagField.TITLE to "旧标题"))

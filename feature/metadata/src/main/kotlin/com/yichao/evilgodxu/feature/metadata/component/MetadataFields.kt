@@ -1,5 +1,6 @@
 package com.yichao.evilgodxu.feature.metadata.component
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -7,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
@@ -15,33 +15,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import com.yichao.evilgodxu.core.model.LyricLine
 import com.yichao.evilgodxu.core.ui.AppIcons
-import com.yichao.evilgodxu.core.ui.menuEdgePositionProvider
 import com.yichao.evilgodxu.core.ui.theme.AppAlpha
-import com.yichao.evilgodxu.core.ui.theme.AppShape
 import com.yichao.evilgodxu.feature.metadata.MetadataEditTarget
 import com.yichao.evilgodxu.feature.metadata.R
 import kotlin.math.roundToInt
@@ -74,6 +68,9 @@ private val LYRIC_GROUP_GAP = 6.dp
 // 菜单上移 32dp，避开手指
 private val LYRIC_WHOLE_MENU_UP_SHIFT = 32.dp
 
+// 覆盖一次键盘弹起动画窗口，期间保持全文编辑前的滚动位置
+private const val WHOLE_SCROLL_HOLD_NANOS = 400_000_000L
+
 /** 歌词分组：逐行编辑（原文 + 翻译）或全文编辑，可切换 */
 @Composable
 internal fun LyricsSection(
@@ -83,13 +80,36 @@ internal fun LyricsSection(
     lyricLineDraft: String?,
     wholeMode: Boolean,
     enabled: Boolean,
+    scrollState: ScrollState,
     onRawChange: (String) -> Unit,
     onTranslationChange: (Int, String) -> Unit,
     onCopyWhole: () -> Unit,
+    onDeleteWhole: () -> Unit,
+    onDeleteLine: (Int) -> Unit,
+    onClearReading: (Int) -> Unit,
+    onClearTranslation: (Int) -> Unit,
     onWholeModeToggle: () -> Unit,
     onStartEdit: (MetadataEditTarget) -> Unit,
     onEditDone: () -> Unit,
 ) {
+    // 全文输入框替换卡片后，在键盘就位前抵消取焦/光标自动滚动，之后交还用户滚动
+    val wholeScrollBeforeEdit = remember { intArrayOf(-1) }
+    LaunchedEffect(editing, wholeMode) {
+        if (editing != MetadataEditTarget.LyricsWhole || !wholeMode) {
+            wholeScrollBeforeEdit[0] = -1
+            return@LaunchedEffect
+        }
+        val target = wholeScrollBeforeEdit[0]
+        if (target < 0) return@LaunchedEffect
+        val start = withFrameNanos { it }
+        var now = start
+        while (now - start < WHOLE_SCROLL_HOLD_NANOS) {
+            if (scrollState.value != target) scrollState.scrollTo(target)
+            now = withFrameNanos { it }
+        }
+        wholeScrollBeforeEdit[0] = -1
+    }
+
     MetadataSection(title = stringResource(R.string.metadata_section_lyrics)) {
         if (lines.isEmpty()) {
             Text(
@@ -122,13 +142,18 @@ internal fun LyricsSection(
                     onEditDone = onEditDone,
                     fontSize = LYRIC_WHOLE_FONT_SIZE,
                     maxLines = Int.MAX_VALUE,
+                    bringIntoViewOnFocus = false,
                 )
             } else {
                 LyricsWholeCard(
                     lines = lines,
                     enabled = enabled,
-                    onClick = { onStartEdit(MetadataEditTarget.LyricsWhole) },
+                    onClick = {
+                        wholeScrollBeforeEdit[0] = scrollState.value
+                        onStartEdit(MetadataEditTarget.LyricsWhole)
+                    },
                     onCopy = onCopyWhole,
+                    onDelete = onDeleteWhole,
                 )
             }
             return@MetadataSection
@@ -156,6 +181,7 @@ internal fun LyricsSection(
                         text = line.text,
                         enabled = enabled,
                         onClick = { onStartEdit(MetadataEditTarget.LyricLineAt(index)) },
+                        onDeleteLine = { onDeleteLine(index) },
                     )
                 }
                 if (editing == MetadataEditTarget.LyricReadingAt(index)) {
@@ -174,6 +200,7 @@ internal fun LyricsSection(
                         line = line,
                         enabled = enabled,
                         onClick = { onStartEdit(MetadataEditTarget.LyricReadingAt(index)) },
+                        onClearReading = { onClearReading(index) },
                     )
                 }
                 if (editing == MetadataEditTarget.LyricTranslationAt(index)) {
@@ -190,6 +217,7 @@ internal fun LyricsSection(
                         translation = line.translation,
                         enabled = enabled,
                         onClick = { onStartEdit(MetadataEditTarget.LyricTranslationAt(index)) },
+                        onClearTranslation = { onClearTranslation(index) },
                     )
                 }
             }
@@ -230,15 +258,17 @@ private fun LyricsHeader(
     }
 }
 
-// 全文卡片：点击整篇编辑，长按复制全文
+// 全文卡片：点击整篇编辑，长按复制或删除全文
 @Composable
 private fun LyricsWholeCard(
     lines: List<LyricLine>,
     enabled: Boolean,
     onClick: () -> Unit,
     onCopy: () -> Unit,
+    onDelete: () -> Unit,
 ) {
     var menuVisible by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     // 菜单锚在按下点上方，避开手指与屏外
     var pressOffset by remember { mutableStateOf(Offset.Zero) }
     Box {
@@ -273,153 +303,197 @@ private fun LyricsWholeCard(
                     )
                 },
             ) {
-                LyricsWholeMenu(
-                    onCopy = {
-                        menuVisible = false
-                        onCopy()
-                    },
-                    onDismiss = { menuVisible = false },
-                )
+                MetadataPopupMenu(visible = true, onDismiss = { menuVisible = false }) {
+                    MetadataMenuItem(
+                        text = stringResource(R.string.metadata_lyrics_copy_whole),
+                        onClick = {
+                            menuVisible = false
+                            onCopy()
+                        },
+                    )
+                    MetadataMenuItem(
+                        text = stringResource(R.string.metadata_lyrics_delete),
+                        destructive = true,
+                        onClick = {
+                            menuVisible = false
+                            confirmDelete = true
+                        },
+                    )
+                }
             }
         }
     }
+    if (confirmDelete) {
+        MetadataConfirmDialog(
+            title = stringResource(R.string.metadata_lyrics_delete_title),
+            message = stringResource(R.string.metadata_lyrics_delete_message),
+            confirmLabel = stringResource(R.string.metadata_confirm_delete),
+            onConfirm = {
+                confirmDelete = false
+                onDelete()
+            },
+            onDismiss = { confirmDelete = false },
+        )
+    }
 }
 
-// 原文行只展示文本
+// 原文行只展示文本；长按可删除整行
 @Composable
 private fun LyricOriginalRow(
     text: String,
     enabled: Boolean,
     onClick: () -> Unit,
+    onDeleteLine: () -> Unit,
 ) {
-    MetadataRowContainer(enabled = enabled, onClick = onClick) {
-        Text(
-            text = text,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontSize = LYRIC_ORIGINAL_FONT_SIZE,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+    var menuVisible by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    Box {
+        MetadataRowContainer(
+            enabled = enabled,
+            onClick = onClick,
+            onLongClick = { menuVisible = true },
+        ) {
+            Text(
+                text = text,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = LYRIC_ORIGINAL_FONT_SIZE,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        MetadataPopupMenu(visible = menuVisible, onDismiss = { menuVisible = false }) {
+            MetadataMenuItem(
+                text = stringResource(R.string.metadata_lyric_delete_line),
+                destructive = true,
+                onClick = {
+                    menuVisible = false
+                    confirmDelete = true
+                },
+            )
+        }
+    }
+    if (confirmDelete) {
+        MetadataConfirmDialog(
+            title = stringResource(R.string.metadata_lyric_delete_line_title),
+            message = stringResource(R.string.metadata_lyric_delete_line_message),
+            confirmLabel = stringResource(R.string.metadata_confirm_delete),
+            onConfirm = {
+                confirmDelete = false
+                onDeleteLine()
+            },
+            onDismiss = { confirmDelete = false },
         )
     }
 }
 
-// 读音行：小字号，词块读音按空格排开，空时提示添加
+// 读音行：小字号，词块读音按空格排开，空时提示添加；长按可清空本行
 @Composable
 private fun LyricReadingRow(
     line: LyricLine,
     enabled: Boolean,
     onClick: () -> Unit,
+    onClearReading: () -> Unit,
 ) {
     val readingText = line.readings
         .mapNotNull { it.reading.trim().takeIf(String::isNotEmpty) }
         .joinToString(READING_CHUNK_SEPARATOR)
         .ifEmpty { line.reading?.trim().orEmpty() }
     val empty = readingText.isEmpty()
-    MetadataRowContainer(
-        modifier = Modifier.heightIn(min = LYRIC_TRANSLATION_MIN_HEIGHT),
-        enabled = enabled,
-        onClick = onClick,
-    ) {
-        Text(
-            text = if (empty) stringResource(R.string.metadata_lyrics_reading_empty) else readingText,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (empty) AppAlpha.Secondary else 1f),
-            fontSize = LYRIC_TRANSLATION_FONT_SIZE,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+    var menuVisible by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    Box {
+        MetadataRowContainer(
+            modifier = Modifier.heightIn(min = LYRIC_TRANSLATION_MIN_HEIGHT),
+            enabled = enabled,
+            onClick = onClick,
+            onLongClick = { menuVisible = true },
+        ) {
+            Text(
+                text = if (empty) stringResource(R.string.metadata_lyrics_reading_empty) else readingText,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (empty) AppAlpha.Secondary else 1f),
+                fontSize = LYRIC_TRANSLATION_FONT_SIZE,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        MetadataPopupMenu(visible = menuVisible, onDismiss = { menuVisible = false }) {
+            MetadataMenuItem(
+                text = stringResource(R.string.metadata_clear_line),
+                enabled = !empty,
+                onClick = {
+                    menuVisible = false
+                    confirmClear = true
+                },
+            )
+        }
+    }
+    if (confirmClear) {
+        MetadataConfirmDialog(
+            title = stringResource(R.string.metadata_lyric_clear_reading_title),
+            message = stringResource(R.string.metadata_lyric_clear_reading_message),
+            confirmLabel = stringResource(R.string.metadata_confirm_clear),
+            onConfirm = {
+                confirmClear = false
+                onClearReading()
+            },
+            onDismiss = { confirmClear = false },
         )
     }
 }
 
-// 翻译行：小字号，点击编辑
+// 翻译行：小字号，点击编辑；长按可清空本行
 @Composable
 private fun LyricTranslationRow(
     translation: String?,
     enabled: Boolean,
     onClick: () -> Unit,
+    onClearTranslation: () -> Unit,
 ) {
     val hasTranslation = !translation.isNullOrBlank()
-    MetadataRowContainer(
-        modifier = Modifier.heightIn(min = LYRIC_TRANSLATION_MIN_HEIGHT),
-        enabled = enabled,
-        onClick = onClick,
-    ) {
-        Text(
-            // 空译文提示添加
-            text = if (hasTranslation) translation.orEmpty() else stringResource(R.string.metadata_lyrics_translation_empty),
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                alpha = if (!hasTranslation) AppAlpha.Secondary else 1f,
-            ),
-            fontSize = LYRIC_TRANSLATION_FONT_SIZE,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
-// 全文菜单：仅复制全文
-@Composable
-private fun LyricsWholeMenu(
-    onCopy: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    // 向上展开，贴锚点上沿
-    LyricsPopupMenu(atTop = true, onDismiss = onDismiss) {
-        LyricMenuItem(
-            text = stringResource(R.string.metadata_lyrics_copy_whole),
-            onClick = onCopy,
-        )
-    }
-}
-
-// 长按菜单外观与定位；atTop 为向上展开
-@Composable
-private fun LyricsPopupMenu(
-    onDismiss: () -> Unit,
-    atTop: Boolean = false,
-    content: @Composable RowScope.() -> Unit,
-) {
-    Popup(
-        properties = PopupProperties(
-            focusable = true,
-            dismissOnBackPress = true,
-            dismissOnClickOutside = true,
-        ),
-        onDismissRequest = onDismiss,
-        popupPositionProvider = menuEdgePositionProvider(atTop = atTop),
-    ) {
-        Surface(
-            shape = AppShape.Option,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 4.dp,
-            modifier = Modifier.padding(top = 2.dp),
+    var menuVisible by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    Box {
+        MetadataRowContainer(
+            modifier = Modifier.heightIn(min = LYRIC_TRANSLATION_MIN_HEIGHT),
+            enabled = enabled,
+            onClick = onClick,
+            onLongClick = { menuVisible = true },
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.Center,
-                content = content,
+            Text(
+                // 空译文提示添加
+                text = if (hasTranslation) translation.orEmpty() else stringResource(R.string.metadata_lyrics_translation_empty),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                    alpha = if (!hasTranslation) AppAlpha.Secondary else 1f,
+                ),
+                fontSize = LYRIC_TRANSLATION_FONT_SIZE,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        MetadataPopupMenu(visible = menuVisible, onDismiss = { menuVisible = false }) {
+            MetadataMenuItem(
+                text = stringResource(R.string.metadata_clear_line),
+                enabled = hasTranslation,
+                onClick = {
+                    menuVisible = false
+                    confirmClear = true
+                },
             )
         }
     }
-}
-
-// 菜单项：文字居中
-@Composable
-private fun LyricMenuItem(text: String, onClick: () -> Unit) {
-    Surface(
-        shape = AppShape.Micro,
-        color = Color.Transparent,
-        onClick = onClick,
-    ) {
-        Text(
-            text = text,
-            color = MaterialTheme.colorScheme.primary,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+    if (confirmClear) {
+        MetadataConfirmDialog(
+            title = stringResource(R.string.metadata_lyric_clear_translation_title),
+            message = stringResource(R.string.metadata_lyric_clear_translation_message),
+            confirmLabel = stringResource(R.string.metadata_confirm_clear),
+            onConfirm = {
+                confirmClear = false
+                onClearTranslation()
+            },
+            onDismiss = { confirmClear = false },
         )
     }
 }

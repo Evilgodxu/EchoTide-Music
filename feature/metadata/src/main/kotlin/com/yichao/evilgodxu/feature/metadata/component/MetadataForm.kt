@@ -5,6 +5,7 @@ import com.yichao.evilgodxu.feature.metadata.rememberOnlinePlatformOptions
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -68,6 +69,10 @@ internal fun MetadataForm(
     onFieldChange: (TagField, String) -> Unit,
     onLyricRawChange: (String) -> Unit,
     onLyricTranslationChange: (Int, String) -> Unit,
+    onLyricsDelete: () -> Unit,
+    onLyricLineDelete: (Int) -> Unit,
+    onLyricReadingClear: (Int) -> Unit,
+    onLyricTranslationClear: (Int) -> Unit,
     onLyricsWholeModeToggle: () -> Unit,
     onCoverSelected: (ByteArray) -> Unit,
     onCoverRemoved: () -> Unit,
@@ -101,6 +106,7 @@ internal fun MetadataForm(
     var showLocalCover by remember { mutableStateOf(false) }
     var selectedLocalCover by remember { mutableStateOf<RecentCover?>(null) }
     var localCoverSaving by remember { mutableStateOf(false) }
+    val formScrollState = rememberScrollState()
     // 在线流不展示表单
     if (!uiState.editable) {
         Column(
@@ -189,7 +195,7 @@ internal fun MetadataForm(
             // 底部让出键盘/导航栏，取并集不叠加
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
             .verticalListEdgeFade()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(formScrollState)
             // 放在 verticalScroll 之后作为可随内容滚动的首尾留白
             .padding(top = LIST_EDGE_FADE_TOP_DP, bottom = LIST_EDGE_FADE_BOTTOM_PADDING_DP),
     ) {
@@ -280,8 +286,13 @@ internal fun MetadataForm(
             lyricLineDraft = uiState.lyricLineDraft,
             wholeMode = uiState.lyricsWholeMode,
             enabled = !uiState.saving,
+            scrollState = formScrollState,
             onRawChange = onLyricRawChange,
             onTranslationChange = onLyricTranslationChange,
+            onDeleteWhole = onLyricsDelete,
+            onDeleteLine = onLyricLineDelete,
+            onClearReading = onLyricReadingClear,
+            onClearTranslation = onLyricTranslationClear,
             // 点击时才编码整篇歌词
             onCopyWhole = {
                 copyToClipboard(
@@ -316,10 +327,11 @@ private fun FieldEntry(
         onValueChange = { onFieldChange(field, it) },
         onStartEdit = { onEditStart(MetadataEditTarget.Field(field)) },
         onEditDone = onEditEnd,
+        onClear = { onFieldChange(field, "") },
     )
 }
 
-// 评分：点同颗星清除
+// 评分：点同颗星清除；长按也可二次确认后清空
 @Composable
 private fun RatingEntry(
     label: String,
@@ -328,43 +340,69 @@ private fun RatingEntry(
     onValueChange: (String) -> Unit,
 ) {
     val rating = value.trim().toIntOrNull() ?: 0
-    MetadataRowContainer(enabled = enabled) {
-        Text(
-            text = label,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 12.sp,
-            modifier = Modifier.weight(0.9f),
-        )
-        Row(
-            modifier = Modifier.weight(1.3f),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (rating <= 0) {
-                Text(
-                    text = stringResource(UiR.string.metadata_field_empty),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 15.sp,
-                )
-            }
-            for (star in 1..RATING_MAX_STARS) {
-                Icon(
-                    imageVector = if (star <= rating) AppIcons.Favorite else AppIcons.FavoriteBorder,
-                    contentDescription = null,
-                    tint = if (star <= rating) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier
-                        .padding(start = 6.dp)
-                        .size(20.dp)
-                        .clickable(enabled = enabled) {
-                            onValueChange(if (rating == star) "" else star.toString())
+    var menuVisible by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    Box {
+        MetadataRowContainer(enabled = enabled, onLongClick = { menuVisible = true }) {
+            Text(
+                text = label,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                modifier = Modifier.weight(0.9f),
+            )
+            Row(
+                modifier = Modifier.weight(1.3f),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (rating <= 0) {
+                    Text(
+                        text = stringResource(UiR.string.metadata_field_empty),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 15.sp,
+                    )
+                }
+                for (star in 1..RATING_MAX_STARS) {
+                    Icon(
+                        imageVector = if (star <= rating) AppIcons.Favorite else AppIcons.FavoriteBorder,
+                        contentDescription = null,
+                        tint = if (star <= rating) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                )
+                        modifier = Modifier
+                            .padding(start = 6.dp)
+                            .size(20.dp)
+                            .clickable(enabled = enabled) {
+                                onValueChange(if (rating == star) "" else star.toString())
+                            },
+                    )
+                }
             }
         }
+        MetadataPopupMenu(visible = menuVisible, onDismiss = { menuVisible = false }) {
+            MetadataMenuItem(
+                text = stringResource(R.string.metadata_clear_line),
+                enabled = rating > 0,
+                onClick = {
+                    menuVisible = false
+                    confirmClear = true
+                },
+            )
+        }
+    }
+    if (confirmClear) {
+        MetadataConfirmDialog(
+            title = stringResource(R.string.metadata_field_clear_title),
+            message = stringResource(R.string.metadata_field_clear_message, label),
+            confirmLabel = stringResource(R.string.metadata_confirm_clear),
+            onConfirm = {
+                confirmClear = false
+                onValueChange("")
+            },
+            onDismiss = { confirmClear = false },
+        )
     }
 }
 

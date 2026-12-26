@@ -170,6 +170,20 @@ private fun CoverActionDialog(
     onDismiss: () -> Unit,
 ) {
     if (!visible) return
+    var confirmRemove by remember { mutableStateOf(false) }
+    if (confirmRemove) {
+        MetadataConfirmDialog(
+            title = stringResource(R.string.metadata_cover_remove),
+            message = stringResource(R.string.metadata_cover_remove_confirm_message),
+            confirmLabel = stringResource(R.string.metadata_confirm_delete),
+            onConfirm = {
+                confirmRemove = false
+                onRemove()
+            },
+            onDismiss = { confirmRemove = false },
+        )
+        return
+    }
     AppDialog(
         onDismiss = onDismiss,
         title = stringResource(R.string.metadata_cover_actions),
@@ -203,7 +217,7 @@ private fun CoverActionDialog(
             icon = AppIcons.Delete,
             label = stringResource(R.string.metadata_cover_remove),
             enabled = hasCover && !exporting,
-            onClick = onRemove,
+            onClick = { confirmRemove = true },
         )
     }
 }
