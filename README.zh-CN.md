@@ -43,7 +43,7 @@
 
 ## 构建变体与解码能力
 
-| 版本 | 构建类型 | 解码能力 | APK（10.1.0） |
+| 版本 | 构建类型 | 解码能力 | APK（10.1.1） |
 | --- | --- | --- | --- |
 | 标准版（默认） | `release`（`:core:audio` CMake `ECHOTIDE_LOSSY_CODECS=OFF`） | `libechotide_codec` 含 FLAC / ALAC / APE / 线性 PCM / AIFF-C 核；MP3 / AAC / Opus / Vorbis / AMR 等有损格式经平台 MediaCodec 解码 | 2.69 MiB（2,820,146 字节） |
 | Full（完整版） | `fullRelease`（`:core:audio` CMake `ECHOTIDE_LOSSY_CODECS=ON`） | 在标准版基础上编入自研 MP3 / Opus / AAC 核；AAC 为 FDK AAC 3.0.0 解码子集裁剪重编（仅解码）；自研核优先，建核或解码失败回退平台 MediaCodec | 3.36 MiB（3,524,600 字节），较标准版增加约 0.67 MiB |
