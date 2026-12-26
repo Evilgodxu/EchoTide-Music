@@ -11,6 +11,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -28,30 +29,30 @@ class AlacDecodeEquivalenceTest {
 
     @Test
     fun `并行 ALAC 与 FLAC 解出同一张矩阵`() {
+        // (FLAC, ALAC, 对应实际生成时长 ms)
         val pairs = listOf(
-            "bench/tone-120s.flac" to "bench/tone-120s-alac.m4a",
-            "bench/hires-60s.flac" to "bench/hires-60s-alac.m4a",
-            "bench/multi-60s.flac" to "bench/multi-60s-alac.m4a",
+            Triple("bench/tone-120s.flac", "bench/tone-120s-alac.m4a", 120_000L),
+            Triple("bench/hires-60s.flac", "bench/hires-60s-alac.m4a", 60_000L),
+            Triple("bench/multi-60s.flac", "bench/multi-60s-alac.m4a", 60_000L),
         )
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         var checked = 0
-        for ((flacName, alacName) in pairs) {
+        for ((flacName, alacName, durationMs) in pairs) {
             val flac = File(context.getExternalFilesDir(null), flacName)
             val alac = File(context.getExternalFilesDir(null), alacName)
             if (!flac.isFile || !alac.isFile) continue
-            val expected = decode(flac)
-            val actual = decode(alac)
+            val expected = decode(flac, durationMs)
+            val actual = decode(alac, durationMs)
             assertEquals("$alacName 列数", expected.columns, actual.columns)
             assertEquals("$alacName 行数", expected.rows, actual.rows)
             assertEquals("$alacName 采样率", expected.sampleRate, actual.sampleRate)
             assertArrayEquals("$alacName 矩阵", expected.values, actual.values)
             checked++
         }
-        // 一条夹具都没有时不能假装通过
-        check(checked > 0) { "缺少夹具，未做任何比对" }
+        assumeTrue("缺少标准 ALAC/FLAC 对照夹具，请先运行 generate.py 并用 push.ps1 推送", checked > 0)
     }
 
-    private fun decode(file: File): Spectrogram = runBlocking {
+    private fun decode(file: File, durationMs: Long): Spectrogram = runBlocking {
         withContext(Dispatchers.Default) {
             val track = MusicTrack(
                 id = 3L,
@@ -59,7 +60,7 @@ class AlacDecodeEquivalenceTest {
                 audioUri = "file:${file.absolutePath}",
                 title = file.name,
                 artist = "等价性",
-                duration = 120_000L,
+                duration = durationMs,
                 albumId = 0L,
             )
             SpectrogramDecoder.decode(track) ?: error("未出图: ${file.name}")

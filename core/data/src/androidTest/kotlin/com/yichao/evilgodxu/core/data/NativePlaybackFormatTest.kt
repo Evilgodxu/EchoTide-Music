@@ -26,11 +26,10 @@ import org.junit.runner.RunWith
 /**
  * 不依赖平台解码器的格式在模拟器上的端到端播放验收。
  *
- * 夹具取自 Tmp/DEMON'S_SHOT.wav（48 kHz / 24 bit 立体声）的 15 秒片段，
- * 由 tools/testdata/generate-playback.py 转成各格式后推到
- * external files 的 playback/ 目录；APE 复用响度夹具的整曲文件（同源）。
+ * 默认夹具由 tools/testdata/generate-playback.py 生成（默认合成源，无外部歌曲依赖）并推到
+ * external files 的 playback/ 目录；APE 需额外提供 MAC.exe 才会生成。
  * 每个文件都要求走自研解码核起播、中途定位后继续推进、定位到曲末后自然播完。
- * 有损核只在带 -Pechotide.lossyCodecs=true 的构建里存在，默认构建跳过这三组。
+ * 有损核只在编入有损核的构建里存在（Debug 带 -Pechotide.lossyCodecs=true），未编入时跳过这三组。
  */
 @RunWith(AndroidJUnit4::class)
 class NativePlaybackFormatTest {
@@ -41,11 +40,14 @@ class NativePlaybackFormatTest {
         val dir = File(context.getExternalFilesDir(null), "playback")
         val filter = InstrumentationRegistry.getArguments().getString("fixtures").orEmpty()
             .split(',').map(String::trim).filter(String::isNotEmpty)
-        val cases = CASES
+        val selected = CASES
             .filter { !it.lossy || NativeCodec.lossyCodecsBuilt }
             .filter { filter.isEmpty() || it.name in filter }
-        val missing = cases.map { it.name }.filterNot { File(dir, it).isFile }
-        assumeTrue("缺少播放夹具 $missing，先推到 ${dir.absolutePath}", missing.isEmpty())
+        val missing = selected.map { it.name }.filterNot { File(dir, it).isFile }
+        // 显式点名某组夹具时缺失必须报错；全量验收允许只跑本地已生成的格式（如无 MAC.exe 时无 APE）
+        assertTrue("指定播放夹具缺失：$missing", filter.isEmpty() || missing.isEmpty())
+        val cases = selected.filter { File(dir, it.name).isFile }
+        assumeTrue("缺少播放夹具 $missing，先推到 ${dir.absolutePath}", cases.isNotEmpty())
 
         val failures = ArrayList<String>()
         for (case in cases) {

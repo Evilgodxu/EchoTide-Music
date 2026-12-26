@@ -24,7 +24,17 @@ docs/archive
 __pycache__/
 *.py[cod]
 
-# 本地脚本工具目录：不随本仓库发布。
-# apk-optimizer 已随模板仓库（github.com/Evilgodxu/android-template）发布，
-# 本仓库只保留本地工作副本用于生成 APK 体检报告
-/tools/
+# tools 源码与官方上游源码入库；本机生成的标准夹具与构建/基准产物只留本地
+/tools/**/__pycache__/
+/tools/**/*.pyc
+/tools/testdata/generated/
+/tools/testdata/*.log
+/tools/automix-preview/
+/tools/bench-apk/
+/tools/bench-results/
+/tools/opus-build-arm64/
+/tools/flac-build-arm64/
+/tools/opus-bench/*.exe
+/tools/opus-bench/*.bit
+/tools/opus-bench/*.flac
+/tools/opus-bench/*.opus

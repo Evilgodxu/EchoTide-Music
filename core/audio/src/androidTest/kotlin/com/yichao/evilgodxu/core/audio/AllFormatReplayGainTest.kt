@@ -14,6 +14,7 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -26,7 +27,7 @@ import org.junit.runner.RunWith
  * - 频谱不能塌：最强档不低、档位分布不能只剩几档；
  * - 同组（同源同采样率同声道数）不同编码之间 LUFS 差不超过 1 dB。
  *
- * 夹具放 bench/，缺了就跳过——真机夹具不进仓库。
+ * 夹具放 bench/；核心标准夹具数量不足时通过 Assume 显式跳过，可选 APE / HE-AAC 缺失不计异常。
  */
 @RunWith(AndroidJUnit4::class)
 class AllFormatReplayGainTest {
@@ -55,7 +56,7 @@ class AllFormatReplayGainTest {
                 audioUri = "file:${file.path}",
                 title = fixture.name,
                 artist = "回归",
-                duration = 255_000L,
+                duration = 120_000L,
                 albumId = 0L,
             )
             val container = containerInfo(file)
@@ -99,6 +100,8 @@ class AllFormatReplayGainTest {
             println("RG ${record.line()}")
         }
 
+        assumeTrue("缺少标准响度夹具（当前有效 ${records.size} 个），请先运行 generate_loudness.py 并用 push.ps1 推送", records.size >= 20)
+
         // 同组一致性：同一段素材不同封装之间不该差出一档
         records.groupBy { it.group }.forEach { (group, members) ->
             val valid = members.filter { it.loudnessLufs != null }
@@ -127,7 +130,7 @@ class AllFormatReplayGainTest {
         val totalMs = (System.nanoTime() - wallStart) / 1_000_000
         val text = buildString {
             appendLine("全格式响度与频谱回归")
-            appendLine("源素材：DEMON'S_SHOT.wav（4:15，48 kHz / 24 bit 立体声）")
+            appendLine("源素材：标准合成测试信号（默认 120 s，48 kHz / 24 bit 立体声）")
             appendLine("共 ${records.size} 个夹具，缺 $missing 个，耗时 $totalMs ms")
             appendLine("口径：LUFS ∈ [-40,-3] 且非 NaN；增益 ∈ [-24,+12] dB；峰值 ∈ (0,2]（浮点核不裁，过冲正常）")
             appendLine("      同组 LUFS 极差 ≤ 1 dB，同组无损峰值极差 ≤ 0.01，频谱列数不小于同组中位的 97%")

@@ -16,6 +16,7 @@ import kotlin.math.log10
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -34,10 +35,7 @@ class OpusRfc8251Test {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val vectorDir = File(context.getExternalFilesDir(null), "bench/opus")
         val vectorNumbers = (1..12).filter { File(vectorDir, "testvector%02d.bit".format(it)).isFile }
-        if (vectorNumbers.isEmpty()) {
-            println("OPUS-VECTOR 缺少 bench/opus/testvectorXX.bit，跳过")
-            return
-        }
+        assumeTrue("缺少 bench/opus/testvectorXX.bit，显式跳过", vectorNumbers.isNotEmpty())
         val dump = InstrumentationRegistry.getArguments().getString("opusDump") == "true"
         val report = StringBuilder()
         report.append("RFC 8251 官方向量：").append(vectorNumbers.size).append(" 个\n")

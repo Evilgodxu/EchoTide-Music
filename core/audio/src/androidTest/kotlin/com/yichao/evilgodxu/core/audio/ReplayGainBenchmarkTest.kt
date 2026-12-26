@@ -9,6 +9,7 @@ import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertNotNull
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -26,10 +27,7 @@ class ReplayGainBenchmarkTest {
         report.append("重复 ").append(REPEATS).append(" 组取最好，同一夹具比对解码路径\n\n")
         for (fixture in FIXTURES) {
             val file = File(context.getExternalFilesDir(null), fixture.path)
-            if (!file.isFile) {
-                report.append("  缺少夹具 ").append(fixture.path).append("，跳过\n")
-                continue
-            }
+            assumeTrue("缺少标准夹具 ${fixture.path}，请先推送标准夹具", file.isFile)
             val track = MusicTrack(
                 id = 1L,
                 path = file.absolutePath,
@@ -85,7 +83,7 @@ class ReplayGainBenchmarkTest {
             Fixture("bench/tone-120s.flac", 120_000L),
             Fixture("bench/tone-120s.m4a", 120_000L),
             Fixture("bench/tone-120s.opus", 120_000L),
-            Fixture("bench/18-Opus-256k.opus", 255_238L),
+            Fixture("bench/18-Opus-256k.opus", 120_000L),
         )
     }
 }

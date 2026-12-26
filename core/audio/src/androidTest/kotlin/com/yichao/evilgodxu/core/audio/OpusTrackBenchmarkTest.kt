@@ -36,7 +36,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 真实曲目（Tmp/DEMON'S_SHOT.wav 转出的 256 kbps 高品质 Opus）的整曲对照。
+ * 256 kbps 高品质 Opus 对照夹具（默认由标准合成信号生成，也可由用户本地自备源音频生成）的整曲对照。
  *
  * 解码、频谱、响度都按「改动前 / 改动后 / 参考对象」同一套口径采集：
  * 解码对照官方 libopus 1.6.1（tools/opus-bench）；频谱对照纯 Kotlin 参考实现；
@@ -49,11 +49,7 @@ class OpusTrackBenchmarkTest {
     fun `整曲高品质 Opus 解码耗时`() {
         val file = fixtureFile()
         val report = StringBuilder()
-        if (!file.isFile) {
-            report.line("缺少夹具 ${file.absolutePath}，跳过")
-            writeReport(DECODE_REPORT, report)
-            return
-        }
+        assumeTrue("缺少夹具 ${file.absolutePath}，请先推送标准夹具", file.isFile)
         val extracted = extract(file)
         report.line(
             String.format(
@@ -83,7 +79,7 @@ class OpusTrackBenchmarkTest {
         val arguments = InstrumentationRegistry.getArguments()
         assumeTrue("仅在 -e opusDump true 时导出", arguments.getString("opusDump") == "true")
         val file = fixtureFile()
-        if (!file.isFile) return
+        assumeTrue("缺少夹具 ${file.absolutePath}，请先推送标准夹具", file.isFile)
         val extracted = extract(file)
         val out = File(requireNotNull(outputDir()), "opus-out/18-Opus-256k-app-int16.pcm")
         out.parentFile?.mkdirs()
@@ -116,11 +112,7 @@ class OpusTrackBenchmarkTest {
     fun `整曲频谱与纯 Kotlin 参考实现对照`() {
         val file = fixtureFile()
         val report = StringBuilder()
-        if (!file.isFile) {
-            report.line("缺少夹具 ${file.absolutePath}，跳过")
-            writeReport(SPECTRUM_REPORT, report)
-            return
-        }
+        assumeTrue("缺少夹具 ${file.absolutePath}，请先推送标准夹具", file.isFile)
         val track = trackOf(file, AUDIO_MS)
         report.line(
             String.format(
@@ -172,11 +164,7 @@ class OpusTrackBenchmarkTest {
     fun `整曲响度纯 Kotlin 参考实现`() {
         val file = fixtureFile()
         val report = StringBuilder()
-        if (!file.isFile) {
-            report.line("缺少夹具 ${file.absolutePath}，跳过")
-            writeReport(LOUDNESS_REPORT, report)
-            return
-        }
+        assumeTrue("缺少夹具 ${file.absolutePath}，请先推送标准夹具", file.isFile)
         val start = System.nanoTime()
         val result = runBlocking {
             withContext(Dispatchers.Default) {
@@ -477,7 +465,7 @@ class OpusTrackBenchmarkTest {
         id = 18L,
         path = file.absolutePath,
         audioUri = "file:${file.absolutePath}",
-        title = "DEMON'S_SHOT 高品质 Opus",
+        title = "Opus 256k 对照夹具",
         artist = "基准",
         duration = audioMs,
         albumId = 0L,
@@ -575,7 +563,7 @@ class OpusTrackBenchmarkTest {
 
     private companion object {
         const val FIXTURE = "bench/18-Opus-256k.opus"
-        const val AUDIO_MS = 255_238L
+        const val AUDIO_MS = 120_000L
         const val OUTPUT_SAMPLE_RATE = 48_000
         const val MAX_PACKET_BYTES = 8 * 1024
         const val MAX_PCM_BYTES = 5760 * 2 * 4

@@ -20,6 +20,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -69,10 +70,7 @@ class SpectrumAnalysisBenchmarkTest {
         val report = StringBuilder()
         for (fixture in CODEC_FIXTURES) {
             val file = File(context.getExternalFilesDir(null), fixture.path)
-            if (!file.isFile) {
-                report.line("缺少夹具 ${file.absolutePath}，跳过")
-                continue
-            }
+            assumeTrue("缺少标准夹具 ${fixture.path}，请先推送标准夹具", file.isFile)
             val track = MusicTrack(
                 id = 2L,
                 path = file.absolutePath,
@@ -123,11 +121,7 @@ class SpectrumAnalysisBenchmarkTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val file = File(context.getExternalFilesDir(null), BENCH_AUDIO)
         val report = StringBuilder()
-        if (!file.isFile) {
-            report.line("缺少夹具 ${file.absolutePath}，跳过")
-            outputFile(E2E_REPORT).writeText(report.toString())
-            return
-        }
+        assumeTrue("缺少夹具 ${file.absolutePath}，请先推送标准夹具", file.isFile)
         val track = MusicTrack(
             id = 1L,
             path = file.absolutePath,
@@ -405,7 +399,7 @@ class SpectrumAnalysisBenchmarkTest {
         val CODEC_FIXTURES = listOf(
             CodecFixture("bench/tone-120s.m4a", 120.0),
             CodecFixture("bench/tone-120s.opus", 120.0),
-            CodecFixture("bench/18-Opus-256k.opus", 255.238),
+            CodecFixture("bench/18-Opus-256k.opus", 120.0),
         )
     }
 }
