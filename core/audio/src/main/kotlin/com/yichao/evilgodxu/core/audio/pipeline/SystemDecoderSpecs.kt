@@ -98,9 +98,10 @@ fun flacStreamHeader(format: FlacStreamFormat): ByteArray {
     writeU16Be(header, 10, format.maxBlockSize)
     writeU24Be(header, 12, format.minFrameSize)
     writeU24Be(header, 15, format.maxFrameSize)
-    val packed = (format.sampleRate.toLong() and 0xFFFFF) shl 44 or
-        ((format.channelCount - 1).toLong() and 0x7) shl 41 or
-        ((format.bitsPerSample - 1).toLong() and 0x1F) shl 36 or
+    // shl 与 or 同为 Kotlin 中缀函数且左结合，每个移位项单独加括号，否则前项会被后面的 shl 再移一次
+    val packed = ((format.sampleRate.toLong() and 0xFFFFF) shl 44) or
+        (((format.channelCount - 1).toLong() and 0x7) shl 41) or
+        (((format.bitsPerSample - 1).toLong() and 0x1F) shl 36) or
         (format.totalSamples and 0xFFFFFFFFFL)
     for (index in 0 until 8) {
         header[18 + index] = (packed ushr (56 - index * 8)).toByte()

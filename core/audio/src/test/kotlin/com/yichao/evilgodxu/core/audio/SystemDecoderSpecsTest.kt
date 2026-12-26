@@ -19,6 +19,7 @@ import com.yichao.evilgodxu.core.audio.pipeline.MIME_FLAC
 import com.yichao.evilgodxu.core.audio.pipeline.MIME_MPEG
 import com.yichao.evilgodxu.core.audio.pipeline.MIME_OPUS
 import com.yichao.evilgodxu.core.audio.pipeline.MIME_VORBIS
+import com.yichao.evilgodxu.core.audio.pipeline.flacStreamHeader
 import com.yichao.evilgodxu.core.audio.pipeline.systemDecoderSpecFor
 import com.yichao.evilgodxu.core.audio.stream.bitDepth
 import org.junit.Assert.assertArrayEquals
@@ -108,6 +109,40 @@ class SystemDecoderSpecsTest {
         assertEquals(34, header[7].toInt() and 0xFF)
         assertEquals(1_024, ((header[8].toInt() and 0xFF) shl 8) or (header[9].toInt() and 0xFF))
         assertEquals(4_096, ((header[10].toInt() and 0xFF) shl 8) or (header[11].toInt() and 0xFF))
+    }
+
+    @Test
+    fun `flacStreamHeader 逐位打包采样率声道位深与总样本数`() {
+        val cases = listOf(
+            Triple(48_000, 2, 16) to 144_000L,
+            Triple(44_100, 2, 16) to 1_234_567L,
+            Triple(96_000, 1, 24) to 9_876_543L,
+            Triple(192_000, 8, 32) to 987_654_321L,
+        )
+        for ((params, totalSamples) in cases) {
+            val (sr, ch, bps) = params
+            val header = flacStreamHeader(
+                FlacStreamFormat(
+                    sampleRate = sr,
+                    channelCount = ch,
+                    bitsPerSample = bps,
+                    minBlockSize = 4_096,
+                    maxBlockSize = 8_192,
+                    minFrameSize = 100,
+                    maxFrameSize = 9_999,
+                    totalSamples = totalSamples,
+                )
+            )
+            assertEquals(42, header.size)
+            assertEquals("fLaC", String(header, 0, 4, Charsets.US_ASCII))
+            val packed = (0 until 8).fold(0L) { acc, index ->
+                (acc shl 8) or (header[18 + index].toLong() and 0xFF)
+            }
+            assertEquals(sr.toLong(), packed ushr 44)
+            assertEquals(ch - 1, ((packed ushr 41) and 0x7).toInt())
+            assertEquals(bps - 1, ((packed ushr 36) and 0x1F).toInt())
+            assertEquals(totalSamples, packed and 0xFFFFFFFFFL)
+        }
     }
 
     @Test
