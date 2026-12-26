@@ -43,7 +43,7 @@
 
 ## Build Variants and Decoding
 
-| Variant | Build type | Decoding capability | APK (10.0.2) |
+| Variant | Build type | Decoding capability | APK (10.0.3) |
 | --- | --- | --- | --- |
 | Standard (default) | `release` (CMake `ECHOTIDE_LOSSY_CODECS=OFF` in `:core:audio`) | `libechotide_codec` contains FLAC / ALAC / APE / linear PCM / AIFF-C cores; MP3 / AAC / Opus / Vorbis / AMR and other lossy formats decode via platform MediaCodec | 2.69 MiB (2,820,146 bytes) |
 | Full | `fullRelease` (CMake `ECHOTIDE_LOSSY_CODECS=ON` in `:core:audio`) | Adds in-house MP3 / Opus / AAC cores on top of Standard; AAC is a trimmed rebuild of the FDK AAC 3.0.0 decoder subset (decode only); the in-house core is preferred and falls back to platform MediaCodec if creation or decoding fails | 3.35 MiB (3,508,216 bytes), about 0.66 MiB larger than Standard |
