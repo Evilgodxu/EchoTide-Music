@@ -63,6 +63,8 @@ import com.yichao.evilgodxu.feature.home.component.player.PlayerControlsHost
 import com.yichao.evilgodxu.feature.home.component.player.PortraitPlayerUiState
 import com.yichao.evilgodxu.feature.home.component.player.PortraitTrackInfoSectionHost
 import com.yichao.evilgodxu.feature.home.component.player.VolumeSwipeHud
+import com.yichao.evilgodxu.feature.home.component.player.playerBottomClearance
+import com.yichao.evilgodxu.feature.home.component.player.rememberVirtualNavigationBarEnabled
 import com.yichao.evilgodxu.feature.home.component.player.rememberVolumeSwipeState
 import com.yichao.evilgodxu.feature.home.component.progress.ProgressSectionHost
 import com.yichao.evilgodxu.feature.home.component.queue.PlaylistSheetHost
@@ -135,12 +137,12 @@ internal fun PortraitPlayer(
     // 控制栏实测高度，遮罩据此剔除该区域
     var controlsHeightPx by remember { mutableIntStateOf(0) }
 
-    // 底部避让取固定留白与导航栏高度的较大者。
-    // 系统栏通常已隐藏；多窗口下导航栏覆盖留白，避免控制栏被压住。
+    // 虚拟按键开启时固定预留整段高度；全面屏手势恢复原留白，不额外加虚拟键空间
+    val hasVirtualNavigationBar = rememberVirtualNavigationBarEnabled()
     val navigationBarBottom = with(LocalDensity.current) {
         WindowInsets.navigationBars.getBottom(this).toDp()
     }
-    val bottomClearance = maxOf(BottomBarClearance, navigationBarBottom)
+    val bottomClearance = playerBottomClearance(hasVirtualNavigationBar, navigationBarBottom)
 
     // 三组由 SpaceBetween 分配余量
     // 余量只落在两处间隙，不拉伸封面，也不在底部堆空带。
@@ -372,6 +374,3 @@ private fun LyricsMenuItem(
         )
     }
 }
-
-// 固定底部留白 24dp，兼作小窗控制条避让；留白恒定
-private val BottomBarClearance = 24.dp

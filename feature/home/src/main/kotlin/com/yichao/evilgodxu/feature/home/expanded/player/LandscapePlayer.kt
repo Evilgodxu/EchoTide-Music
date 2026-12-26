@@ -49,6 +49,8 @@ import com.yichao.evilgodxu.feature.home.component.player.CoverCarouselOverlay
 import com.yichao.evilgodxu.feature.home.component.player.HomeBlendedCover
 import com.yichao.evilgodxu.feature.home.component.player.PlayerControlsHost
 import com.yichao.evilgodxu.feature.home.component.player.VolumeSwipeHud
+import com.yichao.evilgodxu.feature.home.component.player.playerLandscapeBottomClearance
+import com.yichao.evilgodxu.feature.home.component.player.rememberVirtualNavigationBarEnabled
 import com.yichao.evilgodxu.feature.home.component.player.rememberVolumeSwipeState
 import com.yichao.evilgodxu.feature.home.component.progress.TrackFormatInfoSectionHost
 import com.yichao.evilgodxu.feature.home.component.queue.PlaylistSheetHost
@@ -90,6 +92,7 @@ internal fun LandscapePlayer(
     // 点击层与封面的窗口坐标，判定是否命中
     var tapBounds by remember { mutableStateOf<Rect?>(null) }
     var coverBounds by remember { mutableStateOf<Rect?>(null) }
+    val bottomClearance = playerLandscapeBottomClearance(rememberVirtualNavigationBarEnabled())
 
     // 被覆盖层压住时让出返回键
     val isTopLayer = LocalIsTopLayer.current
@@ -165,6 +168,8 @@ internal fun LandscapePlayer(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    // 仅虚拟按键开启时固定预留空间；全面屏手势底部保持原效果
+                    .padding(bottom = bottomClearance)
                     .background(Color.Transparent),
             ) {
                 TrackFormatInfoSectionHost(
