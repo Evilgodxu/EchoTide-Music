@@ -43,10 +43,10 @@
 
 ## Build Variants and Decoding
 
-| Variant | Switch | Decoding capability | APK (9.6.0) |
+| Variant | Switch | Decoding capability | APK (10.0.0) |
 | --- | --- | --- | --- |
-| Standard (default) | `echotide.lossyCodecs=false` | `libechotide_codec` contains FLAC / ALAC / APE / linear PCM / AIFF-C cores; MP3 / AAC / Opus / Vorbis / AMR and other lossy formats use platform MediaCodec | 2.67 MB (2,801,702 bytes) |
-| Full | `echotide.lossyCodecs=true` or build flag `-Pechotide.lossyCodecs=true` | Adds in-house MP3 / Opus / AAC cores on top of the standard build; AAC is a trimmed rebuild of the FDK AAC 3.0.0 decoder subset (decoder only); the in-house core is preferred and falls back to platform MediaCodec if creation or decoding fails | 3.34 MB (3,506,214 bytes), 704,512 bytes larger than the standard build |
+| Standard (default) | `echotide.lossyCodecs=false` | `libechotide_codec` contains FLAC / ALAC / APE / linear PCM / AIFF-C cores; MP3 / AAC / Opus / Vorbis / AMR and other lossy formats use platform MediaCodec | 2.67 MB (2,801,698 bytes) |
+| Full | `echotide.lossyCodecs=true` or build flag `-Pechotide.lossyCodecs=true` | Adds in-house MP3 / Opus / AAC cores on top of the standard build; AAC is a trimmed rebuild of the FDK AAC 3.0.0 decoder subset (decoder only); the in-house core is preferred and falls back to platform MediaCodec if creation or decoding fails | 3.34 MB (3,506,210 bytes), 704,512 bytes larger than the standard build |
 
 The two variants differ only in the `echotide.lossyCodecs` switch. They share the same signature, version name and version code, and can overwrite-install each other without clearing app data.
 
