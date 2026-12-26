@@ -265,7 +265,7 @@ class PlaylistSheetViewModelTest {
     }
 
     @Test
-    fun `跟随队列点当前曲目切换播放暂停`() = runTest(dispatcher) {
+    fun `跟随队列点当前曲目不改变播放状态`() = runTest(dispatcher) {
         val source = FakePlaylistSheetSource()
         source.replace(PlaylistSheetUiState(tracks = listOf(track(1L), track(2L)), currentTrackId = 1L, followsQueue = true))
         val viewModel = PlaylistSheetViewModel(source)
@@ -274,7 +274,6 @@ class PlaylistSheetViewModelTest {
         viewModel.onTrackClick(0)
         runCurrent()
 
-        assertEquals(1, source.togglePlayPauseCalls)
         assertTrue(source.playAtCalls.isEmpty())
         assertTrue(source.playFromViewCalls.isEmpty())
     }
@@ -290,12 +289,11 @@ class PlaylistSheetViewModelTest {
         runCurrent()
 
         assertEquals(listOf(1), source.playAtCalls)
-        assertEquals(0, source.togglePlayPauseCalls)
         assertTrue(source.playFromViewCalls.isEmpty())
     }
 
     @Test
-    fun `浏览态点当前曲目切换播放暂停`() = runTest(dispatcher) {
+    fun `浏览态点当前曲目不切换队列也不改变播放状态`() = runTest(dispatcher) {
         val source = FakePlaylistSheetSource()
         source.replace(
             PlaylistSheetUiState(
@@ -311,7 +309,6 @@ class PlaylistSheetViewModelTest {
         viewModel.onTrackClick(0)
         runCurrent()
 
-        assertEquals(1, source.togglePlayPauseCalls)
         assertTrue(source.playAtCalls.isEmpty())
         assertTrue(source.playFromViewCalls.isEmpty())
     }
@@ -334,7 +331,6 @@ class PlaylistSheetViewModelTest {
         runCurrent()
 
         assertEquals(listOf(2L), source.playFromViewCalls)
-        assertEquals(0, source.togglePlayPauseCalls)
         assertTrue(source.playAtCalls.isEmpty())
     }
 
@@ -348,7 +344,6 @@ class PlaylistSheetViewModelTest {
         viewModel.onTrackClick(5)
         runCurrent()
 
-        assertEquals(0, source.togglePlayPauseCalls)
         assertTrue(source.playAtCalls.isEmpty())
         assertTrue(source.playFromViewCalls.isEmpty())
     }
@@ -409,7 +404,6 @@ private class FakePlaylistSheetSource : PlaylistSheetSource {
     val sortCalls = mutableListOf<Pair<PlaylistSortField, Boolean>>()
     val favoriteCalls = mutableListOf<Long>()
     val playNextCalls = mutableListOf<Long>()
-    var togglePlayPauseCalls = 0
     val playAtCalls = mutableListOf<Int>()
     val playFromViewCalls = mutableListOf<Long>()
     val deleteCalls = mutableListOf<Long>()
@@ -453,10 +447,6 @@ private class FakePlaylistSheetSource : PlaylistSheetSource {
 
     override fun togglePlayNext(track: MusicTrack) {
         playNextCalls += track.id
-    }
-
-    override fun togglePlayPause() {
-        togglePlayPauseCalls++
     }
 
     override suspend fun playAt(index: Int) {

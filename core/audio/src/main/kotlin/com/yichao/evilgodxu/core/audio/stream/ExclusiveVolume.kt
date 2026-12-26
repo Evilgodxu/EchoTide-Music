@@ -8,8 +8,11 @@ import kotlin.math.pow
  */
 const val EXCLUSIVE_VOLUME_STEPS = 160
 
-/** 基准步长，单位 1/256 dB：0.5dB × 256 */
+/** 数字音量基准步长与未读到硬件刻度时的兜底步长，单位 1/256 dB：0.5dB × 256 */
 const val EXCLUSIVE_VOLUME_STEP_UNITS = 128
+
+/** 未声明硬件步进（连续音量）时按区间宽度自适应分度的目标档数 */
+private const val CONTINUOUS_HARDWARE_TARGET_STEPS = 100
 
 /** 软件衰减下限 -80dB，单位 1/256 dB */
 const val EXCLUSIVE_VOLUME_MIN_UNITS = -80 * 256
@@ -211,7 +214,7 @@ class ExclusiveVolume(initialDigitalUnits: Int = EXCLUSIVE_VOLUME_DEFAULT_UNITS)
      */
     private fun gridOf(range: HardwareVolumeRange): VolumeGrid {
         val min = range.min.coerceIn(EXCLUSIVE_VOLUME_MIN_UNITS, 0)
-        val step = stepUnitsFor(range.res)
+        val step = stepUnitsFor(range, min)
         val max = min + (range.max.coerceIn(min, 0) - min) / step * step
         return VolumeGrid(min, max, step)
     }
@@ -219,15 +222,13 @@ class ExclusiveVolume(initialDigitalUnits: Int = EXCLUSIVE_VOLUME_DEFAULT_UNITS)
     private class VolumeGrid(val min: Int, val max: Int, val step: Int)
 
     /**
-     * 设备步进对应的档位步长。
-     * 大于 0.5dB 直接取设备步进；小于 0.5dB 时取不小于 0.5dB 的最细整数倍，
-     * 既保住每档精确落栅格，也避免超细步进把档数撑到几百。
+     * 硬件音量步长跟随设备声明的最小步进，不再强行凑成 0.5dB 的整数倍；
+     * 设备未声明步进（res <= 0，连续音量或读不到 RES）时按区间宽度自适应分档。
      */
-    private fun stepUnitsFor(res: Int): Int = when {
-        // 连续设备可写任意 1/256 dB 值
-        res <= 0 -> EXCLUSIVE_VOLUME_STEP_UNITS
-        res >= EXCLUSIVE_VOLUME_STEP_UNITS -> res
-        else -> res * ceilDiv(EXCLUSIVE_VOLUME_STEP_UNITS, res)
+    private fun stepUnitsFor(range: HardwareVolumeRange, min: Int): Int {
+        if (range.res > 0) return range.res
+        val span = (range.max.coerceIn(min, 0) - min).coerceAtLeast(1)
+        return ceilDiv(span, CONTINUOUS_HARDWARE_TARGET_STEPS).coerceAtLeast(1)
     }
 
     private companion object {

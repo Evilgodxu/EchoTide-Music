@@ -8,7 +8,6 @@ import com.yichao.evilgodxu.core.data.playback.queue.switchPlaylistSource
 import com.yichao.evilgodxu.core.data.playback.queue.switchToPlaylistQueue
 import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.core.data.playback.state.playTrackAt
-import com.yichao.evilgodxu.core.data.playback.state.togglePlayPause as togglePlaybackPause
 import com.yichao.evilgodxu.core.data.playlist.AlbumOrderStore
 import com.yichao.evilgodxu.core.data.playlist.ArtistOrderStore
 import com.yichao.evilgodxu.core.data.playlist.FavoriteOrderStore
@@ -137,10 +136,6 @@ internal class PlaybackPlaylistSheetSource(
 
     override fun togglePlayNext(track: MusicTrack) {
         playbackState.togglePlayNext(track)
-    }
-
-    override fun togglePlayPause() {
-        togglePlaybackPause(playbackState)
     }
 
     override suspend fun playAt(index: Int) {

@@ -38,8 +38,6 @@ internal interface PlaylistSheetSource {
 
     fun togglePlayNext(track: MusicTrack)
 
-    fun togglePlayPause()
-
     suspend fun playAt(index: Int)
 
     // 浏览态起播指定曲：设为过滤来源、跟随队列并起播
@@ -107,16 +105,15 @@ internal class PlaylistSheetViewModel(
         source.setPlaylistSort(state.playlistSortField, !state.playlistSortDescending)
     }
 
-    // 行点击：跟随队列时当前曲目切播放/暂停、其它曲目按队列位起播；浏览态当前曲目切播放/暂停、其它曲目设为过滤并起播
+    // 行点击：当前曲目不改变播放状态；跟随队列时其它曲目按队列位起播，浏览态其它曲目设为过滤并起播
     fun onTrackClick(index: Int) {
         val state = source.snapshot()
         val track = state.tracks.getOrNull(index) ?: return
-        val isActive = track.id == state.currentTrackId
-        when {
-            state.followsQueue && isActive -> source.togglePlayPause()
-            state.followsQueue -> viewModelScope.launch { source.playAt(index) }
-            isActive -> source.togglePlayPause()
-            else -> source.playFromView(track.id)
+        if (track.id == state.currentTrackId) return
+        if (state.followsQueue) {
+            viewModelScope.launch { source.playAt(index) }
+        } else {
+            source.playFromView(track.id)
         }
     }
 

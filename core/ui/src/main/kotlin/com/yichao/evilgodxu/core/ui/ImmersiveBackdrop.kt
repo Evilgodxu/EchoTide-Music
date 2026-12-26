@@ -3,16 +3,19 @@ package com.yichao.evilgodxu.core.ui
 import androidx.compose.foundation.border
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -30,8 +33,9 @@ class ImmersiveBackdropState {
     val frame: MutableState<ImageBitmap?> = mutableStateOf(null)
 
     // 帧在屏幕上的覆盖范围，跨窗口（Dialog / Popup）也能对齐到浮层正下方的背景
-    var screenOrigin: Offset = Offset.Zero
-    var screenSize: IntSize = IntSize.Zero
+    // 用快照态保存：静止背景不重推帧时，视口几何变化仍需触发浮层重绘
+    var screenOrigin: Offset by mutableStateOf(Offset.Zero)
+    var screenSize: IntSize by mutableStateOf(IntSize.Zero)
 }
 
 val LocalImmersiveBackdrop = compositionLocalOf<ImmersiveBackdropState?> { null }
@@ -49,25 +53,43 @@ fun Modifier.immersiveBackdrop(
     val backdrop = LocalImmersiveBackdrop.current
     val borderColor = MaterialTheme.colorScheme.outlineVariant
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    // 屏幕位置单独按值存成快照：纯位移时 LayoutCoordinates 仍是同一实例，
+    // 静止背景也不会靠换帧带动 drawBehind 重绘；值未变时不触发重绘
+    val screenPos = remember { mutableStateOf(Offset.Unspecified) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            withFrameNanos {
+                val coords = coordinates
+                if (coords != null && coords.isAttached) {
+                    val pos = coords.localToScreen(Offset.Zero)
+                    if (screenPos.value != pos) screenPos.value = pos
+                }
+            }
+        }
+    }
     return this
-        .onGloballyPositioned { coordinates = it }
+        .onGloballyPositioned {
+            coordinates = it
+            if (it.isAttached) screenPos.value = it.localToScreen(Offset.Zero)
+        }
         .clip(shape)
         .drawBehind {
             // 滑入初期浮层部分越出背景视口时用实色兜底
             drawRect(color = baseColor)
             val frame = backdrop?.frame?.value
-            val coords = coordinates
-            if (backdrop != null && frame != null && coords != null && coords.isAttached &&
-                backdrop.screenSize.width > 0 && backdrop.screenSize.height > 0
+            val pos = screenPos.value
+            val origin = backdrop?.screenOrigin
+            val screenSize = backdrop?.screenSize
+            if (frame != null && origin != null && screenSize != null && pos.isSpecified &&
+                screenSize.width > 0 && screenSize.height > 0
             ) {
-                val screenPos = coords.localToScreen(Offset.Zero)
                 drawImage(
                     image = frame,
                     dstOffset = IntOffset(
-                        x = (backdrop.screenOrigin.x - screenPos.x).roundToInt(),
-                        y = (backdrop.screenOrigin.y - screenPos.y).roundToInt(),
+                        x = (origin.x - pos.x).roundToInt(),
+                        y = (origin.y - pos.y).roundToInt(),
                     ),
-                    dstSize = backdrop.screenSize,
+                    dstSize = screenSize,
                     filterQuality = FilterQuality.Medium,
                 )
             }

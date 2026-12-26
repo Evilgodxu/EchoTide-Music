@@ -143,24 +143,40 @@ class ExclusiveVolumeTest {
     }
 
     @Test
-    fun `细于半档的设备按最细整数倍取步长`() {
+    fun `细于半档的设备直接采用硬件步进`() {
         val volume = ExclusiveVolume()
         volume.setHardwareRange(HardwareVolumeRange(min = -10752, max = 0, res = 51))
 
-        assertEquals(70, volume.currentMaxStep)
-        volume.setStep(70)
+        assertEquals(51, volume.scale().stepUnits)
+        assertEquals(210, volume.currentMaxStep)
+        assertTrue(volume.setStep(1))
+        assertEquals(-10701, volume.hardwareValue())
+        volume.setStep(210)
         assertEquals(-42, volume.hardwareValue())
-        assertEquals(1f, volume.gain(), tolerance)
     }
 
     @Test
-    fun `连续步进的设备按半档取步长`() {
+    fun `非半档整数倍的硬件步进不放大`() {
+        val volume = ExclusiveVolume()
+        volume.setHardwareRange(HardwareVolumeRange(min = -12800, max = 0, res = 64))
+
+        assertEquals(64, volume.scale().stepUnits)
+        assertEquals(200, volume.currentMaxStep)
+        volume.setStep(25)
+        assertEquals(-11200, volume.hardwareValue())
+    }
+
+    @Test
+    fun `连续步进的设备按区间自适应分档`() {
         val volume = ExclusiveVolume()
         volume.setHardwareRange(HardwareVolumeRange(min = -10752, max = 0, res = 0))
 
-        assertEquals(84, volume.currentMaxStep)
-        volume.setStep(84)
-        assertEquals(0, volume.hardwareValue())
+        assertEquals(108, volume.scale().stepUnits)
+        assertEquals(99, volume.currentMaxStep)
+        volume.setStep(1)
+        assertEquals(-10644, volume.hardwareValue())
+        volume.setStep(volume.currentMaxStep)
+        assertEquals(-60, volume.hardwareValue())
     }
 
     @Test
