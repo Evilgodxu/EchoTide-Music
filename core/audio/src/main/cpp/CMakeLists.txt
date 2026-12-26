@@ -57,8 +57,8 @@ echotide_configure_shared_library(echotide_usb_iso echotide_usb_iso/export.map
 #
 # 有损解码核默认不入库：MP3 / Opus / AAC 在 Android 上都有平台 MediaCodec 可用，
 # 自研核只是可选的音质与位深路径。默认包只带无损核（FLAC / ALAC / APE / PCM / AIFF-C），
-# 想拿到有损自研核，用 -Pechotide.lossyCodecs=true（或把 gradle.properties 里同名项改 true）重编。
-# 关掉时对应 JNI 入口整块不编，Kotlin 侧经 NativeCodec.lossyCodecsBuilt() 询问后改走平台。
+# 有损自研核由构建变体决定：fullRelease 传 ON，标准 release 传 OFF；Debug 供仪器测试按属性覆盖。
+# 关闭时对应 JNI 入口整块不编，Kotlin 侧经 NativeCodec.lossyCodecsBuilt() 询问后改走平台。
 option(ECHOTIDE_LOSSY_CODECS "编入 MP3 / Opus / AAC 三个有损解码核" OFF)
 
 add_library(echotide_codec SHARED

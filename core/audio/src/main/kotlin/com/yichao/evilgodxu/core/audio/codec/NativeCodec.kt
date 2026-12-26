@@ -19,7 +19,7 @@ object NativeCodec {
     /**
      * 本次构建是否编进了有损核（MP3 / Opus / AAC）。
      *
-     * 由构建开关 echotide.lossyCodecs 决定，默认关闭，此时这三组入口在 so 里根本不存在，
+     * 由构建变体决定（fullRelease 编入，标准 release 不编入；Debug 可由 echotide.lossyCodecs 覆盖），未编入时这三组入口在 so 里不存在，
      * 直接调用会抛 UnsatisfiedLinkError，所以调用侧必须先问这一位，再决定走自研核还是平台解码器。
      */
     val lossyCodecsBuilt: Boolean by lazy { lossyCodecsBuiltNative() }

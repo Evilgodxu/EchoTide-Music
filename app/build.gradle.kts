@@ -16,10 +16,6 @@ val localPropertiesFile = rootProject.file("local.properties")
 if (localPropertiesFile.exists()) {
     localProperties.load(FileInputStream(localPropertiesFile))
 }
-// 有损解码核开关：CMake 在 :core:audio 中编译，这里按同一属性选择原生库体积预算
-val lossyCodecs = providers.gradleProperty("echotide.lossyCodecs")
-    .map { it.trim().toBoolean() }
-    .orElse(false)
 android {
     namespace = "com.yichao.evilgodxu"
     defaultConfig {
@@ -49,6 +45,14 @@ android {
     }
     buildTypes {
         release {
+            optimization {
+                enable = true
+            }
+            signingConfig = signingConfigs.getByName("release")
+        }
+        create("fullRelease") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
             optimization {
                 enable = true
             }
@@ -110,47 +114,89 @@ val nativeSizeBudget = mapOf(
     "libechotide_spectrum.so" to 60 * 1024,
 )
 val nativeSizeBudgetLean = nativeSizeBudget + ("libechotide_codec.so" to 64 * 1024)
-val nativeSizeBudgetInUse = if (lossyCodecs.get()) nativeSizeBudget else nativeSizeBudgetLean
+val leanApkName = "EchoTideMusic-$apkVersionName-arm64-v8a.apk"
+val fullApkName = "EchoTideMusic-$apkVersionName-full-arm64-v8a.apk"
+val nativeSizeCheckTasks = mapOf(
+    "Release" to Triple("release", leanApkName, nativeSizeBudgetLean),
+    "FullRelease" to Triple("fullRelease", fullApkName, nativeSizeBudget),
+).map { (variantSuffix, spec) ->
+    val (buildDirName, apkName, budget) = spec
+    val apkFile = layout.buildDirectory.file("outputs/apk/$buildDirName/$apkName")
+    tasks.register("check${variantSuffix}NativeSize") {
+        description = "校验发布包 $apkName 内 strip 后的原生库体积未超出预算"
+        dependsOn("package$variantSuffix")
+        doLast {
+            val apk = apkFile.get().asFile
+            if (!apk.isFile) throw GradleException("未找到待校验发布包 ${apk.absolutePath}")
+            val sizes = ZipFile(apk).use { zip ->
+                Collections.list(zip.entries()).asSequence()
+                    .filter { e: ZipEntry -> e.name.startsWith("lib/arm64-v8a/") && e.name.endsWith(".so") }
+                    .associate { e: ZipEntry -> e.name.substringAfterLast('/') to e.size }
+            }
+            val missing = budget.keys.filter { it !in sizes }
+            if (missing.isNotEmpty()) {
+                throw GradleException("发布包 ${apk.name} 缺少原生库：${missing.joinToString()}")
+            }
+            val exceeded = budget.mapNotNull { (name, limit) ->
+                val size = sizes.getValue(name)
+                if (size <= limit) null else "$name 为 $size 字节，超出预算 $limit（${size - limit} 字节）"
+            }
+            if (exceeded.isNotEmpty()) {
+                throw GradleException("原生库体积超出预算：\n" + exceeded.joinToString("\n"))
+            }
+        }
+    }
+}
 val checkNativeSize = tasks.register("checkNativeSize") {
-    description = "校验发布 APK 内 strip 后的原生库体积未超出预算"
-    dependsOn("packageRelease")
-    val releaseApk = layout.buildDirectory.file(
-        "outputs/apk/release/EchoTideMusic-${android.defaultConfig.versionName}-arm64-v8a.apk",
-    )
-    val budget = nativeSizeBudgetInUse
+    description = "校验标准版与 Full 版原生库体积预算，并确认 Full 版解码库确实包含自研有损核"
+    dependsOn(nativeSizeCheckTasks)
+    val leanApk = layout.buildDirectory.file("outputs/apk/release/$leanApkName")
+    val fullApk = layout.buildDirectory.file("outputs/apk/fullRelease/$fullApkName")
     doLast {
-        val apk = releaseApk.get().asFile
-        if (!apk.isFile) throw GradleException("未找到待校验发布包 ${apk.absolutePath}")
-        val sizes = ZipFile(apk).use { zip ->
-            Collections.list(zip.entries()).asSequence()
-                .filter { e: ZipEntry -> e.name.startsWith("lib/arm64-v8a/") && e.name.endsWith(".so") }
-                .associate { e: ZipEntry -> e.name.substringAfterLast('/') to e.size }
+        val codecSizes = listOf(leanApk, fullApk).map { apkProvider ->
+            val apk = apkProvider.get().asFile
+            val codecSize = ZipFile(apk).use { zip ->
+                val entry = zip.getEntry("lib/arm64-v8a/libechotide_codec.so")
+                    ?: throw GradleException("${apk.name} 缺少 libechotide_codec.so")
+                entry.size
+            }
+            apk.name to codecSize
         }
-        val missing = budget.keys.filter { it !in sizes }
-        if (missing.isNotEmpty()) {
-            throw GradleException("发布包 ${apk.name} 缺少原生库：${missing.joinToString()}")
-        }
-        val exceeded = budget.mapNotNull { (name, limit) ->
-            val size = sizes.getValue(name)
-            if (size <= limit) null else "$name 为 $size 字节，超出预算 $limit（${size - limit} 字节）"
-        }
-        if (exceeded.isNotEmpty()) {
-            throw GradleException("原生库体积超出预算：\n" + exceeded.joinToString("\n"))
+        if (codecSizes[1].second <= codecSizes[0].second) {
+            throw GradleException(
+                "Full 版解码库 ${codecSizes[1].second} 字节未大于标准版 ${codecSizes[0].second} 字节，有损核开关可能未生效",
+            )
         }
     }
 }
 androidComponents {
+    finalizeDsl { extension ->
+        // Baseline Profile 插件按 fullRelease 派生辅助构建类型时会复制 [release, fullRelease]，
+        // 调整顺序确保这些变体仍消费 Full 版 :core:audio。
+        listOf("nonMinifiedFullRelease", "benchmarkFullRelease").forEach { name ->
+            extension.buildTypes.getByName(name).matchingFallbacks.apply {
+                clear()
+                addAll(listOf("fullRelease", "release"))
+            }
+        }
+    }
     beforeVariants(selector().all()) { variant ->
         (variant as HasUnitTestBuilder).enableUnitTest = true
     }
     onVariants(selector().all()) { variant ->
+        val apkName = if (variant.buildType == "fullRelease") fullApkName else leanApkName
         variant.outputs.forEach { output ->
-            output.outputFileName.set("EchoTideMusic-$apkVersionName-arm64-v8a.apk")
+            output.outputFileName.set(apkName)
         }
     }
 }
-tasks.matching { it.name == "assembleRelease" }.configureEach {
-    finalizedBy(checkNativeSize)
+tasks.matching { it.name == "assembleRelease" || it.name == "assembleFullRelease" }.configureEach {
+    finalizedBy(if (name == "assembleRelease") "checkReleaseNativeSize" else "checkFullReleaseNativeSize")
+}
+tasks.register("assembleReleaseAll") {
+    group = "build"
+    description = "一次构建标准版与 Full 版发布 APK，并执行两套原生库体积门禁"
+    dependsOn("assembleRelease", "assembleFullRelease", checkNativeSize)
 }
 dependencies {
     androidTestImplementation(libs.androidx.test.runner)

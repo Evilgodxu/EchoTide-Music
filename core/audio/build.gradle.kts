@@ -2,8 +2,8 @@ plugins {
     id("echotide.android.library")
 }
 
-// 有损解码核开关与 app 共用同一属性：此处控制 CMake 是否编入自研 MP3/Opus/AAC 核，app 据此选体积预算
-val lossyCodecs = providers.gradleProperty("echotide.lossyCodecs")
+// 仅用于 Debug 仪器测试临时编入有损核；Release 两个发布变体的开关固定，不读此属性
+val debugLossyCodecs = providers.gradleProperty("echotide.lossyCodecs")
     .map { it.trim().toBoolean() }
     .orElse(false)
 
@@ -21,7 +21,33 @@ android {
         externalNativeBuild {
             cmake {
                 arguments += "-DANDROID_STL=c++_static"
-                arguments += "-DECHOTIDE_LOSSY_CODECS=${if (lossyCodecs.get()) "ON" else "OFF"}"
+            }
+        }
+    }
+
+    buildTypes {
+        // 先建 fullRelease 再向 release 追加 OFF，避免 initWith 复制出同时含 ON/OFF 的 CMake 参数
+        create("fullRelease") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            externalNativeBuild {
+                cmake {
+                    arguments += "-DECHOTIDE_LOSSY_CODECS=ON"
+                }
+            }
+        }
+        getByName("release") {
+            externalNativeBuild {
+                cmake {
+                    arguments += "-DECHOTIDE_LOSSY_CODECS=OFF"
+                }
+            }
+        }
+        getByName("debug") {
+            externalNativeBuild {
+                cmake {
+                    arguments += "-DECHOTIDE_LOSSY_CODECS=${if (debugLossyCodecs.get()) "ON" else "OFF"}"
+                }
             }
         }
     }
