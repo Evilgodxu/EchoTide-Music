@@ -3,7 +3,7 @@ package com.yichao.evilgodxu.service
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
-import com.yichao.evilgodxu.log.CrashLogManager
+import com.yichao.evilgodxu.core.common.CrashLogManager
 
 /** 同步失败留痕用 */
 private const val LOG_TAG = "UsbAttachEntry"

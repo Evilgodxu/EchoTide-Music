@@ -17,8 +17,8 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.core.content.ContextCompat
-import com.yichao.evilgodxu.utils.ignoreFailure
-import com.yichao.evilgodxu.data.music.playback.engine.EnginePlaybackState
+import com.yichao.evilgodxu.core.common.ignoreFailure
+import com.yichao.evilgodxu.core.data.playback.engine.EnginePlaybackState
 
 /** 会话发布所需的一帧状态，由服务从引擎与当前曲目读取 */
 internal data class PlaybackSessionSnapshot(

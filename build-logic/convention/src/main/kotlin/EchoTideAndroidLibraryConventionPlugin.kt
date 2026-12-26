@@ -5,6 +5,7 @@ import org.gradle.api.Project
 import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.getByType
+import org.gradle.api.tasks.testing.Test
 import org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension
 
 /**
@@ -27,6 +28,7 @@ class EchoTideAndroidLibraryConventionPlugin : Plugin<Project> {
                 compileSdkMinor = compileSdkMinorVersion
                 defaultConfig {
                     minSdk = minSdkVersion
+                    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
                 }
                 compileOptions {
                     sourceCompatibility = JavaVersion.VERSION_21
@@ -43,6 +45,11 @@ class EchoTideAndroidLibraryConventionPlugin : Plugin<Project> {
                         isReturnDefaultValues = true
                     }
                 }
+            }
+
+            val rootDirPath = target.rootDir.absolutePath
+            tasks.withType(Test::class.java).configureEach {
+                systemProperty("echotide.rootDir", rootDirPath)
             }
 
             extensions.configure<KotlinAndroidProjectExtension> {

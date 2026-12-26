@@ -1,5 +1,6 @@
 package com.yichao.evilgodxu.floatingwindow.miniplayer
 
+
 // 迷你条尺寸：窗口与 Compose 共用，须同步
 internal const val MINI_COVER_DP = 32
 internal const val MINI_BUTTON_DP = 32

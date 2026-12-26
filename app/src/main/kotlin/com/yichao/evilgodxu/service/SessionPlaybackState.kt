@@ -1,6 +1,6 @@
 package com.yichao.evilgodxu.service
 
-import com.yichao.evilgodxu.data.music.playback.engine.EnginePlaybackState
+import com.yichao.evilgodxu.core.data.playback.engine.EnginePlaybackState
 
 /**
  * 系统媒体会话对外呈现的播放状态。

@@ -1,0 +1,589 @@
+package com.yichao.evilgodxu.feature.home.component
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Matrix
+import android.graphics.Paint
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntSize
+import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.createBitmap
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.yichao.evilgodxu.core.data.metadata.CoverBackgroundColors
+import com.yichao.evilgodxu.core.data.metadata.CoverColorCache
+import com.yichao.evilgodxu.core.data.metadata.extractCoverBackgroundColors
+import com.yichao.evilgodxu.core.data.settings.backgroundFlowEnabledFlow
+import com.yichao.evilgodxu.core.model.MusicTrack
+import com.yichao.evilgodxu.core.ui.ImmersiveBackdropState
+import com.yichao.evilgodxu.core.ui.LocalCoverVisuals
+import com.yichao.evilgodxu.core.ui.LocalScreenActive
+import com.yichao.evilgodxu.core.ui.listCoverThumbnailSize
+import com.yichao.evilgodxu.core.ui.rememberThumbnailState
+import com.yichao.evilgodxu.core.ui.rememberVisibleSession
+import com.yichao.evilgodxu.core.ui.smoothFadeAlpha
+import com.yichao.evilgodxu.core.ui.theme.md_theme_dark_surface
+import com.yichao.evilgodxu.core.ui.toColor
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+// 帧边长为视口 1/16，像素量约 1/256
+private const val COVER_BACKGROUND_DOWNSAMPLE = 16
+
+// 放大到长边 1.3 倍，叠画不露边
+private const val COVER_BACKGROUND_OVERSCAN = 1.3f
+
+// 叠画饱和度，灰封面也能出色
+private const val COVER_BACKGROUND_SATURATION = 2.5f
+
+// 小图模糊 11px：化开边界，保留明暗层次
+private const val COVER_BACKGROUND_BLUR_RADIUS = 11
+
+// 帧间隔上限 1s，超出视为停滞不计入相位
+private const val FLOW_FRAME_MAX_GAP_MS = 1_000L
+
+// 压暗下限：保证前景文字与状态栏对比
+private const val DIM_MIN_ALPHA = 0.15f
+
+// 明度过 0.12 全额压暗，过 0.60 降至 0.4 倍
+private const val DIM_LUMINANCE_DARK = 0.12f
+private const val DIM_LUMINANCE_LIGHT = 0.60f
+
+// 最亮底色压暗降至 0.4 倍，不低于下限
+private const val DIM_LIGHT_SCALE = 0.4f
+
+// 压暗顶端 0.24、中段 0.06、底端 0.40
+private const val COVER_SCRIM_TOP_ALPHA = 0.24f
+private const val COVER_SCRIM_BASE_ALPHA = 0.06f
+private const val COVER_SCRIM_BOTTOM_ALPHA = 0.40f
+
+// 主色垫底 0.14、中性黑 0.12，色相交给锚定
+private const val WASH_PRIMARY_DARKEN = 0.55f
+private const val WASH_PRIMARY_ALPHA = 0.14f
+private const val WASH_SECONDARY_ALPHA = 0.12f
+
+// 模糊后彩度回补 1.12，避免发灰；与叠画同为饱和度矩阵，乘进叠画省掉一趟回写
+private const val FRAME_SATURATION_RESTORE = 1.12f
+
+// 中段基底在视口 50% 处，向两端增强
+private const val COVER_SCRIM_ZERO_FRACTION = 0.5f
+
+// 每半段采样 12 次，平滑无折点
+private const val COVER_SCRIM_SAMPLE_SEGMENTS = 12
+
+// 压暗色标：两端按明度缩放，中段基底固定
+private fun coverScrimStops(scale: Float): Array<Pair<Float, Color>> {
+    val topAlpha = dimAlpha(COVER_SCRIM_TOP_ALPHA, scale)
+    val bottomAlpha = dimAlpha(COVER_SCRIM_BOTTOM_ALPHA, scale)
+    val baseAlpha = COVER_SCRIM_BASE_ALPHA
+    return buildList {
+        for (segment in 0 until COVER_SCRIM_SAMPLE_SEGMENTS) {
+            val t = segment.toFloat() / COVER_SCRIM_SAMPLE_SEGMENTS
+            add(
+                COVER_SCRIM_ZERO_FRACTION * t to
+                    Color.Black.copy(alpha = baseAlpha + (topAlpha - baseAlpha) * smoothFadeAlpha(t)),
+            )
+        }
+        for (segment in 0..COVER_SCRIM_SAMPLE_SEGMENTS) {
+            val t = segment.toFloat() / COVER_SCRIM_SAMPLE_SEGMENTS
+            add(
+                (COVER_SCRIM_ZERO_FRACTION + (1f - COVER_SCRIM_ZERO_FRACTION) * t) to
+                    Color.Black.copy(
+                        alpha = baseAlpha + (bottomAlpha - baseAlpha) * (1f - smoothFadeAlpha(t)),
+                    ),
+            )
+        }
+    }.toTypedArray()
+}
+
+/** 按压暗系数缩放强度，下限 DIM_MIN_ALPHA */
+private fun dimAlpha(fullAlpha: Float, scale: Float): Float =
+    (fullAlpha * scale).coerceAtLeast(DIM_MIN_ALPHA)
+
+/** 底色越亮压暗系数越低，无底色时取 1 */
+private fun dimScaleOf(color: Color?): Float {
+    val luminance = color?.luminance() ?: return 1f
+    val overLight = (luminance - DIM_LUMINANCE_DARK) / (DIM_LUMINANCE_LIGHT - DIM_LUMINANCE_DARK)
+    return 1f - overLight.coerceIn(0f, 1f) * (1f - DIM_LIGHT_SCALE)
+}
+
+/** 帧尺寸：视口按固定比例缩小，至少 1px */
+private fun flowFrameSize(viewport: IntSize) = IntSize(
+    (viewport.width / COVER_BACKGROUND_DOWNSAMPLE).coerceAtLeast(1),
+    (viewport.height / COVER_BACKGROUND_DOWNSAMPLE).coerceAtLeast(1),
+)
+
+/** 模糊半径受短边限制，保证盒式窗口不越界 */
+private fun blurRadiusOf(frameSize: IntSize): Int = COVER_BACKGROUND_BLUR_RADIUS.coerceIn(
+    minimumValue = 1,
+    maximumValue = (minOf(frameSize.width, frameSize.height) / 2).coerceAtLeast(1),
+)
+
+// 整屏色彩与封面帧一起渐变，节奏放慢以融入混音衔接
+private const val COVER_BACKGROUND_FADE_MS = 800
+
+// 三层周期互质且反向，叠画缓慢漂移不显循环
+private val COVER_BACKGROUND_LAYERS = listOf(
+    CoverBackgroundLayer(periodMs = 120_000L, clockwise = false, offsetX = 0f, offsetY = 0f, rotateAboutCenter = false),
+    CoverBackgroundLayer(periodMs = 90_000L, clockwise = true, offsetX = -0.95f, offsetY = -0.7f, rotateAboutCenter = false),
+    CoverBackgroundLayer(periodMs = 70_000L, clockwise = true, offsetX = -0.5f, offsetY = 0.7f, rotateAboutCenter = true),
+)
+
+private data class CoverBackgroundLayer(
+    val periodMs: Long,
+    val clockwise: Boolean,
+    val offsetX: Float,
+    val offsetY: Float,
+    // 错位后再绕中心旋转，轨迹更像漂浮
+    val rotateAboutCenter: Boolean,
+)
+
+// 旧底色与冻结帧整层铺在新画面上方渐隐，底层新曲帧可直接渲染，不做左右位移
+private data class BackgroundSwitchState(
+    val base: BackgroundBase,
+    // 切歌瞬间的帧，用于复现旧背景；空表示当时只有底色
+    val frame: ImageBitmap?,
+)
+
+// 底色：取色未就绪时铺落盘单色，避免空白
+private data class BackgroundBase(
+    val colors: CoverBackgroundColors?,
+    val solid: Color?,
+) {
+    // 压暗依据的色调：代表色或落盘单色
+    val tone: Color?
+        get() = colors?.representative?.toColor() ?: solid
+
+    fun fill(): Brush = SolidColor(tone ?: md_theme_dark_surface)
+}
+
+// 歌曲沉浸背景：帧由封面叠画、模糊、色相锚定生成
+// 流动开关只推相位，关闭时画面停在首帧
+// 压暗随底色明度收敛，浅底更轻，由下限兜底
+// 取色优先缓存与落盘，自行按曲目取用并回传
+// 切歌与同曲取色都原地渐变；回前台不补播过渡
+@Composable
+internal fun SongImmersiveBackground(
+    track: MusicTrack?,
+    modifier: Modifier = Modifier,
+    onBackgroundColor: ((Color) -> Unit)? = null,
+    // 回传取色时带上所属曲目地址：取色在 IO 挂起，期间可能已切歌
+    onExtractedColors: ((audioUri: String, colors: CoverBackgroundColors) -> Unit)? = null,
+    // 传入后本函数渲染的帧同时供浮层复用
+    backdrop: ImmersiveBackdropState? = null,
+) {
+    val context = LocalContext.current
+    val coverVisuals = LocalCoverVisuals.current
+    val audioUri = track?.audioUri
+    val coverRevision = coverVisuals.revision
+    // 该曲上次落盘的代表色，取不到色时整幅铺它
+    val restoredColor = coverVisuals.restoredColor(track)
+    // 预取取色，切歌首帧即可用
+    val cachedColors = remember(audioUri, coverRevision) { audioUri?.let { CoverColorCache.get(it) } }
+    // 与列表共用同一小图档，避免背景单独再解一份 64px
+    val thumbnailState = rememberThumbnailState(track, listCoverThumbnailSize(LocalDensity.current))
+    val thumbnail = thumbnailState.bitmap
+    var extracted by remember(audioUri, coverRevision) { mutableStateOf(cachedColors) }
+    // 取色未定论时沿用旧底色，避免闪黑
+    var resolved by remember(audioUri, coverRevision) { mutableStateOf(cachedColors != null) }
+    LaunchedEffect(audioUri, coverRevision, thumbnail, thumbnailState.pending) {
+        // 优先缓存取色，其次用缩略图现算
+        val cached = CoverColorCache.get(audioUri.orEmpty())
+        val colors = cached ?: thumbnail?.asAndroidBitmap()?.let { extractCoverBackgroundColors(it) }
+        // 封面取图未完成先不定论，沿用旧底色
+        if (colors == null && thumbnailState.pending) return@LaunchedEffect
+        extracted = colors
+        resolved = true
+        // 仅回传新算结果，缓存命中不重复落盘；归属以取色所用地址为准，不读当前曲
+        if (colors != null && cached == null && audioUri != null) {
+            onExtractedColors?.invoke(audioUri, colors)
+        }
+    }
+    val colors = extracted
+    val background = colors?.representative?.toColor() ?: restoredColor ?: md_theme_dark_surface
+    LaunchedEffect(background) { onBackgroundColor?.invoke(background) }
+
+    // 帧提前渲染，静止与流动共用同一帧
+    // 流动开关由设置页写入，只控制相位是否推进
+    // Flow 须 remember：每次组合新建实例会让收集重建、开关反复回到初值，相位被钉在零点
+    val flowPrefs = remember(context) { context.backgroundFlowEnabledFlow() }
+    val flowEnabled by flowPrefs.collectAsStateWithLifecycle(initialValue = false)
+    var viewportSize by remember { mutableStateOf(IntSize.Zero) }
+    // 当前帧只在绘制阶段读取：换帧只重绘，不触发重组
+    val ownFrame = remember { mutableStateOf<ImageBitmap?>(null) }
+    val drawnFrame = backdrop?.frame ?: ownFrame
+    // 已铺开帧所属曲目：同曲目内重启渲染循环时不回退到代现算帧
+    var frameOwner by remember { mutableStateOf<String?>(null) }
+
+    // 换色过渡：旧底色连同冻结帧整屏铺在上层
+    // 目标为空表示取色未定论，画面沿用当前底色
+    val targetBase = remember(colors, restoredColor, resolved) {
+        if (!resolved) {
+            null
+        } else {
+            BackgroundBase(colors = colors, solid = if (colors == null) restoredColor else null)
+        }
+    }
+    val visibleSession = rememberVisibleSession()
+    // 铺底色时的可见会话，用于识别后台换色
+    var lastBaseSession by remember { mutableIntStateOf(visibleSession) }
+    // 实际铺开的底色，与退场层同帧落定
+    var base by remember { mutableStateOf(targetBase ?: BackgroundBase(colors = null, solid = restoredColor)) }
+    // 底色是否已换成当前曲目
+    val baseApplied = base == targetBase
+    // 代现算备好的同曲目帧，与现算同源同相位；帧晚于组合备好时随版本号重取
+    val preparedFrame = remember(audioUri, coverRevision, CoverFlowFrameStore.version) {
+        CoverFlowFrameStore.peek(audioUri, coverRevision)
+    }
+    // 各层共用的明度压暗系数
+    val dimScale = remember(base) { dimScaleOf(base.tone) }
+    var switching by remember { mutableStateOf<BackgroundSwitchState?>(null) }
+    // 过渡进度：1 起点，0 落位
+    val switchProgress = remember { Animatable(0f) }
+    LaunchedEffect(targetBase, visibleSession) {
+        val next = targetBase
+        val previous = base
+        // 重新可见时作废旧过渡，不补播
+        val resumed = lastBaseSession != visibleSession
+        if (resumed) switching = null
+        lastBaseSession = visibleSession
+        // 取色未定论：沿用当前底色
+        if (next == null) return@LaunchedEffect
+        if (previous == next) return@LaunchedEffect
+        // 后台换色直接落位，不补渐变
+        if (resumed) {
+            base = next
+            return@LaunchedEffect
+        }
+        // 新底色同帧铺到下层并立即出新曲帧，旧画面在上层整体渐隐，直接渐变到新曲色调
+        switchProgress.snapTo(1f)
+        switching = BackgroundSwitchState(base = previous, frame = drawnFrame.value)
+        base = next
+        switchProgress.animateTo(
+            targetValue = 0f,
+            animationSpec = tween(
+                durationMillis = COVER_BACKGROUND_FADE_MS,
+                easing = FastOutSlowInEasing,
+            ),
+        )
+        switching = null
+    }
+
+    // 流动时间轴：相位按帧累加，只在本曲可见且页面活跃时推进
+    // 不取系统时间，避免回前台一次性跳变；随曲目重置，循环重建时接着走
+    var phaseNanos by remember(audioUri) { mutableLongStateOf(0L) }
+    val screenActive = LocalScreenActive.current
+    // 一条循环同时负责推进相位与出帧
+    // 相位发布与渲染串成一条流水线，渲染超过一帧就自然掉到下一档刷新率
+    LaunchedEffect(
+        audioUri,
+        track,
+        thumbnail,
+        thumbnailState.pending,
+        viewportSize,
+        base.tone,
+        baseApplied,
+        preparedFrame,
+        flowEnabled,
+        screenActive,
+    ) {
+        // 无曲目时撤帧，只留底色
+        if (track == null) {
+            drawnFrame.value = null
+            frameOwner = null
+            return@LaunchedEffect
+        }
+        // 底色未落位先不算帧
+        if (!baseApplied) return@LaunchedEffect
+        // 封面取图中保留旧帧，避免换帧窗口露底色
+        val cover = thumbnail?.asAndroidBitmap()
+        // 封面取图未定论时保留旧帧，避免换帧窗口露底色；确认无封面才撤帧
+        // 封面晚到（如在线曲封面落盘）后本效果随 thumbnail 重跑并恢复出帧
+        if (cover == null) {
+            if (!thumbnailState.pending) {
+                drawnFrame.value = null
+                frameOwner = null
+            }
+            return@LaunchedEffect
+        }
+        // 尺寸未定或页被压住都不出帧：停摆期间不占工作线程
+        if (viewportSize.width <= 0 || viewportSize.height <= 0 || !screenActive) {
+            return@LaunchedEffect
+        }
+        // 换曲先用代现算帧垫底，现算首帧落地即替换
+        if (frameOwner != audioUri) {
+            preparedFrame?.let { drawnFrame.value = it }
+            frameOwner = audioUri
+        }
+        // 缓冲只在本条循环内复用；重启时旧循环可能仍在收尾，故随循环重建
+        val frameRenderer = CoverFlowFrameRenderer()
+        suspend fun renderPhase(phase: Long) {
+            drawnFrame.value = withContext(Dispatchers.Default) {
+                frameRenderer.render(cover, viewportSize, base.tone, phase / 1_000_000L)
+            }
+        }
+        // 静止：相位归零，只留首帧，不再占用帧时钟
+        if (!flowEnabled) {
+            phaseNanos = 0L
+            renderPhase(0L)
+            return@LaunchedEffect
+        }
+        var previousNanos = 0L
+        while (true) {
+            val nowNanos = withFrameNanos { it }
+            // 帧间隔上限，超出视为停摆不计入相位
+            val deltaNanos = (nowNanos - previousNanos)
+                .takeIf { previousNanos != 0L && it in 0..FLOW_FRAME_MAX_GAP_MS * 1_000_000L } ?: 0L
+            previousNanos = nowNanos
+            phaseNanos += deltaNanos
+            renderPhase(phaseNanos)
+        }
+    }
+    val transition = switching
+    // 压暗色标按明度系数缓存
+    val scrimStops = remember(dimScale) { coverScrimStops(dimScale) }
+    // 色标按绘制尺寸铺满，与尺寸无关，随色标一起缓存
+    val scrim = remember(scrimStops) { Brush.verticalGradient(colorStops = scrimStops) }
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                backdrop?.let {
+                    it.screenOrigin = coords.localToScreen(Offset.Zero)
+                    it.screenSize = coords.size
+                }
+            }
+            .onSizeChanged {
+                viewportSize = it
+                // 代现算按同一尺寸渲染，构图一致
+                CoverFlowFrameStore.setViewport(it)
+            },
+    ) {
+        // 当前底色层常驻下层：纯色打底，新曲帧铺其上并直接透出
+        Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize().background(base.fill()))
+            // 帧与压暗在绘制阶段取：换帧只重绘，不进重组
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val bitmap = drawnFrame.value
+                if (bitmap == null) {
+                    // 无帧时才铺这层均匀压暗
+                    drawRect(Color.Black.copy(alpha = DIM_MIN_ALPHA))
+                } else {
+                    // 帧铺满，已含整体模糊
+                    drawImage(
+                        image = bitmap,
+                        dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                    )
+                    // 帧压暗层：两端压住状态栏，按明度收敛
+                    drawRect(scrim)
+                }
+            }
+        }
+        // 旧底色层：复现切歌瞬间画面，只渐隐透明度，下层新曲画面同步显影
+        transition?.let { previous ->
+            // 旧帧按旧底色明度压暗，复刻当时画面
+            val previousDimScale = remember(previous) { dimScaleOf(previous.base.tone) }
+            val previousScrimStops = remember(previousDimScale) { coverScrimStops(previousDimScale) }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = switchProgress.value },
+            ) {
+                Box(modifier = Modifier.fillMaxSize().background(previous.base.fill()))
+                if (previous.frame == null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = DIM_MIN_ALPHA)),
+                    )
+                }
+                // 冻结帧连同压暗层一并复刻
+                previous.frame?.let { bitmap ->
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = null,
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Brush.verticalGradient(colorStops = previousScrimStops)),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 流动帧的唯一口径：叠画三份封面、锚定色相、加蒙层并模糊
+ * 像素与模糊缓冲跨帧复用，一次渲染只分配帧位图本身
+ * 只在一条渲染循环内串行调用，不做并发保护
+ */
+internal class CoverFlowFrameRenderer {
+
+    private var pixels = IntArray(0)
+    private var rowSums = IntArray(0)
+    private val matrix = Matrix()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        isFilterBitmap = true
+        // 叠画饱和度与模糊后回补同为饱和度矩阵，乘积一次叠到位
+        colorFilter = ColorMatrixColorFilter(
+            ColorMatrix().apply { setSaturation(COVER_BACKGROUND_SATURATION * FRAME_SATURATION_RESTORE) },
+        )
+    }
+
+    fun render(cover: Bitmap, viewport: IntSize, tone: Color?, timeMs: Long): ImageBitmap {
+        val dimScale = dimScaleOf(tone)
+        val frameSize = flowFrameSize(viewport)
+        val width = frameSize.width
+        val height = frameSize.height
+        ensureCapacity(width * height)
+        val frame = createBitmap(width, height)
+        val canvas = Canvas(frame)
+        val side = max(width, height) * COVER_BACKGROUND_OVERSCAN
+        val scale = side / max(cover.width, cover.height)
+        for (layer in COVER_BACKGROUND_LAYERS) {
+            val rotation = (timeMs % layer.periodMs).toFloat() / layer.periodMs * 360f *
+                if (layer.clockwise) 1f else -1f
+            matrix.reset()
+            matrix.setScale(scale, scale)
+            matrix.postRotate(rotation, side / 2f, side / 2f)
+            matrix.postTranslate(
+                -(side - width) / 2f + width * layer.offsetX,
+                -(side - height) / 2f + height * layer.offsetY,
+            )
+            if (layer.rotateAboutCenter) matrix.postRotate(rotation, width / 2f, height / 2f)
+            canvas.drawBitmap(cover, matrix, paint)
+        }
+        // 模糊前锚定色相，决定整幅色系；蒙层会压低彩度，锚定必须在它之前
+        tone?.anchorHueOrNull()?.let { anchorHue ->
+            frame.getPixels(pixels, 0, width, 0, 0, width, height)
+            if (anchorFrameHues(pixels, anchorHue)) {
+                frame.setPixels(pixels, 0, width, 0, 0, width, height)
+            }
+        }
+        // 两层蒙层按明度缩放，强度由下限兜底
+        canvas.drawColor(
+            lerp(tone ?: md_theme_dark_surface, Color.Black, WASH_PRIMARY_DARKEN * dimScale)
+                .copy(alpha = dimAlpha(WASH_PRIMARY_ALPHA, dimScale))
+                .toArgb(),
+        )
+        canvas.drawColor(
+            Color.Black.copy(alpha = dimAlpha(WASH_SECONDARY_ALPHA, dimScale)).toArgb(),
+        )
+        blurInPlace(frame, width, height)
+        return frame.asImageBitmap()
+    }
+
+    // 缓冲按帧尺寸一次分配，之后复用
+    private fun ensureCapacity(size: Int) {
+        if (pixels.size < size) pixels = IntArray(size)
+        if (rowSums.size < size) rowSums = IntArray(size)
+    }
+
+    // 两趟盒式模糊，小图纯 CPU 即可；纵向结果直接写回原位图，省一块中间帧
+    private fun blurInPlace(frame: Bitmap, width: Int, height: Int) {
+        if (width <= 1 || height <= 1) return
+        val r = blurRadiusOf(IntSize(width, height))
+        val window = r * 2 + 1
+        frame.getPixels(pixels, 0, width, 0, 0, width, height)
+
+        // 横向
+        for (y in 0 until height) {
+            val row = y * width
+            var a = 0
+            var red = 0
+            var green = 0
+            var blue = 0
+            for (k in -r..r) {
+                val p = pixels[row + k.coerceIn(0, width - 1)]
+                a += (p ushr 24) and 0xff
+                red += (p ushr 16) and 0xff
+                green += (p ushr 8) and 0xff
+                blue += p and 0xff
+            }
+            for (x in 0 until width) {
+                rowSums[row + x] = ((a / window) shl 24) or ((red / window) shl 16) or
+                    ((green / window) shl 8) or (blue / window)
+                val outgoing = pixels[row + (x - r).coerceIn(0, width - 1)]
+                val incoming = pixels[row + (x + r + 1).coerceIn(0, width - 1)]
+                a += ((incoming ushr 24) and 0xff) - ((outgoing ushr 24) and 0xff)
+                red += ((incoming ushr 16) and 0xff) - ((outgoing ushr 16) and 0xff)
+                green += ((incoming ushr 8) and 0xff) - ((outgoing ushr 8) and 0xff)
+                blue += (incoming and 0xff) - (outgoing and 0xff)
+            }
+        }
+
+        // 纵向：读 rowSums，覆写 pixels
+        for (x in 0 until width) {
+            var a = 0
+            var red = 0
+            var green = 0
+            var blue = 0
+            for (k in -r..r) {
+                val p = rowSums[k.coerceIn(0, height - 1) * width + x]
+                a += (p ushr 24) and 0xff
+                red += (p ushr 16) and 0xff
+                green += (p ushr 8) and 0xff
+                blue += p and 0xff
+            }
+            for (y in 0 until height) {
+                pixels[y * width + x] = ((a / window) shl 24) or ((red / window) shl 16) or
+                    ((green / window) shl 8) or (blue / window)
+                val outgoing = rowSums[(y - r).coerceIn(0, height - 1) * width + x]
+                val incoming = rowSums[(y + r + 1).coerceIn(0, height - 1) * width + x]
+                a += ((incoming ushr 24) and 0xff) - ((outgoing ushr 24) and 0xff)
+                red += ((incoming ushr 16) and 0xff) - ((outgoing ushr 16) and 0xff)
+                green += ((incoming ushr 8) and 0xff) - ((outgoing ushr 8) and 0xff)
+                blue += (incoming and 0xff) - (outgoing and 0xff)
+            }
+        }
+
+        frame.setPixels(pixels, 0, width, 0, 0, width, height)
+    }
+}
+
+// 近灰主色不锚定，避免引入噪声色相
+private fun Color.anchorHueOrNull(): Float? {
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(toArgb(), hsl)
+    return hsl[0].takeIf { hsl[1] >= HUE_ANCHOR_MIN_SATURATION }
+}

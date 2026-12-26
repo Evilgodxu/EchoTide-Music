@@ -1,0 +1,68 @@
+package com.yichao.evilgodxu.feature.home.component.queue
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.yichao.evilgodxu.feature.home.LocalHomeDependencies
+
+// 播放列表面板接线：工厂在非组合上下文执行，依赖先取出
+@Composable
+internal fun PlaylistSheetHost(
+    visible: Boolean,
+    // 授权状态，用于区分空列表成因
+    mediaAudioGranted: Boolean,
+    onDismiss: () -> Unit,
+    // 「查看频谱」：跳转频谱页
+    onViewSpectrum: (Long) -> Unit = {},
+    // 「编辑元数据」：跳转元数据页
+    onEditMetadata: (Long) -> Unit = {},
+) {
+    val playbackState = LocalHomeDependencies.current.playbackState
+    val context = LocalContext.current
+    val playlistStore = LocalHomeDependencies.current.playlistStore
+    val albumOrderStore = LocalHomeDependencies.current.albumOrderStore
+    val artistOrderStore = LocalHomeDependencies.current.artistOrderStore
+    val favoriteOrderStore = LocalHomeDependencies.current.favoriteOrderStore
+    val metadataEnricher = LocalHomeDependencies.current.metadataEnricher
+    val playlistRefresher = LocalHomeDependencies.current.playlistRefresher
+    val viewModel: PlaylistSheetViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer {
+                PlaylistSheetViewModel(
+                    PlaybackPlaylistSheetSource(
+                        playbackState = playbackState,
+                        context = context,
+                        playlistStore = playlistStore,
+                        albumOrderStore = albumOrderStore,
+                        artistOrderStore = artistOrderStore,
+                        favoriteOrderStore = favoriteOrderStore,
+                        metadataEnricher = metadataEnricher,
+                        playlistRefresher = playlistRefresher,
+                    )
+                )
+            }
+        },
+    )
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    PlaylistSheet(
+        visible = visible,
+        uiState = uiState,
+        mediaAudioGranted = mediaAudioGranted,
+        onDismiss = onDismiss,
+        onViewSpectrum = onViewSpectrum,
+        onEditMetadata = onEditMetadata,
+        onRefresh = viewModel::onRefresh,
+        onSortFieldSelected = viewModel::onSortFieldSelected,
+        onSortDirectionToggled = viewModel::onSortDirectionToggled,
+        onSourceSwitchSelected = viewModel::onSourceSwitchSelected,
+        onTrackClick = viewModel::onTrackClick,
+        onFavoriteClick = viewModel::onFavoriteClick,
+        onPlayNextClick = viewModel::onPlayNextClick,
+        onDeleteTrack = viewModel::onDeleteTrackConfirmed,
+    )
+}

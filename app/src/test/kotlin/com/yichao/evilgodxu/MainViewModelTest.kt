@@ -1,7 +1,7 @@
 package com.yichao.evilgodxu
 
-import com.yichao.evilgodxu.data.repository.FakeSettingsRepository
-import com.yichao.evilgodxu.data.settings.ThemeMode
+import com.yichao.evilgodxu.FakeSettingsRepository
+import com.yichao.evilgodxu.core.data.settings.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher

@@ -5,22 +5,27 @@ plugins {
 
 android {
     namespace = "com.yichao.evilgodxu.core.data"
+    sourceSets {
+        getByName("test") {
+            resources.directories.add(rootProject.file("core/audio/src/test/resources").absolutePath)
+        }
+    }
 }
 
 dependencies {
-    implementation(project(":core:model"))
-    // 数据层经 CrashLogManager 记录容错日志，失败忽略工具来自公共模块
-    implementation(project(":core:common"))
-    // 播放状态与解码装配依赖音频内核
+    androidTestImplementation(libs.androidx.test.runner)
     implementation(project(":core:audio"))
+    implementation(project(":core:common"))
+    implementation(project(":core:model"))
+    implementation(project(":core:permission"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.datastore)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
-
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.org.json)
+    androidTestImplementation(libs.androidx.junit)
 }

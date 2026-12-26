@@ -29,14 +29,14 @@
 | 频谱与响度 | `libechotide_spectrum` 提供实数打包 FFT、NEON 蝶形、全曲频谱图与 BS.1770 响度计量 |
 | USB 独占 | `libechotide_usb_iso` 自写 usbfs 等时传输（JNI 桥 + 等时流），仅在设备接管成功时走独占输出 |
 | 导航 | 自建分层覆盖层（播放页常驻 + 覆盖层，无导航库） |
-| 依赖注入 | 手动 DI（单例挂在 Application） |
+| 依赖注入 | 手动 DI（`AppContainer` 组合根 + 各 `XxxScreen` 显式参数注入，内部以模块内 `internal` CompositionLocal 共享） |
 | 持久化 | DataStore 1.3.0（Preferences + kotlinx.serialization 类型化存储） |
 | 图片加载 | OkHttp + BitmapFactory，自研内存 LRU 与封面 / 缩略图落盘缓存 |
 | 网络 | OkHttp 5.5.1 |
 | 序列化 | kotlinx.serialization 1.13.0 |
 | 异步 | kotlinx.coroutines 1.11.0 |
 | 图标 | 本地 Material Symbols 路径内联为 ImageVector，不引 material-icons-extended |
-| 自适应布局 | 自研窗口尺寸类（`windowsize/`），不引第三方自适应库 |
+| 自适应布局 | 自研窗口尺寸类（`core.ui` 包），不引第三方自适应库 |
 | 生命周期 | androidx.lifecycle 2.11.1、activity-compose 1.13.1 |
 | 原生层 | NDK 30.0.16248370、CMake 4.4.5、C++23（`cxx_std_23`，关 GNU 扩展，`ANDROID_STL=c++_static`）；三个 so 职责见下文；仅构建 `arm64-v8a`，最低支持 Android 12（`minSdk 31`） |
 | 构建 | AGP 9.5.3、Gradle 9.9.4、JDK 21、compileSdk 37.2、refreshVersions；Release 优化走 AGP `optimization`，Baseline Profiles 由 `baselineprofile/` 生成并经 ProfileInstaller 安装 |
@@ -45,8 +45,8 @@
 
 | 变体 | 开关 | 解码能力 | APK（9.6.0） |
 | --- | --- | --- | --- |
-| 标准版（默认） | `echotide.lossyCodecs=false` | `libechotide_codec` 含 FLAC / ALAC / APE / 线性 PCM / AIFF-C 核；MP3 / AAC / Opus / Vorbis / AMR 等有损格式走平台 MediaCodec | 2.62 MB（2,752,622 字节） |
-| Full 版 | `echotide.lossyCodecs=true` 或构建参数 `-Pechotide.lossyCodecs=true` | 在标准版基础上编入自研 MP3 / Opus / AAC 核；AAC 为 FDK AAC 3.0.0 解码子集裁剪重编（只解不编）；自研核优先，建核或解码失败回退平台 MediaCodec | 3.30 MB（3,457,134 字节），较标准版增量约 0.7 MB |
+| 标准版（默认） | `echotide.lossyCodecs=false` | `libechotide_codec` 含 FLAC / ALAC / APE / 线性 PCM / AIFF-C 核；MP3 / AAC / Opus / Vorbis / AMR 等有损格式走平台 MediaCodec | 2.67 MB（2,801,702 字节） |
+| Full 版 | `echotide.lossyCodecs=true` 或构建参数 `-Pechotide.lossyCodecs=true` | 在标准版基础上编入自研 MP3 / Opus / AAC 核；AAC 为 FDK AAC 3.0.0 解码子集裁剪重编（只解不编）；自研核优先，建核或解码失败回退平台 MediaCodec | 3.34 MB（3,506,214 字节），较标准版增量 704,512 字节 |
 
 两个变体只有 `echotide.lossyCodecs` 这一个开关不同，签名、版本号、版本码一致，可互相覆盖安装，不清除应用数据。
 
@@ -54,81 +54,63 @@
 
 ## 原生层与体积预算
 
-- `libechotide_codec`：全部进程内解码核共用一个 so，标准版预算 64 KB（当前 strip 后 61,888 字节），Full 版预算 784 KB（当前 762,224 字节）。
-- `libechotide_spectrum`：时频变换与响度计量，预算 60 KB（当前 60,520 字节）。
-- `libechotide_usb_iso`：usbfs 等时传输，预算 21 KB（当前 21,168 字节）。
-- 当前标准版三个原生库合计 143,576 字节（约 143.6 KB，以当前构建为准）。
-- 体积门禁：`:app:assembleRelease` 通过 `finalizedBy(checkNativeSize)` 在 strip 后校验三个 so；超出预算直接构建失败。调整预算须与新增格式同一笔提交，并在提交信息中写明增量。
+- `libechotide_codec`：全部进程内解码核共用一个 so，标准版预算 64 KB（当前 strip 后 61,664 字节），Full 版预算 784 KB（当前 761,848 字节）。
+- `libechotide_spectrum`：时频变换与响度计量，预算 60 KB（当前 60,528 字节）。
+- `libechotide_usb_iso`：usbfs 等时传输，预算 21 KB（当前 21,096 字节）。
+- 当前标准版三个原生库合计 143,288 字节（约 143.3 KB，以当前构建为准）。
+- 原生源码与 CMake 位于 `core/audio/src/main/cpp`，由 `:core:audio` 模块通过 `externalNativeBuild` 编译打包，JNI 绑定 `core.audio.*` 下的原生入口类。
+- 链接与体积门禁：非 Debug 构建由 `echotide_configure_shared_library()` 传链接器 `-s`（`--strip-all`）在 `core:audio` 链接期完成 strip（模块 AAR 预编译 `jniLibs` 消费方不再代为 strip）；`:app:assembleRelease` 通过 `finalizedBy(checkNativeSize)` 直接读取最终 APK 中三个 `.so` 的未压缩尺寸校验；超出预算直接构建失败。调整预算须与新增格式同一笔提交，并在提交信息中写明增量。
 - 构建只打包 `arm64-v8a`；最低支持 Android 12（`minSdk 31`），Android 13–16 同样覆盖。原生代码使用 C++23（`cxx_std_23` + `CXX_EXTENSIONS OFF`），静态链接 C++ 运行时，新库统一调用 `echotide_configure_shared_library()`。
 
 ## 项目结构
 
 ```
 .
-├── app/
+├── app/                                  # 应用壳模块（:app，包根 com.yichao.evilgodxu）
 │   └── src/main/
 │       ├── kotlin/com/yichao/evilgodxu/
-│       │   ├── data/                    # 数据层
-│       │   │   ├── cache/               #   缓存台账（分类登记表 / 逐类占用统计 / 分类回收 / 残留扫描）
-│       │   │   ├── music/               #   音乐领域
-│       │   │   │   ├── analysis/        #     无损容器、PCM 格式、FFT 与全曲频谱、响度计量、容器头解析
-│       │   │   │   ├── api/             #     歌曲 / 封面 / 歌词获取、歌词编解码（LRC / QRC / KRC / lrcx）、音质、翻译与网络客户端
-│       │   │   │   ├── clip/            #     分享、默认铃声 / 闹钟设置、可读本地 URI、频谱图导出
-│       │   │   │   ├── download/        #     曲目下载与缓存
-│       │   │   │   ├── metadata/        #     封面流水线与取色、元数据与歌词读写（区间流式标签读写）、内嵌标签补全、各级缓存
-│       │   │   │   ├── model/           #     曲目与搜索数据模型（以平台键为身份）
-│       │   │   │   ├── panel/           #     共享播放状态持有器、搜索逻辑与歌词翻译
-│       │   │   │   ├── playback/        #     播放状态、队列切换、排序、常听、USB 独占、输出路由、进程内播放核心（core / pipeline / codec）与链路读数
-│       │   │   │   ├── proxy/           #     代理音源（导入 / 解析 / 引擎 / 存储）与自定义平台注册表
-│       │   │   │   ├── recommend/       #     歌词文本特征（与副歌定位共用）
-│       │   │   │   ├── remote/          #     远端封面加载与容量受限 LRU 缓存
-│       │   │   │   ├── MusicScanner.kt  #     MediaStore 扫描与曲目补全
-│       │   │   │   └── PlaylistRefresher.kt  # 播放列表刷新流程
-│       │   │   ├── persistence/         #   持久化落点声明与共享路径（磁盘文件名的唯一事实来源）
-│       │   │   ├── playlist/            #   歌单存储（智能 / 自定义）、分组与歌手页曲序
-│       │   │   ├── repository/          #   设置仓库
-│       │   │   └── settings/            #   设置 DataStore、播放与播放页排版偏好
-│       │   ├── floatingwindow/          # 迷你播放器悬浮窗管理与控制器
-│       │   │   └── miniplayer/          #   迷你播放器浮层 / 紧凑条 / 展开式播放列表
-│       │   ├── log/                     # CrashLogManager
-│       │   ├── navigation/              # 分层覆盖层根容器（AppRoot / AppDestination）
-│       │   ├── permission/              # 权限检查、系统授权页往返与授权后回到前台
-│       │   ├── report/                  # 设备音频报告（为分享生成的一次性文件）
-│       │   ├── screens/                 # 页面（首页 / 设置 / 频谱 / 元数据）
-│       │   │   ├── home/                #   首页播放器 + 启动期授权串行 + 歌单（含歌手页）+ 在线搜索
-│       │   │   │   ├── compact/         #     竖屏组装器（compact/player：竖屏播放器）
-│       │   │   │   ├── expanded/        #     横屏组装器（expanded/player：横屏播放器）
-│       │   │   │   └── component/       #     analysis / audioinfo / bar / dialog / panel / permission / player / playlist（含 playlist/expanded）/ queue / search / shell / swipe
-│       │   │   ├── settings/            #   设置（页内层级：外观 / 播放 / 歌词排版 / 代理音源 / 存储 / 关于）
-│       │   │   │   ├── assembly/        #     组装器
-│       │   │   │   ├── component/       #     appearance / cache / dialog / entry / info / playback / proxy / typography
-│       │   │   │   └── level/           #     页内层级（typography / storage）
-│       │   │   ├── spectrum/            #   频谱分析页（assembly / component）
-│       │   │   └── metadata/            #   元数据编辑页（assembly / component）
-│       │   ├── service/                 # 唯一业务服务 MusicPlaybackService、平台 MediaSession 会话、通知与 USB 接入转发 UsbAttachActivity
-│       │   ├── theme/                   # Material 3 配色与字体
-│       │   ├── ui/                      # 全局共享 UI：封面渐隐 / 过渡 / 预取 / 流动帧存储，对话框与选择器骨架，播放器与分区部件，图标
-│       │   ├── update/                  # 检查更新、应用内更新与 APK 校验
-│       │   ├── utils/                   # 通用工具
-│       │   ├── windowsize/              # 窗口尺寸类与横屏形态判定
-│       │   ├── App.kt                   # Application 入口（持有单例与组合局部）
-│       │   ├── AppContainer.kt          # 手动装配的共享单例容器
-│       │   ├── AppContent.kt            # 根可组合项（导航宿主与全局弹窗）
-│       │   ├── MainActivity.kt          # 主入口 Activity（系统栏与外部意图）
-│       │   └── MainViewModel.kt         # Activity 专属 ViewModel（含 AppUiState）
-│       ├── cpp/                         # 原生层：echotide_codec / echotide_spectrum / echotide_usb_iso
-│       └── res/                         # 资源（values / drawable / xml / mipmap）
-├── baselineprofile/                     # Baseline Profiles 生成模块（不参与打包）
+│       │   ├── App.kt                    # Application 入口（持有 AppContainer）
+│       │   ├── di/AppContainer.kt        # 手动 DI 组合根容器
+│       │   ├── AppContent.kt             # 根可组合项（把 container 显式传给 AppRoot）
+│       │   ├── MainActivity.kt           # 主入口 Activity
+│       │   ├── MainViewModel.kt          # Activity 级主题/语言/版本状态（AppUiState）
+│       │   ├── navigation/               # AppRoot 分层覆盖层导航与 AppDestination
+│       │   ├── floatingwindow/           # 迷你播放器悬浮窗管理与浮层 UI
+│       │   ├── service/                  # MusicPlaybackService、MediaSession、通知与 UsbAttachActivity
+│       │   ├── update/                   # 检查更新与应用内 APK 更新
+│       │   └── AppTheme.kt / AppLocals.kt # 应用壳主题与封面视觉 CompositionLocal 装配
+│       └── res/                          # 应用壳资源
+├── core/
+│   ├── model/                            # :core:model（纯 JVM）：跨层数据模型与纯策略（RecentCover、OnlinePlatformOption、批任务状态等）
+│   ├── common/                           # :core:common：CrashLogManager、ignoreFailure、文件名/剪贴板工具
+│   ├── permission/                       # :core:permission：权限判断、PermissionMonitor、系统授权页往返监听
+│   ├── audio/                            # :core:audio：容器解复用、解码核与 JNI、频谱/响度 DSP、PCM、重采样、USB 独占、automix
+│   │   └── src/
+│   │       ├── main/cpp/                 # CMake 原生层：echotide_codec / echotide_spectrum / echotide_usb_iso
+│   │       ├── main/kotlin/.../core/audio/# 各格式容器与解码器（container、flac、mp3、opus…）、core 播放引擎、pipeline、analysis DSP
+│   │       └── androidTest/              # 原生解码/频谱/响度等价与基准仪器测试
+│   ├── data/                             # :core:data：数据仓库与存储（cache、persistence、settings、playlist、repository、metadata、library、api、proxy、download、panel、playback.state 等）
+│   └── ui/                               # :core:ui：主题（core.ui.theme）、AppIcons、骨架对话框/选择器、CoverVisuals 接口与封面过渡/预取
+├── feature/
+│   ├── home/                             # :feature:home（只公开 HomeScreen）：首页常驻播放舞台 + 搜索/歌单 Pager
+│   ├── settings/                         # :feature:settings（只公开 SettingsScreen）：设置及页内层级（typography / storage 等）
+│   ├── metadata/                         # :feature:metadata（只公开 MetadataScreen）：元数据与封面/歌词编辑
+│   └── spectrum/                         # :feature:spectrum（只公开 SpectrumScreen）：频谱分析页
+├── baselineprofile/                      # Baseline Profiles 生成模块（echotide.android.test，不参与打包）
+├── build-logic/                          # 约定插件（Android application/library/compose、纯 Kotlin JVM、test）
 ├── gradle/
-│   ├── libs.versions.toml               # 版本目录（依赖管理）
+│   ├── libs.versions.toml                # 版本目录（依赖管理）
 │   └── wrapper/
-├── docs/                                # 代理音源规范、界面截图、设计稿与归档笔记
-├── tools/                               # 发布构建脚本与测试夹具（不随 APK 发布）
+├── docs/                                 # 代理音源规范、截图与归档笔记
+├── tools/                                # 发布构建脚本与测试夹具（不随仓库与 APK 发布）
+├── AGENTS.md                             # 项目架构与协作约定
 ├── LICENSE
 ├── build.gradle.kts
 ├── settings.gradle.kts
 └── gradle.properties
 ```
+
+模块依赖单向收敛：`:app` 作为组合根依赖各 feature 与 core 模块，负责导航与显式依赖传递；四个 feature 模块互不依赖，且**对外只公开各自的 `XxxScreen`**，其余顶层声明均为 `internal`；`core:ui` 只依赖 `core:model` / `core:common`，通过 `CoverVisuals` 窄接口获取封面，不直接依赖 `core:data`；`:core:model` 为纯 JVM 模块（无 Android 依赖）。包根与模块 `namespace` 一一对应，跨模块不分裂包。
 
 自定义代理音源的接口规范见 [忆潮代理音源规范](docs/忆潮代理音源规范.md)。
 
@@ -235,7 +217,7 @@ KEY_PASSWORD=你的别名密码
 - 网易云音乐搜索服务曾参考 [Qplayer](https://github.com/TIMER-err/qplayer)
 - 列表拖拽排序参考 [Reorderable](https://github.com/Calvin-LL/Reorderable) 等价实现，未采用依赖方式
 - 基于 [musicdl](https://github.com/CharlesPikachu/musicdl) 实现网易云音乐、酷狗、酷我、QQ 的 Kotlin 原生搜索服务
-- AAC 解码（LC / HE-AAC / HE-AAC v2 / LD / ELD / USAC）取自 [Fraunhofer FDK AAC](https://github.com/mstorsjo/fdk-aac) 3.0.0 的解码子集，仅保留解码通路、按本项目策略裁剪与重编；上游许可见 [app/src/main/cpp/echotide_codec/aac/fdk/NOTICE](app/src/main/cpp/echotide_codec/aac/fdk/NOTICE)
+- AAC 解码（LC / HE-AAC / HE-AAC v2 / LD / ELD / USAC）取自 [Fraunhofer FDK AAC](https://github.com/mstorsjo/fdk-aac) 3.0.0 的解码子集，仅保留解码通路、按本项目策略裁剪与重编；上游许可见 [core/audio/src/main/cpp/echotide_codec/aac/fdk/NOTICE](core/audio/src/main/cpp/echotide_codec/aac/fdk/NOTICE)
 - USB 独占输出的切换时序、采样率时钟读写与等时传输设计参考并致谢 [Flick](https://github.com/moss-apps/Flick)（MIT）及其贡献者；也推荐大家使用 Flick
 - 应用图标由小红书作者「新建文件夹001」（[小红书主页](https://xhslink.cn/o/1dZk6ujEe8N)，ID 5282478962）设计，已获授权使用
 

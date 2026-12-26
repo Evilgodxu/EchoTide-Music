@@ -6,21 +6,21 @@ import android.net.Uri
 import android.os.Process
 import android.provider.Settings
 import androidx.compose.runtime.staticCompositionLocalOf
-import com.yichao.evilgodxu.data.music.library.PlaylistRefresher
-import com.yichao.evilgodxu.data.music.metadata.MetadataEnricher
-import com.yichao.evilgodxu.data.music.playback.state.ExternalPlaybackLoader
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.data.repository.SettingsRepository
-import com.yichao.evilgodxu.data.settings.MiniPlayerLayoutConfig
-import com.yichao.evilgodxu.data.settings.miniPlayerEnabledFlow
-import com.yichao.evilgodxu.permission.bringAppToFront
+import com.yichao.evilgodxu.core.data.library.PlaylistRefresher
+import com.yichao.evilgodxu.core.data.metadata.MetadataEnricher
+import com.yichao.evilgodxu.core.data.playback.state.ExternalPlaybackLoader
+import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.core.data.repository.SettingsRepository
+import com.yichao.evilgodxu.core.data.settings.MiniPlayerLayoutConfig
+import com.yichao.evilgodxu.core.data.settings.miniPlayerEnabledFlow
+import com.yichao.evilgodxu.core.permission.bringAppToFront
 import com.yichao.evilgodxu.service.MusicPlaybackService
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 val LocalMiniPlayerController = staticCompositionLocalOf<MiniPlayerController?> { null }
 

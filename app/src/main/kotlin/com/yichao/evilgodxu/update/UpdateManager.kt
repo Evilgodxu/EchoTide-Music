@@ -6,14 +6,14 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.core.net.toUri
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.data.music.api.MusicHttpClient
-import com.yichao.evilgodxu.data.persistence.StoragePaths
-import com.yichao.evilgodxu.log.CrashLogManager
-import com.yichao.evilgodxu.utils.selfPackageInfo
+import com.yichao.evilgodxu.core.common.CrashLogManager
+import com.yichao.evilgodxu.core.common.selfPackageInfo
+import com.yichao.evilgodxu.core.data.api.MusicHttpClient
+import com.yichao.evilgodxu.core.data.persistence.StoragePaths
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import okhttp3.Request
 
 data class UpdateInfo(

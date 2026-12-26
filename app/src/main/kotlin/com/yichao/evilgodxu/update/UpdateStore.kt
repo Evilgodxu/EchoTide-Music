@@ -1,14 +1,13 @@
 package com.yichao.evilgodxu.update
 
+import com.yichao.evilgodxu.core.data.persistence.UPDATE_STORE
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.dataStore
-import com.yichao.evilgodxu.data.persistence.JsonSerializer
-import com.yichao.evilgodxu.data.persistence.PersistedData
-import com.yichao.evilgodxu.data.persistence.PersistedFileKind
-import com.yichao.evilgodxu.data.persistence.catchPersistenceIo
-import com.yichao.evilgodxu.log.CrashLogManager
+import com.yichao.evilgodxu.core.common.CrashLogManager
+import com.yichao.evilgodxu.core.data.persistence.JsonSerializer
+import com.yichao.evilgodxu.core.data.persistence.catchPersistenceIo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch

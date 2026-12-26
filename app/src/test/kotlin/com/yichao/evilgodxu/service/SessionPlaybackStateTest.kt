@@ -1,6 +1,6 @@
 package com.yichao.evilgodxu.service
 
-import com.yichao.evilgodxu.data.music.playback.engine.EnginePlaybackState
+import com.yichao.evilgodxu.core.data.playback.engine.EnginePlaybackState
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

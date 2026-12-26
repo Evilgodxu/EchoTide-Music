@@ -5,6 +5,7 @@ import org.gradle.api.Project
 import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.getByType
+import org.gradle.api.tasks.testing.Test
 import org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension
 
 /**
@@ -28,6 +29,7 @@ class EchoTideAndroidApplicationConventionPlugin : Plugin<Project> {
                 defaultConfig {
                     minSdk = minSdkVersion
                     targetSdk = targetSdkVersion
+                    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
                 }
                 compileOptions {
                     sourceCompatibility = JavaVersion.VERSION_21
@@ -38,6 +40,12 @@ class EchoTideAndroidApplicationConventionPlugin : Plugin<Project> {
                     abortOnError = true
                     checkReleaseBuilds = false
                 }
+            }
+
+            // 提供仓库根路径给跨模块共享夹具测试，避免依赖 ../ 相对当前模块工作目录
+            val rootDirPath = target.rootDir.absolutePath
+            tasks.withType(Test::class.java).configureEach {
+                systemProperty("echotide.rootDir", rootDirPath)
             }
 
             extensions.configure<KotlinAndroidProjectExtension> {

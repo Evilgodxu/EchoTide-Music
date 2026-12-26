@@ -1,24 +1,11 @@
 plugins {
-    // 仅承载配置生成器，不参与打包
-    alias(libs.plugins.android.test)
+    // 仅承载配置生成器，不参与打包；SDK 与 Java 版本由测试约定插件统一配置
+    id("echotide.android.test")
     alias(libs.plugins.androidx.baselineprofile)
 }
 
 android {
     namespace = "com.yichao.evilgodxu.baselineprofile"
-    compileSdk = 37
-
-    defaultConfig {
-        // 基准配置生成需 API 28+，对齐应用 minSdk
-        minSdk = 31
-        targetSdk = 37
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-    }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_21
-        targetCompatibility = JavaVersion.VERSION_21
-    }
 
     // 以 app 的 release 变体为被测对象
     targetProjectPath = ":app"

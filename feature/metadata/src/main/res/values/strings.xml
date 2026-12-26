@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 元数据编辑 -->
     <string name="metadata_screen_title">元数据编辑</string>
     <string name="metadata_unavailable">该曲目没有本地音频文件，无法编辑元数据</string>
     <string name="metadata_cover_title">内嵌封面</string>
@@ -46,8 +45,8 @@
     <string name="metadata_replay_gain_failed">音量增益计算失败</string>
     <string name="metadata_section_lyrics">歌词</string>
     <plurals name="metadata_lyrics_line_count">
-        <item quantity="other">共 %1$d 行</item>
-    </plurals>
+            <item quantity="other">共 %1$d 行</item>
+        </plurals>
     <string name="metadata_lyrics_empty">暂无歌词</string>
     <string name="metadata_lyrics_invalid">歌词格式无法解析，请检查时间戳格式</string>
     <string name="metadata_lyrics_translation_hint">翻译（留空则清除）</string>

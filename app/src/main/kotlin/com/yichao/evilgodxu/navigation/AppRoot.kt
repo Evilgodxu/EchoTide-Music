@@ -32,32 +32,29 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.yichao.evilgodxu.App
-import com.yichao.evilgodxu.LocalApplication
-import com.yichao.evilgodxu.LocalMixProfileBatch
-import com.yichao.evilgodxu.LocalPlaybackState
-import com.yichao.evilgodxu.LocalProxySourceStore
-import com.yichao.evilgodxu.LocalReplayGainBatch
-import com.yichao.evilgodxu.LocalSettingsRepository
+import com.yichao.evilgodxu.LocalThemeTransitionController
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.screens.home.HomeScreen
-import com.yichao.evilgodxu.screens.metadata.MetadataScreen
-import com.yichao.evilgodxu.screens.settings.SettingsScreen
-import com.yichao.evilgodxu.screens.spectrum.SpectrumScreen
-import com.yichao.evilgodxu.screens.spectrum.findSpectrumTrack
-import com.yichao.evilgodxu.theme.AppMotion
-import com.yichao.evilgodxu.theme.LocalThemeTransitionController
-import com.yichao.evilgodxu.theme.SystemBarAppearance
-import com.yichao.evilgodxu.theme.SystemBarHideMode
-import com.yichao.evilgodxu.theme.requestedSystemBarHideMode
-import com.yichao.evilgodxu.ui.component.PAGE_DISSOLVE_MS
-import com.yichao.evilgodxu.ui.component.pageDissolveTransform
+import com.yichao.evilgodxu.di.AppContainer
+import com.yichao.evilgodxu.core.ui.LocalIsTopLayer
+import com.yichao.evilgodxu.core.ui.LocalScreenActive
+import com.yichao.evilgodxu.core.ui.PAGE_DISSOLVE_MS
+import com.yichao.evilgodxu.core.ui.pageDissolveTransform
+import com.yichao.evilgodxu.core.ui.rememberWindowLandscape
+import com.yichao.evilgodxu.core.ui.theme.AppMotion
+import com.yichao.evilgodxu.core.ui.theme.SystemBarAppearance
+import com.yichao.evilgodxu.core.ui.theme.SystemBarHideMode
+import com.yichao.evilgodxu.core.ui.theme.requestedSystemBarHideMode
+import com.yichao.evilgodxu.feature.home.HomeScreen
+import com.yichao.evilgodxu.feature.metadata.MetadataScreen
+import com.yichao.evilgodxu.feature.settings.SettingsScreen
+import com.yichao.evilgodxu.feature.spectrum.SpectrumScreen
 import com.yichao.evilgodxu.update.LocalUpdateViewModel
-import com.yichao.evilgodxu.windowsize.rememberWindowLandscape
 import kotlinx.coroutines.delay
 
 /** 应用根容器：播放页常驻底层，设置页整宽滑入滑出，其余覆盖层原地叠化进出 */
 @Composable
 fun AppRoot(
+    container: AppContainer,
     modifier: Modifier = Modifier,
     onExit: () -> Unit,
 ) {
@@ -67,7 +64,7 @@ fun AppRoot(
     var lastOverlay by remember { mutableStateOf<AppDestination?>(null) }
     SideEffect { if (overlay != null) lastOverlay = overlay }
     val context = LocalContext.current
-    val playbackState = LocalPlaybackState.current
+    val playbackState = container.playbackState
     val isHomeOnTop = overlay == null
     val isPortrait = !rememberWindowLandscape()
     // 首帧直接落位，不延后
@@ -122,6 +119,7 @@ fun AppRoot(
             LocalScreenActive provides (overlay == null),
         ) {
             HomeHost(
+                container = container,
                 onOpenSettings = { overlay = Settings },
                 onOpenSpectrum = { trackId -> overlay = Spectrum(trackId) },
                 onOpenMetadata = { trackId -> overlay = Metadata(trackId) },
@@ -146,7 +144,7 @@ fun AppRoot(
             label = "overlay_page",
         ) { destination ->
             if (destination != null) {
-                OverlayPage(destination = destination, onBack = { overlay = null })
+                OverlayPage(destination = destination, onBack = { overlay = null }, container = container)
             } else {
                 // 留空，底层播放页自显
                 Box(Modifier.fillMaxSize())
@@ -160,23 +158,23 @@ fun AppRoot(
 private fun OverlayPage(
     destination: AppDestination,
     onBack: () -> Unit,
+    container: AppContainer,
 ) {
     val owner = remember(destination) { OverlayViewModelStoreOwner() }
-    // 频谱页只认目标曲目，曲目定位留在应用侧按当前播放态解析
-    val playbackState = LocalPlaybackState.current
+    val playbackState = container.playbackState
     DisposableEffect(owner) {
         onDispose { owner.viewModelStore.clear() }
     }
     CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
         when (destination) {
             is Home -> Unit
-            is Settings -> SettingsHost(onBack = onBack)
+            is Settings -> SettingsHost(container = container, onBack = onBack)
             is Spectrum -> SpectrumScreen(
-                    trackId = destination.trackId,
-                    targetTrack = findSpectrumTrack(playbackState, destination.trackId),
-                    onBack = onBack,
-                )
-            is Metadata -> MetadataHost(trackId = destination.trackId, onBack = onBack)
+                trackId = destination.trackId,
+                playbackState = playbackState,
+                onBack = onBack,
+            )
+            is Metadata -> MetadataHost(container = container, trackId = destination.trackId, onBack = onBack)
         }
     }
 }
@@ -184,44 +182,50 @@ private fun OverlayPage(
 // 播放页的应用侧接线：曲库重建走应用级容器
 @Composable
 private fun HomeHost(
+    container: AppContainer,
     onOpenSettings: () -> Unit,
     onOpenSpectrum: (Long) -> Unit,
     onOpenMetadata: (Long) -> Unit,
 ) {
-    val application = LocalApplication.current as App
     HomeScreen(
+        playbackState = container.playbackState,
+        playlistStore = container.playlistStore,
+        artistOrderStore = container.artistOrderStore,
+        albumOrderStore = container.albumOrderStore,
+        favoriteOrderStore = container.favoriteOrderStore,
+        proxySourceStore = container.proxySourceStore,
+        metadataEnricher = container.metadataEnricher,
+        playlistRefresher = container.playlistRefresher,
+        settingsRepository = container.settingsRepository,
         onOpenSettings = onOpenSettings,
         onOpenSpectrum = onOpenSpectrum,
         onOpenMetadata = onOpenMetadata,
-        onRefreshLibrary = application.container::refreshLibrary,
+        onRefreshLibrary = container::refreshLibrary,
     )
 }
 
-// 元数据页的应用侧接线：应用与播放状态在宿主取出后传入
 @Composable
-private fun MetadataHost(trackId: Long, onBack: () -> Unit) {
+private fun MetadataHost(container: AppContainer, trackId: Long, onBack: () -> Unit) {
     MetadataScreen(
-        application = LocalApplication.current,
-        playbackState = LocalPlaybackState.current,
+        proxySourceStore = container.proxySourceStore,
+        playbackState = container.playbackState,
         trackId = trackId,
         onBack = onBack,
     )
 }
 
-// 设置页的应用侧接线：仓库、应用级任务与宿主能力都在此组装
 @Composable
-private fun SettingsHost(onBack: () -> Unit) {
-    val application = LocalApplication.current as App
+private fun SettingsHost(container: AppContainer, onBack: () -> Unit) {
     val updateViewModel = LocalUpdateViewModel.current
     val revealTheme = LocalThemeTransitionController.current
     SettingsScreen(
-        settingsRepository = LocalSettingsRepository.current,
-        proxySourceStore = LocalProxySourceStore.current,
-        replayGainBatch = LocalReplayGainBatch.current,
-        mixProfileBatch = LocalMixProfileBatch.current,
+        settingsRepository = container.settingsRepository,
+        proxySourceStore = container.proxySourceStore,
+        replayGainBatch = container.replayGainBatch,
+        mixProfileBatch = container.mixProfileBatch,
         onRevealThemeAt = revealTheme::revealAt,
         onCheckForUpdate = { updateViewModel.checkForUpdate(force = true) },
-        onRefreshLibrary = application.container::refreshLibrary,
+        onRefreshLibrary = container::refreshLibrary,
         onBack = onBack,
     )
 }

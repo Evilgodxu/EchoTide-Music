@@ -1,14 +1,14 @@
 package com.yichao.evilgodxu
 
 import android.app.Application
-import com.yichao.evilgodxu.data.music.playback.usb.UsbAudioCapabilities
+import com.yichao.evilgodxu.core.audio.usb.UsbAudioCapabilities
+import com.yichao.evilgodxu.core.common.CrashLogManager
+import com.yichao.evilgodxu.core.common.ignoreFailure
+import com.yichao.evilgodxu.core.data.settings.saveUsbExclusiveHardwareVolumeTouched
+import com.yichao.evilgodxu.core.data.settings.usbExclusiveHardwareVolumeTouchedFlow
+import com.yichao.evilgodxu.core.data.settings.usbExclusiveOutputModeFlow
 import com.yichao.evilgodxu.di.AppContainer
-import com.yichao.evilgodxu.data.settings.saveUsbExclusiveHardwareVolumeTouched
-import com.yichao.evilgodxu.data.settings.usbExclusiveHardwareVolumeTouchedFlow
-import com.yichao.evilgodxu.data.settings.usbExclusiveOutputModeFlow
-import com.yichao.evilgodxu.log.CrashLogManager
 import com.yichao.evilgodxu.service.setUsbAttachEntryEnabled
-import com.yichao.evilgodxu.utils.ignoreFailure
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 

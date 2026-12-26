@@ -10,29 +10,31 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.SystemBarStyle
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.yichao.evilgodxu.feature.settings.R as SettingsR
-import com.yichao.evilgodxu.data.music.proxy.ProxyParseResult
-import com.yichao.evilgodxu.permission.PermissionReturnMonitor
-import com.yichao.evilgodxu.permission.PermissionType
-import com.yichao.evilgodxu.permission.allFilesAccessIntent
-import com.yichao.evilgodxu.permission.hasAllFilesAccess
-import com.yichao.evilgodxu.theme.SystemBarAppearance
-import com.yichao.evilgodxu.theme.SystemBarTarget
-import com.yichao.evilgodxu.theme.systemBarTargetFor
+import com.yichao.evilgodxu.R
+import com.yichao.evilgodxu.core.data.proxy.ProxyParseResult
+import com.yichao.evilgodxu.core.permission.PermissionReturnMonitor
+import com.yichao.evilgodxu.core.permission.PermissionType
+import com.yichao.evilgodxu.core.permission.allFilesAccessIntent
+import com.yichao.evilgodxu.core.permission.hasAllFilesAccess
+import com.yichao.evilgodxu.core.ui.R as UiR
+import com.yichao.evilgodxu.core.ui.theme.SystemBarAppearance
+import com.yichao.evilgodxu.core.ui.theme.SystemBarTarget
+import com.yichao.evilgodxu.core.ui.theme.systemBarTargetFor
 import com.yichao.evilgodxu.floatingwindow.MiniPlayerController
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -111,7 +113,7 @@ class MainActivity : ComponentActivity() {
             val appUiState by activityViewModel.uiState.collectAsStateWithLifecycle()
             ProvideAppDependencies(app.container) {
                 CompositionLocalProvider(LocalAppUiState provides appUiState) {
-                    AppContent()
+                    AppContent(container = app.container)
                 }
             }
         }
@@ -213,7 +215,7 @@ class MainActivity : ComponentActivity() {
                     is ProxyParseResult.Success ->
                         getString(R.string.settings_proxy_source_import_success)
                     is ProxyParseResult.Failure -> getString(
-                        SettingsR.string.settings_proxy_source_import_failed,
+                        UiR.string.settings_proxy_source_import_failed,
                         result.reason,
                     )
                 }

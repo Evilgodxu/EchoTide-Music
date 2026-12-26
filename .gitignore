@@ -1,5 +1,4 @@
 *.iml
-
 .cxx
 .trae
 .gradle
@@ -10,22 +9,7 @@
 .externalNativeBuild
 
 /.idea
-/build
-/build-logic/.gradle
-/build-logic/build
-/build-logic/convention/build
-/core/model/build
-/core/common/build
-/core/data/build
-/core/ui/build
-/core/components/build
-/feature/spectrum/build
-/feature/settings/build
-/feature/metadata/build
-/feature/player/build
-/core/audio/build
-/app/build
-/baselineprofile/build
+**/build/
 /captures
 /local.properties
 

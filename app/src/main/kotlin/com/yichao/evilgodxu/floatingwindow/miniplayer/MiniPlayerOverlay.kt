@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,18 +34,19 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.yichao.evilgodxu.LocalSettingsRepository
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.data.settings.ThemeMode
+import com.yichao.evilgodxu.core.data.repository.SettingsRepository
+import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.core.data.settings.ThemeMode
+import com.yichao.evilgodxu.core.ui.AppIcons
+import com.yichao.evilgodxu.core.ui.DiscArt
+import com.yichao.evilgodxu.core.ui.theme.DarkColorScheme
+import com.yichao.evilgodxu.core.ui.theme.LightColorScheme
 import com.yichao.evilgodxu.floatingwindow.HorizontalEdge
-import com.yichao.evilgodxu.theme.DarkColorScheme
-import com.yichao.evilgodxu.theme.LightColorScheme
-import com.yichao.evilgodxu.ui.component.player.DiscArt
-import com.yichao.evilgodxu.ui.icons.AppIcons
 
 @Composable
 internal fun MiniPlayerOverlay(
+    settingsRepository: SettingsRepository,
     playbackState: MusicPlaybackState,
     barHeightPx: Int,
     contentWidthPx: Int,
@@ -66,7 +68,7 @@ internal fun MiniPlayerOverlay(
     val contentWidth = with(density) { contentWidthPx.toDp() }
 
     // 跟随应用主题：设置项优先，其次系统深色模式
-    val settings by LocalSettingsRepository.current.settings.collectAsStateWithLifecycle(initialValue = null)
+    val settings by settingsRepository.settings.collectAsStateWithLifecycle(initialValue = null)
     val isSystemDark = isSystemInDarkTheme()
     val isDarkTheme = when (settings?.themeMode) {
         ThemeMode.DARK -> true

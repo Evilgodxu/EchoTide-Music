@@ -32,25 +32,25 @@ dependencyResolutionManagement {
 
 rootProject.name = "EchoTideMusic"
 include(":app")
-// 公共基础设施：崩溃日志与通用小工具
-include(":core:common")
-// 模型层：跨模块共享的纯数据定义
+// 纯 Kotlin 跨层共享模型与策略
 include(":core:model")
-// 数据层：数据源、元数据、存储与仓库实现
+// 平台基础工具与崩溃日志
+include(":core:common")
+// 平台权限判断与权限界面辅助
+include(":core:permission")
+// 音频内核：容器/解码/DSP 分析/PCM/重采样/USB 输出与原生库
+include(":core:audio")
+// 数据层：仓库、数据源、持久化与播放状态
 include(":core:data")
-// 通用界面层：主题、图标与无业务依赖的公共组件
+// 通用界面层：主题、图标与无业务数据依赖的公共组件
 include(":core:ui")
-// 业务组件层：跨功能复用的封面组件、候选对话框与权限辅助
-include(":core:components")
-// 频谱分析页
-include(":feature:spectrum")
+// 首页与播放常驻主舞台
+include(":feature:home")
 // 设置页
 include(":feature:settings")
 // 元数据编辑页
 include(":feature:metadata")
-// 播放页
-include(":feature:player")
-// 音频内核：容器/解码/格式解析/PCM/重采样/USB 独占输出
-include(":core:audio")
+// 频谱分析页
+include(":feature:spectrum")
 // 基准与启动配置生成模块，不参与打包
 include(":baselineprofile")

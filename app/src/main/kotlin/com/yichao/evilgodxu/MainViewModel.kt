@@ -3,8 +3,8 @@ package com.yichao.evilgodxu
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.yichao.evilgodxu.data.repository.SettingsRepository
-import com.yichao.evilgodxu.data.settings.ThemeMode
+import com.yichao.evilgodxu.core.data.repository.SettingsRepository
+import com.yichao.evilgodxu.core.data.settings.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow

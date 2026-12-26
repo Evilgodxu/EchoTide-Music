@@ -5,12 +5,12 @@ import android.content.Context
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /** 更新网关：检查、下载与待更新持久化，ViewModel 不直接触碰网络与安装器 */
@@ -107,7 +107,7 @@ class UpdateViewModel internal constructor(
                 throw e
             } catch (e: Exception) {
                 // 异常转失败态，避免界面停在下载中
-                com.yichao.evilgodxu.log.CrashLogManager.logException(
+                com.yichao.evilgodxu.core.common.CrashLogManager.logException(
                     "UpdateViewModel",
                     "更新包下载或安装启动失败: 版本=${info.latestVersion}",
                     e,

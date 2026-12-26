@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 频谱分析 -->
     <string name="spectrum_screen_title">频谱分析</string>
     <string name="spectrum_generating">正在生成频谱图…</string>
     <string name="spectrum_unavailable">无法分析该音频的频谱</string>
@@ -14,6 +13,6 @@
     <string name="spectrum_export_name_suffix">频谱图</string>
     <string name="spectrum_share_chooser_title">分享频谱图</string>
     <plurals name="spectrum_info_channel_count">
-        <item quantity="other">%1$d 声道</item>
-    </plurals>
+            <item quantity="other">%1$d 声道</item>
+        </plurals>
 </resources>

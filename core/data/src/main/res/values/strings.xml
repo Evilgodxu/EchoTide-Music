@@ -4,12 +4,9 @@
     <string name="music_panel_search_source_qq">QQ</string>
     <string name="music_panel_search_source_kugou">酷狗</string>
     <string name="music_panel_search_source_kuwo">酷我</string>
-    <string name="music_panel_quality_failed">暂无可用试听源</string>
     <string name="music_panel_play_failed">播放失败</string>
     <string name="music_panel_decode_unsupported">本设备无 %1$s 解码器，该曲目无法播放</string>
     <string name="music_scanner_external_music">外部音乐</string>
-    <string name="music_scanner_unknown_artist">未知艺术家</string>
     <string name="music_scanner_unknown_song">未知歌曲</string>
-    <string name="library_analysis_other">其他</string>
     <string name="library_analysis_online">在线</string>
 </resources>

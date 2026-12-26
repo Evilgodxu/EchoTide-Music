@@ -8,9 +8,9 @@ import android.os.Bundle
 import androidx.core.content.IntentCompat
 import com.yichao.evilgodxu.App
 import com.yichao.evilgodxu.MainActivity
-import com.yichao.evilgodxu.data.music.playback.usb.UsbExclusiveDac
-import com.yichao.evilgodxu.data.music.playback.usb.notifyUsbAttachConfirmed
-import com.yichao.evilgodxu.data.settings.usbExclusiveOutputModeFlow
+import com.yichao.evilgodxu.core.audio.usb.UsbExclusiveDac
+import com.yichao.evilgodxu.core.audio.usb.notifyUsbAttachConfirmed
+import com.yichao.evilgodxu.core.data.settings.usbExclusiveOutputModeFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch

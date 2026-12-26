@@ -8,24 +8,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.core.net.toUri
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yichao.evilgodxu.R
-import com.yichao.evilgodxu.data.music.playback.state.ExternalImportState
-import com.yichao.evilgodxu.navigation.AppRoot
-import com.yichao.evilgodxu.theme.MyApplicationTheme
-import com.yichao.evilgodxu.ui.component.ExternalImportDialog
+import com.yichao.evilgodxu.di.AppContainer
+import com.yichao.evilgodxu.core.data.playback.state.ExternalImportState
 import com.yichao.evilgodxu.floatingwindow.LocalMiniPlayerController
+import com.yichao.evilgodxu.navigation.AppRoot
 import com.yichao.evilgodxu.update.LocalUpdateViewModel
 import com.yichao.evilgodxu.update.UpdateDialog
 import com.yichao.evilgodxu.update.UpdateManager
@@ -33,13 +33,13 @@ import com.yichao.evilgodxu.update.UpdateViewModel
 
 // 应用宿主：挂主题、导航与全局副作用
 @Composable
-fun AppContent() {
+internal fun AppContent(container: AppContainer) {
     val updateViewModel = LocalUpdateViewModel.current
     val context = LocalContext.current
     val activity = LocalActivity.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val miniPlayerController = LocalMiniPlayerController.current
-    val playbackState = LocalPlaybackState.current
+    val playbackState = container.playbackState
 
     // 回前台自动检查更新，每日一次由仓库判定
     DisposableEffect(lifecycleOwner) {
@@ -95,7 +95,7 @@ fun AppContent() {
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background,
         ) {
-            AppRoot(onExit = {
+            AppRoot(container = container, onExit = {
                 // 先退到后台：界面不留在前台等清理走完
                 activity?.moveTaskToBack(true)
                 // 仅 finish 会因服务与悬浮窗残留，交由控制器退出

@@ -24,18 +24,20 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.setViewTreeLifecycleOwner
-import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.yichao.evilgodxu.App
 import com.yichao.evilgodxu.ProvideAppDependencies
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.data.settings.MiniPlayerLayoutConfig
+import com.yichao.evilgodxu.core.common.CrashLogManager
+import com.yichao.evilgodxu.core.common.ignoreFailure
+import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.core.data.settings.MiniPlayerLayoutConfig
 import com.yichao.evilgodxu.floatingwindow.miniplayer.MINI_BUTTON_COUNT
 import com.yichao.evilgodxu.floatingwindow.miniplayer.MINI_BUTTON_DP
 import com.yichao.evilgodxu.floatingwindow.miniplayer.MINI_COVER_DP
@@ -46,8 +48,6 @@ import com.yichao.evilgodxu.floatingwindow.miniplayer.MINI_PLAYLIST_ROW_HEIGHT_D
 import com.yichao.evilgodxu.floatingwindow.miniplayer.MINI_PLAYLIST_ROW_SPACING_DP
 import com.yichao.evilgodxu.floatingwindow.miniplayer.MINI_PLAYLIST_VISIBLE_ROWS
 import com.yichao.evilgodxu.floatingwindow.miniplayer.MiniPlayerOverlay
-import com.yichao.evilgodxu.log.CrashLogManager
-import com.yichao.evilgodxu.utils.ignoreFailure
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -170,6 +170,7 @@ class MiniPlayerViewManager(
                 val playlistExpanded = playlistExpandedState.value
                 ProvideAppDependencies(app().container) {
                     MiniPlayerOverlay(
+                        settingsRepository = app().container.settingsRepository,
                         playbackState = playbackState,
                         barHeightPx = barHeightPx(),
                         contentWidthPx = if (dockedEdge != null) dockHandleWidthPx() else barWidthPx(),

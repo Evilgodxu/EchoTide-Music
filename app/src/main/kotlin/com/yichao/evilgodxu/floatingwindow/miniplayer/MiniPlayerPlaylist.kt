@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,13 +42,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yichao.evilgodxu.data.music.model.MusicTrack
-import com.yichao.evilgodxu.data.music.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.data.music.playback.state.playTrackAt
-import com.yichao.evilgodxu.ui.component.CoverPrefetch
-import com.yichao.evilgodxu.ui.component.PlaylistArt
-import com.yichao.evilgodxu.ui.common.edgeFadeInBrush
-import com.yichao.evilgodxu.ui.common.scrollPlaylistTo
+import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.core.data.playback.state.playTrackAt
+import com.yichao.evilgodxu.core.model.MusicTrack
+import com.yichao.evilgodxu.core.ui.PlaylistArt
+import com.yichao.evilgodxu.core.ui.edgeFadeInBrush
+import com.yichao.evilgodxu.core.ui.scrollPlaylistTo
+import com.yichao.evilgodxu.core.ui.CoverPrefetch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
