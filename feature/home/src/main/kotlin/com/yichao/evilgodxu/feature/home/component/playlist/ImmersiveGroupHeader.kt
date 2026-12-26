@@ -21,7 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -29,6 +29,7 @@ import com.yichao.evilgodxu.core.model.MusicTrack
 import com.yichao.evilgodxu.core.model.TrackSwitchKind
 import com.yichao.evilgodxu.core.ui.theme.AppShape
 import com.yichao.evilgodxu.feature.home.component.player.HomeImmersiveCover
+import com.yichao.evilgodxu.feature.home.component.player.SweepInfoLine
 
 // 矮屏头高最多占半屏，给标签与列表留出空间
 internal const val IMMERSIVE_HEADER_MAX_HEIGHT_RATIO = 0.5f
@@ -60,20 +61,24 @@ internal fun ImmersiveGroupHeader(
                 .align(Alignment.BottomStart)
                 .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
         ) {
-            Text(
+            // 与播放页同款扫掠揭示：进页时标题与副标题从左向右显影，改名后原地切换
+            SweepInfoLine(
                 text = title,
-                color = Color.White,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                color = Color.White,
+                textAlign = TextAlign.Start,
+                revealOnFirstAppear = true,
+                modifier = Modifier.fillMaxWidth(),
             )
-            Text(
+            SweepInfoLine(
                 text = subtitle,
-                color = Color.White.copy(alpha = 0.75f),
                 fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                fontWeight = FontWeight.Normal,
+                color = Color.White.copy(alpha = 0.75f),
+                textAlign = TextAlign.Start,
+                revealOnFirstAppear = true,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }

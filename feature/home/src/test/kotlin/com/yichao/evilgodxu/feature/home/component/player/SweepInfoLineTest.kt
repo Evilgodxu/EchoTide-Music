@@ -1,10 +1,18 @@
 package com.yichao.evilgodxu.feature.home.component.player
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SweepInfoLineTest {
+
+    @Test
+    fun `首次出现仅在启用且有文本时起播揭示`() {
+        assertTrue(shouldRevealOnFirstAppear(revealOnFirstAppear = true, text = "专辑名"))
+        assertFalse(shouldRevealOnFirstAppear(revealOnFirstAppear = true, text = ""))
+        assertFalse(shouldRevealOnFirstAppear(revealOnFirstAppear = false, text = "专辑名"))
+    }
 
     @Test
     fun `扫掠带两端在画布内单调从左向右推进`() {

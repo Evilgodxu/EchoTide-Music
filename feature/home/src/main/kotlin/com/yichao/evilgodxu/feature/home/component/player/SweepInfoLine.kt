@@ -39,6 +39,10 @@ internal fun sweepBandEdges(progress: Float, featherPx: Float, widthPx: Float): 
     return start to end
 }
 
+/** 首次出现是否起播揭示：需显式启用且有文本可显影，空文本直接落在终态 */
+internal fun shouldRevealOnFirstAppear(revealOnFirstAppear: Boolean, text: String): Boolean =
+    revealOnFirstAppear && text.isNotEmpty()
+
 private fun Modifier.sweepMask(
     progress: Animatable<Float, AnimationVector1D>,
     revealNew: Boolean,
@@ -78,21 +82,27 @@ internal fun SweepInfoLine(
     color: Color,
     modifier: Modifier = Modifier,
     textAlign: TextAlign = TextAlign.Center,
+    // 首次出现也从空白扫掠揭示，供整页切入的头图标题复用
+    revealOnFirstAppear: Boolean = false,
 ) {
-    var previousText by remember { mutableStateOf(text) }
+    // 无旧文本可退场，首次直接以空文本起播揭示
+    val initialReveal = shouldRevealOnFirstAppear(revealOnFirstAppear, text)
+    var previousText by remember { mutableStateOf("") }
     var currentText by remember { mutableStateOf(text) }
-    val progress = remember { Animatable(1f) }
+    var revealPending by remember { mutableStateOf(initialReveal) }
+    val progress = remember { Animatable(if (initialReveal) 0f else 1f) }
 
     LaunchedEffect(text) {
-        if (text != currentText) {
-            previousText = currentText
-            currentText = text
-            progress.snapTo(0f)
-            progress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = SWEEP_DURATION_MS, easing = LinearOutSlowInEasing),
-            )
-        }
+        val firstReveal = revealPending
+        if (!firstReveal && text == currentText) return@LaunchedEffect
+        revealPending = false
+        previousText = if (firstReveal) "" else currentText
+        currentText = text
+        progress.snapTo(0f)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = SWEEP_DURATION_MS, easing = LinearOutSlowInEasing),
+        )
     }
 
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
