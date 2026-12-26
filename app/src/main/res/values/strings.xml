@@ -16,7 +16,12 @@
     <string name="settings_proxy_source_import_read_error">导入失败：无法读取文件内容</string>
     <string name="update_dialog_title">发现新版本</string>
     <string name="update_dialog_version">版本 %1$s</string>
-    <string name="update_dialog_description_alt">是否下载并安装新版本？</string>
+    <string name="update_dialog_description_alt">选择安装包类型后下载并安装更新</string>
+    <string name="update_variant_standard">标准版</string>
+    <string name="update_variant_full">完整版</string>
+    <string name="update_variant_standard_desc">包体更小；MP3 / AAC / Opus 等有损格式由系统解码器处理。</string>
+    <string name="update_variant_full_desc">编入自研 MP3 / Opus / AAC 解码核，优先使用自研核并保留平台解码回退。</string>
+    <string name="update_variant_full_unavailable">本次 Release 未提供完整版安装包，仅可选择标准版。</string>
     <string name="update_dialog_downloading">正在下载…</string>
     <string name="update_dialog_download_failed">下载失败，请尝试使用浏览器下载</string>
     <string name="update_dialog_changelog_title">更新日志：</string>

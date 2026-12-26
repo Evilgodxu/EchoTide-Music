@@ -70,6 +70,7 @@ internal fun AppContent(container: AppContainer) {
 
     // 更新对话框，全局覆盖
     val updateInfo by updateViewModel.updateInfo.collectAsStateWithLifecycle()
+    val selectedVariant by updateViewModel.selectedVariant.collectAsStateWithLifecycle()
     val showUpdateDialog by updateViewModel.showUpdateDialog.collectAsStateWithLifecycle()
     val downloadState by updateViewModel.downloadState.collectAsStateWithLifecycle()
     // 外部导入进度来自数据层状态流，收集进组合态
@@ -104,11 +105,15 @@ internal fun AppContent(container: AppContainer) {
             if (showUpdateDialog && pendingUpdate != null) {
                 UpdateDialog(
                     updateInfo = pendingUpdate,
+                    selectedVariant = selectedVariant,
                     downloadState = downloadState,
+                    onSelectVariant = { updateViewModel.selectVariant(it) },
                     onDownload = { updateViewModel.downloadAndInstall() },
                     onOpenBrowser = {
-                        val url = UpdateManager.GITHUB_REPOSITORY_URL
-                        if (url.startsWith("http")) {
+                        val activeVariant = pendingUpdate.resolvedVariant(selectedVariant)
+                        val url = pendingUpdate.packageFor(activeVariant)?.downloadUrl
+                            ?: UpdateManager.GITHUB_REPOSITORY_URL
+                        if (url.startsWith("https://")) {
                             activity?.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
                         }
                         updateViewModel.dismissUpdateDialog()

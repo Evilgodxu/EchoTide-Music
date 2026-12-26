@@ -1,27 +1,31 @@
 package com.yichao.evilgodxu.update
 
-import com.yichao.evilgodxu.core.data.persistence.UPDATE_STORE
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.dataStore
 import com.yichao.evilgodxu.core.common.CrashLogManager
 import com.yichao.evilgodxu.core.data.persistence.JsonSerializer
+import com.yichao.evilgodxu.core.data.persistence.UPDATE_STORE
 import com.yichao.evilgodxu.core.data.persistence.catchPersistenceIo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
-// 待更新信息落点；名字即持久化标识
+@Serializable
+internal data class PendingPackageEntry(
+    val variant: String,
+    val url: String,
+    val sha256: String = "",
+)
 
 @Serializable
-private data class UpdateArchive(
+internal data class UpdateArchive(
     val lastCheckDay: String? = null,
     val pendingVersion: String? = null,
-    val pendingUrl: String? = null,
     val pendingChangelog: String = "",
-    val pendingSha256: String = "",
+    val pendingPackages: List<PendingPackageEntry> = emptyList(),
     val ignoredVersion: String? = null,
 )
 
@@ -34,33 +38,34 @@ private val Context.updateDataStore: DataStore<UpdateArchive> by dataStore(
     },
 )
 
-/** 尚未处理的待更新信息 */
+/** 尚未处理的待更新信息，含本次 Release 实际提供的全部变体包 */
 data class PendingUpdate(
     val version: String,
-    val url: String,
+    val packages: List<UpdatePackage>,
     val changelog: String,
-    val sha256: String,
 )
 
-// 待更新必须具备版本号与下载地址，缺一项按无待更新处理
+internal fun pendingPackagesOf(entries: List<PendingPackageEntry>): List<UpdatePackage> =
+    entries.mapNotNull { entry ->
+        val variant = UpdateVariant.entries.firstOrNull { it.name == entry.variant } ?: return@mapNotNull null
+        val url = entry.url.trim()
+        if (url.isBlank()) return@mapNotNull null
+        UpdatePackage(variant = variant, downloadUrl = url, sha256 = entry.sha256.trim().lowercase())
+    }.distinctBy { it.variant }
+
+// 待更新必须具备版本号与至少一个有效安装包，缺一项按无待更新处理
 internal fun pendingUpdateOf(
     version: String?,
-    url: String?,
+    entries: List<PendingPackageEntry>,
     changelog: String,
-    sha256: String,
 ): PendingUpdate? {
     val trimmedVersion = version?.trim().orEmpty()
-    val trimmedUrl = url?.trim().orEmpty()
-    if (trimmedVersion.isBlank() || trimmedUrl.isBlank()) return null
-    return PendingUpdate(
-        version = trimmedVersion,
-        url = trimmedUrl,
-        changelog = changelog,
-        sha256 = sha256,
-    )
+    val packages = pendingPackagesOf(entries)
+    if (trimmedVersion.isBlank() || packages.isEmpty()) return null
+    return PendingUpdate(version = trimmedVersion, packages = packages, changelog = changelog)
 }
 
-/** 更新检查持久化：检查日、待更新与忽略版本原子写入 */
+/** 更新检查持久化：检查日、待更新（双变体）与忽略版本原子写入 */
 class UpdateStore(context: Context, scope: CoroutineScope) {
 
     private val appContext = context.applicationContext
@@ -83,9 +88,8 @@ class UpdateStore(context: Context, scope: CoroutineScope) {
         val value = archive.first()
         return pendingUpdateOf(
             version = value.pendingVersion,
-            url = value.pendingUrl,
+            entries = value.pendingPackages,
             changelog = value.pendingChangelog,
-            sha256 = value.pendingSha256,
         )
     }
 
@@ -95,9 +99,10 @@ class UpdateStore(context: Context, scope: CoroutineScope) {
             archive.copy(
                 lastCheckDay = today,
                 pendingVersion = pending?.version,
-                pendingUrl = pending?.url,
                 pendingChangelog = pending?.changelog.orEmpty(),
-                pendingSha256 = pending?.sha256.orEmpty(),
+                pendingPackages = pending?.packages.orEmpty().map {
+                    PendingPackageEntry(it.variant.name, it.downloadUrl, it.sha256)
+                },
             )
         }
     }
@@ -106,9 +111,8 @@ class UpdateStore(context: Context, scope: CoroutineScope) {
         appContext.updateDataStore.updateData { archive ->
             archive.copy(
                 pendingVersion = null,
-                pendingUrl = null,
                 pendingChangelog = "",
-                pendingSha256 = "",
+                pendingPackages = emptyList(),
             )
         }
     }

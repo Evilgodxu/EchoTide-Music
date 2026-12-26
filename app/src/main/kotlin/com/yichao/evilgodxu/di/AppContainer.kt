@@ -100,7 +100,7 @@ class AppContainer(val application: Application) {
     }
 
     val updateViewModel: UpdateViewModel by lazy {
-        UpdateViewModel(application, updateStore)
+        UpdateViewModel(application.applicationContext, updateStore)
     }
 
     // 扫描范围变化后重建曲库；任务放应用作用域，不随发起页面销毁取消

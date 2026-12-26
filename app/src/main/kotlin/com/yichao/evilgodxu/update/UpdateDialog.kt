@@ -23,18 +23,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.core.ui.AppDialog
+import com.yichao.evilgodxu.core.ui.DialogOption
 import com.yichao.evilgodxu.core.ui.theme.AppAlpha
 import com.yichao.evilgodxu.core.ui.theme.AppShape
 import com.yichao.evilgodxu.core.ui.theme.AppSpacing
 
-// 更新提示：版本号单独成标签，避免与标题挤在一行被截断
+// 更新提示：版本号单独成标签，弹窗内可选标准版或完整版
 @Composable
 fun UpdateDialog(
     updateInfo: UpdateInfo,
+    selectedVariant: UpdateVariant,
     downloadState: DownloadState,
+    onSelectVariant: (UpdateVariant) -> Unit,
     onDownload: () -> Unit,
     onOpenBrowser: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
 ) {
     val isDownloading = downloadState is DownloadState.Downloading
     val isFailed = downloadState is DownloadState.Failed
@@ -61,7 +64,7 @@ fun UpdateDialog(
         },
     ) {
         VersionTag(updateInfo.latestVersion)
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(AppSpacing.Gap))
         when {
             isDownloading -> DownloadProgress(progress)
             isFailed -> Text(
@@ -72,18 +75,73 @@ fun UpdateDialog(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
-            else -> Text(
-                text = stringResource(R.string.update_dialog_description_alt),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 13.sp,
-                lineHeight = 19.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            else -> {
+                Text(
+                    text = stringResource(R.string.update_dialog_description_alt),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(AppSpacing.Gap))
+                VariantSelector(
+                    updateInfo = updateInfo,
+                    selectedVariant = selectedVariant,
+                    onSelectVariant = onSelectVariant,
+                )
+            }
         }
         if (!isDownloading && !isFailed && updateInfo.changelog.isNotBlank()) {
             Spacer(Modifier.height(12.dp))
             ChangelogBlock(updateInfo.changelog)
+        }
+    }
+}
+
+@Composable
+private fun VariantSelector(
+    updateInfo: UpdateInfo,
+    selectedVariant: UpdateVariant,
+    onSelectVariant: (UpdateVariant) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.Gap)) {
+        DialogOption(
+            label = stringResource(R.string.update_variant_standard),
+            selected = selectedVariant == UpdateVariant.Standard,
+            enabled = updateInfo.packageFor(UpdateVariant.Standard) != null,
+            compact = true,
+            onClick = { onSelectVariant(UpdateVariant.Standard) },
+        )
+        DialogOption(
+            label = stringResource(R.string.update_variant_full),
+            selected = selectedVariant == UpdateVariant.Full,
+            enabled = updateInfo.packageFor(UpdateVariant.Full) != null,
+            compact = true,
+            onClick = { onSelectVariant(UpdateVariant.Full) },
+        )
+        val activeVariant = updateInfo.resolvedVariant(selectedVariant)
+        Text(
+            text = stringResource(
+                if (activeVariant == UpdateVariant.Full) {
+                    R.string.update_variant_full_desc
+                } else {
+                    R.string.update_variant_standard_desc
+                },
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 12.sp,
+            lineHeight = 18.sp,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (updateInfo.packageFor(UpdateVariant.Full) == null) {
+            Text(
+                text = stringResource(R.string.update_variant_full_unavailable),
+                color = MaterialTheme.colorScheme.secondary,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }

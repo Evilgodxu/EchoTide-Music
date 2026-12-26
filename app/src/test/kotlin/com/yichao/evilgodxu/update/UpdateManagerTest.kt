@@ -23,18 +23,65 @@ class UpdateManagerTest {
     ) = UpdateManager.GitHubAsset(name = name, browser_download_url = url, digest = digest)
 
     @Test
-    fun `选择首个 APK 附件并跳过其它资源`() {
-        val selected = UpdateManager.selectApkAsset(
-            listOf(asset("source.tar.gz"), asset("first.apk"), asset("second.apk")),
+    fun `双附件乱序时标准与完整版各选对应命名安装包`() {
+        val assets = listOf(
+            asset("source.tar.gz"),
+            asset("EchoTideMusic-10.1.0-full-arm64-v8a.apk"),
+            asset("EchoTideMusic-10.1.0-arm64-v8a.apk"),
         )
 
-        assertEquals("first.apk", selected?.name)
+        val standard = UpdateManager.selectApkAsset(assets, UpdateVariant.Standard)
+        val full = UpdateManager.selectApkAsset(assets, UpdateVariant.Full)
+
+        assertEquals("EchoTideMusic-10.1.0-arm64-v8a.apk", standard?.name)
+        assertEquals("EchoTideMusic-10.1.0-full-arm64-v8a.apk", full?.name)
     }
 
     @Test
-    fun `没有 APK 附件时返回空`() {
-        assertNull(UpdateManager.selectApkAsset(listOf(asset("source.zip"), asset("notes.txt"))))
-        assertNull(UpdateManager.selectApkAsset(emptyList()))
+    fun `旧版非标准命名附件只供标准版回退不让完整版误装`() {
+        val assets = listOf(asset("custom-release.apk"))
+
+        assertEquals("custom-release.apk", UpdateManager.selectApkAsset(assets, UpdateVariant.Standard)?.name)
+        assertNull(UpdateManager.selectApkAsset(assets, UpdateVariant.Full))
+    }
+
+    @Test
+    fun `只提供完整版附件时标准版不串包`() {
+        val assets = listOf(asset("EchoTideMusic-10.1.0-full-arm64-v8a.apk"))
+
+        assertNull(UpdateManager.selectApkAsset(assets, UpdateVariant.Standard))
+        assertEquals("EchoTideMusic-10.1.0-full-arm64-v8a.apk", UpdateManager.selectApkAsset(assets, UpdateVariant.Full)?.name)
+    }
+
+    @Test
+    fun `汇总两包时分别携带哈希且过滤非 HTTPS 与缺失地址`() {
+        val packages = UpdateManager.collectPackages(
+            listOf(
+                asset("EchoTideMusic-10.1.0-arm64-v8a.apk", digest = "sha256:AAAA"),
+                asset("EchoTideMusic-10.1.0-full-arm64-v8a.apk", url = "http://example.com/full.apk", digest = "sha256:BBBB"),
+            ),
+        )
+
+        assertEquals(1, packages.size)
+        assertEquals(UpdateVariant.Standard, packages[0].variant)
+        assertEquals("aaaa", packages[0].sha256)
+    }
+
+    @Test
+    fun `没有 APK 附件时汇总为空`() {
+        assertTrue(UpdateManager.collectPackages(listOf(asset("source.zip"), asset("notes.txt"))).isEmpty())
+        assertTrue(UpdateManager.collectPackages(emptyList()).isEmpty())
+    }
+
+    @Test
+    fun `首选变体缺失时 resolvedVariant 回退到可用包`() {
+        val info = UpdateInfo(
+            latestVersion = "10.1.0",
+            changelog = "",
+            packages = listOf(UpdatePackage(UpdateVariant.Standard, "https://example.com/std.apk", "aa")),
+        )
+
+        assertEquals(UpdateVariant.Standard, info.resolvedVariant(UpdateVariant.Full))
     }
 
     @Test
@@ -82,29 +129,36 @@ class UpdateManagerTest {
     }
 
     @Test
-    fun `清理旧包只删非目标 APK 文件`() {
+    fun `两个变体本地文件名不同且清理旧包保留目标版本两包`() {
         val dir = temporaryFolder.newFolder("update")
-        val keep = File(dir, UpdateManager.apkFileName("9.9.9")).apply { writeText("new") }
-        val outdated = File(dir, UpdateManager.apkFileName("8.8.8")).apply { writeText("old") }
+        val leanName = UpdateManager.apkFileName("9.9.9", UpdateVariant.Standard)
+        val fullName = UpdateManager.apkFileName("9.9.9", UpdateVariant.Full)
+        val keepLean = File(dir, leanName).apply { writeText("lean") }
+        val keepFull = File(dir, fullName).apply { writeText("full") }
+        val old = File(dir, UpdateManager.apkFileName("8.8.8", UpdateVariant.Standard)).apply { writeText("old") }
+        val otherApk = File(dir, "temp-download.apk").apply { writeText("tmp") }
         val note = File(dir, "note.txt").apply { writeText("note") }
         val subdir = File(dir, "nested.apk").apply { mkdirs() }
 
-        UpdateManager.pruneApkFiles(dir, keep.name)
+        UpdateManager.pruneApkFiles(dir, keepPrefix = "EchoTideMusic_9.9.9_")
 
-        assertTrue(keep.exists())
-        assertFalse(outdated.exists())
+        assertFalse(leanName == fullName)
+        assertTrue(keepLean.exists())
+        assertTrue(keepFull.exists())
+        assertFalse(old.exists())
+        assertFalse(otherApk.exists())
         assertTrue(note.exists())
         assertTrue(subdir.isDirectory)
     }
 
     @Test
-    fun `目标版本为空时清掉全部 APK 文件`() {
+    fun `保留前缀为空时清掉全部 APK 文件`() {
         val dir = temporaryFolder.newFolder("update")
         val first = File(dir, "first.apk").apply { writeText("1") }
         val second = File(dir, "second.APK").apply { writeText("2") }
         val other = File(dir, "keep.json").apply { writeText("{}") }
 
-        UpdateManager.pruneApkFiles(dir, keepName = null)
+        UpdateManager.pruneApkFiles(dir, keepPrefix = null)
 
         assertFalse(first.exists())
         assertFalse(second.exists())

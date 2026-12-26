@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
-import com.yichao.evilgodxu.App
 import com.yichao.evilgodxu.LocalThemeTransitionController
 import com.yichao.evilgodxu.R
 import com.yichao.evilgodxu.di.AppContainer

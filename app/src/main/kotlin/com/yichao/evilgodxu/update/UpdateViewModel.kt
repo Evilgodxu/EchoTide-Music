@@ -1,10 +1,12 @@
 package com.yichao.evilgodxu.update
 
-import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.yichao.evilgodxu.core.audio.codec.NativeCodec
+import com.yichao.evilgodxu.core.common.CrashLogManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,7 +21,7 @@ internal interface UpdateGateway {
 
     suspend fun checkForUpdate(force: Boolean, onError: (Exception) -> Unit): UpdateInfo?
 
-    suspend fun downloadAndInstall(info: UpdateInfo, onProgress: (Float) -> Unit): Boolean
+    suspend fun downloadAndInstall(info: UpdateInfo, variant: UpdateVariant, onProgress: (Float) -> Unit): Boolean
 
     suspend fun clearPending()
 }
@@ -33,25 +35,31 @@ private class AndroidUpdateGateway(
     override suspend fun checkForUpdate(force: Boolean, onError: (Exception) -> Unit): UpdateInfo? =
         UpdateManager.checkForUpdate(store, context, force, onError)
 
-    override suspend fun downloadAndInstall(info: UpdateInfo, onProgress: (Float) -> Unit): Boolean =
-        UpdateManager.downloadAndInstall(store, context, info, onProgress)
+    override suspend fun downloadAndInstall(
+        info: UpdateInfo,
+        variant: UpdateVariant,
+        onProgress: (Float) -> Unit,
+    ): Boolean = UpdateManager.downloadAndInstall(store, context, info, variant, onProgress)
 
     override suspend fun clearPending() = UpdateManager.clearPendingUpdate(store)
 }
 
 // 更新状态单例：主页与设置页共用，对话框全局弹出
 class UpdateViewModel internal constructor(
-    application: Application,
     private val gateway: UpdateGateway,
-) : AndroidViewModel(application) {
+    private val defaultVariant: UpdateVariant,
+) : ViewModel() {
 
-    constructor(application: Application, updateStore: UpdateStore) : this(
-        application = application,
-        gateway = AndroidUpdateGateway(application.applicationContext, updateStore),
+    constructor(context: Context, updateStore: UpdateStore) : this(
+        gateway = AndroidUpdateGateway(context.applicationContext, updateStore),
+        defaultVariant = if (NativeCodec.lossyCodecsBuilt) UpdateVariant.Full else UpdateVariant.Standard,
     )
 
     private val _updateInfo = MutableStateFlow<UpdateInfo?>(null)
     val updateInfo: StateFlow<UpdateInfo?> = _updateInfo.asStateFlow()
+
+    private val _selectedVariant = MutableStateFlow(defaultVariant)
+    val selectedVariant: StateFlow<UpdateVariant> = _selectedVariant.asStateFlow()
 
     private val _showUpdateDialog = MutableStateFlow(false)
     val showUpdateDialog: StateFlow<Boolean> = _showUpdateDialog.asStateFlow()
@@ -64,6 +72,7 @@ class UpdateViewModel internal constructor(
         viewModelScope.launch {
             val pending = gateway.readPending()
             if (pending != null && _updateInfo.value == null) {
+                _selectedVariant.value = pending.resolvedVariant(defaultVariant)
                 _updateInfo.value = pending
                 _showUpdateDialog.value = true
             }
@@ -81,6 +90,7 @@ class UpdateViewModel internal constructor(
             var checkFailed = false
             val result = gateway.checkForUpdate(force) { checkFailed = true }
             if (result != null) {
+                _selectedVariant.value = result.resolvedVariant(_selectedVariant.value)
                 _updateInfo.value = result
                 _showUpdateDialog.value = true
                 return@launch
@@ -91,25 +101,35 @@ class UpdateViewModel internal constructor(
         }
     }
 
+    fun selectVariant(variant: UpdateVariant) {
+        if (_downloadState.value is DownloadState.Downloading) return
+        val info = _updateInfo.value ?: return
+        if (info.packageFor(variant) != null) {
+            _selectedVariant.value = variant
+        }
+    }
+
     fun downloadAndInstall() {
         val info = _updateInfo.value ?: return
+        if (_downloadState.value is DownloadState.Downloading) return
+        val variant = info.resolvedVariant(_selectedVariant.value)
         _downloadState.value = DownloadState.Downloading(0f)
         viewModelScope.launch {
             val success = try {
-                gateway.downloadAndInstall(info) { progress ->
+                gateway.downloadAndInstall(info, variant) { progress ->
                     _downloadState.value = if (progress < 0f) {
                         DownloadState.Failed
                     } else {
                         DownloadState.Downloading(progress)
                     }
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // 异常转失败态，避免界面停在下载中
-                com.yichao.evilgodxu.core.common.CrashLogManager.logException(
+                CrashLogManager.logException(
                     "UpdateViewModel",
-                    "更新包下载或安装启动失败: 版本=${info.latestVersion}",
+                    "更新包下载或安装启动失败: 版本=${info.latestVersion} 变体=$variant",
                     e,
                 )
                 false
@@ -126,6 +146,7 @@ class UpdateViewModel internal constructor(
     fun dismissUpdateDialog() {
         _showUpdateDialog.value = false
         _downloadState.value = DownloadState.Idle
+        _selectedVariant.value = defaultVariant
         viewModelScope.launch { gateway.clearPending() }
     }
 }
