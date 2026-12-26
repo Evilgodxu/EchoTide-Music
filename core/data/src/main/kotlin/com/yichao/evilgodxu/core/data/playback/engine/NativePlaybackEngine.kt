@@ -26,6 +26,7 @@ import com.yichao.evilgodxu.core.audio.pipeline.InProcessDecoderFactory
 import com.yichao.evilgodxu.core.audio.pipeline.OutputRoute
 import com.yichao.evilgodxu.core.audio.pipeline.OutputSinkRouter
 import com.yichao.evilgodxu.core.audio.pipeline.PlaybackCoreRuntime
+import com.yichao.evilgodxu.core.audio.pipeline.SharedResamplingSink
 import com.yichao.evilgodxu.core.audio.pipeline.UsbExclusivePcmSink
 import com.yichao.evilgodxu.core.audio.pipeline.androidTrackSourceOpener
 import com.yichao.evilgodxu.core.audio.stream.AudioStreamSpec
@@ -64,6 +65,8 @@ class NativePlaybackEngine(
     /** 当前是否由设备硬件音量承担输出；决定独占输出的位深余量策略 */
     private val hardwareVolumeControlled: () -> Boolean = { false },
     private val onOutputStreamChanged: (AudioStreamSpec) -> Unit,
+    /** 共享输出是否由应用重采样发生变化（引擎线程回调） */
+    private val onAppResamplingChanged: (Boolean) -> Unit = {},
     /** 独占直通的位完美核验结论变化 */
     private val onBitPerfectStatusChanged: (BitPerfectStatus) -> Unit = {},
     /** 独占试配失败（档位接不下、会话不在），已退回共享 */
@@ -103,17 +106,21 @@ class NativePlaybackEngine(
     )
     private val core = PlaybackCore(planner)
 
-    private val sharedSink = AudioTrackPcmSink(
-        opener = com.yichao.evilgodxu.core.audio.pipeline.AndroidPcmTrackOpener(
-            audioAttributes = android.media.AudioAttributes.Builder()
-                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
-                .build(),
-            audioSessionId = 0,
-            preferLowLatency = true,
+    private val sharedSink = SharedResamplingSink(
+        inner = AudioTrackPcmSink(
+            opener = com.yichao.evilgodxu.core.audio.pipeline.AndroidPcmTrackOpener(
+                audioAttributes = android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build(),
+                audioSessionId = 0,
+                preferLowLatency = true,
+            ),
+            onOutputStreamChanged = onOutputStreamChanged,
+            onWritable = { wakeTarget.get()?.invoke() },
         ),
-        onOutputStreamChanged = onOutputStreamChanged,
-        onWritable = { wakeTarget.get()?.invoke() },
+        targetSampleRate = PrimaryOutputSampleRate(appContext),
+        onResamplingChanged = onAppResamplingChanged,
     )
 
     private val exclusiveSink = UsbExclusivePcmSink(

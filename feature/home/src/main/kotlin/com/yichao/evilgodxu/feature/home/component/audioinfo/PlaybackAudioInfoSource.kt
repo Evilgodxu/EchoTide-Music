@@ -24,6 +24,8 @@ internal class PlaybackAudioInfoSource(
             ?.toStreamSpec(),
         decodedSpec = playbackState.audioDecodedSpec,
         outputSpec = playbackState.audioOutputSpec,
+        // 独占不经应用重采样，路由切到独占后旧标记也不再成立
+        appResamplingActive = !playbackState.usbExclusiveRoute && playbackState.appResamplingActive,
         usbExclusiveRoute = playbackState.usbExclusiveRoute,
         usbExclusiveClaimed = playbackState.usbExclusiveClaimed,
         bitPerfect = playbackState.bitPerfectStatus,

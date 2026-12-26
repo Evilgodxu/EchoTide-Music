@@ -37,6 +37,8 @@ data class AudioSignalState(
     val usbExclusiveRoute: Boolean = false,
     val usbExclusiveClaimed: Boolean = false,
     val usbBitPerfectStatus: BitPerfectStatus = BitPerfectStatus.INACTIVE,
+    /** 共享输出下是否由应用重采样核搬到主输出采样率 */
+    val appResamplingActive: Boolean = false,
     val bluetoothOutputConnected: Boolean = false,
     val platformOutputSampleRate: Int? = null,
 )
@@ -90,10 +92,24 @@ class AudioSignalPathState(
         get() = mutableState.value.audioFault
         set(value) { mutableState.update { it.copy(audioFault = value) } }
 
+    /** 共享输出是否由应用重采样核承担采样率对齐 */
+    var appResamplingActive: Boolean
+        get() = mutableState.value.appResamplingActive
+        set(value) { mutableState.update { it.copy(appResamplingActive = value) } }
+
+    fun recordAppResampling(active: Boolean) {
+        appResamplingActive = active
+    }
+
     /** 拆流后清空链路读数，避免面板展示上一段流的解码器与规格 */
     fun clearChainReadings() {
         mutableState.update {
-            it.copy(audioDecoderName = null, audioDecodedSpec = null, reportedOutputSpec = null)
+            it.copy(
+                audioDecoderName = null,
+                audioDecodedSpec = null,
+                reportedOutputSpec = null,
+                appResamplingActive = false,
+            )
         }
     }
 

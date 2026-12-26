@@ -1,13 +1,8 @@
 package com.yichao.evilgodxu.feature.home.component.player
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -39,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -54,14 +48,7 @@ import com.yichao.evilgodxu.core.ui.rememberVisibleSession
 import com.yichao.evilgodxu.core.ui.theme.AppAlpha
 import com.yichao.evilgodxu.core.ui.theme.AppMotion
 import com.yichao.evilgodxu.feature.home.R
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
-
-// 余弦曲线端点速度为零，Reverse 往复衔接无顿挫
-private val AutoMixBreathEasing = Easing { fraction ->
-    ((1.0 - cos(PI * fraction)) / 2.0).toFloat()
-}
 
 // 无状态进度区：时间读数与格式由调用方（ViewModel 接线层）传入，拖动跳转经回调下发
 @Composable
@@ -230,23 +217,6 @@ internal fun TrackFormatInfoSection(
     ) { mixing ->
         if (mixing) {
             // 重叠混音进行中：参考 Apple Music 的“混音”提示，做平滑往复的透明度与轻微缩放呼吸
-            val pulseTransition = rememberInfiniteTransition(label = "autoMixBreath")
-            val breathAnimation = infiniteRepeatable<Float>(
-                animation = tween(durationMillis = AppMotion.AutoMixBreath, easing = AutoMixBreathEasing),
-                repeatMode = RepeatMode.Reverse,
-            )
-            val pulseAlpha by pulseTransition.animateFloat(
-                initialValue = AppAlpha.AutoMixPulseMin,
-                targetValue = 1f,
-                animationSpec = breathAnimation,
-                label = "autoMixBreathAlpha",
-            )
-            val pulseScale by pulseTransition.animateFloat(
-                initialValue = 1f,
-                targetValue = 1.06f,
-                animationSpec = breathAnimation,
-                label = "autoMixBreathScale",
-            )
             Text(
                 text = stringResource(R.string.audio_info_auto_mixing_label),
                 color = contentColor ?: MaterialTheme.colorScheme.primary,
@@ -255,11 +225,7 @@ internal fun TrackFormatInfoSection(
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .graphicsLayer {
-                        alpha = pulseAlpha
-                        scaleX = pulseScale
-                        scaleY = pulseScale
-                    }
+                    .breathPulse(enabled = true, label = "autoMixBreath")
                     .clickable(enabled = onClick != null) { onClick?.invoke() },
             )
         } else {

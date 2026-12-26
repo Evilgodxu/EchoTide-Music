@@ -14,6 +14,8 @@ internal data class AudioInfoUiState(
     val sourceSpec: AudioStreamSpec? = null,
     val decodedSpec: AudioStreamSpec? = null,
     val outputSpec: AudioStreamSpec? = null,
+    // 共享输出下源率与主输出率不同、由应用重采样核搬到主输出率
+    val appResamplingActive: Boolean = false,
     val usbExclusiveRoute: Boolean = false,
     // 独占是否已接管设备，变更后音量刻度须重读
     val usbExclusiveClaimed: Boolean = false,

@@ -366,6 +366,12 @@ class MusicPlaybackState(
     /** 转交输出侧上报的原始规格，校正留给读取侧 */
     fun recordOutputSpec(spec: AudioStreamSpec) = audioSignal.recordOutputSpec(spec)
 
+    /** 共享输出是否由应用重采样核承担采样率对齐 */
+    val appResamplingActive: Boolean
+        get() = audioSignal.appResamplingActive
+
+    fun recordAppResampling(active: Boolean) = audioSignal.recordAppResampling(active)
+
     /** 位完美核验结论与证据：原因、时钟核验、负载审计、传输丢失统计 */
     val bitPerfectStatus: BitPerfectStatus
         get() = audioSignal.bitPerfectStatus

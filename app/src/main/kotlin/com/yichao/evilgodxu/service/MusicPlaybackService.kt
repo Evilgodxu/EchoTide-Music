@@ -161,6 +161,7 @@ class MusicPlaybackService : Service() {
             appVolume = { exclusiveVolume.softwareGain() },
             hardwareVolumeControlled = { exclusiveVolume.isHardwareControlled },
             onOutputStreamChanged = { spec -> playbackState.recordOutputSpec(spec) },
+            onAppResamplingChanged = { active -> playbackState.recordAppResampling(active) },
             onBitPerfectStatusChanged = { status ->
                 serviceScope.launch { playbackState.recordBitPerfectStatus(status) }
             },

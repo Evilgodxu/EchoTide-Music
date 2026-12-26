@@ -71,7 +71,7 @@ interface PcmOutputSink {
     /** 已播放到的设备侧位置（微秒） */
     fun positionUs(): Long = 0L
 
-    /** 已交给 sink 但尚未被 AudioTrack 消费完的帧数；默认 0 供简单实现与测试使用 */
+    /** 已交给 sink 但尚未被 AudioTrack 消费完的帧数，按最近一次 configure 的输入采样率计；默认 0 供简单实现与测试使用 */
     fun bufferedFrames(): Long = 0L
 
     /** 本条数据已全部写入，输出端排空剩余缓冲后停轨 */
