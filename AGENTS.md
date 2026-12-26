@@ -73,6 +73,7 @@
 - 外部本地样本缺失必须用 `org.junit.Assume.assumeTrue` 显式跳过（XML 记 `skipped`），禁止 `println` 后直接 `return` 假 PASS。`androidTest` 显式声明 `androidTestImplementation(libs.androidx.test.runner)`。
 - 资源走 `src/test/resources/` classpath；跨模块只读资源用约定插件注入的 `echotide.rootDir` 系统属性定位并断言非空存在，禁止 `../` 拼路径或静默 `filter { it.isFile }`；不从 `Tmp/` 或 `build/` 引用/写入夹具。
 - 真机优先用单元测试、CLI、adb、日志与导出数据验证，不用截图驱动界面。正常测试装 debug 变体并用 adb 授予所需权限；签名冲突可先卸载 release，测完按需装回。仪器测试必须核对 `build/outputs/androidTest-results/` XML 的 `tests` 非零且 `failures`/`errors` 为零，或看 `am instrument` 的 `OK (N tests)`。
+- 无线调试若因同一手机残留多条 mDNS 广播出现 `(2)`、`(3)` 等重复连接名：用 `adb mdns services` 查端口，`adb disconnect` 清掉全部 `*_adb-tls-connect._tcp` 名称，再用 `adb connect <IP>:<活跃端口>` 直连为单一 `IP:端口` 设备名（旧端口可能已拒绝连接，逐个试活跃端口）。本机有模拟器等多台设备时所有 adb 命令必须带 `-s <设备名>`；手机装正式版前先看已装包内 `libechotide_codec.so` 大小区分标准版与 Full 版，按同变体 `install -r` 覆盖。
 - 解码/频谱/响度实现改动须做真机性能验证：先向用户说明测试项与设备，按用户指定的手机（无线调试）对比现有基准与官方参考库（FLAC 用 `tools/official-flac-1.5.0` 的 libFLAC），不用模拟器替代。结果归档为 `docs/` 独立报告；Opus 相关验证必须同时给出解码、频谱、响度的改动前/改动后/参考对象对比（解码对照 libopus 1.6.1，频谱对照纯 Kotlin 参考，响度用 `LoudnessMeter` 并经 FFmpeg `ebur128` 外部校验）。
 
 ## 测试夹具与 `tools/`
