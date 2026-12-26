@@ -189,15 +189,6 @@ object ResamplerFilter {
         val half = taps / 2
         val beta = 0.1102 * (STOPBAND_DB - 8.7)
         val windowNormal = besselI0(beta)
-        // 窗随抽头序号变化，与相位无关，只算一份
-        val window = DoubleArray(taps) { tap ->
-            val distance = (tap - (taps - 1) / 2.0) / half
-            if (abs(distance) >= 1.0) {
-                0.0
-            } else {
-                besselI0(beta * sqrt(1.0 - distance * distance)) / windowNormal
-            }
-        }
         val table = DoubleArray(phases * taps)
         for (phase in 0 until phases) {
             val fraction = phase.toDouble() / phases
@@ -206,9 +197,17 @@ object ResamplerFilter {
             for (tap in 0 until taps) {
                 // 输出点在源帧 floor(t)+fraction，抽头 tap 对应相对位移
                 val offset = fraction + (half - 1) - tap
+                // 窗必须按到输出点的距离取值：按抽头序号取会让窗心随相位偏离 sinc 峰，
+                // 输入奈奎斯特以上的成像抑制会从 145 dB 退到五六十 dB
+                val distance = offset / half
+                val window = if (abs(distance) >= 1.0) {
+                    0.0
+                } else {
+                    besselI0(beta * sqrt(1.0 - distance * distance)) / windowNormal
+                }
                 val argument = 2.0 * cutoff * offset
                 val sinc = if (abs(argument) < 1e-12) 1.0 else sin(PI * argument) / (PI * argument)
-                val value = 2.0 * cutoff * sinc * window[tap]
+                val value = 2.0 * cutoff * sinc * window
                 table[row + tap] = value
                 sum += value
             }
