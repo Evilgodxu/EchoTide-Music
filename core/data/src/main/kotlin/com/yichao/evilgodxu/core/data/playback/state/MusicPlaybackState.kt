@@ -139,31 +139,10 @@ class MusicPlaybackState(
         engineReadyDeferred = null
         isPlaying = false
         isPrepared = false
-        isAutoMixing = false
-        autoMixOverlapActive = false
-        autoMixHintLead = false
-        autoMixTrackPreview.show(null)
     }
 
     private val isPlayingValue = observed(false)
     var isPlaying: Boolean by isPlayingValue
-    /** 双路重叠中或播放头临近切点的提前提示，供音频信息条提前显示“混音” */
-    private val isAutoMixingValue = observed(false)
-    var isAutoMixing: Boolean by isAutoMixingValue
-        private set
-    private var autoMixOverlapActive = false
-    private var autoMixHintLead = false
-
-    fun setAutoMixingActive(active: Boolean) {
-        autoMixOverlapActive = active
-        if (!active) autoMixHintLead = false
-        isAutoMixing = autoMixOverlapActive || autoMixHintLead
-    }
-
-    fun setAutoMixHintLead(active: Boolean) {
-        autoMixHintLead = active
-        isAutoMixing = autoMixOverlapActive || autoMixHintLead
-    }
     private val isPreparedValue = observed(false)
     var isPrepared: Boolean by isPreparedValue
     val isPlayerActive: Boolean
@@ -202,41 +181,12 @@ class MusicPlaybackState(
     var cachedQueueItems: List<PlaybackQueueItem>? by cachedQueueItemsValue
     private val currentIndexValue = observed(-1)
     var currentIndex: Int by currentIndexValue
-    val autoMixTrackPreview = AutoMixTrackPreview()
     private val currentTrackValue = observed<MusicTrack?>(null)
     var currentTrack: MusicTrack?
         get() = currentTrackValue.value
         set(value) {
-            val previous = currentTrackValue.value
             currentTrackValue.value = value
-            autoMixTrackPreview.onCurrentTrackChanged(previous, value)
         }
-
-    /** 首页视觉展示曲目：混音预览优先于真实当前曲，不反写播放状态 */
-    val displayTrack: MusicTrack?
-        get() = autoMixTrackPreview.track?.let { preview ->
-            playlist.firstOrNull { it.id == preview.id } ?: preview
-        } ?: currentTrack
-    val displayTrackSwitchKind: TrackSwitchKind
-        get() = autoMixTrackPreview.switchKind(lastSwitchKind)
-
-    /** 歌词跟随展示曲目的源位置：预览期读 B 的混音位置，交接后自动落回引擎当前位置 */
-    val displayLyricPositionMs: Long
-        get() = if (autoMixTrackPreview.track != null) {
-            nativeEngine?.autoMixPreviewPositionMs() ?: lyricPositionMs
-        } else {
-            lyricPositionMs
-        }
-
-    /** 进度条展示位置：预览期取 B 混音位置，交接后立即读引擎实时位置，避开 currentPosition 轮询延迟 */
-    val displayPositionMs: Long
-        get() = (if (autoMixTrackPreview.track != null) nativeEngine?.autoMixPreviewPositionMs() else null)
-            ?: lyricPositionMs
-
-    val displayDurationMs: Long
-        get() = displayTrack?.duration?.takeIf { it > 0L } ?: duration
-
-    fun setAutoMixPreviewTrack(track: MusicTrack?) = autoMixTrackPreview.show(track)
 
     // 最近一次切换类型，须与曲目状态同帧写入
     private val lastSwitchKindValue = observed(TrackSwitchKind.Select)
@@ -462,15 +412,6 @@ class MusicPlaybackState(
     @Volatile
     var volumeGainSwitchOn = false
 
-    /** 自动过渡内存开关：由服务从 DataStore 同步，播放泵在引擎线程直读，关闭即停止新的重叠 */
-    @Volatile
-    var autoTransitionSwitchOn = false
-
-    fun setAutoTransitionEnabled(enabled: Boolean) {
-        autoTransitionSwitchOn = enabled
-        nativeEngine?.wake()
-    }
-
     /** 把音量增益开关落到引擎：全量作废已落定参数，当前条目立即按新开关重读标签 */
     fun setVolumeGainEnabled(enabled: Boolean) {
         if (volumeGainSwitchOn == enabled) return
@@ -623,7 +564,7 @@ class MusicPlaybackState(
     val lyricTimeline = LyricTimeline()
 
     fun seedLyricPosition(trackId: Long?): Long {
-        return lyricTimeline.seed(trackId, displayLyricPositionMs)
+        return lyricTimeline.seed(trackId, lyricPositionMs)
     }
 
     // 每轮回写当前进度，供界面重建续推

@@ -155,7 +155,7 @@ private fun blurRadiusOf(frameSize: IntSize): Int = COVER_BACKGROUND_BLUR_RADIUS
     maximumValue = (minOf(frameSize.width, frameSize.height) / 2).coerceAtLeast(1),
 )
 
-// 整屏色彩与封面帧一起渐变，节奏放慢以融入混音衔接
+// 整屏色彩与封面帧一起渐变，切歌过渡放缓更顺滑
 private const val COVER_BACKGROUND_FADE_MS = 800
 
 // 三层周期互质且反向，叠画缓慢漂移不显循环

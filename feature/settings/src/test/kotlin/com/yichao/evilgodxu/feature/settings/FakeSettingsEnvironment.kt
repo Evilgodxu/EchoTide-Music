@@ -1,7 +1,6 @@
 package com.yichao.evilgodxu.feature.settings
 
 import com.yichao.evilgodxu.core.data.proxy.ProxySourceSpec
-import com.yichao.evilgodxu.core.model.BatchTaskState
 import com.yichao.evilgodxu.core.model.GainBatchState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -58,41 +57,6 @@ internal class FakeSettingsEnvironment(
     override fun dismissGainBatch() {
         gainBatchDismissed = true
         gainBatchState.value = GainBatchState()
-    }
-
-    // 混音画像批量预分析：同样只记录触发，状态由测试推进
-    private val mixProfileBatchState = MutableStateFlow(BatchTaskState())
-
-    override val mixProfileBatch: StateFlow<BatchTaskState> = mixProfileBatchState.asStateFlow()
-
-    var mixProfileBatchOpened = false
-    var mixProfileBatchStarted = false
-    var mixProfileBatchSkipToggled = false
-    var mixProfileBatchDismissed = false
-
-    fun setMixProfileBatch(value: BatchTaskState) {
-        mixProfileBatchState.value = value
-    }
-
-    override fun openMixProfileBatch() {
-        mixProfileBatchOpened = true
-        mixProfileBatchState.value = BatchTaskState(visible = true, total = 3)
-    }
-
-    override fun startMixProfileBatch() {
-        mixProfileBatchStarted = true
-    }
-
-    override fun toggleMixProfileBatchSkipComputed() {
-        mixProfileBatchSkipToggled = true
-        mixProfileBatchState.value = mixProfileBatchState.value.copy(
-            skipComputed = !mixProfileBatchState.value.skipComputed,
-        )
-    }
-
-    override fun dismissMixProfileBatch() {
-        mixProfileBatchDismissed = true
-        mixProfileBatchState.value = BatchTaskState()
     }
 
     fun setSources(value: List<ProxySourceSpec>) {

@@ -1,11 +1,6 @@
 package com.yichao.evilgodxu.di
 
 import android.app.Application
-import com.yichao.evilgodxu.core.audio.analysis.MixProfileBatchController
-import com.yichao.evilgodxu.core.audio.automix.MixProfileStore
-import com.yichao.evilgodxu.core.audio.pipeline.ContainerTrackOpener
-import com.yichao.evilgodxu.core.audio.pipeline.InProcessDecoderFactory
-import com.yichao.evilgodxu.core.audio.pipeline.androidTrackSourceOpener
 import com.yichao.evilgodxu.core.data.analysis.ReplayGainBatchController
 import com.yichao.evilgodxu.core.data.library.PlaylistRefresher
 import com.yichao.evilgodxu.core.data.metadata.MetadataEnricher
@@ -83,19 +78,6 @@ class AppContainer(val application: Application) {
             scope = appScope,
             libraryTracks = { playbackState.libraryTracks },
             onApplied = { playbackState.invalidateReplayGainTags() },
-        )
-    }
-
-    // 曲目混音画像缓存：播放侧与批量预分析共用同一目录
-    internal val mixProfileStore: MixProfileStore by lazy { MixProfileStore(application) }
-
-    // 混音画像批量预分析：跑在应用作用域，离开设置页不中断
-    val mixProfileBatch: MixProfileBatchController by lazy {
-        MixProfileBatchController(
-            scope = appScope,
-            opener = ContainerTrackOpener(androidTrackSourceOpener(application), InProcessDecoderFactory),
-            store = mixProfileStore,
-            libraryTracks = { playbackState.libraryTracks },
         )
     }
 

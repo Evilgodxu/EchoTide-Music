@@ -10,8 +10,7 @@
     <string name="theme_light">始终浅色</string>
     <string name="theme_dark">始终深色</string>
     <string name="settings_version">版本 %1$s</string>
-    <string name="settings_auto_mix_title">自动混音</string>
-    <string name="settings_auto_mix_desc">按人声节拍无缝衔接曲目</string>
+
     <string name="settings_section_player">播放</string>
     <string name="settings_entry_playback_mode">播放设置</string>
     <string name="settings_entry_playback_mode_desc">交互方式与音频处理</string>
@@ -45,16 +44,6 @@
     <string name="settings_gain_batch_done">已重算 %1$d 首，失败 %2$d 首</string>
     <string name="settings_gain_batch_failed_hint">失败多为解不了码或文件不可写，可稍后重试</string>
     <string name="settings_gain_batch_close">完成</string>
-    <string name="settings_mix_profile_batch_title">特征分析</string>
-    <string name="settings_mix_profile_batch_desc">预分析曲库节拍、调性与人声锚点</string>
-    <string name="settings_mix_profile_batch_desc_running">正在分析 %1$d/%2$d</string>
-    <string name="settings_mix_profile_batch_confirm">曲库共 %1$d 首可分析，将逐首解码头尾片段并写入混音特征</string>
-    <string name="settings_mix_profile_batch_skip_computed">跳过已分析曲目</string>
-    <string name="settings_mix_profile_batch_filtering">正在检查已分析曲目</string>
-    <string name="settings_mix_profile_batch_empty">曲库中没有可分析的本地曲目</string>
-    <string name="settings_mix_profile_batch_progress">正在分析 %1$d/%2$d</string>
-    <string name="settings_mix_profile_batch_done">已分析 %1$d 首，失败 %2$d 首</string>
-    <string name="settings_mix_profile_batch_failed_hint">失败多为解不了码的文件，播放时仍会自动补算</string>
     <string name="settings_section_typography">排版</string>
     <string name="settings_typography_title">排版设置</string>
     <string name="settings_typography_desc">歌词显示与排版方式</string>
@@ -129,7 +118,6 @@
     <string name="cache_category_update">更新安装包</string>
     <string name="cache_category_profile">性能配置文件</string>
     <string name="cache_category_playlist">自定义歌单</string>
-    <string name="cache_category_mix_profile">混音特征</string>
     <string name="cache_category_artist_order">歌手曲序</string>
     <string name="cache_category_album_order">专辑曲序</string>
     <string name="cache_category_favorite_order">收藏曲序</string>

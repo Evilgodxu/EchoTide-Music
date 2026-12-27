@@ -85,7 +85,7 @@
 │   ├── model/                            # :core:model（纯 JVM）：共享模型与纯策略
 │   ├── common/                           # :core:common：CrashLogManager、ignoreFailure、基础平台工具
 │   ├── permission/                       # :core:permission：权限判断与 PermissionMonitor
-│   ├── audio/                            # :core:audio：解复用、解码核、频谱/响度 DSP、重采样、USB 独占、automix
+│   ├── audio/                            # :core:audio：解复用、解码核、频谱/响度 DSP、重采样、USB 独占
 │   │   └── src/main/cpp/                 # CMake 原生层（echotide_codec / echotide_spectrum / echotide_usb_iso）
 │   ├── data/                             # :core:data：仓库与数据源、DataStore、播放队列、元数据、下载、存储台账 cache
 │   └── ui/                               # :core:ui：主题、AppIcons、骨架组件与 CoverVisuals 窄接口

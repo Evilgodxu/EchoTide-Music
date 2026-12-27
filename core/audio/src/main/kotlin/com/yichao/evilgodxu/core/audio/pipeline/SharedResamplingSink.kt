@@ -23,7 +23,6 @@ fun interface SharedOutputSampleRate {
  * - 目标率等于源率、读不到目标率、比例表过大或关闭时完全透传，行为与未装饰时一致；
  * - 对齐后内层轨道采样率与输出线程一致：AudioFlinger 不再重采样，也满足低延迟快路径的采样率条件；
  * - 源编码原样进入重采样核（无损保源位深、有损保持浮点），增益由内层按浮点施加；
- * - [bufferedFrames] 按源采样率帧回报，位置换算与自动过渡的既有假设不变；
  * - 曲末先把未送出的余量与重采样器尾部排空，再交给内层标记结束；冲刷一并复位重采样器与余量。
  */
 class SharedResamplingSink(
@@ -191,12 +190,6 @@ class SharedResamplingSink(
     override fun clearFade() = inner.clearFade()
 
     override fun positionUs(): Long = inner.positionUs()
-
-    override fun bufferedFrames(): Long {
-        if (resampler == null || targetRate <= 0) return inner.bufferedFrames()
-        val pendingFrames = (pendingOutput?.remaining()?.toLong() ?: 0L) / outputFrameBytes()
-        return (inner.bufferedFrames() + pendingFrames) * sourceSampleRate / targetRate
-    }
 
     override fun markEndOfStream() {
         val active = resampler

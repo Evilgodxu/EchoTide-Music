@@ -78,10 +78,6 @@ class CorePlaybackEngine(
     private val trackOpenedListener: (OpenedTrackSnapshot?) -> Unit = {},
     /** 是否启用切歌/暂停/恢复的淡入淡出；独占路由由写出端自行跳过 */
     private val fadeEnabled: () -> Boolean = { false },
-    autoMixSupport: com.yichao.evilgodxu.core.audio.automix.AutoMixSupport? = null,
-    private val onAutoMixActiveChanged: (Boolean) -> Unit = {},
-    private val onAutoMixPreviewChanged: (TimelineEntry?) -> Unit = {},
-    private val onAutoMixHintChanged: (Boolean) -> Unit = {},
 ) : AutoCloseable {
 
     private val commands = Channel<suspend () -> Unit>(Channel.UNLIMITED)
@@ -135,11 +131,6 @@ class CorePlaybackEngine(
         scope = scope,
         onTrackOpened = ::publishTrackOpened,
         fadeInDurationMs = { if (fadeEnabled()) PlaybackFade.IN_MS else 0 },
-        autoMixSupport = autoMixSupport,
-        positionBaseUsProvider = { positionBaseUs },
-        onAutoMixActiveChanged = onAutoMixActiveChanged,
-        onAutoMixPreviewChanged = onAutoMixPreviewChanged,
-        onAutoMixHintChanged = onAutoMixHintChanged,
     )
 
     private val loopJob: Job = scope.launch { runLoop() }
@@ -165,9 +156,6 @@ class CorePlaybackEngine(
     /** 当前条目已播放位置（微秒），任意线程可读 */
     fun positionUs(): Long = routeSwitchAnchorUs
         ?: (positionBaseUs + sink.positionUs()).coerceAtLeast(0L)
-
-    /** 混音预览 B 的源位置（毫秒），非混音期为 null；只读不影响 positionUs */
-    fun autoMixPreviewPositionMs(): Long? = pump.overlapPreviewPositionMs()
 
     /** 当前条目总时长（微秒），未知为 null */
     fun durationUs(): Long? = durationUs
@@ -351,7 +339,6 @@ class CorePlaybackEngine(
         val positionBefore = positionUs()
         var switched = false
         // 换路全程对外报换路前的位置，拆旧输出与新输出从零计的窗口不被读成 0
-        pump.abortOverlap()
         routeSwitchAnchorUs = positionBefore
         try {
             if (!action()) return false
@@ -483,8 +470,7 @@ class CorePlaybackEngine(
         if (entryAfter != null && entryAfter.entryKey != entryBefore) {
             emitEntryChanged(EntryChangeReason.NATURAL)
         }
-        // 自动过渡交接时 B 在重叠里已播的位置包含在未重配的输出缓冲里，须在 NATURAL 归零后覆盖回去
-        pump.consumePositionBaseOverrideUs()?.let { positionBaseUs = it }
+
         when (result) {
             PumpResult.PROGRESS -> setState(CoreEngineState.READY)
             PumpResult.WOULD_BLOCK -> awaitWritable()

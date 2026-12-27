@@ -12,15 +12,15 @@ import com.yichao.evilgodxu.core.model.RecentCover
 import com.yichao.evilgodxu.core.ui.observeSnapshot
 import kotlinx.coroutines.flow.Flow
 
-// 播放状态里的封面字段是 Compose 快照态，混音预览曲目已改 StateFlow，由 observeSnapshot 合并两种来源
+// 播放状态里的封面字段是 Compose 快照态，由 observeSnapshot 合并成 StateFlow
 internal class PlaybackPortraitCoverSource(
     private val playbackState: MusicPlaybackState,
     private val context: Context,
 ) : PortraitCoverSource {
 
     override fun snapshot(): PortraitCoverUiState = PortraitCoverUiState(
-        displayTrack = playbackState.displayTrack,
-        displayTrackSwitchKind = playbackState.displayTrackSwitchKind,
+        displayTrack = playbackState.currentTrack,
+        displayTrackSwitchKind = playbackState.lastSwitchKind,
         currentTrack = playbackState.currentTrack,
         source = playbackState.coverRefreshSource,
         searching = playbackState.isCoverSearching,
@@ -28,9 +28,8 @@ internal class PlaybackPortraitCoverSource(
         localCandidates = playbackState.localCoverCandidates,
     )
 
-    override fun observe(): Flow<PortraitCoverUiState> = observeSnapshot(playbackState.stateFlow, 
+    override fun observe(): Flow<PortraitCoverUiState> = observeSnapshot(playbackState.stateFlow,
         playbackState.searchPanelState,
-        playbackState.autoMixTrackPreview.state,
     ) { snapshot() }
 
     override fun setSource(source: MusicSearchSource) {

@@ -43,13 +43,11 @@ internal fun SettingsAssembly(
     onMiniPlayerEnabledChange: (Boolean) -> Unit,
     onWordByWordRenderingChange: (Boolean) -> Unit,
     onSwipeToChangeTrackChange: (Boolean) -> Unit,
-    onAutoTransitionChange: (Boolean) -> Unit,
     onScanVideosChange: (Boolean) -> Unit,
     onBackgroundFlowChange: (Boolean) -> Unit,
     onUsbExclusiveOutputChange: (Boolean) -> Unit,
     onVolumeGainChange: (Boolean) -> Unit,
     onGainBatchClick: () -> Unit,
-    onMixProfileBatchClick: () -> Unit,
     onVersionClick: () -> Unit,
     onProxySourceImport: (String) -> Unit,
     onProxySourceToggle: (String, Boolean) -> Unit,
@@ -123,21 +121,18 @@ internal fun SettingsAssembly(
                         SettingsPage.PLAYBACK_MODE -> PlaybackModePane(
                             miniPlayerEnabled = uiState.playback.miniPlayerEnabled,
                             swipeToChangeTrack = uiState.playback.swipeToChangeTrack,
-                            autoTransition = uiState.playback.autoTransition,
+
                             scanVideos = uiState.playback.scanVideos,
                             usbExclusiveOutput = uiState.playback.usbExclusiveOutput,
                             volumeGain = uiState.playback.volumeGain,
                             gainBatch = uiState.gainBatch,
-                            mixProfileBatch = uiState.mixProfileBatch,
                             innerPadding = innerPadding,
                             onMiniPlayerEnabledChange = onMiniPlayerEnabledChange,
                             onSwipeToChangeTrackChange = onSwipeToChangeTrackChange,
-                            onAutoTransitionChange = onAutoTransitionChange,
                             onScanVideosChange = onScanVideosChange,
                             onUsbExclusiveOutputChange = onUsbExclusiveOutputChange,
                             onVolumeGainChange = onVolumeGainChange,
                             onGainBatchClick = onGainBatchClick,
-                            onMixProfileBatchClick = onMixProfileBatchClick,
                         )
 
                         // 排版与存储自带状态，只放进内容区

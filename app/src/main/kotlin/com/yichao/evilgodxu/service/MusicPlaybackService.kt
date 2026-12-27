@@ -24,7 +24,6 @@ import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.core.data.playback.state.handleEndOfMediaItem
 import com.yichao.evilgodxu.core.data.playback.state.handleTracksChanged
 import com.yichao.evilgodxu.core.data.playback.state.playTrackAt
-import com.yichao.evilgodxu.core.data.settings.autoTransitionEnabledFlow
 import com.yichao.evilgodxu.core.data.settings.exclusiveDigitalVolumeUnitsFlow
 import com.yichao.evilgodxu.core.data.settings.exclusiveHardwareVolumeUnitsFlow
 import com.yichao.evilgodxu.core.data.settings.saveExclusiveDigitalVolumeUnits
@@ -110,18 +109,8 @@ class MusicPlaybackService : Service() {
         engine = NativePlaybackEngine(
             context = this,
             gainEnabled = { playbackState.volumeGainSwitchOn },
-            autoTransitionEnabled = { playbackState.autoTransitionSwitchOn },
-            autoTransitionContextAllowed = {
-                !playbackState.sleepTimer.stopAfterCurrentTrack &&
-                    playbackState.pendingQueueStartIndex == null
-            },
-            onAutoMixActiveChanged = { active -> playbackState.setAutoMixingActive(active) },
-            onAutoMixPreviewChanged = { entry ->
-                playbackState.setAutoMixPreviewTrack(entry?.let { playbackState.trackForMediaId(it.mediaId) })
-            },
-            onAutoMixHintChanged = { active -> playbackState.setAutoMixHintLead(active) },
+
             trackOf = { mediaId -> playbackState.trackForMediaId(mediaId) },
-            mixProfileStore = (application as App).container.mixProfileStore,
             exclusiveSession = {
                 if (exclusiveReleasePending) null
                 else if (::usbExclusiveOutput.isInitialized) usbExclusiveOutput.currentSession()
@@ -289,9 +278,7 @@ class MusicPlaybackService : Service() {
         serviceScope.launch {
             volumeGainEnabledFlow().collect { playbackState.setVolumeGainEnabled(it) }
         }
-        serviceScope.launch {
-            applicationContext.autoTransitionEnabledFlow().collect { playbackState.setAutoTransitionEnabled(it) }
-        }
+
         // 起播前恢复数字与硬件音量设置；两者独立，互斥由当前输出模式决定
         serviceScope.launch {
             applicationContext.exclusiveDigitalVolumeUnitsFlow().first()?.let {

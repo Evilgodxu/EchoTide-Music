@@ -42,7 +42,6 @@ internal fun ProgressSectionHost(
         positionMs = uiState.positionMs,
         format = uiState.format,
         outputDevice = uiState.outputDevice,
-        isMixing = uiState.isMixing,
         onSeek = viewModel::onSeek,
         onFormatClick = viewModel::onFormatClick,
         modifier = modifier,

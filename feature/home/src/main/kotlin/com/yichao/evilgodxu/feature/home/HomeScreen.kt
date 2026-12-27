@@ -125,7 +125,6 @@ fun HomeScreen(
                 onUsbExclusiveChange = viewModel::setUsbExclusiveOutput,
                 onScanVideosChange = viewModel::setScanVideos,
                 onVolumeGainChange = viewModel::setVolumeGain,
-                onAutoTransitionChange = viewModel::setAutoTransition,
             )
         } else {
             CompactAssembly(
@@ -138,7 +137,6 @@ fun HomeScreen(
                 onUsbExclusiveChange = viewModel::setUsbExclusiveOutput,
                 onScanVideosChange = viewModel::setScanVideos,
                 onVolumeGainChange = viewModel::setVolumeGain,
-                onAutoTransitionChange = viewModel::setAutoTransition,
             )
         }
 

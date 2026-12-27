@@ -66,7 +66,6 @@ internal fun CompactAssembly(
     onUsbExclusiveChange: (Boolean) -> Unit,
     onScanVideosChange: (Boolean) -> Unit,
     onVolumeGainChange: (Boolean) -> Unit,
-    onAutoTransitionChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // 定时关闭：定时对话框与播放面板开关共用同一份状态
@@ -132,7 +131,6 @@ internal fun CompactAssembly(
             onUsbExclusiveChange = onUsbExclusiveChange,
             onScanVideosChange = onScanVideosChange,
             onVolumeGainChange = onVolumeGainChange,
-            onAutoTransitionChange = onAutoTransitionChange,
             timerDialogVisible = timerState.dialogVisible,
             onTimerSwitchChange = timerViewModel::onSwitchChange,
             onLandscapeModeChange = onLandscapeModeChange,

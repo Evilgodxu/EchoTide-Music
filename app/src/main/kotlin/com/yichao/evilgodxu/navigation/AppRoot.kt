@@ -221,7 +221,6 @@ private fun SettingsHost(container: AppContainer, onBack: () -> Unit) {
         settingsRepository = container.settingsRepository,
         proxySourceStore = container.proxySourceStore,
         replayGainBatch = container.replayGainBatch,
-        mixProfileBatch = container.mixProfileBatch,
         onRevealThemeAt = revealTheme::revealAt,
         onCheckForUpdate = { updateViewModel.checkForUpdate(force = true) },
         onRefreshLibrary = container::refreshLibrary,

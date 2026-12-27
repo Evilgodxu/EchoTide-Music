@@ -2,7 +2,6 @@ package com.yichao.evilgodxu.feature.settings
 
 import android.content.Context
 import android.provider.Settings
-import com.yichao.evilgodxu.core.audio.analysis.MixProfileBatchController
 import com.yichao.evilgodxu.core.common.CrashLogManager
 import com.yichao.evilgodxu.core.common.selfPackageInfo
 import com.yichao.evilgodxu.core.data.analysis.ReplayGainBatchController
@@ -11,7 +10,6 @@ import com.yichao.evilgodxu.core.data.cache.CacheInventory
 import com.yichao.evilgodxu.core.data.proxy.ProxyParseResult
 import com.yichao.evilgodxu.core.data.proxy.ProxySourceSpec
 import com.yichao.evilgodxu.core.data.proxy.ProxySourceStore
-import com.yichao.evilgodxu.core.model.BatchTaskState
 import com.yichao.evilgodxu.core.model.GainBatchState
 import com.yichao.evilgodxu.core.permission.OverlayGrantMonitor
 import com.yichao.evilgodxu.core.permission.bringAppToFront
@@ -52,17 +50,6 @@ internal interface SettingsEnvironment {
 
     fun dismissGainBatch()
 
-    // 混音画像批量预分析：状态流与触发口，任务本身在应用作用域
-    val mixProfileBatch: StateFlow<BatchTaskState>
-
-    fun openMixProfileBatch()
-
-    fun startMixProfileBatch()
-
-    fun toggleMixProfileBatchSkipComputed()
-
-    fun dismissMixProfileBatch()
-
     fun canDrawOverlays(): Boolean
 
     fun startOverlayGrantMonitor()
@@ -78,7 +65,6 @@ internal class AndroidSettingsEnvironment(
     private val context: Context,
     private val proxySourceStore: ProxySourceStore,
     private val gainBatchController: ReplayGainBatchController,
-    private val mixProfileBatchController: MixProfileBatchController,
     // 重建曲库属应用级容器能力，由宿主传入
     private val onRefreshLibrary: () -> Unit,
 ) : SettingsEnvironment {
@@ -137,17 +123,6 @@ internal class AndroidSettingsEnvironment(
     override fun toggleGainBatchSkipComputed() = gainBatchController.toggleSkipComputed()
 
     override fun dismissGainBatch() = gainBatchController.dismiss()
-
-    override val mixProfileBatch: StateFlow<BatchTaskState>
-        get() = mixProfileBatchController.state
-
-    override fun openMixProfileBatch() = mixProfileBatchController.open()
-
-    override fun startMixProfileBatch() = mixProfileBatchController.start()
-
-    override fun toggleMixProfileBatchSkipComputed() = mixProfileBatchController.toggleSkipComputed()
-
-    override fun dismissMixProfileBatch() = mixProfileBatchController.dismiss()
 
     override fun canDrawOverlays(): Boolean = Settings.canDrawOverlays(context)
 

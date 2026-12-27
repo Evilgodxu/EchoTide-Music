@@ -21,7 +21,7 @@
 | `:core:model` | `.core.model` | 纯 JVM（`echotide.kotlin.library`）：共享模型与纯策略；禁止 Android / Compose 依赖；测试跑 `:core:model:test` |
 | `:core:common` | `.core.common` | 基础平台工具：`CrashLogManager`、`ignoreFailure`、文件名/剪贴板等 |
 | `:core:permission` | `.core.permission` | 权限判断与 `PermissionMonitor`；只依赖 `core:common` |
-| `:core:audio` | `.core.audio` | 音频内核：容器、解码核、JNI、DSP、重采样、USB 独占、automix 与 `src/main/cpp`；只依赖 `core:model` / `core:common` |
+| `:core:audio` | `.core.audio` | 音频内核：容器、解码核、JNI、DSP、重采样、USB 独占与 `src/main/cpp`；只依赖 `core:model` / `core:common` |
 | `:core:data` | `.core.data` | 数据层：仓库/数据源、DataStore、歌单曲序、元数据/封面流水线、播放状态与队列、在线 API/下载/面板、存储台账 |
 | `:core:ui` | `.core.ui`（主题在 `.core.ui.theme`） | 纯界面层：主题、`AppIcons`、骨架组件、`CoverVisuals` 窄接口；通过闭包或参数取数，不 import `core:data` |
 | `:feature:home` | `.feature.home` | `HomeScreen` 与常驻播放舞台（含搜索/播放/歌单 Pager） |
@@ -79,7 +79,7 @@
 ## 测试夹具与 `tools/`
 
 - `tools/` 为本地自用脚本目录（构建发布、巡检、基准构建、夹具生成），整体不入库；官方参考库源码快照同样只放本机 `Tmp/official-flac-1.5.0/`、`Tmp/official-opus-1.6.1/`（保留原许可与 `COPYING*`，不得带入内嵌 `.git`）。
-- 构建/运行产物只留本地且已被 `.gitignore` 排除：`testdata/generated/`、`automix-preview/`、`bench-apk/`、`bench-results/`、`opus-build-arm64/`、`flac-build-arm64/` 等目录及二进制/PCM/压缩包。商业曲目及其派生音频、歌词不入库。
+- 构建/运行产物只留本地且已被 `.gitignore` 排除：`testdata/generated/`、`bench-apk/`、`bench-results/`、`opus-build-arm64/`、`flac-build-arm64/` 等目录及二进制/PCM/压缩包。商业曲目及其派生音频、歌词不入库。
 - 标准测试夹具默认用 `synth_source.py` 的数学合成信号（含三组无损 FLAC/ALAC 对照对与 `AllFormatReplayGainTest` 同组响度一致性规格，并附经 FFmpeg `ebur128` 校验的 -23/-10 LUFS 校准正弦 WAV）。外部依赖从参数/环境变量/PATH 查找；FFmpeg 不捆绑二进制，APE 仅在用户显式提供非开源的 `MAC.exe` 时生成。上游源码工具可用 `tools/opus-bench/build.ps1` 与 `tools/flac-bench/build.ps1` 重建；工具改完跑 `python -m unittest discover -s tools/tests -v`。
 - 推真机用 `tools/testdata/push.ps1`：默认推 `:core:audio` 测试目标包 `com.yichao.evilgodxu.core.audio.test` 的 `bench/`（测试读 `targetContext` 的 external files，不是主应用包目录）；`:core:data` 播放夹具用 `-Package com.yichao.evilgodxu.core.data.test -SourceDir tools/testdata/generated/playback -TargetSubdir playback`。重装或清除目标测试包数据会清空该目录，装完必须重推。
 

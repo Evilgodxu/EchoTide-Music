@@ -47,7 +47,6 @@ class ProgressViewModelTest {
         assertEquals(190_000L, state.seekableDurationMs)
         assertEquals("audio/flac", state.format?.format)
         assertEquals(AudioOutputDevice.Bluetooth, state.outputDevice)
-        assertTrue(state.isMixing)
         assertFalse(state.losslessUpgradeRequested)
     }
 
@@ -57,11 +56,10 @@ class ProgressViewModelTest {
         val viewModel = ProgressViewModel(source)
         runCurrent()
 
-        source.replace(source.state.value.copy(positionMs = 61_000L, isMixing = false))
+        source.replace(source.state.value.copy(positionMs = 61_000L))
         runCurrent()
 
         assertEquals(61_000L, viewModel.uiState.value.positionMs)
-        assertFalse(viewModel.uiState.value.isMixing)
     }
 
     @Test
@@ -147,8 +145,7 @@ private class FakeProgressSource : ProgressSource {
                 bitrate = 900,
             ),
             outputDevice = AudioOutputDevice.Bluetooth,
-            isMixing = true,
-            canUpgradeLossless = true,
+                canUpgradeLossless = true,
         )
     )
     val seeks = mutableListOf<Long>()

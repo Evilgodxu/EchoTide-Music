@@ -5,10 +5,6 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
-import com.yichao.evilgodxu.core.audio.automix.AutoMixPlanner
-import com.yichao.evilgodxu.core.audio.automix.AutoMixSupport
-import com.yichao.evilgodxu.core.audio.automix.BackgroundAutoMixAnalyzer
-import com.yichao.evilgodxu.core.audio.automix.MixProfileStore
 import com.yichao.evilgodxu.core.audio.codec.PcmEncoding
 import com.yichao.evilgodxu.core.audio.engine.CoreEngineListener
 import com.yichao.evilgodxu.core.audio.engine.CoreEngineState
@@ -80,17 +76,6 @@ class NativePlaybackEngine(
     private val onExclusiveStopped: () -> Unit = {},
     /** 解码器装配（默认自研核优先，可注入平台优先用于对照测试） */
     private val decoderFactory: ContainerDecoderFactory = InProcessDecoderFactory,
-    /** 自动过渡总开关（DataStore 同步到内存的易变值），引擎线程直接读取 */
-    private val autoTransitionEnabled: () -> Boolean = { false },
-    /** 自动过渡上下文准入（如定时关闭当前曲、待选起始项接管等暂不允许混音的场景） */
-    private val autoTransitionContextAllowed: () -> Boolean = { true },
-    /** 双路重叠混音开始或结束回调（主线程触发） */
-    private val onAutoMixActiveChanged: (Boolean) -> Unit = {},
-    /** 界面预览曲目变化（主线程触发），不改动引擎当前项与音频输出 */
-    private val onAutoMixPreviewChanged: (com.yichao.evilgodxu.core.audio.engine.TimelineEntry?) -> Unit = {},
-    private val onAutoMixHintChanged: (Boolean) -> Unit = {},
-    /** 曲目混音画像缓存：预分析命中时跳过解码，临时算出的头尾段写回供复用 */
-    private val mixProfileStore: MixProfileStore? = null,
 ) : PlaybackEngine {
 
     private val appContext = context.applicationContext
@@ -143,19 +128,6 @@ class NativePlaybackEngine(
     )
 
     private val trackOpener = ContainerTrackOpener(androidTrackSourceOpener(appContext), decoderFactory)
-    private val autoMixAnalyzer = BackgroundAutoMixAnalyzer(
-        opener = trackOpener,
-        previewGain = { entry -> core.previewOutput(entry).linearGain },
-        profileStore = mixProfileStore,
-        trackOf = { entry -> trackOf(entry.mediaId) },
-    )
-    private val autoMixSupport = AutoMixSupport(
-        analyzer = autoMixAnalyzer,
-        enabled = autoTransitionEnabled,
-        pairAllowed = ::isAutoMixPairAllowed,
-        routeAllowed = { router.currentRoute == OutputRoute.SHARED && exclusiveSession() == null },
-        contextAllowed = autoTransitionContextAllowed,
-    )
 
     private val runtime: PlaybackCoreRuntime = PlaybackCoreRuntime(
         core = core,
@@ -164,10 +136,6 @@ class NativePlaybackEngine(
         onTrackOpened = ::onCoreTrackOpened,
         // 共享输出默认启用淡入淡出；USB 独占路由由选路层跳过
         fadeEnabled = { true },
-        autoMixSupport = autoMixSupport,
-        onAutoMixActiveChanged = { active -> mainHandler.post { onAutoMixActiveChanged(active) } },
-        onAutoMixPreviewChanged = { entry -> mainHandler.post { onAutoMixPreviewChanged(entry) } },
-        onAutoMixHintChanged = { active -> mainHandler.post { onAutoMixHintChanged(active) } },
     ).also { wakeTarget.set(it.wake) }
 
     /** 主线程维护的队列镜像：与引擎时间线一一对应，供应用侧一致性比较与就地替换 */
@@ -261,9 +229,6 @@ class NativePlaybackEngine(
     /** 当前条目已播放毫秒，任意线程可读 */
     fun currentPositionMs(): Long = runtime.engine.positionUs() / 1_000L
 
-    /** 混音预览 B 的源位置（毫秒）；非混音期或无重叠为 null，只读不影响音频与当前项 */
-    fun autoMixPreviewPositionMs(): Long? = runtime.engine.autoMixPreviewPositionMs()
-
     /** 当前条目总时长（毫秒），未知为 null */
     fun currentDurationMs(): Long? = runtime.engine.durationUs()?.div(1_000L)
 
@@ -298,7 +263,6 @@ class NativePlaybackEngine(
     override fun release() {
         if (released) return
         released = true
-        ignoreFailure { autoMixAnalyzer.close() }
         mainHandler.removeCallbacks(positionTicker)
         updateWakeLock(false)
         // 释放要在引擎线程收尾并等它确认，独立作用域启动，不随服务作用域取消而中断
@@ -311,35 +275,6 @@ class NativePlaybackEngine(
     override fun setHoldAtItemEnd(hold: Boolean) {
         if (released) return
         runtime.engine.setHoldAtItemEnd(hold)
-    }
-
-    /** 自动过渡开关或上下文门变化后唤醒引擎泵，无需重建时间线 */
-    fun wake() {
-        if (released) return
-        runtime.engine.wake()
-    }
-
-    /**
-     * 一对相邻曲目是否允许自动过渡：同曲自接、同一张专辑顺序连播（保留专辑编排的曲间停顿）、
-     * 元数据已知时长过短的曲目都不混。
-     */
-    private fun isAutoMixPairAllowed(a: TimelineEntry, b: TimelineEntry): Boolean {
-        if (a.mediaId == b.mediaId) return false
-        val entries = mirrorEntries
-        val items = mirrorItems
-        val aIdx = entries.indexOfFirst { it.entryKey == a.entryKey }
-        val bIdx = entries.indexOfFirst { it.entryKey == b.entryKey }
-        if (aIdx !in items.indices || bIdx !in items.indices) return false
-        val aItem = items[aIdx]
-        val bItem = items[bIdx]
-        val albumA = aItem.metadata.albumTitle?.trim().orEmpty()
-        val albumB = bItem.metadata.albumTitle?.trim().orEmpty()
-        if (albumA.isNotEmpty() && albumA.equals(albumB, ignoreCase = true)) return false
-        val minMs = AutoMixPlanner.MIN_TRACK_DURATION_US / 1_000L
-        val aDur = aItem.metadata.durationMs ?: 0L
-        val bDur = bItem.metadata.durationMs ?: 0L
-        if (aDur in 1 until minMs || bDur in 1 until minMs) return false
-        return true
     }
 
     override fun addListener(listener: EngineListener) {

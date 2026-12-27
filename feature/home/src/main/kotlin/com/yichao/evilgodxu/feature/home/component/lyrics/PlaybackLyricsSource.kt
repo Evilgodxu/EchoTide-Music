@@ -5,33 +5,32 @@ import com.yichao.evilgodxu.core.data.playback.state.seekToAndPlay
 import com.yichao.evilgodxu.core.ui.observeSnapshot
 import kotlinx.coroutines.flow.Flow
 
-// 播放状态里的曲目与播放态是 Compose 快照态，混音预览曲目已改 StateFlow，由 observeSnapshot 合并两种来源
+// 播放状态里的曲目与播放态是 Compose 快照态，由 observeSnapshot 合并成 StateFlow
 internal class PlaybackLyricsSource(
     private val playbackState: MusicPlaybackState,
 ) : LyricsSource {
 
     override fun snapshot(): LyricsUiState {
-        val displayTrack = playbackState.displayTrack
-        val currentTrack = playbackState.currentTrack
+        val track = playbackState.currentTrack
         return LyricsUiState(
-            displayTrackId = displayTrack?.id,
-            hasDisplayTrack = displayTrack != null,
-            lines = displayTrack?.lyricLines.orEmpty(),
-            lyricCachePath = displayTrack?.lyricCachePath,
-            lyricFailed = displayTrack?.lyricFailed ?: false,
+            displayTrackId = track?.id,
+            hasDisplayTrack = track != null,
+            lines = track?.lyricLines.orEmpty(),
+            lyricCachePath = track?.lyricCachePath,
+            lyricFailed = track?.lyricFailed ?: false,
             isPlaying = playbackState.isPlaying,
             isScanning = playbackState.isScanning,
-            currentTrackId = currentTrack?.id,
-            canTuneLyrics = currentTrack?.lyricLines?.isNotEmpty() == true,
+            currentTrackId = track?.id,
+            canTuneLyrics = track?.lyricLines?.isNotEmpty() == true,
         )
     }
 
     override fun observe(): Flow<LyricsUiState> =
-        observeSnapshot(playbackState.stateFlow, playbackState.autoMixTrackPreview.state) { snapshot() }
+        observeSnapshot(playbackState.stateFlow) { snapshot() }
 
     override fun seedLyricPosition(trackId: Long?): Long = playbackState.seedLyricPosition(trackId)
 
-    override fun displayLyricPositionMs(): Long = playbackState.displayLyricPositionMs
+    override fun displayLyricPositionMs(): Long = playbackState.lyricPositionMs
 
     override fun lyricPositionMs(): Long = playbackState.lyricPositionMs
 
@@ -40,7 +39,7 @@ internal class PlaybackLyricsSource(
     }
 
     override fun requestMetadata() {
-        playbackState.requestMetadata(playbackState.displayTrack)
+        playbackState.requestMetadata(playbackState.currentTrack)
     }
 
     override fun seekToLyricTime(absoluteMs: Long) {

@@ -6,7 +6,7 @@ import com.yichao.evilgodxu.core.data.playback.state.seekToAndPlay
 import com.yichao.evilgodxu.core.ui.observeSnapshot
 import kotlinx.coroutines.flow.Flow
 
-// 播放状态里的曲目仍是 Compose 快照态，进度与链路读数、混音预览曲目已改 StateFlow，由 observeSnapshot 合并
+// 播放状态里的进度与链路读数走 StateFlow，曲目字段是 Compose 快照态，由 observeSnapshot 合并
 internal class PlaybackProgressSource(
     private val playbackState: MusicPlaybackState,
 ) : ProgressSource {
@@ -16,14 +16,13 @@ internal class PlaybackProgressSource(
         val format = playbackState.audioSignalPathFormat
             .takeIf { playbackState.isAudioSignalPathCurrent }
         return ProgressUiState(
-            displayTrackId = playbackState.displayTrack?.id,
-            durationMs = playbackState.displayDurationMs,
+            displayTrackId = playbackState.currentTrack?.id,
+            durationMs = playbackState.currentTrack?.duration?.takeIf { it > 0L } ?: playbackState.duration,
             // 读引擎实时位置：轮询写入 currentPosition 时随之重算，未就绪时为 0
-            positionMs = if (playbackState.currentPosition >= 0L) playbackState.displayPositionMs else 0L,
+            positionMs = if (playbackState.currentPosition >= 0L) playbackState.lyricPositionMs else 0L,
             seekableDurationMs = playbackState.duration,
             format = format,
             outputDevice = playbackState.outputDevice,
-            isMixing = playbackState.isAutoMixing && playbackState.isPlaying,
             // 低于无损且当前曲目可升级
             canUpgradeLossless = format != null &&
                 !isLosslessFormat(format) &&
@@ -31,10 +30,10 @@ internal class PlaybackProgressSource(
         )
     }
 
-    override fun observe(): Flow<ProgressUiState> = observeSnapshot(playbackState.stateFlow, 
+    override fun observe(): Flow<ProgressUiState> = observeSnapshot(
+        playbackState.stateFlow,
         playbackState.progressState,
         playbackState.audioSignalState,
-        playbackState.autoMixTrackPreview.state,
     ) { snapshot() }
 
     override fun seekTo(positionMs: Long) {

@@ -191,23 +191,10 @@ class SharedResamplingSinkTest {
     }
 
     @Test
-    fun `bufferedFrames 折算回源采样率帧`() {
-        sink.configure(44_100, 2, PcmEncoding.INT16)
-        inner.bufferedFramesValue = 4_800
-        assertEquals(4_410L, sink.bufferedFrames())
-
-        inner.acceptLimit = 0
-        sink.write(fourFramesInt16(), 1f)
-        assertEquals("未送出的 4 帧目标输出也计入再折算", 4_413L, sink.bufferedFrames())
-    }
-
-    @Test
-    fun `直通时 bufferedFrames 与位置原样转发`() {
+    fun `直通时位置原样转发`() {
         sink.configure(48_000, 2, PcmEncoding.INT16)
-        inner.bufferedFramesValue = 960
         inner.positionUsValue = 12_345L
 
-        assertEquals(960L, sink.bufferedFrames())
         assertEquals(12_345L, sink.positionUs())
     }
 
@@ -363,7 +350,6 @@ class SharedResamplingSinkTest {
         var activeSpec: Triple<Int, Int, PcmEncoding>? = null
         val failRates = mutableSetOf<Int>()
         var acceptLimit = Int.MAX_VALUE
-        var bufferedFramesValue = 0L
         var positionUsValue = 0L
         var eosCount = 0
         var flushCount = 0
@@ -416,8 +402,6 @@ class SharedResamplingSinkTest {
         }
 
         override fun positionUs(): Long = positionUsValue
-
-        override fun bufferedFrames(): Long = bufferedFramesValue
 
         override fun markEndOfStream() {
             eosCount++

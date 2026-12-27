@@ -62,17 +62,6 @@ internal val GAIN_BATCH_TEXTS = BatchTaskTexts(
     failedHint = R.string.settings_gain_batch_failed_hint,
 )
 
-internal val MIX_PROFILE_BATCH_TEXTS = BatchTaskTexts(
-    title = R.string.settings_mix_profile_batch_title,
-    confirm = R.string.settings_mix_profile_batch_confirm,
-    empty = R.string.settings_mix_profile_batch_empty,
-    skipComputed = R.string.settings_mix_profile_batch_skip_computed,
-    filtering = R.string.settings_mix_profile_batch_filtering,
-    progress = R.string.settings_mix_profile_batch_progress,
-    done = R.string.settings_mix_profile_batch_done,
-    failedHint = R.string.settings_mix_profile_batch_failed_hint,
-)
-
 /** 增益重算对话框：沿用通用批量任务对话框 */
 @Composable
 internal fun GainBatchDialog(

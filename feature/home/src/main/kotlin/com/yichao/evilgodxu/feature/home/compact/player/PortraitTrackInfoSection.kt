@@ -54,7 +54,7 @@ internal fun PortraitTrackInfoSection(
         .collectAsStateWithLifecycle(initialValue = LyricLayoutDefaults.HOME_PORTRAIT_LAYOUT)
     val infoAlignment = homePortraitLayout.alignment
     val infoTextAlign = infoAlignment.lineTextAlign
-    // 预览曲目变化时文本原地扫掠过渡
+    // 切歌时文本原地扫掠过渡
     val displayTrack = uiState.displayTrack
     // 多位歌手的候选选择是即时的界面态，不涉及数据层
     var artistPicker by remember { mutableStateOf<List<String>>(emptyList()) }

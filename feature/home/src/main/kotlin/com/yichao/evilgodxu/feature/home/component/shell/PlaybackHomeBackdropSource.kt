@@ -7,17 +7,17 @@ import com.yichao.evilgodxu.feature.home.component.CoverFlowFrameRequest
 import com.yichao.evilgodxu.feature.home.component.CoverFlowFrameStore
 import kotlinx.coroutines.flow.Flow
 
-// 播放状态里的展示曲目是 Compose 快照态，混音预览曲目已改 StateFlow，由 observeSnapshot 合并两种来源
+// 播放状态里的曲目是 Compose 快照态，由 observeSnapshot 合并成 StateFlow
 internal class PlaybackHomeBackdropSource(
     private val playbackState: MusicPlaybackState,
 ) : HomeBackdropSource {
 
     override fun snapshot(): HomeBackdropUiState = HomeBackdropUiState(
-        displayTrack = playbackState.displayTrack,
+        displayTrack = playbackState.currentTrack,
     )
 
     override fun observe(): Flow<HomeBackdropUiState> =
-        observeSnapshot(playbackState.stateFlow, playbackState.autoMixTrackPreview.state) { snapshot() }
+        observeSnapshot(playbackState.stateFlow) { snapshot() }
 
     override fun startFramePrecompute() {
         CoverFlowFrameStore.start(

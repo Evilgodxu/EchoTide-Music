@@ -13,7 +13,7 @@ internal enum class CoverSaveToast { Saved, NoEmbeddedCover }
 /** 竖屏封面区的界面快照：展示曲目、长按菜单与三个封面对话框 */
 @Immutable
 internal data class PortraitCoverUiState(
-    // 展示曲目可被混音预览替换，与 currentTrack 分开
+    // 展示曲目，用于封面切换动画
     val displayTrack: MusicTrack? = null,
     val displayTrackSwitchKind: TrackSwitchKind = TrackSwitchKind.Select,
     // 当前曲目，各对话框的操作对象

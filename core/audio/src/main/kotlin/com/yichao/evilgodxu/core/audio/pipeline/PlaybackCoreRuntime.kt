@@ -33,10 +33,6 @@ class PlaybackCoreRuntime(
     onTrackOpened: (OpenedTrackSnapshot?) -> Unit = {},
     /** 是否启用切歌/暂停/恢复的淡入淡出 */
     fadeEnabled: () -> Boolean = { false },
-    autoMixSupport: com.yichao.evilgodxu.core.audio.automix.AutoMixSupport? = null,
-    onAutoMixActiveChanged: (Boolean) -> Unit = {},
-    onAutoMixPreviewChanged: (com.yichao.evilgodxu.core.audio.engine.TimelineEntry?) -> Unit = {},
-    onAutoMixHintChanged: (Boolean) -> Unit = {},
 ) : AutoCloseable {
 
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { task ->
@@ -57,10 +53,6 @@ class PlaybackCoreRuntime(
         scope = scope,
         trackOpenedListener = onTrackOpened,
         fadeEnabled = fadeEnabled,
-        autoMixSupport = autoMixSupport,
-        onAutoMixActiveChanged = onAutoMixActiveChanged,
-        onAutoMixPreviewChanged = onAutoMixPreviewChanged,
-        onAutoMixHintChanged = onAutoMixHintChanged,
     )
 
     /** 写出端缓冲腾空时的唤醒入口，任意线程可调 */

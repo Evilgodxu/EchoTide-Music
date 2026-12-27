@@ -6,7 +6,7 @@ import com.yichao.evilgodxu.core.model.LyricLine
 /** 歌词区界面快照：面板渲染与竖屏歌词区空态、微调按钮共用一份数据出口 */
 @Immutable
 internal data class LyricsUiState(
-    // 展示曲目（混音预览优先于当前曲）标识
+    // 展示曲目标识
     val displayTrackId: Long? = null,
     // 有无展示曲目；无曲目时竖屏歌词区显示空态提示
     val hasDisplayTrack: Boolean = false,

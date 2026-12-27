@@ -85,7 +85,7 @@ The playback chain is `NativePlaybackEngine` → `PlaybackCore` → container de
 │   ├── model/                            # :core:model (pure JVM): shared models & pure policies
 │   ├── common/                           # :core:common: CrashLogManager, ignoreFailure, base platform helpers
 │   ├── permission/                       # :core:permission: permission checks & PermissionMonitor
-│   ├── audio/                            # :core:audio: demuxers, decoders, spectrum/loudness DSP, resampling, USB exclusive, automix
+│   ├── audio/                            # :core:audio: demuxers, decoders, spectrum/loudness DSP, resampling, USB exclusive
 │   │   └── src/main/cpp/                 # CMake native layer (echotide_codec / echotide_spectrum / echotide_usb_iso)
 │   ├── data/                             # :core:data: repositories & sources, DataStore, playback queue, metadata, downloads, storage ledger (cache)
 │   └── ui/                               # :core:ui: theme, AppIcons, skeleton components & CoverVisuals interface

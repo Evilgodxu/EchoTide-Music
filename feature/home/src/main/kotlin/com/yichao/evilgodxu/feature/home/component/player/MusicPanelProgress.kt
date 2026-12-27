@@ -1,12 +1,8 @@
 package com.yichao.evilgodxu.feature.home.component.player
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -36,7 +32,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -46,8 +41,6 @@ import com.yichao.evilgodxu.core.model.AudioOutputDevice
 import com.yichao.evilgodxu.core.model.AudioSignalPathFormat
 import com.yichao.evilgodxu.core.ui.rememberVisibleSession
 import com.yichao.evilgodxu.core.ui.theme.AppAlpha
-import com.yichao.evilgodxu.core.ui.theme.AppMotion
-import com.yichao.evilgodxu.feature.home.R
 import kotlin.math.abs
 
 // 无状态进度区：时间读数与格式由调用方（ViewModel 接线层）传入，拖动跳转经回调下发
@@ -62,8 +55,7 @@ internal fun ProgressSection(
     // 归属当前曲目与音源的源格式，null 表示未读到
     format: AudioSignalPathFormat?,
     outputDevice: AudioOutputDevice,
-    // 自动混音重叠进行中
-    isMixing: Boolean,
+
     // 松手跳转，参数为进度比例
     onSeek: (Float) -> Unit,
     modifier: Modifier = Modifier,
@@ -83,12 +75,11 @@ internal fun ProgressSection(
         TrackFormatInfoSection(
             format = format,
             outputDevice = outputDevice,
-            isMixing = isMixing,
             contentColor = contentColor,
             onClick = onFormatClick,
             modifier = Modifier
                 .fillMaxWidth()
-                .alpha(if (isMixing) 1f else AppAlpha.Secondary),
+                .alpha(AppAlpha.Secondary),
         )
         // 时间文本与进度条共用同一比例
         val progress = if (durationMs > 0) {
@@ -98,7 +89,7 @@ internal fun ProgressSection(
         }
         var seekFraction by remember { mutableFloatStateOf(progress) }
         var isSeeking by remember { mutableStateOf(false) }
-        // 以展示曲目为动画作用域：混音预览切到 B 即贴合 B，交接落在同一 id 不再重置
+        // 以当前曲目为动画作用域：切歌贴合新曲起点，同曲内拖动不重置
         val displayProgress = rememberAnimatedProgress(
             trackKey = displayTrackId,
             targetFraction = progress,
@@ -198,50 +189,20 @@ internal fun TrackFormatInfoSection(
     // 归属当前曲目与音源的源格式，null 表示未读到
     format: AudioSignalPathFormat?,
     outputDevice: AudioOutputDevice,
-    // 自动混音重叠进行中
-    isMixing: Boolean,
     modifier: Modifier = Modifier,
     contentColor: Color? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val text = format?.let { formatDisplayLabel(it, outputDevice) }
-    AnimatedContent(
-        targetState = isMixing,
-        modifier = modifier,
-        contentAlignment = Alignment.Center,
-        transitionSpec = {
-            fadeIn(animationSpec = tween(AppMotion.Standard)) togetherWith
-                fadeOut(animationSpec = tween(AppMotion.Standard))
-        },
-        label = "audioInfoAutoMix",
-    ) { mixing ->
-        if (mixing) {
-            // 重叠混音进行中：参考 Apple Music 的“混音”提示，做平滑往复的透明度与轻微缩放呼吸
-            Text(
-                text = stringResource(R.string.audio_info_auto_mixing_label),
-                color = contentColor ?: MaterialTheme.colorScheme.primary,
-                fontSize = 10.sp,
-                maxLines = 1,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .breathPulse(enabled = true, label = "autoMixBreath")
-                    .clickable(enabled = onClick != null) { onClick?.invoke() },
-            )
-        } else {
-            // 未就绪留空，保持单行高度
-            Text(
-                text = text.orEmpty(),
-                color = contentColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 10.sp,
-                maxLines = 1,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = onClick != null) { onClick?.invoke() },
-            )
-        }
-    }
+    // 未就绪留空，保持单行高度
+    Text(
+        text = text.orEmpty(),
+        color = contentColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
+        fontSize = 10.sp,
+        maxLines = 1,
+        textAlign = TextAlign.Center,
+        modifier = modifier.clickable(enabled = onClick != null) { onClick?.invoke() },
+    )
 }
 
 // 格式 · 位深/采样率 · 比特率 · 输出设备，缺失项跳过

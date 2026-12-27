@@ -44,12 +44,7 @@ internal class SettingsViewModel(
                 _uiState.update { it.copy(gainBatch = batch) }
             }
         }
-        // 混音画像批量预分析进度由应用级任务驱动
-        viewModelScope.launch {
-            environment.mixProfileBatch.collect { batch ->
-                _uiState.update { it.copy(mixProfileBatch = batch) }
-            }
-        }
+
         refreshCacheUsage()
     }
 
@@ -93,14 +88,6 @@ internal class SettingsViewModel(
         _uiState.update { it.copy(playback = it.playback.copy(swipeToChangeTrack = enabled)) }
         viewModelScope.launch {
             settingsRepository.updatePlaybackSettings { it.copy(swipeToChangeTrack = enabled) }
-        }
-    }
-
-    /** 自动混音开关：只落盘，播放服务订阅 DataStore 生效，与面板快捷开关共用同一持久化项 */
-    fun setAutoTransition(enabled: Boolean) {
-        _uiState.update { it.copy(playback = it.playback.copy(autoTransition = enabled)) }
-        viewModelScope.launch {
-            settingsRepository.updatePlaybackSettings { it.copy(autoTransition = enabled) }
         }
     }
 
@@ -148,15 +135,6 @@ internal class SettingsViewModel(
 
     // 处理中只收起对话框，任务继续跑
     fun dismissGainBatch() = environment.dismissGainBatch()
-
-    // 混音画像批量预分析：先确认再开跑
-    fun openMixProfileBatch() = environment.openMixProfileBatch()
-
-    fun startMixProfileBatch() = environment.startMixProfileBatch()
-
-    fun toggleMixProfileBatchSkipComputed() = environment.toggleMixProfileBatchSkipComputed()
-
-    fun dismissMixProfileBatch() = environment.dismissMixProfileBatch()
 
     // 层级只记去向
     fun openPage(page: SettingsPage) {

@@ -19,16 +19,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.yichao.evilgodxu.core.audio.analysis.MixProfileBatchController
 import com.yichao.evilgodxu.core.data.analysis.ReplayGainBatchController
 import com.yichao.evilgodxu.core.data.proxy.ProxySourceStore
 import com.yichao.evilgodxu.core.data.repository.SettingsRepository
 import com.yichao.evilgodxu.core.ui.rememberWindowSizeClass
 import com.yichao.evilgodxu.core.ui.theme.StatusBarStyleEffect
 import com.yichao.evilgodxu.feature.settings.assembly.SettingsAssembly
-import com.yichao.evilgodxu.feature.settings.component.dialog.BatchTaskDialog
 import com.yichao.evilgodxu.feature.settings.component.dialog.GainBatchDialog
-import com.yichao.evilgodxu.feature.settings.component.dialog.MIX_PROFILE_BATCH_TEXTS
 import com.yichao.evilgodxu.feature.settings.component.dialog.ThemeSelectionDialog
 
 // 页面入口：分发与副作用，不承载布局；应用级依赖与能力由宿主接线传入
@@ -37,7 +34,6 @@ fun SettingsScreen(
     settingsRepository: SettingsRepository,
     proxySourceStore: ProxySourceStore,
     replayGainBatch: ReplayGainBatchController,
-    mixProfileBatch: MixProfileBatchController,
     onRevealThemeAt: (Offset) -> Unit,
     onCheckForUpdate: () -> Unit,
     onRefreshLibrary: () -> Unit,
@@ -54,7 +50,6 @@ fun SettingsScreen(
                         context = context.applicationContext,
                         proxySourceStore = proxySourceStore,
                         gainBatchController = replayGainBatch,
-                        mixProfileBatchController = mixProfileBatch,
                         onRefreshLibrary = onRefreshLibrary,
                     ),
                 )
@@ -108,13 +103,11 @@ fun SettingsScreen(
         onMiniPlayerEnabledChange = viewModel::setMiniPlayerEnabled,
         onWordByWordRenderingChange = viewModel::setWordByWordRendering,
         onSwipeToChangeTrackChange = viewModel::setSwipeToChangeTrack,
-        onAutoTransitionChange = viewModel::setAutoTransition,
         onScanVideosChange = viewModel::setScanVideos,
         onBackgroundFlowChange = viewModel::setBackgroundFlow,
         onUsbExclusiveOutputChange = viewModel::setUsbExclusiveOutput,
         onVolumeGainChange = viewModel::setVolumeGain,
         onGainBatchClick = viewModel::openGainBatch,
-        onMixProfileBatchClick = viewModel::openMixProfileBatch,
         onVersionClick = onCheckForUpdate,
         onProxySourceImport = viewModel::importProxySource,
         onProxySourceToggle = viewModel::setProxySourceEnabled,
@@ -130,17 +123,6 @@ fun SettingsScreen(
             onStart = viewModel::startGainBatch,
             onToggleSkipComputed = viewModel::toggleGainBatchSkipComputed,
             onDismiss = viewModel::dismissGainBatch,
-        )
-    }
-
-    // 混音画像预分析进度：收起后任务继续
-    if (uiState.mixProfileBatch.visible) {
-        BatchTaskDialog(
-            state = uiState.mixProfileBatch,
-            texts = MIX_PROFILE_BATCH_TEXTS,
-            onStart = viewModel::startMixProfileBatch,
-            onToggleSkipComputed = viewModel::toggleMixProfileBatchSkipComputed,
-            onDismiss = viewModel::dismissMixProfileBatch,
         )
     }
 

@@ -3,7 +3,6 @@ package com.yichao.evilgodxu.feature.settings
 import com.yichao.evilgodxu.core.data.proxy.ProxySourceSpec
 import com.yichao.evilgodxu.core.data.settings.PlaybackSettings
 import com.yichao.evilgodxu.core.data.settings.ThemeMode
-import com.yichao.evilgodxu.core.model.BatchTaskState
 import com.yichao.evilgodxu.core.model.GainBatchState
 
 /** 设置页内层级：换层级只换标题与内容 */
@@ -34,6 +33,4 @@ internal data class SettingsUiState(
     val cacheTotalBytes: Long = 0L,
     // 批量增益计算进度，任务本身在应用作用域
     val gainBatch: GainBatchState = GainBatchState(),
-    // 混音画像批量预分析进度，任务本身在应用作用域
-    val mixProfileBatch: BatchTaskState = BatchTaskState(),
 )

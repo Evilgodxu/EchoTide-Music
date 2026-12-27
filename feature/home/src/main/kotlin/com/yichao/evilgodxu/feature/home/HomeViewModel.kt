@@ -68,7 +68,6 @@ internal class HomeViewModel(
     private val onRefreshLibrary: () -> Unit,
 ) : ViewModel() {
 
-
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
@@ -124,12 +123,6 @@ internal class HomeViewModel(
     }
 
     // 以下快捷开关与设置页共用同一份播放设置，先更新界面状态再落盘
-    fun setAutoTransition(enabled: Boolean) {
-        _uiState.update { it.copy(playbackSettings = it.playbackSettings.copy(autoTransition = enabled)) }
-        viewModelScope.launch {
-            settingsRepository.updatePlaybackSettings { it.copy(autoTransition = enabled) }
-        }
-    }
 
     fun setVolumeGain(enabled: Boolean) {
         _uiState.update { it.copy(playbackSettings = it.playbackSettings.copy(volumeGain = enabled)) }

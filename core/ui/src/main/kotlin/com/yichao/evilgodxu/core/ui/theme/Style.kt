@@ -82,8 +82,6 @@ object AppAlpha {
     /** 对话框按钮统一底色（前景色薄铺） */
     const val DialogButtonSurface = 0.08f
 
-    /** 自动混音提示呼吸低谷透明度，低谷仍保持可读 */
-    const val AutoMixPulseMin = 0.35f
 }
 
 // 动效时长
@@ -94,6 +92,4 @@ object AppMotion {
     /** 开关滑块位移与颜色过渡 */
     const val SwitchToggle = 180
 
-    /** 自动混音提示单程呼吸时长（往复一次约 2.2 秒） */
-    const val AutoMixBreath = 1100
 }

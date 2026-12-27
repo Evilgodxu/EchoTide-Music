@@ -127,6 +127,4 @@ class PlaybackCore(
         planner.invalidateAll()
     }
 
-    /** 预解析但不提交也不触碰时间线：planner 内部自带锁，供后台预分析线程读取 B 的 ReplayGain 线性增益 */
-    suspend fun previewOutput(entry: TimelineEntry): OutputParameters = planner.resolve(entry)
 }

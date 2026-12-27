@@ -53,7 +53,6 @@ internal fun AudioInfoSwitchGrid(
     onUsbExclusiveChange: (Boolean) -> Unit,
     onScanVideosChange: (Boolean) -> Unit,
     onVolumeGainChange: (Boolean) -> Unit,
-    onAutoTransitionChange: (Boolean) -> Unit,
     timerChecked: Boolean,
     onTimerChange: (Boolean) -> Unit,
     landscapeChecked: Boolean,
@@ -85,14 +84,6 @@ internal fun AudioInfoSwitchGrid(
                 onCheckedChange = onVolumeGainChange,
                 modifier = Modifier.weight(1f),
             )
-            AudioInfoSwitchTile(
-                label = stringResource(R.string.audio_info_switch_auto_transition),
-                checked = settings.autoTransition,
-                onCheckedChange = onAutoTransitionChange,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.Gap)) {
             AudioInfoSwitchTile(
                 label = stringResource(R.string.music_panel_timer_title),
                 checked = timerChecked,
