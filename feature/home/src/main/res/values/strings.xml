@@ -72,6 +72,7 @@
     <string name="audio_info_section_chain">音频链路</string>
     <string name="audio_info_volume">音量</string>
     <string name="audio_info_switch_exclusive">独占模式</string>
+    <string name="audio_info_switch_swipe_track">滑动切歌</string>
     <string name="audio_info_decoder">解码器</string>
     <string name="audio_info_source">原始</string>
     <string name="audio_info_decoded">解码</string>

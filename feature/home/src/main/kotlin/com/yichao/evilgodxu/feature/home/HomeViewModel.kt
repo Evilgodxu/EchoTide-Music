@@ -131,6 +131,13 @@ internal class HomeViewModel(
         }
     }
 
+    fun setSwipeToChangeTrack(enabled: Boolean) {
+        _uiState.update { it.copy(playbackSettings = it.playbackSettings.copy(swipeToChangeTrack = enabled)) }
+        viewModelScope.launch {
+            settingsRepository.updatePlaybackSettings { it.copy(swipeToChangeTrack = enabled) }
+        }
+    }
+
     fun setUsbExclusiveOutput(enabled: Boolean) {
         _uiState.update { it.copy(playbackSettings = it.playbackSettings.copy(usbExclusiveOutput = enabled)) }
         viewModelScope.launch {

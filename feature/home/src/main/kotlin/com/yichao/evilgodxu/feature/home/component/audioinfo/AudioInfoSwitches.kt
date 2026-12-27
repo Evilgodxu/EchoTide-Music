@@ -53,6 +53,7 @@ internal fun AudioInfoSwitchGrid(
     onUsbExclusiveChange: (Boolean) -> Unit,
     onScanVideosChange: (Boolean) -> Unit,
     onVolumeGainChange: (Boolean) -> Unit,
+    onSwipeToChangeTrackChange: (Boolean) -> Unit,
     timerChecked: Boolean,
     onTimerChange: (Boolean) -> Unit,
     landscapeChecked: Boolean,
@@ -90,10 +91,18 @@ internal fun AudioInfoSwitchGrid(
                 onCheckedChange = onTimerChange,
                 modifier = Modifier.weight(1f),
             )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.Gap)) {
             AudioInfoSwitchTile(
                 label = stringResource(R.string.home_landscape_mode),
                 checked = landscapeChecked,
                 onCheckedChange = onLandscapeChange,
+                modifier = Modifier.weight(1f),
+            )
+            AudioInfoSwitchTile(
+                label = stringResource(R.string.audio_info_switch_swipe_track),
+                checked = settings.swipeToChangeTrack,
+                onCheckedChange = onSwipeToChangeTrackChange,
                 modifier = Modifier.weight(1f),
             )
         }
