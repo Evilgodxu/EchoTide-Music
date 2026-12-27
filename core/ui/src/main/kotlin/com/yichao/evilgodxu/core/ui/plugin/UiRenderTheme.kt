@@ -13,9 +13,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -54,6 +58,7 @@ internal class UiRenderEnv(
     val stateMaps: Map<String, SnapshotStateMap<String, Any?>>,
     val fonts: Map<String, FontFamily>,
     val dispatch: (List<com.yichao.evilgodxu.core.model.uiplugin.UiActionSpec>, Map<String, Any?>) -> Unit,
+    val hostViews: Map<String, @Composable (onClose: () -> Unit) -> Unit> = emptyMap(),
 ) {
     fun token(key: String, fallback: String = ""): String = document.tokens[key] ?: fallback
 
@@ -163,6 +168,7 @@ private fun edgeInsets(value: Any?): PaddingValues? {
     return PaddingValues(start.dp, top.dp, end.dp, bottom.dp)
 }
 
+@Composable
 internal fun Modifier.buildLayoutModifier(
     evaluatedLayout: Map<String, Any?>,
     alpha: Float,
@@ -178,7 +184,10 @@ internal fun Modifier.buildLayoutModifier(
     var m: Modifier = this
     edgeInsets(evaluatedLayout["margin"])?.let { m = m.padding(it) }
     // 系统安全区先于尺寸与权重测量扣除，避免 fillMaxSize 子节点压到手势条/状态栏
-    if (boolValue(evaluatedLayout["statusBarsPadding"], false)) m = m.statusBarsPadding()
+    // 沉浸式隐藏系统状态栏时 statusBars 高度为 0，并入 displayCutout 才能避开摄像头挖孔
+    if (boolValue(evaluatedLayout["statusBarsPadding"], false)) {
+        m = m.windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
+    }
     if (boolValue(evaluatedLayout["navigationBarsPadding"], false)) m = m.navigationBarsPadding()
 
     val width = evaluatedLayout["width"]
@@ -390,6 +399,8 @@ internal fun iconFor(name: String): ImageVector = when (name.lowercase()) {
     "history" -> AppIcons.History
     "musicnote", "music" -> AppIcons.MusicNote
     "refresh" -> AppIcons.Refresh
+    "sort" -> extraIcon("Sort", "M3 18h6v-2H3v2zM3 6v2h18V6H3zm0 7h12v-2H3v2z")
+    "lyrics" -> extraIcon("Lyrics", "M6 3h12v2H6V3zm0 4h12v2H6V7zm0 4h7v2H6v-2z")
     "share" -> extraIcon("Share", "M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z")
     "chevrondown", "collapse" -> extraIcon("ChevronDown", "M7.41 7.84L12 12.42l4.59-4.58L18 9.25l-6 6-6-6z")
     "info", "audiinfo", "audioinfo" -> extraIcon("Info", "M11 17h2v-6h-2v6zm1-15C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-12h2V6h-2v2z")

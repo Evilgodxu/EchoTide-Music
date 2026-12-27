@@ -76,6 +76,15 @@ internal class OnlineSearchViewModel(
         source.setQuery("")
     }
 
+    /** 搜索页系统返回：结果视图或关键词存在时先收起结果回到搜索历史并消费返回 */
+    fun onBackToHistory(): Boolean {
+        val snapshot = source.snapshot()
+        val hasContent = snapshot.showResults || snapshot.query.isNotBlank() || snapshot.results.isNotEmpty()
+        source.setSearchResultsVisible(false)
+        if (snapshot.query.isNotBlank()) source.setQuery("")
+        return hasContent
+    }
+
     // 由曲目信息发起在线搜索：写入关键词、切到结果视图并直接搜索
     fun onSearchFor(query: String) {
         source.setQuery(query)

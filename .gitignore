@@ -24,3 +24,5 @@ docs/archive
 /tools/
 __pycache__/
 *.py[cod]
+# 本地第三方主题插件工作区（插件源码与 .etui 打包产物）不入库
+/external-plugins/

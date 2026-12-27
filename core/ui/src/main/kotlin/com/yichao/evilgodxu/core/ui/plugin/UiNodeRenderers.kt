@@ -1,7 +1,5 @@
 package com.yichao.evilgodxu.core.ui.plugin
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -54,12 +52,16 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -86,9 +88,8 @@ import com.yichao.evilgodxu.core.model.uiplugin.UiActionSpec
 import com.yichao.evilgodxu.core.model.uiplugin.UiBinding
 import com.yichao.evilgodxu.core.model.uiplugin.UiNode
 import com.yichao.evilgodxu.core.ui.rememberSyncedTextFieldState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-
-private val ScanEase = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
 
 @Composable
 internal fun UiRenderNode(
@@ -264,6 +265,10 @@ internal fun UiRenderNode(
             }
         }
         "RouteView" -> RouteViewNode(modifier, env, ctx)
+        "HostView" -> {
+            val viewName = strValue(evalBindingValue(node.prop("view"), env, ctx), "")
+            env.hostViews[viewName]?.invoke { env.session.handleBack() }
+        }
         "SheetHost" -> {
             val sessionState by env.session.state.collectAsStateWithLifecycle()
             val sheetNode = sessionState.activeSheet?.let { env.document.sheets[it] }
@@ -488,6 +493,21 @@ private fun TextFieldNode(node: UiNode, env: UiRenderEnv, ctx: UiRenderContext, 
     val fg = env.colorToken("colors.fg", Color(0xFF191919))
     val mu = env.colorToken("colors.mu", Color(0xFF6E6D68))
     val family = fontFamilyOf(env, evalBindingValue(node.prop("font"), env, ctx))
+    val autoFocus = evalBindingValue(node.prop("autoFocus"), env, ctx)?.let { boolValue(it, false) } ?: false
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    LaunchedEffect(autoFocus) {
+        if (autoFocus) {
+            // 弹层窗口刚组合时首帧焦点尚未就绪，多等几帧后再请求焦点并主动唤起 IME
+            repeat(4) { withFrameNanos { } }
+            focusRequester.requestFocus()
+            keyboardController?.show()
+            delay(120)
+            focusRequester.requestFocus()
+            keyboardController?.show()
+        }
+    }
 
     val fieldState = rememberSyncedTextFieldState(externalValue) { typed ->
         val trimmed = typed.take(maxLength)
@@ -514,7 +534,7 @@ private fun TextFieldNode(node: UiNode, env: UiRenderEnv, ctx: UiRenderContext, 
 
     BasicTextField(
         state = fieldState,
-        modifier = modifier,
+        modifier = if (autoFocus) modifier.focusRequester(focusRequester) else modifier,
         textStyle = TextStyle(color = fg, fontFamily = family, fontSize = 14.sp),
         keyboardOptions = KeyboardOptions(imeAction = imeAction),
         onKeyboardAction = KeyboardActionHandler { submit() },
@@ -571,35 +591,52 @@ private fun LazyColumnNode(node: UiNode, env: UiRenderEnv, ctx: UiRenderContext,
     val spacing = numValue(evalBindingValue(node.prop("spacing"), env, ctx), 0f).dp
     val listState = rememberLazyListState()
     EndReachedEffect(node, env, ctx, items.size, listState)
+    val fontFamily = fontFamilyOf(env, evalBindingValue(node.prop("font"), env, ctx))
+    val refreshActions = node.events["onRefresh"]
+    val useGestures = (node.prop("overscroll") == null || boolValue(evalBindingValue(node.prop("overscroll"), env, ctx), true)) || !refreshActions.isNullOrEmpty()
 
-    LazyColumn(
-        modifier = modifier.fillMaxWidth(),
-        state = listState,
-        verticalArrangement = if (spacing.value > 0f) Arrangement.spacedBy(spacing) else Arrangement.Top,
-        userScrollEnabled = evalBindingValue(node.prop("enabled"), env, ctx)?.let { boolValue(it, true) } ?: true,
-    ) {
-        if (items.isEmpty() && node.children.isNotEmpty()) {
-            items(count = node.children.size, key = { "static-$it" }) { index ->
-                UiRenderNode(node.children[index], env, ctx)
-            }
-        } else {
-            val template = node.template
-            items(
-                count = items.size,
-                key = { index ->
-                    val item = items[index]
-                    val id = if (item is Map<*, *>) item["id"] ?: item["key"] else null
-                    if (id != null) "${node.id.orEmpty()}-$id" else "$index-${item.hashCode()}"
-                },
-            ) { index ->
-                val tpl = template ?: return@items
-                RenderItemTemplate(node, items[index], index, env, ctx) { childCtx, keyInfo ->
-                    key(keyInfo["itemKey"]) {
-                        UiRenderNode(tpl, env, childCtx)
+    val listContent: @Composable () -> Unit = {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            state = listState,
+            verticalArrangement = if (spacing.value > 0f) Arrangement.spacedBy(spacing) else Arrangement.Top,
+            userScrollEnabled = evalBindingValue(node.prop("enabled"), env, ctx)?.let { boolValue(it, true) } ?: true,
+        ) {
+            if (items.isEmpty() && node.children.isNotEmpty()) {
+                items(count = node.children.size, key = { "static-$it" }) { index ->
+                    UiRenderNode(node.children[index], env, ctx)
+                }
+            } else {
+                val template = node.template
+                items(
+                    count = items.size,
+                    key = { index ->
+                        val item = items[index]
+                        val id = if (item is Map<*, *>) item["id"] ?: item["key"] else null
+                        if (id != null) "${node.id.orEmpty()}-$id" else "$index-${item.hashCode()}"
+                    },
+                ) { index ->
+                    val tpl = template ?: return@items
+                    RenderItemTemplate(node, items[index], index, env, ctx) { childCtx, keyInfo ->
+                        key(keyInfo["itemKey"]) {
+                            UiRenderNode(tpl, env, childCtx)
+                        }
                     }
                 }
             }
         }
+    }
+
+    if (useGestures) {
+        PaperOverscrollBox(
+            node = node,
+            env = env,
+            ctx = ctx,
+            fontFamily = fontFamily,
+            modifier = modifier,
+        ) { listContent() }
+    } else {
+        Box(modifier = modifier.fillMaxWidth()) { listContent() }
     }
 }
 
@@ -707,45 +744,3 @@ private fun AssetImageNode(asset: String, env: UiRenderEnv, modifier: Modifier) 
     } else Box(modifier)
 }
 
-@Composable
-private fun RouteViewNode(modifier: Modifier, env: UiRenderEnv, ctx: UiRenderContext) {
-    val state by env.session.state.collectAsStateWithLifecycle()
-    val targetRoute = state.stack.last().route
-    var shownRoute by remember { mutableStateOf(targetRoute) }
-    val progress = remember { Animatable(2f) }
-
-    LaunchedEffect(targetRoute) {
-        if (targetRoute == shownRoute) return@LaunchedEffect
-        if (progress.value < 1f) progress.animateTo(1f, tween(230, easing = ScanEase))
-        else progress.snapTo(1f)
-        shownRoute = targetRoute
-        progress.animateTo(2f, tween(280, easing = ScanEase))
-    }
-
-    val bg = env.colorToken("colors.bg", Color(0xFFECEBE6))
-    val fg = env.colorToken("colors.fg", Color(0xFF191919))
-    Box(modifier = modifier.fillMaxSize()) {
-        key(shownRoute) {
-            val pageNode = env.document.routes[shownRoute] ?: env.document.routes[env.document.startRoute]
-            if (pageNode != null) UiRenderNode(pageNode, env, UiRenderContext(depth = 0))
-        }
-        val p = progress.value
-        if (p < 2f) {
-            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                val top = if (p <= 1f) 0f else (p - 1f) * size.height
-                val bottom = if (p <= 1f) p * size.height else size.height
-                if (bottom > top) drawRect(bg, Offset(0f, top), Size(size.width, bottom - top))
-                val edgeY = if (p <= 1f) bottom else top
-                drawLine(fg.copy(alpha = 0.78f), Offset(0f, edgeY), Offset(size.width, edgeY), 1.5.dp.toPx())
-                // 边缘噪点带：固定步长伪随机散点，仅在扫屏进行中绘制
-                val count = 90
-                for (i in 0 until count) {
-                    val hx = ((i * 73 + 19) % count).toFloat() / count * size.width
-                    val seed = ((i * 37 + 11) % 23) / 23f - 0.5f
-                    val dy = seed * 22.dp.toPx()
-                    drawRect(fg.copy(alpha = 0.35f - kotlin.math.abs(seed) * 0.4f), Offset(hx, edgeY + dy), Size(1.6.dp.toPx(), 1.6.dp.toPx()))
-                }
-            }
-        }
-    }
-}

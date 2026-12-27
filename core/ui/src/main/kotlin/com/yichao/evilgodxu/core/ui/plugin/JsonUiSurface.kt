@@ -2,6 +2,7 @@ package com.yichao.evilgodxu.core.ui.plugin
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -59,6 +60,7 @@ fun JsonUiSurface(
     session: UiSessionController,
     fontFamilies: Map<String, FontFamily>,
     modifier: Modifier = Modifier,
+    hostViews: Map<String, @Composable (onClose: () -> Unit) -> Unit> = emptyMap(),
 ) {
     val allScopeFlows = remember(document.id, bridge, session) {
         buildMap<String, kotlinx.coroutines.flow.Flow<Map<String, Any?>>> {
@@ -92,7 +94,7 @@ fun JsonUiSurface(
     }
 
     val coroutineScope = rememberCoroutineScope()
-    val env = remember(document, bridge, session, stateMaps, fontFamilies) {
+    val env = remember(document, bridge, session, stateMaps, fontFamilies, hostViews) {
         UiRenderEnv(
             document = document,
             bridge = bridge,
@@ -100,6 +102,7 @@ fun JsonUiSurface(
             stateMaps = stateMaps,
             fonts = fontFamilies,
             dispatch = { actions, extras -> coroutineScope.launch { session.dispatchAll(actions, extras) } },
+            hostViews = hostViews,
         )
     }
 
@@ -132,7 +135,8 @@ fun JsonUiSurface(
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(bg),
+                .background(bg)
+                .paperTonerSurface(bg),
         ) {
             val shell = document.shell
             if (shell != null) {
@@ -162,9 +166,7 @@ private fun PluginSystemBarsEffect(active: Boolean, lightIcons: Boolean) {
 @Composable
 private fun PluginBackHandler(session: UiSessionController, enabled: Boolean) {
     val state by session.state.collectAsStateWithLifecycle()
-    val canHandle = state.activeSheet != null || state.stack.size > 1 ||
-        (session.document.backToStartRoute && state.stack.last().route != session.document.startRoute)
-    BackHandler(enabled = enabled && canHandle) {
+    BackHandler(enabled = enabled && session.canHandleBackFor(state)) {
         session.handleBack()
     }
 }
@@ -190,8 +192,8 @@ internal fun SheetOverlayHost(env: UiRenderEnv) {
     ) {
         AnimatedVisibility(
             visible = state.activeSheet != null,
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(150)),
+            enter = fadeIn(tween(380, easing = SheetAppleEase)),
+            exit = fadeOut(tween(280, easing = SheetAppleEase)),
             modifier = Modifier.fillMaxSize(),
         ) {
             Box(
@@ -213,8 +215,8 @@ internal fun SheetOverlayHost(env: UiRenderEnv) {
         val maxSheetHeightDp = with(density) { windowInfo.containerSize.height.toDp() } * 0.9f
         AnimatedVisibility(
             visible = state.activeSheet != null && sheetNode != null,
-            enter = slideInVertically(tween(280)) { it } + fadeIn(),
-            exit = slideOutVertically(tween(220)) { it } + fadeOut(),
+            enter = slideInVertically(tween(460, easing = SheetAppleEase)) { it },
+            exit = slideOutVertically(tween(340, easing = SheetAppleEase)) { it },
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             Box(
@@ -229,6 +231,8 @@ internal fun SheetOverlayHost(env: UiRenderEnv) {
         }
     }
 }
+
+private val SheetAppleEase = CubicBezierEasing(.32f, .72f, 0f, 1f)
 
 internal fun containsNodeType(node: UiNode?, targetType: String): Boolean {
     if (node == null) return false

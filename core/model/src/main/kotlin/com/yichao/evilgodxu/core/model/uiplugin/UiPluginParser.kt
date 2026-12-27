@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 sealed interface UiParseResult {
     data class Success(val document: UiPluginDocument, val warnings: List<UiDiagnostic> = emptyList()) : UiParseResult
@@ -32,6 +33,7 @@ object UiPluginParser {
         "showTimes", "showDurationBadges", "buffering", "durationMs", "positionMs", "level", "percent", "charging", "route",
         "transition", "component", "direction", "showHandle", "title", "message", "dismissOnScrim", "maxHeightFraction",
         "verticalBias", "horizontalBias", "border", "shadow", "fadeEdges", "frame", "paperTint", "motionLevel", "asset",
+        "variant", "view", "overscroll", "autoFocus",
     )
 
     private val systemFonts = setOf("default", "sans", "sansSerif", "serif", "monospace")
@@ -104,6 +106,16 @@ object UiPluginParser {
                 ?: if (startRoute.isBlank()) emptyList() else listOf(startRoute)
             rootRoutes.forEach { if (it !in routes) error("$.rootRoutes", "根路由 '$it' 未定义") }
 
+            val backTargetRoutes = linkedMapOf<String, String>()
+            (root.obj("backTargetRoutes") ?: JsonObject(emptyMap())).forEach { (from, value) ->
+                val to = (value as? JsonPrimitive)?.contentOrNull
+                if (to == null || from !in routes || to !in routes || from == to) {
+                    error("$.backTargetRoutes.$from", "返回重定向 '$from' -> '$to' 无效，必须指向不同的已定义路由")
+                } else {
+                    backTargetRoutes[from] = to
+                }
+            }
+
             if (errors.isNotEmpty()) return UiParseResult.Failure(errors.take(50))
 
             val doc = UiPluginDocument(
@@ -118,6 +130,7 @@ object UiPluginParser {
                 startRoute = startRoute,
                 rootRoutes = rootRoutes.distinct(),
                 backToStartRoute = root.bool("backToStartRoute", true),
+                backTargetRoutes = backTargetRoutes,
                 tokens = tokens,
                 fonts = fonts,
                 licenses = licenses,
@@ -253,7 +266,7 @@ object UiPluginParser {
             if (obj == null) return emptyMap()
             val knownEvents = setOf(
                 "onClick", "onLongClick", "onDoubleClick", "onSwipeLeft", "onSwipeRight", "onSwipeUp", "onSwipeDown",
-                "onSeekFraction", "onChange", "onSubmit", "onEndReached", "onLineTap",
+                "onSeekFraction", "onChange", "onSubmit", "onEndReached", "onLineTap", "onRefresh",
             )
             val result = linkedMapOf<String, List<UiActionSpec>>()
             obj.forEach { (eventName, value) ->

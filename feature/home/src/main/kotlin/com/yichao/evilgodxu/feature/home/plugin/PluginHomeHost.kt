@@ -1,6 +1,8 @@
 package com.yichao.evilgodxu.feature.home.plugin
 
+import android.content.Context
 import android.graphics.BitmapFactory
+import android.graphics.Typeface
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -17,7 +19,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.font.AndroidFont
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontLoadingStrategy
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
 import com.yichao.evilgodxu.core.data.uiplugin.UiLoadedPluginData
 import com.yichao.evilgodxu.core.data.uiplugin.UiPluginFontLoader
 import com.yichao.evilgodxu.core.data.uiplugin.UiPluginRepository
@@ -97,6 +105,7 @@ internal fun PluginHomeHost(
                 }
             },
             onMessage = { text -> Toast.makeText(appContext, text, Toast.LENGTH_SHORT).show() },
+            backInterceptor = { route -> route == "search" && bridge.handleSearchBack() },
         )
     }
 
@@ -118,11 +127,28 @@ internal fun PluginHomeHost(
     if (fonts == null) {
         Box(modifier = modifier.fillMaxSize().background(paperColor))
     } else {
+        val serifFont = fonts["serif"] ?: FontFamily.Serif
         JsonUiSurface(
             document = loaded.document,
             bridge = bridge,
             session = session,
             fontFamilies = fonts,
+            hostViews = mapOf(
+                "queue" to { onClose ->
+                    MonariaQueuePanel(
+                        onDismiss = onClose,
+                        onViewSpectrum = onOpenSpectrum,
+                        onEditMetadata = onOpenMetadata,
+                        fontFamily = serifFont,
+                    )
+                },
+                "playlistSwitcher" to { onClose ->
+                    MonariaPlaylistSwitcherPanel(
+                        onDismiss = onClose,
+                        fontFamily = serifFont,
+                    )
+                },
+            ),
             modifier = modifier,
         )
     }
@@ -146,8 +172,9 @@ private fun buildFontFamilyMap(loaded: UiLoadedPluginData): Map<String, FontFami
         val faces = collectFaces(token, mutableSetOf())
         result[token] = if (faces.isNotEmpty()) {
             val mergedSpec = UiFontSpec(fallbackSystem = spec.fallbackSystem, faces = faces)
-            val native = UiPluginFontLoader.buildNativeTypeface(mergedSpec) { rel -> loaded.assetFile(rel) }
-            FontFamily(native)
+            val holder = PluginWeightedTypefaces(mergedSpec) { rel -> loaded.assetFile(rel) }
+            val weights = (faces.map { it.weight } + listOf(400, 500, 600, 700)).distinct().sorted()
+            FontFamily(weights.map { PluginWeightedFont(FontWeight(it), holder) })
         } else {
             systemFallbackFont(spec.fallbackSystem)
         }
@@ -158,6 +185,39 @@ private fun buildFontFamilyMap(loaded: UiLoadedPluginData): Map<String, FontFami
     result.putIfAbsent("sans", FontFamily.SansSerif)
     result.putIfAbsent("mono", FontFamily.Monospace)
     return result
+}
+
+private class PluginWeightedTypefaces(
+    private val spec: UiFontSpec,
+    private val resolveAsset: (String) -> java.io.File?,
+) {
+    private val cache = java.util.Collections.synchronizedMap(mutableMapOf<Int, Typeface>())
+
+    fun typefaceFor(weight: Int): Typeface = cache.getOrPut(weight) {
+        UiPluginFontLoader.buildTypefaceForWeight(spec, weight, resolveAsset)
+    }
+}
+
+@OptIn(ExperimentalTextApi::class)
+private class PluginWeightedFont(
+    override val weight: FontWeight,
+    private val holder: PluginWeightedTypefaces,
+) : AndroidFont(FontLoadingStrategy.Blocking, Loader, FontVariation.Settings()) {
+    override val style: FontStyle = FontStyle.Normal
+
+    private object Loader : TypefaceLoader {
+        override fun loadBlocking(context: Context, font: AndroidFont): Typeface? {
+            val f = font as PluginWeightedFont
+            return f.holder.typefaceFor(f.weight.weight)
+        }
+
+        override suspend fun awaitLoad(context: Context, font: AndroidFont): Typeface? = loadBlocking(context, font)
+    }
+
+    override fun equals(other: Any?): Boolean =
+        other is PluginWeightedFont && other.weight == weight && other.holder === holder
+
+    override fun hashCode(): Int = weight.hashCode() * 31 + System.identityHashCode(holder)
 }
 
 private fun systemFallbackFont(name: String): FontFamily = when (name.lowercase()) {

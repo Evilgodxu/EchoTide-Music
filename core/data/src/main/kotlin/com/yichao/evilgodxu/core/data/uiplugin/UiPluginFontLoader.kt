@@ -36,6 +36,41 @@ object UiPluginFontLoader {
         }
     }
 
+    /** 按指定字重轴生成原生 Typeface：可变字体必须显式写入 'wght' 轴，否则整族退回默认细字重。 */
+    fun buildTypefaceForWeight(spec: UiFontSpec, weight: Int, resolveAsset: (String) -> File?): Typeface {
+        val w = weight.coerceIn(100, 900)
+        val ordered = spec.faces.sortedBy { kotlin.math.abs(it.weight - w) }
+        val primaryFace = ordered.firstOrNull()
+        val primaryFile = primaryFace?.let { resolveAsset(it.asset) }
+        if (primaryFile == null) {
+            return Typeface.create(fallbackFamilyName(spec), if (w >= 600) Typeface.BOLD else Typeface.NORMAL)
+        }
+        val primaryFont = runCatching {
+            Font.Builder(primaryFile)
+                .setWeight(w)
+                .setSlant(if (primaryFace.italic) FontStyle.FONT_SLANT_ITALIC else FontStyle.FONT_SLANT_UPRIGHT)
+                .setFontVariationSettings("'wght' $w")
+                .build()
+        }.getOrNull() ?: return Typeface.create(fallbackFamilyName(spec), if (w >= 600) Typeface.BOLD else Typeface.NORMAL)
+
+        return runCatching {
+            val familyBuilder = AndroidFontFamily.Builder(primaryFont)
+            ordered.drop(1).forEach { face ->
+                val f = resolveAsset(face.asset) ?: return@forEach
+                runCatching {
+                    Font.Builder(f)
+                        .setWeight(w)
+                        .setFontVariationSettings("'wght' $w")
+                        .build()
+                }.getOrNull()?.let { familyBuilder.addFont(it) }
+            }
+            Typeface.CustomFallbackBuilder(familyBuilder.build())
+                .setSystemFallback(fallbackFamilyName(spec))
+                .setStyle(FontStyle(w, FontStyle.FONT_SLANT_UPRIGHT))
+                .build()
+        }.getOrElse { Typeface.create(fallbackFamilyName(spec), if (w >= 600) Typeface.BOLD else Typeface.NORMAL) }
+    }
+
     private fun fallbackFamilyName(spec: UiFontSpec): String = when (spec.fallbackSystem.lowercase()) {
         "sans", "sans-serif", "roboto" -> "sans-serif"
         "mono", "monospace" -> "monospace"

@@ -10,7 +10,7 @@ class UiPluginProtocolTest {
         {
           "schemaVersion": 1,
           "id": "test.paper",
-          "name": "测试电子纸",
+          "name": "测试插件",
           "startRoute": "player",
           "rootRoutes": ["player"],
           "tokens": { "colors": { "bg": "#ECEBE6", "fg": "#191919" } },

@@ -19,7 +19,7 @@ object UiPluginProtocol {
         "Cover", "ProgressBar", "BatteryIndicator", "Lyrics",
         "Button", "IconButton", "TextField", "Switch", "Checkbox",
         "LazyColumn", "LazyRow", "LazyVerticalGrid", "ForEach",
-        "If", "When", "Match", "Component", "RouteView", "SheetHost",
+        "If", "When", "Match", "Component", "RouteView", "SheetHost", "HostView",
     )
 
     val NAVIGATION_ACTIONS: Set<String> = setOf(
@@ -40,6 +40,8 @@ object UiPluginProtocol {
         "search.loadMore", "search.resultClick", "search.qualitySelect", "search.qualityDismiss",
         "timer.setMinutes", "timer.start", "timer.stop", "host.refreshLibrary", "lyrics.seekLine",
         "source.load", "source.playAll", "lyrics.requestMetadata", "lyrics.adjustOffset",
+        "track.share", "playlist.switchSource", "source.refresh",
+        "sourceTracks.setTab", "sourceTracks.setQuery", "sourceTracks.setSort", "sourceTracks.playVisible", "lyrics.toggleTranslation",
     )
 
     val ALL_ACTIONS: Set<String> = NAVIGATION_ACTIONS + HOST_ACTIONS
@@ -174,6 +176,7 @@ data class UiPluginDocument(
     val startRoute: String,
     val rootRoutes: List<String>,
     val backToStartRoute: Boolean,
+    val backTargetRoutes: Map<String, String> = emptyMap(),
     val tokens: Map<String, String>,
     val fonts: Map<String, UiFontSpec>,
     val licenses: List<String>,

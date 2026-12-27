@@ -1,5 +1,8 @@
 package com.yichao.evilgodxu.core.ui.plugin
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,6 +30,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Color
@@ -37,10 +48,15 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.roundToInt
 import com.yichao.evilgodxu.core.model.LyricLine
 import com.yichao.evilgodxu.core.model.lyricEndLeadMs
 import com.yichao.evilgodxu.core.model.lyricWordEnds
@@ -156,17 +172,19 @@ internal fun PaperLyricsNode(
             ) { index ->
                 val line = lines[index]
                 val nextTime = lines.getOrNull(index + 1)?.timeMs ?: (line.timeMs + 3000L)
-                val distance = if (index < currentIndex) -1 else if (index == currentIndex) 0 else 1
                 PaperLyricLine(
                     line = line,
                     nextTimeMs = nextTime,
                     positionHolder = positionHolder,
+                    isCurrent = index == currentIndex,
+                    distance = index - currentIndex,
+                    browsing = browsing,
                     fontFamily = fontFamily,
                     fontSizeSp = fontSizeSp,
                     lineGap = lineSpacing,
-                    baseColor = if (distance < 0) mu else mu2,
-                    sungColor = fg,
-                    translationColor = mu,
+                    mu = mu,
+                    mu2 = mu2,
+                    fg = fg,
                     translation = if (showTranslation) line.translation else null,
                     onSeek = {
                         val custom = node.events["onLineTap"]
@@ -259,17 +277,41 @@ private fun PaperLyricLine(
     line: LyricLine,
     nextTimeMs: Long,
     positionHolder: State<Long>,
+    isCurrent: Boolean,
+    distance: Int,
+    browsing: Boolean,
     fontFamily: FontFamily,
     fontSizeSp: Float,
     lineGap: Float,
-    baseColor: Color,
-    sungColor: Color,
-    translationColor: Color,
+    mu: Color,
+    mu2: Color,
+    fg: Color,
     translation: String?,
     onSeek: () -> Unit,
 ) {
+    val e by animateFloatAsState(
+        targetValue = if (isCurrent) 1f else 0f,
+        animationSpec = tween(600, easing = FastOutSlowInEasing),
+        label = "lyric_active_ease",
+    )
+    // 与参考主题一致：未唱色只随 mu2/mu 过渡，景深交给真实 lyricBlur（模糊 + 颗粒镂空）而非纸色冲淡
+    val base = if (distance < 0) mu2.copy(alpha = 0.7f) else mu2
+    val blurDist by animateFloatAsState(
+        targetValue = if (browsing) 0f else minOf(3, abs(distance)).toFloat(),
+        animationSpec = tween(600, easing = FastOutSlowInEasing),
+        label = "lyric_blur",
+    )
+    val knots = listOf(0f, 1.0f, 2.2f, 3.4f)
+    val lo = floor(blurDist).toInt().coerceIn(0, 2)
+    val frac = (blurDist - lo).coerceIn(0f, 1f)
+    val radiusPx = with(LocalDensity.current) { (knots[lo] + (knots[lo + 1] - knots[lo]) * frac).dp.toPx() }
+    val levelIdx = blurDist.roundToInt().coerceIn(0, 3)
+    val holes = listOf(0f, 0.1f, 0.24f, 0.4f)[levelIdx]
+    val tile = remember(levelIdx) { dissolvePaperTile(holes) }
+    val tileBrush = remember(tile) { ShaderBrush(ImageShader(tile, TileMode.Repeated, TileMode.Repeated)) }
+    val currentBase = lerp(base, mu, e)
+    val sungColor = lerp(base, fg, e)
     // 不使用 positionHolder 做组合期判断，逐字进度只走绘制阶段
-    val currentBase = baseColor
     val wordEnds = remember(line.words, nextTimeMs, line.timeMs) {
         lyricWordEnds(line.words, nextTimeMs, tailLeadMs = lyricEndLeadMs(line, nextTimeMs))
     }
@@ -280,13 +322,23 @@ private fun PaperLyricLine(
         fontSize = fontSizeSp.sp,
         fontWeight = FontWeight.Bold,
         lineHeight = (fontSizeSp * 1.36f).sp,
+        lineBreak = LineBreak.Heading,
         textAlign = TextAlign.Start,
     )
 
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(vertical = (lineGap / 2f).dp),
+            .padding(vertical = (lineGap / 2f).dp)
+            .graphicsLayer {
+                compositingStrategy = CompositingStrategy.Offscreen
+                renderEffect = if (radiusPx > 0.2f) BlurEffect(radiusPx, radiusPx, TileMode.Decal) else null
+                clip = radiusPx > 0.2f
+            }
+            .drawWithContent {
+                drawContent()
+                if (holes > 0f) drawRect(brush = tileBrush, blendMode = BlendMode.DstIn)
+            },
     ) {
         BasicText(
             text = line.text,
@@ -353,13 +405,24 @@ private fun PaperLyricLine(
             BasicText(
                 text = translation,
                 style = TextStyle(
-                    color = translationColor,
+                    color = mu,
                     fontFamily = fontFamily,
-                    fontSize = (fontSizeSp * 0.6f).sp,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
                     fontWeight = FontWeight.Medium,
                 ),
                 modifier = Modifier.padding(start = 26.dp, end = 26.dp, top = 4.dp),
             )
         }
     }
+}
+
+/** 与参考主题 dissolveTile 相同：holes 比例的像素 alpha 降为 0.15，模拟散焦后颗粒化镂空。 */
+private fun dissolvePaperTile(holes: Float): androidx.compose.ui.graphics.ImageBitmap {
+    val r = kotlin.random.Random((holes * 100).toInt())
+    val n = 64
+    val px = IntArray(n * n) {
+        if (r.nextFloat() < holes) android.graphics.Color.argb(0x26, 0, 0, 0) else android.graphics.Color.BLACK
+    }
+    return android.graphics.Bitmap.createBitmap(px, n, n, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
 }

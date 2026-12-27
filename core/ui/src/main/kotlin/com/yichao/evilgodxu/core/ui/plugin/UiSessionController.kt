@@ -33,6 +33,7 @@ class UiSessionController(
     private val bridge: UiHostBridge,
     private val onHostUiAction: (String, Map<String, Any?>) -> Unit = { _, _ -> },
     private val onMessage: (String) -> Unit = {},
+    private val backInterceptor: (String) -> Boolean = { false },
 ) {
     private val mutableState = MutableStateFlow(UiSessionState(listOf(UiRouteEntry(document.startRoute))))
 
@@ -71,18 +72,30 @@ class UiSessionController(
     }
 
     val canHandleBack: Boolean
-        get() {
-            val s = mutableState.value
-            return s.activeSheet != null || s.stack.size > 1 ||
-                (document.backToStartRoute && s.stack.last().route != document.startRoute)
-        }
+        get() = canHandleBackFor(mutableState.value)
+
+    /** 根据已收集的 Compose 快照状态计算能否消费返回，保证 BackHandler 随状态变化重组。 */
+    fun canHandleBackFor(s: UiSessionState): Boolean {
+        val top = s.stack.last().route
+        val override = document.backTargetRoutes[top]
+        val isTargetRoot = top in document.backTargetRoutes.values
+        return s.activeSheet != null || s.stack.size > 1 || override != null ||
+            (document.backToStartRoute && top != document.startRoute && !isTargetRoot)
+    }
 
     fun handleBack(): Boolean {
         val s = mutableState.value
+        val top = s.stack.last().route
+        val override = document.backTargetRoutes[top]
+        if (s.activeSheet == null && backInterceptor(top)) return true
         when {
             s.activeSheet != null -> mutableState.update { it.copy(activeSheet = null, sheetParams = emptyMap()) }
+            override != null && s.stack.size >= 2 && s.stack[s.stack.lastIndex - 1].route == override ->
+                mutableState.update { it.copy(stack = it.stack.dropLast(1), activeSheet = null, sheetParams = emptyMap()) }
+            override != null ->
+                mutableState.update { it.copy(stack = listOf(UiRouteEntry(override)), activeSheet = null, sheetParams = emptyMap()) }
             s.stack.size > 1 -> mutableState.update { it.copy(stack = it.stack.dropLast(1)) }
-            document.backToStartRoute && s.stack.last().route != document.startRoute ->
+            document.backToStartRoute && top != document.startRoute && top !in document.backTargetRoutes.values ->
                 mutableState.update { it.copy(stack = listOf(UiRouteEntry(document.startRoute))) }
             else -> return false
         }

@@ -115,4 +115,81 @@ class UiSessionControllerTest {
         assertEquals(listOf("host.switchToOfficial"), hostCalls)
         assertEquals(1, bridge.executed.size)
     }
+
+    @Test
+    fun `播放页返回重定向到歌单页且到达后不再回跳`() = runTest {
+        val json = """
+            {
+              "schemaVersion": 1,
+              "id": "test.back",
+              "name": "返回",
+              "startRoute": "player",
+              "rootRoutes": ["player", "library"],
+              "backToStartRoute": true,
+              "backTargetRoutes": { "player": "library" },
+              "routes": {
+                "player": { "type": "Box" },
+                "library": { "type": "Box" },
+                "lyrics": { "type": "Box" }
+              }
+            }
+        """.trimIndent()
+        val doc = (UiPluginParser.parse(json) as UiParseResult.Success).document
+        val session = UiSessionController(doc, FakeBridge())
+
+        // 栈内只有 player：按返回收起完整页面并重置到歌单页
+        assertTrue(session.canHandleBack)
+        assertTrue(session.handleBack())
+        assertEquals(listOf("library"), session.state.value.stack.map { it.route })
+        // 到达返回目标页后交还宿主返回（不触发 backToStartRoute 回跳 player）
+        assertFalse(session.canHandleBack)
+        assertFalse(session.handleBack())
+        assertEquals("library", session.state.value.stack.last().route)
+
+        // 从歌单页进入播放页再进入歌词页：歌词页返回回 player，player 返回弹回 library
+        session.dispatchAll(
+            listOf(com.yichao.evilgodxu.core.model.uiplugin.UiActionSpec("nav.open", mapOf("route" to com.yichao.evilgodxu.core.model.uiplugin.UiBinding.Const("player")))),
+            emptyMap(),
+        )
+        session.dispatchAll(
+            listOf(com.yichao.evilgodxu.core.model.uiplugin.UiActionSpec("nav.open", mapOf("route" to com.yichao.evilgodxu.core.model.uiplugin.UiBinding.Const("lyrics")))),
+            emptyMap(),
+        )
+        assertTrue(session.handleBack())
+        assertEquals("player", session.state.value.stack.last().route)
+        assertTrue(session.handleBack())
+        assertEquals(listOf("library"), session.state.value.stack.map { it.route })
+    }
+
+    @Test
+    fun `按已收集状态计算返回可用性且搜索拦截优先消费返回`() = runTest {
+        var onSearchResults = true
+        val session = UiSessionController(doc(), FakeBridge(), backInterceptor = { route ->
+            route == "search" && onSearchResults
+        })
+        val initialSnapshot = session.state.value
+        assertFalse(session.canHandleBackFor(initialSnapshot))
+
+        session.dispatchAll(
+            listOf(com.yichao.evilgodxu.core.model.uiplugin.UiActionSpec("nav.open", mapOf("route" to com.yichao.evilgodxu.core.model.uiplugin.UiBinding.Const("detail")))),
+            emptyMap(),
+        )
+        // 旧快照仍不可返回，新快照可返回（Compose 收集 state 后 BackHandler enabled 随之更新）
+        assertFalse(session.canHandleBackFor(initialSnapshot))
+        assertTrue(session.canHandleBackFor(session.state.value))
+        assertTrue(session.handleBack())
+
+        session.dispatchAll(
+            listOf(com.yichao.evilgodxu.core.model.uiplugin.UiActionSpec("nav.tab", mapOf("route" to com.yichao.evilgodxu.core.model.uiplugin.UiBinding.Const("search")))),
+            emptyMap(),
+        )
+        // 搜索有结果时先消费返回并留在搜索页（由桥回到搜索历史）
+        assertTrue(session.canHandleBackFor(session.state.value))
+        assertTrue(session.handleBack())
+        assertEquals("search", session.state.value.stack.last().route)
+
+        onSearchResults = false
+        assertTrue(session.handleBack())
+        assertEquals("player", session.state.value.stack.last().route)
+    }
 }
