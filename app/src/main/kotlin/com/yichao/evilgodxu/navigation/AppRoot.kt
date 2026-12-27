@@ -195,6 +195,7 @@ private fun HomeHost(
         proxySourceStore = container.proxySourceStore,
         metadataEnricher = container.metadataEnricher,
         playlistRefresher = container.playlistRefresher,
+        uiPluginRepository = container.uiPluginRepository,
         settingsRepository = container.settingsRepository,
         onOpenSettings = onOpenSettings,
         onOpenSpectrum = onOpenSpectrum,
@@ -220,6 +221,7 @@ private fun SettingsHost(container: AppContainer, onBack: () -> Unit) {
     SettingsScreen(
         settingsRepository = container.settingsRepository,
         proxySourceStore = container.proxySourceStore,
+        uiPluginRepository = container.uiPluginRepository,
         replayGainBatch = container.replayGainBatch,
         onRevealThemeAt = revealTheme::revealAt,
         onCheckForUpdate = { updateViewModel.checkForUpdate(force = true) },

@@ -20,6 +20,8 @@ import com.yichao.evilgodxu.core.data.playlist.PLAYLISTS_STORE
 import com.yichao.evilgodxu.core.data.proxy.PROXY_SOURCE_STORE
 import com.yichao.evilgodxu.core.data.settings.MINI_PLAYER_LAYOUT_STORE
 import com.yichao.evilgodxu.core.data.settings.SETTINGS_STORE
+import com.yichao.evilgodxu.core.data.uiplugin.UI_PLUGIN_STORE
+import com.yichao.evilgodxu.core.data.uiplugin.uiPluginPackagesRoot
 import java.io.File
 
 /** 存储页分组：按用途划分，界面按此顺序成卡 */
@@ -113,6 +115,9 @@ enum class StorageCategory(val group: StorageGroup, val clearable: Boolean) {
 
     /** 待更新信息 */
     UPDATE_INFO(StorageGroup.SETTINGS, false),
+
+    /** 第三方 UI 插件索引与包文件 */
+    UI_PLUGIN(StorageGroup.SETTINGS, false),
 
     /** 缓存目录里未登记的产出 */
     RESIDUE_CACHE(StorageGroup.UNCLAIMED, true),
@@ -212,6 +217,9 @@ object StorageRegistry {
         persisted(StorageCategory.SETTINGS, SETTINGS_STORE),
         persisted(StorageCategory.MINI_PLAYER_LAYOUT, MINI_PLAYER_LAYOUT_STORE),
         persisted(StorageCategory.UPDATE_INFO, UPDATE_STORE),
+        StorageEntry(StorageCategory.UI_PLUGIN, persisted = UI_PLUGIN_STORE) { context ->
+            listOf(UI_PLUGIN_STORE.locate(context), uiPluginPackagesRoot(context))
+        },
     )
 
     /**

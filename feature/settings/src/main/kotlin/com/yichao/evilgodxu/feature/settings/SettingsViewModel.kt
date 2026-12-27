@@ -44,6 +44,21 @@ internal class SettingsViewModel(
                 _uiState.update { it.copy(gainBatch = batch) }
             }
         }
+        viewModelScope.launch {
+            environment.uiPlugins.collect { plugins ->
+                _uiState.update { it.copy(uiPlugins = plugins) }
+            }
+        }
+        viewModelScope.launch {
+            environment.activeUiPluginId.collect { activeId ->
+                _uiState.update { it.copy(activeUiPluginId = activeId) }
+            }
+        }
+        viewModelScope.launch {
+            environment.uiPluginActiveError.collect { error ->
+                _uiState.update { it.copy(uiPluginActiveError = error) }
+            }
+        }
 
         refreshCacheUsage()
     }
@@ -174,6 +189,59 @@ internal class SettingsViewModel(
 
     fun clearProxyImportMessage() {
         _uiState.update { it.copy(proxyImportMessage = null, proxyImportFailed = false) }
+    }
+
+    fun selectUiPlugin(id: String) {
+        viewModelScope.launch { environment.activateUiPlugin(id) }
+    }
+
+    fun importUiPluginUri(uriString: String) = runUiPluginImport { environment.importUiPluginUri(uriString) }
+
+    fun importUiPluginUrl(url: String) = runUiPluginImport { environment.importUiPluginUrl(url) }
+
+    fun removeUiPlugin(id: String) {
+        viewModelScope.launch {
+            environment.removeUiPlugin(id)
+            if (_uiState.value.uiPluginLicenseTitle != null) closeUiPluginLicense()
+        }
+    }
+
+    fun openUiPluginLicense(pluginId: String) {
+        val plugin = _uiState.value.uiPlugins.firstOrNull { it.id == pluginId } ?: return
+        viewModelScope.launch {
+            val texts = environment.uiPluginLicenseTexts(pluginId)
+            _uiState.update {
+                it.copy(uiPluginLicenseTitle = plugin.name, uiPluginLicenseTexts = texts)
+            }
+        }
+    }
+
+    fun closeUiPluginLicense() {
+        _uiState.update { it.copy(uiPluginLicenseTitle = null, uiPluginLicenseTexts = emptyMap()) }
+    }
+
+    fun clearUiPluginMessage() {
+        _uiState.update { it.copy(uiPluginMessage = null, uiPluginMessageFailed = false, uiPluginMessageSuccess = false) }
+    }
+
+    private fun runUiPluginImport(block: suspend () -> String?) {
+        if (_uiState.value.uiPluginBusy) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(uiPluginBusy = true, uiPluginMessage = null, uiPluginMessageSuccess = false) }
+            try {
+                val error = block()
+                _uiState.update {
+                    it.copy(
+                        uiPluginBusy = false,
+                        uiPluginMessage = error,
+                        uiPluginMessageFailed = error != null,
+                        uiPluginMessageSuccess = error == null,
+                    )
+                }
+            } finally {
+                _uiState.update { it.copy(uiPluginBusy = false) }
+            }
+        }
     }
 
     // 采样缓存合计，明细在缓存页

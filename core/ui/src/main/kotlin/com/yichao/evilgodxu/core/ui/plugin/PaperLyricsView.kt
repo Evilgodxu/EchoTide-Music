@@ -1,0 +1,365 @@
+package com.yichao.evilgodxu.core.ui.plugin
+
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.yichao.evilgodxu.core.model.LyricLine
+import com.yichao.evilgodxu.core.model.lyricEndLeadMs
+import com.yichao.evilgodxu.core.model.lyricWordEnds
+import com.yichao.evilgodxu.core.model.uiplugin.UiActionSpec
+import com.yichao.evilgodxu.core.model.uiplugin.UiBinding
+import com.yichao.evilgodxu.core.model.uiplugin.UiNode
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+@Composable
+internal fun PaperLyricsNode(
+    node: UiNode,
+    env: UiRenderEnv,
+    ctx: UiRenderContext,
+    modifier: Modifier,
+    fontFamily: FontFamily,
+) {
+    val lyrics by env.bridge.lyrics.collectAsStateWithLifecycle()
+    val positionHolder = remember { mutableLongStateOf(env.bridge.lyricPositionMsProvider()) }
+    LaunchedEffect(lyrics.trackId, lyrics.isPlaying, lyrics.lines) {
+        positionHolder.longValue = env.bridge.lyricPositionMsProvider()
+        if (lyrics.isPlaying) {
+            while (isActive) {
+                androidx.compose.runtime.withFrameMillis {
+                    positionHolder.longValue = env.bridge.lyricPositionMsProvider()
+                }
+            }
+        }
+    }
+
+    val currentIndex by remember(lyrics.lines) {
+        derivedStateOf { findLyricIndexAt(lyrics.lines, positionHolder.longValue) }
+    }
+    val anchor = numValue(evalBindingValue(node.prop("anchor"), env, ctx), 0.26f).coerceIn(0.1f, 0.8f)
+    val fontSizeSp = numValue(evalBindingValue(node.prop("fontSizeSp"), env, ctx), 23f)
+    val lineSpacing = numValue(evalBindingValue(node.prop("lineSpacing"), env, ctx), 18f)
+    val showTranslation = evalBindingValue(node.prop("showTranslation"), env, ctx)?.let { boolValue(it, true) } ?: true
+    val draggable = evalBindingValue(node.prop("draggable"), env, ctx)?.let { boolValue(it, true) } ?: true
+    val fg = parseUiColor(evalBindingValue(node.prop("color"), env, ctx), env.colorToken("colors.fg", Color(0xFF191919)))
+    val mu = env.colorToken("colors.mu", Color(0xFF6E6D68))
+    val mu2 = env.colorToken("colors.mu2", Color(0xFFA5A39D))
+    val bg = env.colorToken("colors.bg", Color(0xFFECEBE6))
+
+    if (lyrics.lines.isEmpty()) {
+        val text = when {
+            lyrics.loading -> "正在加载…"
+            lyrics.failed -> "歌词加载失败"
+            lyrics.trackId == null -> "暂无播放曲目"
+            else -> "暂无歌词"
+        }
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            BasicText(text, style = TextStyle(color = mu, fontSize = 18.sp, fontFamily = fontFamily, fontWeight = FontWeight.Medium))
+        }
+        return
+    }
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize().clipToBounds()) {
+        val listState = rememberLazyListState()
+        val topSpace = maxHeight * anchor
+        val topSpacePx = with(LocalDensity.current) { topSpace.toPx() }.toInt()
+        val hasIntro = (lyrics.lines.firstOrNull()?.timeMs ?: 0L) > 800L
+        val dragged by listState.interactionSource.collectIsDraggedAsState()
+        var browsing by remember { mutableStateOf(false) }
+        LaunchedEffect(dragged, listState.isScrollInProgress) {
+            if (dragged) browsing = true
+            else if (browsing && !listState.isScrollInProgress) {
+                delay(3000)
+                browsing = false
+            }
+        }
+        LaunchedEffect(currentIndex, browsing, lyrics.trackId, topSpacePx) {
+            if (browsing || lyrics.lines.isEmpty()) return@LaunchedEffect
+            // 前奏圆点占一个 Lazy item，索引需额外偏移；负 scrollOffset 抵消锚点上方的 contentPadding
+            val target = currentIndex.coerceAtLeast(0).coerceAtMost(lyrics.lines.lastIndex) + (if (hasIntro) 1 else 0)
+            if (listState.firstVisibleItemIndex == 0 && !listState.isScrollInProgress && currentIndex <= 0) {
+                listState.scrollToItem(target, -topSpacePx)
+            } else {
+                listState.animateScrollToItem(target, -topSpacePx)
+            }
+        }
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            userScrollEnabled = draggable,
+            contentPadding = PaddingValues(top = topSpace, bottom = maxHeight * (1f - anchor)),
+        ) {
+            val lines = lyrics.lines
+            if (hasIntro) {
+                item(key = "paper_intro_dots") {
+                    val showDots by remember(lines) { derivedStateOf { positionHolder.longValue < lines.first().timeMs } }
+                    if (showDots) {
+                        Box(Modifier.fillMaxWidth().height(fontSizeSp.dp * 2.2f)) {
+                            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                                val r = 3.5.dp.toPx()
+                                val cy = size.height / 2f
+                                val stroke = androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx())
+                                drawCircle(mu, radius = r, center = Offset(28.dp.toPx(), cy))
+                                drawCircle(mu, radius = r, center = Offset(44.dp.toPx(), cy), style = stroke)
+                                drawCircle(mu, radius = r, center = Offset(60.dp.toPx(), cy), style = stroke)
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.height(4.dp))
+                    }
+                }
+            }
+            items(
+                count = lines.size,
+                key = { index -> "${lines[index].timeMs}-$index" },
+            ) { index ->
+                val line = lines[index]
+                val nextTime = lines.getOrNull(index + 1)?.timeMs ?: (line.timeMs + 3000L)
+                val distance = if (index < currentIndex) -1 else if (index == currentIndex) 0 else 1
+                PaperLyricLine(
+                    line = line,
+                    nextTimeMs = nextTime,
+                    positionHolder = positionHolder,
+                    fontFamily = fontFamily,
+                    fontSizeSp = fontSizeSp,
+                    lineGap = lineSpacing,
+                    baseColor = if (distance < 0) mu else mu2,
+                    sungColor = fg,
+                    translationColor = mu,
+                    translation = if (showTranslation) line.translation else null,
+                    onSeek = {
+                        val custom = node.events["onLineTap"]
+                        if (!custom.isNullOrEmpty()) {
+                            env.dispatch(custom, ctx.extras + ("event" to mapOf("timeMs" to line.timeMs, "text" to line.text)))
+                        } else {
+                            env.dispatch(
+                                listOf(UiActionSpec("lyrics.seekLine", mapOf("timeMs" to UiBinding.Const(line.timeMs)))),
+                                ctx.extras,
+                            )
+                        }
+                    },
+                )
+            }
+        }
+
+        if (browsing) {
+            val aimedIndex by remember(lyrics.lines) {
+                derivedStateOf {
+                    val firstOffset = listState.firstVisibleItemIndex - (if (linesHasIntro(lyrics.lines)) 1 else 0)
+                    firstOffset.coerceAtLeast(0).coerceAtMost(linesLastIndex(lyrics.lines))
+                }
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .padding(top = (topSpace.value - 14f).coerceAtLeast(0f).dp, start = 24.dp, end = 24.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(1.dp)
+                        .drawWithContent { drawRect(mu.copy(alpha = 0.6f)) },
+                ) {}
+                Spacer(Modifier.height(1.dp))
+                BasicText(
+                    text = formatGuideTime(lyrics.lines.getOrNull(aimedIndex)?.timeMs ?: 0L),
+                    style = TextStyle(color = mu, fontSize = 10.sp, fontFamily = fontFamily),
+                    modifier = Modifier
+                        .backgroundGuide(bg)
+                        .pointerInput(aimedIndex) {
+                            detectTapGestures {
+                                val t = lyrics.lines.getOrNull(aimedIndex)?.timeMs ?: return@detectTapGestures
+                                env.dispatch(
+                                    listOf(UiActionSpec("lyrics.seekLine", mapOf("timeMs" to UiBinding.Const(t)))),
+                                    ctx.extras,
+                                )
+                                browsing = false
+                            }
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+private fun linesLastIndex(lines: List<LyricLine>): Int = (lines.size - 1).coerceAtLeast(0)
+
+private fun linesHasIntro(lines: List<LyricLine>): Boolean = (lines.firstOrNull()?.timeMs ?: 0L) > 800L
+
+private fun Modifier.backgroundGuide(color: Color): Modifier = this.drawWithContent {
+        drawRect(color)
+        drawContent()
+}
+
+private fun formatGuideTime(ms: Long): String {
+    val s = (ms.coerceAtLeast(0L) / 1000L)
+    return "${s / 60}:${(s % 60).toString().padStart(2, '0')}  ▶"
+}
+
+internal fun findLyricIndexAt(lines: List<LyricLine>, positionMs: Long): Int {
+    var low = 0
+    var high = lines.lastIndex
+    var result = -1
+    while (low <= high) {
+        val mid = (low + high) ushr 1
+        if (lines[mid].timeMs <= positionMs) {
+            result = mid
+            low = mid + 1
+        } else high = mid - 1
+    }
+    return result
+}
+
+@Composable
+private fun PaperLyricLine(
+    line: LyricLine,
+    nextTimeMs: Long,
+    positionHolder: State<Long>,
+    fontFamily: FontFamily,
+    fontSizeSp: Float,
+    lineGap: Float,
+    baseColor: Color,
+    sungColor: Color,
+    translationColor: Color,
+    translation: String?,
+    onSeek: () -> Unit,
+) {
+    // 不使用 positionHolder 做组合期判断，逐字进度只走绘制阶段
+    val currentBase = baseColor
+    val wordEnds = remember(line.words, nextTimeMs, line.timeMs) {
+        lyricWordEnds(line.words, nextTimeMs, tailLeadMs = lyricEndLeadMs(line, nextTimeMs))
+    }
+    var layoutResult by remember(line.text, fontSizeSp) { mutableStateOf<TextLayoutResult?>(null) }
+    val style = TextStyle(
+        color = currentBase,
+        fontFamily = fontFamily,
+        fontSize = fontSizeSp.sp,
+        fontWeight = FontWeight.Bold,
+        lineHeight = (fontSizeSp * 1.36f).sp,
+        textAlign = TextAlign.Start,
+    )
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = (lineGap / 2f).dp),
+    ) {
+        BasicText(
+            text = line.text,
+            style = style,
+            onTextLayout = { layoutResult = it },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 26.dp, end = 26.dp)
+                .pointerInput(line.timeMs, line.text) {
+                    detectTapGestures { onSeek() }
+                }
+                .drawWithContent {
+                    drawContent()
+                    val l = layoutResult ?: return@drawWithContent
+                    val pos = positionHolder.value
+                    val endOfLine = nextTimeMs - lyricEndLeadMs(line, nextTimeMs)
+                    val frac = when {
+                        pos >= endOfLine -> 1f
+                        pos < line.timeMs -> 0f
+                        wordEnds.isNotEmpty() -> com.yichao.evilgodxu.core.model.lyricWordFillFraction(line.words, wordEnds, pos)
+                        else -> ((pos - line.timeMs).toFloat() / (endOfLine - line.timeMs).coerceAtLeast(1L)).coerceIn(0f, 1f)
+                    }
+                    if (frac <= 0f) return@drawWithContent
+                    val total = line.text.length
+                    val done = (frac * total).coerceIn(0f, total.toFloat())
+                    val full = done.toInt().coerceAtMost(total)
+                    val partial = done - full
+                    val drawColor = sungColor
+                    if (full > 0) {
+                        var ln = 0
+                        while (ln < l.lineCount) {
+                            val start = l.getLineStart(ln)
+                            val end = minOf(l.getLineEnd(ln, visibleEnd = true), full)
+                            if (end > start) {
+                                val r0 = l.getBoundingBox(start)
+                                val r1 = l.getBoundingBox(end - 1)
+                                clipRect(
+                                    minOf(r0.left, r1.left),
+                                    l.getLineTop(ln),
+                                    maxOf(r0.right, r1.right),
+                                    l.getLineBottom(ln),
+                                ) {
+                                    drawText(l, drawColor)
+                                }
+                            }
+                            ln++
+                        }
+                    }
+                    if (partial > 0f && full < total) {
+                        val r = l.getBoundingBox(full)
+                        val ln = l.getLineForOffset(full)
+                        clipRect(
+                            r.left,
+                            l.getLineTop(ln),
+                            r.left + r.width * partial,
+                            l.getLineBottom(ln),
+                        ) {
+                            drawText(l, drawColor.copy(alpha = drawColor.alpha * (0.45f + 0.55f * partial)))
+                        }
+                    }
+                },
+        )
+        if (!translation.isNullOrBlank()) {
+            BasicText(
+                text = translation,
+                style = TextStyle(
+                    color = translationColor,
+                    fontFamily = fontFamily,
+                    fontSize = (fontSizeSp * 0.6f).sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                modifier = Modifier.padding(start = 26.dp, end = 26.dp, top = 4.dp),
+            )
+        }
+    }
+}

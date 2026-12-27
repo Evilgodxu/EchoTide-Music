@@ -2,11 +2,16 @@ package com.yichao.evilgodxu.feature.settings
 
 import android.content.Context
 import android.provider.Settings
+import androidx.core.net.toUri
 import com.yichao.evilgodxu.core.common.CrashLogManager
 import com.yichao.evilgodxu.core.common.selfPackageInfo
 import com.yichao.evilgodxu.core.data.analysis.ReplayGainBatchController
 import com.yichao.evilgodxu.core.data.api.MusicHttpClient
 import com.yichao.evilgodxu.core.data.cache.CacheInventory
+import com.yichao.evilgodxu.core.data.uiplugin.UiPluginInstallOutcome
+import com.yichao.evilgodxu.core.data.uiplugin.UiPluginRepository
+import android.net.Uri
+import com.yichao.evilgodxu.core.model.uiplugin.UiInstalledPlugin
 import com.yichao.evilgodxu.core.data.proxy.ProxyParseResult
 import com.yichao.evilgodxu.core.data.proxy.ProxySourceSpec
 import com.yichao.evilgodxu.core.data.proxy.ProxySourceStore
@@ -37,6 +42,23 @@ internal interface SettingsEnvironment {
 
     suspend fun removeProxySource(name: String)
 
+    val uiPlugins: StateFlow<List<UiInstalledPlugin>>
+
+    val activeUiPluginId: StateFlow<String>
+
+    val uiPluginActiveError: StateFlow<String?>
+
+    /** 返回 null 表示成功，非空为失败原因 */
+    suspend fun importUiPluginUri(uriString: String): String?
+
+    suspend fun importUiPluginUrl(url: String): String?
+
+    suspend fun activateUiPlugin(id: String)
+
+    suspend fun removeUiPlugin(id: String)
+
+    suspend fun uiPluginLicenseTexts(id: String): Map<String, String>
+
     suspend fun sampleCacheBytes(): Long
 
     // 批量增益计算：状态流与触发口，任务本身在应用作用域
@@ -65,6 +87,7 @@ internal class AndroidSettingsEnvironment(
     private val context: Context,
     private val proxySourceStore: ProxySourceStore,
     private val gainBatchController: ReplayGainBatchController,
+    private val uiPluginRepository: UiPluginRepository,
     // 重建曲库属应用级容器能力，由宿主传入
     private val onRefreshLibrary: () -> Unit,
 ) : SettingsEnvironment {
@@ -108,6 +131,33 @@ internal class AndroidSettingsEnvironment(
     override suspend fun removeProxySource(name: String) {
         withContext(Dispatchers.IO) { proxySourceStore.remove(name) }
     }
+
+    override val uiPlugins: StateFlow<List<UiInstalledPlugin>> = uiPluginRepository.installed
+
+    override val activeUiPluginId: StateFlow<String> = uiPluginRepository.activeId
+
+    override val uiPluginActiveError: StateFlow<String?> = uiPluginRepository.activeError
+
+    override suspend fun importUiPluginUri(uriString: String): String? {
+        val result = uiPluginRepository.importFromUri(uriString.toUri())
+        return (result as? UiPluginInstallOutcome.Failure)?.reason
+    }
+
+    override suspend fun importUiPluginUrl(url: String): String? {
+        val result = uiPluginRepository.importFromUrl(url)
+        return (result as? UiPluginInstallOutcome.Failure)?.reason
+    }
+
+    override suspend fun activateUiPlugin(id: String) {
+        if (id.isBlank()) uiPluginRepository.useOfficial() else uiPluginRepository.activate(id)
+    }
+
+    override suspend fun removeUiPlugin(id: String) {
+        uiPluginRepository.delete(id)
+    }
+
+    override suspend fun uiPluginLicenseTexts(id: String): Map<String, String> =
+        uiPluginRepository.readLicenseTexts(id)
 
     override suspend fun sampleCacheBytes(): Long = withContext(Dispatchers.IO) {
         CacheInventory.sample(context).sumOf { it.sizeBytes }

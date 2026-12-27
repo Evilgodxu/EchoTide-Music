@@ -2,6 +2,7 @@ package com.yichao.evilgodxu.feature.settings
 
 import com.yichao.evilgodxu.core.data.proxy.ProxySourceSpec
 import com.yichao.evilgodxu.core.model.GainBatchState
+import com.yichao.evilgodxu.core.model.uiplugin.UiInstalledPlugin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -72,6 +73,50 @@ internal class FakeSettingsEnvironment(
     override suspend fun removeProxySource(name: String) {
         proxySourceRemovals += name
     }
+
+    private val uiPluginListState = MutableStateFlow<List<UiInstalledPlugin>>(emptyList())
+    override val uiPlugins: StateFlow<List<UiInstalledPlugin>> = uiPluginListState.asStateFlow()
+
+    private val activeUiPluginState = MutableStateFlow("")
+    override val activeUiPluginId: StateFlow<String> = activeUiPluginState.asStateFlow()
+
+    private val uiPluginErrorState = MutableStateFlow<String?>(null)
+    override val uiPluginActiveError: StateFlow<String?> = uiPluginErrorState.asStateFlow()
+
+    var uiPluginImportError: String? = null
+    val uiPluginUriImports = mutableListOf<String>()
+    val uiPluginUrlImports = mutableListOf<String>()
+    val uiPluginActivations = mutableListOf<String>()
+    val uiPluginRemovals = mutableListOf<String>()
+    var licenseTextsResult: Map<String, String> = emptyMap()
+
+    fun setUiPlugins(list: List<UiInstalledPlugin>, activeId: String = uiPluginListState.value.firstOrNull()?.id.orEmpty()) {
+        uiPluginListState.value = list
+        activeUiPluginState.value = activeId
+    }
+
+    override suspend fun importUiPluginUri(uriString: String): String? {
+        uiPluginUriImports += uriString
+        return uiPluginImportError
+    }
+
+    override suspend fun importUiPluginUrl(url: String): String? {
+        uiPluginUrlImports += url
+        return uiPluginImportError
+    }
+
+    override suspend fun activateUiPlugin(id: String) {
+        uiPluginActivations += id
+        activeUiPluginState.value = id
+    }
+
+    override suspend fun removeUiPlugin(id: String) {
+        uiPluginRemovals += id
+        uiPluginListState.value = uiPluginListState.value.filterNot { it.id == id }
+        if (activeUiPluginState.value == id) activeUiPluginState.value = ""
+    }
+
+    override suspend fun uiPluginLicenseTexts(id: String): Map<String, String> = licenseTextsResult
 
     override suspend fun sampleCacheBytes(): Long = cacheBytes
 

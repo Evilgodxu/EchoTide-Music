@@ -10,6 +10,9 @@ object StoragePaths {
     /** 更新包目录：避开系统 Download，仅下载时落盘 */
     const val UPDATE_DIR_NAME = "update"
 
+    /** 第三方 UI 插件包与解压资源目录 */
+    const val UI_PLUGIN_DIR_NAME = "ui_plugins"
+
     /** 系统基线配置文件前缀，由 profileinstaller 写入 filesDir */
     val PROFILE_FILE_PREFIXES = listOf("profile")
 

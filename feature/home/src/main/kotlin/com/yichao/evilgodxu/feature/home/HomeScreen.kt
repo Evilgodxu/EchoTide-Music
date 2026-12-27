@@ -2,6 +2,7 @@ package com.yichao.evilgodxu.feature.home
 
 import com.yichao.evilgodxu.core.data.repository.SettingsRepository
 import com.yichao.evilgodxu.core.data.proxy.ProxySourceStore
+import com.yichao.evilgodxu.core.data.uiplugin.UiPluginRepository
 import com.yichao.evilgodxu.core.data.playlist.PlaylistStore
 import com.yichao.evilgodxu.core.data.playlist.FavoriteOrderStore
 import com.yichao.evilgodxu.core.data.playlist.ArtistOrderStore
@@ -38,6 +39,7 @@ import com.yichao.evilgodxu.feature.home.component.permission.StartupPermissionC
 import com.yichao.evilgodxu.feature.home.component.search.SearchPageViewModel
 import com.yichao.evilgodxu.feature.home.component.search.homeSearchPageViewModel
 import com.yichao.evilgodxu.feature.home.expanded.ExpandedAssembly
+import com.yichao.evilgodxu.feature.home.plugin.PluginHomeHost
 
 // 页面入口：依赖连接与副作用，布局交给组装器
 @Composable
@@ -50,6 +52,7 @@ fun HomeScreen(
     proxySourceStore: ProxySourceStore,
     metadataEnricher: MetadataEnricher,
     playlistRefresher: PlaylistRefresher,
+    uiPluginRepository: UiPluginRepository,
     settingsRepository: SettingsRepository,
     onOpenSettings: () -> Unit,
     // 高级菜单「查看频谱」：跳转频谱页
@@ -96,50 +99,68 @@ fun HomeScreen(
             onPauseOrDispose { }
         }
 
-        val expandedForm = rememberExpandedForm()
-        // 共享状态：旋转不重建 Activity，需跨形态保持
-        val panelState = rememberHomePanelState()
-        val onToggleLandscape = landscapeToggleAction()
-        val onLandscapeModeChange = landscapeModeSwitchAction()
-
-        // 宽屏只留播放页，切入时复位分页与其他页状态
-        LaunchedEffect(expandedForm) {
-            if (expandedForm) panelState.resetToPlayer()
+        val loadedPlugin by uiPluginRepository.loadedPlugin.collectAsStateWithLifecycle()
+        val activePluginId by uiPluginRepository.activeId.collectAsStateWithLifecycle()
+        val activePlugin = loadedPlugin?.takeIf {
+            activePluginId.isNotBlank() && it.plugin.id == activePluginId
         }
 
-        HomeSystemBarsEffect(panelState, isTopLayer)
-        // 搜索页的返回分流、离开清理与回播放器请求
-        val searchPageViewModel = homeSearchPageViewModel()
-        HomeBackHandlers(panelState, searchPageViewModel, enabled = isTopLayer && !expandedForm)
-        SearchPageSyncEffects(panelState, searchPageViewModel)
-
-        if (expandedForm) {
-            ExpandedAssembly(
-                uiState = uiState,
-                panelState = panelState,
+        if (activePlugin != null) {
+            // 第三方界面分支：权限链、HomeViewModel 建库与播放服务在外层共用，不挂官方可见 UI
+            PluginHomeHost(
+                loaded = activePlugin,
+                uiPluginRepository = uiPluginRepository,
                 onOpenSettings = onOpenSettings,
                 onOpenSpectrum = onOpenSpectrum,
                 onOpenMetadata = onOpenMetadata,
-                onToggleLandscape = onToggleLandscape,
-                onLandscapeModeChange = onLandscapeModeChange,
-                onUsbExclusiveChange = viewModel::setUsbExclusiveOutput,
-                onScanVideosChange = viewModel::setScanVideos,
-                onVolumeGainChange = viewModel::setVolumeGain,
-                onSwipeToChangeTrackChange = viewModel::setSwipeToChangeTrack,
+                onRefreshLibrary = onRefreshLibrary,
             )
         } else {
-            CompactAssembly(
-                uiState = uiState,
-                panelState = panelState,
-                onOpenSettings = onOpenSettings,
-                onOpenSpectrum = onOpenSpectrum,
-                onOpenMetadata = onOpenMetadata,
-                onLandscapeModeChange = onLandscapeModeChange,
-                onUsbExclusiveChange = viewModel::setUsbExclusiveOutput,
-                onScanVideosChange = viewModel::setScanVideos,
-                onVolumeGainChange = viewModel::setVolumeGain,
-                onSwipeToChangeTrackChange = viewModel::setSwipeToChangeTrack,
-            )
+            val expandedForm = rememberExpandedForm()
+            // 共享状态：旋转不重建 Activity，需跨形态保持
+            val panelState = rememberHomePanelState()
+            val onToggleLandscape = landscapeToggleAction()
+            val onLandscapeModeChange = landscapeModeSwitchAction()
+
+            // 宽屏只留播放页，切入时复位分页与其他页状态
+            LaunchedEffect(expandedForm) {
+                if (expandedForm) panelState.resetToPlayer()
+            }
+
+            HomeSystemBarsEffect(panelState, isTopLayer)
+            // 搜索页的返回分流、离开清理与回播放器请求
+            val searchPageViewModel = homeSearchPageViewModel()
+            HomeBackHandlers(panelState, searchPageViewModel, enabled = isTopLayer && !expandedForm)
+            SearchPageSyncEffects(panelState, searchPageViewModel)
+
+            if (expandedForm) {
+                ExpandedAssembly(
+                    uiState = uiState,
+                    panelState = panelState,
+                    onOpenSettings = onOpenSettings,
+                    onOpenSpectrum = onOpenSpectrum,
+                    onOpenMetadata = onOpenMetadata,
+                    onToggleLandscape = onToggleLandscape,
+                    onLandscapeModeChange = onLandscapeModeChange,
+                    onUsbExclusiveChange = viewModel::setUsbExclusiveOutput,
+                    onScanVideosChange = viewModel::setScanVideos,
+                    onVolumeGainChange = viewModel::setVolumeGain,
+                    onSwipeToChangeTrackChange = viewModel::setSwipeToChangeTrack,
+                )
+            } else {
+                CompactAssembly(
+                    uiState = uiState,
+                    panelState = panelState,
+                    onOpenSettings = onOpenSettings,
+                    onOpenSpectrum = onOpenSpectrum,
+                    onOpenMetadata = onOpenMetadata,
+                    onLandscapeModeChange = onLandscapeModeChange,
+                    onUsbExclusiveChange = viewModel::setUsbExclusiveOutput,
+                    onScanVideosChange = viewModel::setScanVideos,
+                    onVolumeGainChange = viewModel::setVolumeGain,
+                    onSwipeToChangeTrackChange = viewModel::setSwipeToChangeTrack,
+                )
+            }
         }
 
     }

@@ -602,6 +602,7 @@ private val StorageCategory.labelRes: Int
         StorageCategory.SETTINGS -> R.string.cache_category_settings
         StorageCategory.MINI_PLAYER_LAYOUT -> R.string.cache_category_mini_player_layout
         StorageCategory.UPDATE_INFO -> R.string.cache_category_update_info
+        StorageCategory.UI_PLUGIN -> R.string.cache_category_ui_plugin
         StorageCategory.RESIDUE_CACHE -> R.string.cache_category_residue_cache
         StorageCategory.RESIDUE_PRIVATE -> R.string.cache_category_residue_private
         StorageCategory.RESIDUE_EXTERNAL -> R.string.cache_category_residue_external

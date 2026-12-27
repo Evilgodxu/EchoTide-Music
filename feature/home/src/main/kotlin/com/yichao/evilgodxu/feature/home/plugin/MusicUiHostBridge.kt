@@ -1,0 +1,810 @@
+package com.yichao.evilgodxu.feature.home.plugin
+
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import com.yichao.evilgodxu.core.data.api.MusicQuality
+import com.yichao.evilgodxu.core.data.metadata.MetadataEnricher
+import com.yichao.evilgodxu.core.data.playback.queue.switchToPlaylistQueue
+import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.core.data.playback.state.playTrackAt
+import com.yichao.evilgodxu.core.data.playback.state.seekToAndPlay
+import com.yichao.evilgodxu.core.data.playback.state.togglePlayPause
+import com.yichao.evilgodxu.core.data.playlist.AlbumOrderStore
+import com.yichao.evilgodxu.core.data.playlist.ArtistOrderStore
+import com.yichao.evilgodxu.core.data.playlist.FavoriteOrderStore
+import com.yichao.evilgodxu.core.data.playlist.PlaylistSource
+import com.yichao.evilgodxu.core.data.playlist.PlaylistStore
+import com.yichao.evilgodxu.core.data.playlist.albumGroups
+import com.yichao.evilgodxu.core.data.playlist.artistGroups
+import com.yichao.evilgodxu.core.data.playlist.resolveSourceTracks
+import com.yichao.evilgodxu.core.model.MusicSearchSource
+import com.yichao.evilgodxu.core.model.MusicTrack
+import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
+import com.yichao.evilgodxu.core.model.PlayMode
+import com.yichao.evilgodxu.core.model.TrackSwitchKind
+import com.yichao.evilgodxu.core.model.uiplugin.UiLyricsSnapshot
+import com.yichao.evilgodxu.core.model.uiplugin.formatDurationMs
+import com.yichao.evilgodxu.core.ui.observeSnapshot
+import com.yichao.evilgodxu.core.ui.plugin.UiHostBridge
+import com.yichao.evilgodxu.feature.home.component.search.OnlineSearchViewModel
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * 生产宿主能力桥：只把宿主可观察快照映射为 Map，并把白名单动作转发给既有引擎/仓库。
+ * 不包含任何官方可见 Composable，也不改变播放与歌单业务规则。
+ */
+internal class MusicUiHostBridge(
+    private val appContext: Context,
+    private val playbackState: MusicPlaybackState,
+    private val playlistStore: PlaylistStore,
+    private val artistOrderStore: ArtistOrderStore,
+    private val albumOrderStore: AlbumOrderStore,
+    private val favoriteOrderStore: FavoriteOrderStore,
+    private val metadataEnricher: MetadataEnricher,
+    private val onlineSearch: OnlineSearchViewModel,
+    private val scope: CoroutineScope,
+    private val onRefreshLibrary: () -> Unit,
+) : UiHostBridge {
+
+    private val _lyricsState = MutableStateFlow(snapshotLyrics())
+    override val lyrics: StateFlow<UiLyricsSnapshot> = _lyricsState.asStateFlow()
+
+    private val _pickerPlaylistId = MutableStateFlow<Long?>(null)
+    private val _sourceSelection = MutableStateFlow(SourceSelection("smart:FAVORITE", "收藏"))
+
+    override val capabilities: Set<String> = setOf(
+        "player", "search", "lyrics", "playlists", "library", "queue", "timer", "device", "fontPackage",
+    )
+
+    private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
+
+    init {
+        // 歌词跟随位置由现有时间轴维护，快照流只在行/曲目/播放态变化时替换快照
+        scope.launch {
+            observeSnapshot(playbackState.stateFlow) { snapshotLyrics() }.collect { next ->
+                if (_lyricsState.value != next) _lyricsState.value = next
+            }
+        }
+        // 官方播放页挂载时按需拉歌词；插件模式下同样保证缺歌词曲目自动补全
+        scope.launch {
+            playbackState.stateFlow
+                .map { val t = playbackState.currentTrack; (t?.id ?: -1L) to (t?.lyricLines.isNullOrEmpty()) }
+                .distinctUntilChanged()
+                .collect { (trackId, needsLyrics) ->
+                    if (trackId != -1L && needsLyrics) playbackState.requestMetadata(playbackState.currentTrack)
+                }
+        }
+    }
+
+    override val positionMsProvider: () -> Long = { playbackState.livePositionMs }
+    override val lyricPositionMsProvider: () -> Long = { playbackState.lyricPositionMs }
+
+    override fun findTrack(trackId: Long): MusicTrack? =
+        playbackState.libraryTracks.firstOrNull { it.id == trackId }
+            ?: playbackState.playlist.firstOrNull { it.id == trackId }
+            ?: playbackState.playNext.tracks.firstOrNull { it.id == trackId }
+
+    override suspend fun loadAssetImage(assetName: String): androidx.compose.ui.graphics.ImageBitmap? {
+        return withContext(Dispatchers.IO) {
+            val provider = packageImageLoader ?: return@withContext null
+            provider(assetName)
+        }
+    }
+
+    /** 插件包内图片读取回调，由 PluginHomeHost 绑定当前包目录。 */
+    var packageImageLoader: (suspend (String) -> androidx.compose.ui.graphics.ImageBitmap?)? = null
+
+    private data class SourceSelection(val sourceKey: String, val title: String)
+
+    private data class LibraryInputs(
+        val allTracks: List<MusicTrack>,
+        val likedIds: Set<Long>,
+        val recentIds: List<Long>,
+        val playlists: List<com.yichao.evilgodxu.core.model.Playlist>,
+        val albumOrders: Map<String, List<Long>>,
+        val artistOrders: Map<String, List<Long>>,
+        val favoriteOrder: List<Long>,
+        val isScanning: Boolean,
+    )
+
+    private val libraryInputsFlow: Flow<LibraryInputs> by lazy {
+        observeSnapshot(
+            playbackState.stateFlow,
+            playlistStore.state,
+            playbackState.recentPlayedStore.state,
+            albumOrderStore.state,
+            artistOrderStore.state,
+            favoriteOrderStore.state,
+        ) {
+            LibraryInputs(
+                allTracks = playbackState.defaultPlaylist,
+                likedIds = playbackState.likedIds,
+                recentIds = playbackState.recentPlayedIds,
+                playlists = playlistStore.playlists,
+                albumOrders = albumOrderStore.orders,
+                artistOrders = artistOrderStore.orders,
+                favoriteOrder = favoriteOrderStore.order,
+                isScanning = playbackState.isScanning,
+            )
+        }
+    }
+
+    private fun resolveTracksForInput(input: LibraryInputs, sourceKey: String): List<MusicTrack> =
+        resolveSourceTracks(
+            all = input.allTracks,
+            playlists = input.playlists,
+            likedIds = input.likedIds,
+            recentPlayedIds = input.recentIds,
+            source = PlaylistSource(sourceKey, sourceKey),
+            albumOrders = input.albumOrders,
+            artistOrders = input.artistOrders,
+            favoriteOrder = input.favoriteOrder,
+        )
+
+    private suspend fun resolveTracksForSource(sourceKey: String): List<MusicTrack> =
+        withContext(Dispatchers.Default) {
+            if (sourceKey == "all") return@withContext playbackState.defaultPlaylist
+            val input = LibraryInputs(
+                allTracks = playbackState.defaultPlaylist,
+                likedIds = playbackState.likedIds,
+                recentIds = playbackState.recentPlayedIds,
+                playlists = playlistStore.playlists,
+                albumOrders = albumOrderStore.orders,
+                artistOrders = artistOrderStore.orders,
+                favoriteOrder = favoriteOrderStore.order,
+                isScanning = playbackState.isScanning,
+            )
+            resolveTracksForInput(input, sourceKey)
+        }
+
+    override val scopes: Map<String, Flow<Map<String, Any?>>> by lazy {
+        mapOf(
+            "player" to playerScopeFlow(),
+            "lyrics" to lyricsScopeFlow(),
+            "library" to libraryScopeFlow(),
+            "playlists" to playlistsScopeFlow(),
+            "queue" to queueScopeFlow(),
+            "picker" to pickerScopeFlow(),
+            "search" to searchScopeFlow(),
+            "sourceTracks" to sourceTracksScopeFlow(),
+            "timer" to timerScopeFlow(),
+            "device" to deviceScopeFlow(),
+            "capabilities" to kotlinx.coroutines.flow.flowOf(
+                mapOf<String, Any?>(
+                    "onlinePlaylistSquare" to false,
+                    "onlineAccount" to false,
+                    "localPlaylists" to true,
+                    "engineVersion" to 1,
+                ),
+            ),
+        )
+    }
+
+    private fun playerScopeFlow(): Flow<Map<String, Any?>> =
+        combine(
+            playbackState.stateFlow,
+            playbackState.progressState.map { playbackState.duration }.distinctUntilChanged(),
+            playbackState.audioSignalState.map { it.audioSignalPathFormat }.distinctUntilChanged(),
+        ) { _, duration, format ->
+            val track = playbackState.currentTrack
+            val formatText = buildString {
+                if (format != null) {
+                    format.format?.takeIf { it.isNotBlank() }?.let { append(it.uppercase()) }
+                    format.bitDepth?.let { if (it > 0) append(" ").append(it).append("bit") }
+                    format.sampleRate?.takeIf { it > 0 }?.let { append(" ").append(it / 1000.0).append("kHz") }
+                }
+            }
+            mapOf<String, Any?>(
+                "currentTrackId" to track?.id,
+                "trackId" to track?.id,
+                "title" to (track?.title ?: ""),
+                "artist" to (track?.artist ?: ""),
+                "album" to (track?.albumName ?: ""),
+                "subtitle" to (track?.let { t -> t.artist + if (t.albumName.isNotBlank()) " · ${t.albumName}" else "" } ?: "尚未选择曲目"),
+                "sourceTitle" to (playbackState.queueFilter?.name ?: "播放队列"),
+                "albumId" to track?.albumId,
+                "durationMs" to duration,
+                "durationText" to formatDurationMs(duration.toDouble()),
+                "isPlaying" to playbackState.isPlaying,
+                "isPrepared" to playbackState.isPrepared,
+                "hasTrack" to (track != null),
+                "playMode" to playbackState.playMode.name,
+                "playModeLabel" to playModeLabel(playbackState.playMode),
+                "isFavorite" to (track != null && track.id in playbackState.likedIds),
+                "formatLabel" to formatText,
+                "qualityTag" to (format?.format?.takeIf { !it.isNullOrBlank() } ?: track?.path?.substringAfterLast('.', "")?.uppercase().orEmpty()),
+                "errorMsg" to playbackState.errorMsg,
+            )
+        }.distinctUntilChanged()
+
+    private fun lyricsScopeFlow(): Flow<Map<String, Any?>> =
+        combine(_lyricsState, tickerFlow(250L)) { lyrics, _ ->
+            val pos = lyricPositionMsProvider()
+            val idx = lyricIndexAt(lyrics.lines.map { it.timeMs }, pos)
+            val line = lyrics.lines.getOrNull(idx)
+            mapOf<String, Any?>(
+                "trackId" to lyrics.trackId,
+                "currentIndex" to idx,
+                "index" to idx,
+                "count" to lyrics.lines.size,
+                "currentText" to (line?.text ?: if (lyrics.lines.isEmpty()) "暂无歌词" else ""),
+                "translation" to line?.translation.orEmpty(),
+                "isPlaying" to lyrics.isPlaying,
+                "loading" to lyrics.loading,
+                "failed" to lyrics.failed,
+            )
+        }.distinctUntilChanged()
+
+    private fun libraryScopeFlow(): Flow<Map<String, Any?>> =
+        libraryInputsFlow
+            .map { input -> withContext(Dispatchers.Default) { buildLibraryMap(input) } }
+            .distinctUntilChanged()
+
+    private fun playlistsScopeFlow(): Flow<Map<String, Any?>> =
+        libraryInputsFlow
+            .map { input ->
+                val custom = input.playlists.map { p ->
+                    mapOf<String, Any?>(
+                        "id" to p.id,
+                        "playlistId" to p.id,
+                        "key" to "custom:${p.id}",
+                        "sourceKey" to "custom:${p.id}",
+                        "name" to p.name,
+                        "trackCount" to p.trackIds.size,
+                        "trackIds" to p.trackIds,
+                        "isCustom" to true,
+                        "isSmart" to false,
+                    )
+                }
+                mapOf<String, Any?>(
+                    "customPlaylists" to custom,
+                    "count" to custom.size,
+                    "loaded" to playlistStore.isLoaded,
+                )
+            }
+            .distinctUntilChanged()
+
+    private fun queueScopeFlow(): Flow<Map<String, Any?>> =
+        observeSnapshot(
+            playbackState.stateFlow,
+            playbackState.playNext.state,
+        ) {
+            val tracks = playbackState.playlist.map { trackToMap(it, playbackState.likedIds) }
+            mapOf<String, Any?>(
+                "tracks" to tracks,
+                "count" to tracks.size,
+                "currentIndex" to playbackState.currentIndex,
+                "currentTrackId" to playbackState.currentTrack?.id,
+                "sourceName" to (playbackState.queueFilter?.name ?: "播放队列"),
+                "playNextTracks" to playbackState.playNext.tracks.map { trackToMap(it, playbackState.likedIds) },
+                "hasPlayNext" to playbackState.playNext.tracks.isNotEmpty(),
+            )
+        }
+
+    private fun pickerScopeFlow(): Flow<Map<String, Any?>> =
+        combine(libraryInputsFlow, _pickerPlaylistId) { input, playlistId -> input to playlistId }
+            .map { (input, playlistId) ->
+                withContext(Dispatchers.Default) {
+                    val target = input.playlists.firstOrNull { it.id == playlistId }
+                    val existing = target?.trackIds?.toHashSet().orEmpty()
+                    val items = input.allTracks.map { track ->
+                        trackToMap(track, input.likedIds) + mapOf("inPlaylist" to (track.id in existing))
+                    }
+                    mapOf<String, Any?>(
+                        "playlistId" to (playlistId ?: 0L),
+                        "playlistName" to (target?.name ?: ""),
+                        "tracks" to items,
+                        "count" to items.size,
+                    )
+                }
+            }
+            .distinctUntilChanged()
+
+    private fun searchScopeFlow(): Flow<Map<String, Any?>> =
+        onlineSearch.uiState.map { s ->
+            val resultMaps = s.results.mapIndexed { index, r -> searchResultMap(r, index) }
+            val historyMaps = s.history.mapIndexed { index, q ->
+                mapOf<String, Any?>("id" to index, "query" to q, "value" to q)
+            }
+            val options = MusicQuality.entries.filter { it.userSelectable }.map { q ->
+                mapOf<String, Any?>(
+                    "key" to q.name,
+                    "value" to q.name,
+                    "name" to qualityLabel(q),
+                    "selected" to (s.pendingQuality == q),
+                )
+            }
+            mapOf<String, Any?>(
+                "query" to s.query,
+                "source" to s.source.key,
+                "sourceKey" to s.source.key,
+                "sourceLabel" to sourceLabel(s.source.key),
+                "results" to resultMaps,
+                "resultCount" to resultMaps.size,
+                "history" to historyMaps,
+                "hasHistory" to historyMaps.isNotEmpty(),
+                "isSearching" to s.isSearching,
+                "showResults" to s.showResults,
+                "hasMoreResults" to s.hasMoreResults,
+                "qualityOpen" to (s.qualityPickTrack != null),
+                "qualityTitle" to (s.qualityPickTrack?.title ?: ""),
+                "qualityArtist" to (s.qualityPickTrack?.artist ?: ""),
+                "qualityBusy" to s.qualityBusy,
+                "qualityError" to s.qualityError.orEmpty(),
+                "pendingQuality" to (s.pendingQuality?.name ?: ""),
+                "qualityOptions" to options,
+                "sources" to builtInSearchSources(),
+            )
+        }.distinctUntilChanged()
+
+    private fun sourceTracksScopeFlow(): Flow<Map<String, Any?>> =
+        combine(libraryInputsFlow, _sourceSelection) { input, selection -> input to selection }
+            .map { (input, selection) ->
+                withContext(Dispatchers.Default) {
+                    val tracks = if (selection.sourceKey == "all") input.allTracks else resolveTracksForInput(input, selection.sourceKey)
+                    val customId = selection.sourceKey.removePrefix("custom:").toLongOrNull()
+                    val isCustom = selection.sourceKey.startsWith("custom:") &&
+                        input.playlists.any { it.id == customId }
+                    mapOf<String, Any?>(
+                        "sourceKey" to selection.sourceKey,
+                        "title" to selection.title,
+                        "tracks" to tracks.map { trackToMap(it, input.likedIds) },
+                        "trackCount" to tracks.size,
+                        "count" to tracks.size,
+                        "isCustom" to isCustom,
+                        "playlistId" to (customId ?: 0L),
+                    )
+                }
+            }
+            .distinctUntilChanged()
+
+    private fun timerScopeFlow(): Flow<Map<String, Any?>> =
+        playbackState.sleepTimerState.map { state ->
+            mapOf<String, Any?>(
+                "minutes" to state.minutes,
+                "remainingMinutes" to state.remainingMinutes,
+                "active" to (state.remainingMinutes > 0),
+                "presets" to listOf(15, 30, 45, 60, 90, 120).map { m ->
+                    mapOf<String, Any?>("minutes" to m, "name" to "$m 分钟", "value" to m)
+                },
+            )
+        }.distinctUntilChanged()
+
+    private fun deviceScopeFlow(): Flow<Map<String, Any?>> = flow {
+        while (currentCoroutineContext().isActive) {
+            emit(currentDeviceMap())
+            delay(10_000L)
+        }
+    }.distinctUntilChanged()
+
+    private fun currentDeviceMap(): Map<String, Any?> {
+        val battery = runCatching {
+            val intent = appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+            if (level >= 0 && scale > 0) level * 100 / scale else -1
+        }.getOrDefault(-1)
+        val output = playbackState.outputDevice.name
+        return mapOf<String, Any?>(
+            "clock" to LocalTime.now().format(clockFormat),
+            "batteryPercent" to battery,
+            "batteryText" to (if (battery >= 0) "$battery%" else ""),
+            "outputDevice" to output,
+            "outputLabel" to when (output) {
+                "UsbExclusive" -> "USB 独占"
+                "Bluetooth" -> "蓝牙输出"
+                else -> "扬声器/默认输出"
+            },
+            "isUsb" to (output == "UsbExclusive"),
+        )
+    }
+
+    private suspend fun buildLibraryMap(input: LibraryInputs): Map<String, Any?> {
+        val tracksById = input.allTracks.associateBy { it.id }
+        val custom = input.playlists.map { p ->
+            val resolvedCount = p.trackIds.count { it in tracksById }
+            mapOf<String, Any?>(
+                "id" to p.id,
+                "playlistId" to p.id,
+                "key" to "custom:${p.id}",
+                "sourceKey" to "custom:${p.id}",
+                "name" to p.name,
+                "trackCount" to resolvedCount,
+                "trackIds" to p.trackIds,
+                "isCustom" to true,
+                "isSmart" to false,
+                "canRename" to true,
+                "canDelete" to true,
+            )
+        }
+        val smart = listOf(
+            mapOf<String, Any?>(
+                "key" to "smart:FAVORITE", "sourceKey" to "smart:FAVORITE", "name" to "收藏",
+                "trackCount" to input.likedIds.count { liked -> input.allTracks.any { it.id == liked } },
+                "id" to "smart:FAVORITE", "isCustom" to false, "isSmart" to true,
+                "canRename" to false, "canDelete" to false,
+            ),
+            mapOf<String, Any?>(
+                "key" to "smart:RECENT", "sourceKey" to "smart:RECENT", "name" to "最近播放",
+                "trackCount" to input.recentIds.count { rid -> input.allTracks.any { it.id == rid } },
+                "id" to "smart:RECENT", "isCustom" to false, "isSmart" to true,
+                "canRename" to false, "canDelete" to false,
+            ),
+        )
+        val albums = albumGroups(input.allTracks, "未知专辑").map { g ->
+            mapOf<String, Any?>(
+                "key" to g.key, "sourceKey" to g.key, "id" to g.key,
+                "name" to g.name, "trackCount" to g.trackIds.size,
+                "isCustom" to false, "isSmart" to false, "canRename" to false, "canDelete" to false,
+            )
+        }
+        val artists = artistGroups(input.allTracks, "未知歌手").map { g ->
+            mapOf<String, Any?>(
+                "key" to g.key, "sourceKey" to g.key, "id" to g.key,
+                "name" to g.name, "trackCount" to g.trackIds.size,
+                "isCustom" to false, "isSmart" to false, "canRename" to false, "canDelete" to false,
+            )
+        }
+        return mapOf<String, Any?>(
+            "trackCount" to input.allTracks.size,
+            "count" to input.allTracks.size,
+            "favoriteCount" to smart[0]["trackCount"]!!,
+            "recentCount" to smart[1]["trackCount"]!!,
+            "playlistCount" to custom.size,
+            "albumCount" to albums.size,
+            "artistCount" to artists.size,
+            "isScanning" to input.isScanning,
+            "loaded" to playlistStore.isLoaded,
+            "tracks" to input.allTracks.map { trackToMap(it, input.likedIds) },
+            "customPlaylists" to custom,
+            "smartPlaylists" to smart,
+            "albums" to albums,
+            "artists" to artists,
+        )
+    }
+
+    private fun trackToMap(track: MusicTrack, likedIds: Set<Long>): Map<String, Any?> = mapOf(
+        "id" to track.id,
+        "trackId" to track.id,
+        "key" to track.id,
+        "title" to track.title,
+        "artist" to track.artist,
+        "album" to track.albumName,
+        "durationMs" to track.duration,
+        "duration" to formatDurationMs(track.duration.toDouble()),
+        "durationText" to formatDurationMs(track.duration.toDouble()),
+        "isFavorite" to (track.id in likedIds),
+    )
+
+    private fun searchResultMap(r: NeteaseSongSearchResult, index: Int): Map<String, Any?> = mapOf(
+        "id" to r.id,
+        "key" to "${r.source.key}:${r.sourceId ?: r.id}",
+        "index" to index,
+        "title" to r.title,
+        "artist" to r.artist,
+        "album" to r.album.orEmpty(),
+        "durationMs" to r.duration,
+        "duration" to formatDurationMs(r.duration.toDouble()),
+        "durationText" to formatDurationMs(r.duration.toDouble()),
+        "source" to r.source.key,
+        "sourceId" to r.sourceId.orEmpty(),
+    )
+
+    private fun snapshotLyrics(): UiLyricsSnapshot {
+        val track = playbackState.currentTrack
+        return UiLyricsSnapshot(
+            trackId = track?.id,
+            lines = track?.lyricLines.orEmpty(),
+            isPlaying = playbackState.isPlaying,
+            loading = playbackState.isEnrichingMetadata,
+            failed = track?.lyricFailed ?: false,
+        )
+    }
+
+    override suspend fun execute(action: String, params: Map<String, Any?>): String? {
+        return when (action) {
+            "player.toggle" -> { togglePlayPause(playbackState); null }
+            "player.play" -> { if (!playbackState.isPlaying) togglePlayPause(playbackState); null }
+            "player.pause" -> { if (playbackState.isPlaying) togglePlayPause(playbackState); null }
+            "player.next" -> {
+                val next = playbackState.nextIndex()
+                if (next >= 0) playTrackAt(appContext, playbackState, next, switchKind = TrackSwitchKind.Next)
+                null
+            }
+            "player.previous" -> {
+                val prev = playbackState.previousIndex()
+                if (prev >= 0) playTrackAt(appContext, playbackState, prev, switchKind = TrackSwitchKind.Previous)
+                null
+            }
+            "player.seekFraction" -> {
+                val fraction = params.num("fraction") ?: params.num("value") ?: return null
+                val target = (fraction.coerceIn(0.0, 1.0) * playbackState.duration).toLong()
+                seekToAndPlay(playbackState, target)
+                playbackState.setCurrentPosition(target)
+                null
+            }
+            "player.seekMs" -> {
+                val target = params.num("positionMs") ?: params.num("timeMs") ?: return null
+                seekToAndPlay(playbackState, target.toLong())
+                playbackState.setCurrentPosition(target.toLong())
+                null
+            }
+            "player.cycleMode" -> {
+                val modes = PlayMode.entries
+                val next = modes[(playbackState.playMode.ordinal + 1) % modes.size]
+                playbackState.selectPlayMode(next)
+                null
+            }
+            "player.setMode" -> {
+                val raw = params.str("mode")?.lowercase() ?: return null
+                val mode = when (raw) {
+                    "repeatone", "repeat_one", "one" -> PlayMode.RepeatOne
+                    "shuffle", "random" -> PlayMode.Shuffle
+                    else -> PlayMode.RepeatAll
+                }
+                playbackState.selectPlayMode(mode)
+                null
+            }
+            "track.toggleFavorite" -> {
+                val id = params.num("trackId")?.toLong() ?: params.num("id")?.toLong() ?: playbackState.currentTrack?.id
+                if (id != null) playbackState.toggleFavorite(id)
+                null
+            }
+            "track.playFromSource" -> {
+                val trackId = params.num("trackId")?.toLong() ?: params.num("id")?.toLong() ?: return null
+                val sourceKey = params.str("sourceKey")
+                val sourceTitle = params.str("sourceTitle") ?: sourceKey ?: "歌单"
+                if (sourceKey.isNullOrBlank() || sourceKey == "all" || sourceKey == "queue") {
+                    val all = playbackState.defaultPlaylist
+                    switchToPlaylistQueue(
+                        context = appContext, state = playbackState, tracks = all, source = null,
+                        metadataEnricher = metadataEnricher, startTrackId = trackId, autoPlay = true,
+                    )
+                } else {
+                    val tracks = resolveTracksForSource(sourceKey)
+                    if (tracks.isEmpty()) return "该列表暂无曲目"
+                    switchToPlaylistQueue(
+                        context = appContext, state = playbackState, tracks = tracks,
+                        source = PlaylistSource(sourceKey, sourceTitle), metadataEnricher = metadataEnricher,
+                        startTrackId = trackId, autoPlay = true,
+                    )
+                }
+                null
+            }
+            "track.togglePlayNext" -> {
+                val id = params.num("trackId")?.toLong() ?: return null
+                val track = findTrack(id) ?: return "未找到该曲目"
+                playbackState.togglePlayNext(track)
+                null
+            }
+            "track.removeFromQueue" -> {
+                val id = params.num("trackId")?.toLong() ?: return null
+                playbackState.playlistRemoval.remove(id, advanceToNext = true)
+                null
+            }
+            "queue.playAt" -> {
+                val index = params.num("index")?.toInt() ?: return null
+                if (index in playbackState.playlist.indices) {
+                    playTrackAt(appContext, playbackState, index)
+                }
+                null
+            }
+            "queue.switchToQueue" -> null
+            "queue.clearPlayNext" -> { playbackState.clearPlayNextQueue(); null }
+            "playlist.create" -> {
+                val name = params.str("name")?.trim().orEmpty()
+                val created = playlistStore.create(name) ?: return "歌单名称不能为空"
+                "已创建歌单「${created.name}」"
+            }
+            "playlist.rename" -> {
+                val id = params.num("playlistId")?.toLong() ?: params.num("id")?.toLong() ?: return null
+                val name = params.str("name")?.trim().orEmpty()
+                if (name.isEmpty()) return "名称不能为空"
+                playlistStore.rename(id, name)
+                null
+            }
+            "playlist.delete" -> {
+                val id = params.num("playlistId")?.toLong() ?: params.num("id")?.toLong() ?: return null
+                playlistStore.delete(id)
+                null
+            }
+            "playlist.toggleTrack" -> {
+                val pid = params.num("playlistId")?.toLong() ?: return null
+                val tid = params.num("trackId")?.toLong() ?: return null
+                val target = playlistStore.playlists.firstOrNull { it.id == pid } ?: return "歌单不存在"
+                if (tid in target.trackIds) playlistStore.removeTracks(pid, listOf(tid))
+                else playlistStore.addTracks(pid, listOf(tid))
+                null
+            }
+            "playlist.removeTrack" -> {
+                val pid = params.num("playlistId")?.toLong() ?: return null
+                val tid = params.num("trackId")?.toLong() ?: return null
+                playlistStore.removeTracks(pid, listOf(tid))
+                null
+            }
+            "playlist.moveTrack" -> {
+                val pid = params.num("playlistId")?.toLong() ?: return null
+                val tid = params.num("trackId")?.toLong() ?: return null
+                val delta = (params.num("direction") ?: 0.0).toInt()
+                val target = playlistStore.playlists.firstOrNull { it.id == pid } ?: return null
+                val ordered = target.trackIds.toMutableList()
+                val from = ordered.indexOf(tid)
+                val to = (from + delta).coerceIn(0, ordered.size - 1)
+                if (from >= 0 && from != to) {
+                    ordered.removeAt(from)
+                    ordered.add(to, tid)
+                    playlistStore.setTrackOrder(pid, ordered)
+                }
+                null
+            }
+            "playlist.openPicker" -> {
+                val pid = params.num("playlistId")?.toLong() ?: return null
+                _pickerPlaylistId.value = pid
+                null
+            }
+            "search.setQuery" -> {
+                val query = params.str("query") ?: params.str("value") ?: ""
+                onlineSearch.onQueryChange(query)
+                null
+            }
+            "search.submit" -> { onlineSearch.onSearch(); null }
+            "search.clear" -> { onlineSearch.onClearQuery(); null }
+            "search.setSource" -> {
+                val key = params.str("source") ?: params.str("key") ?: return null
+                val source = MusicSearchSource.BUILT_IN.firstOrNull { it.key == key } ?: MusicSearchSource(key)
+                onlineSearch.onSourceSelect(source)
+                null
+            }
+            "search.historyClick" -> {
+                val query = params.str("query") ?: return null
+                onlineSearch.onHistoryClick(query)
+                null
+            }
+            "search.historyRemove" -> {
+                val query = params.str("query") ?: return null
+                onlineSearch.onHistoryRemove(query)
+                null
+            }
+            "search.historyClear" -> { onlineSearch.onHistoryClear(); null }
+            "search.loadMore" -> { onlineSearch.onLoadMore(); null }
+            "search.resultClick" -> {
+                val currentResults = onlineSearch.uiState.value.results
+                val index = params.num("index")?.toInt()
+                val id = params.num("trackId")?.toLong() ?: params.num("id")?.toLong()
+                val result: NeteaseSongSearchResult? = when {
+                    index != null && index in currentResults.indices -> currentResults[index]
+                    id != null -> currentResults.firstOrNull { it.id == id }
+                    else -> null
+                }
+                if (result != null) onlineSearch.onResultClick(result)
+                null
+            }
+            "search.qualitySelect" -> {
+                val raw = params.str("quality") ?: "LOSSLESS"
+                val quality = runCatching { MusicQuality.valueOf(raw.uppercase()) }.getOrDefault(MusicQuality.LOSSLESS)
+                onlineSearch.onQualitySelect(quality)
+                null
+            }
+            "search.qualityDismiss" -> { onlineSearch.onQualityDismiss(); null }
+            "timer.setMinutes" -> {
+                val minutes = params.num("minutes")?.toInt() ?: return null
+                playbackState.startTimer(minutes.coerceIn(5, 999))
+                null
+            }
+            "timer.start" -> {
+                val minutes = params.num("minutes")?.toInt() ?: playbackState.sleepTimerState.value.minutes
+                playbackState.startTimer(minutes.coerceIn(5, 999))
+                null
+            }
+            "timer.stop" -> { playbackState.stopTimer(); null }
+            "host.refreshLibrary" -> {
+                onRefreshLibrary()
+                null
+            }
+            "lyrics.seekLine" -> {
+                val timeMs = params.num("timeMs")?.toLong() ?: return null
+                seekToAndPlay(playbackState, playbackState.toPlayerPosition(timeMs))
+                playbackState.recordLyricPosition(playbackState.currentTrack?.id, timeMs)
+                null
+            }
+            "lyrics.requestMetadata" -> { playbackState.requestMetadata(playbackState.currentTrack); null }
+            "lyrics.adjustOffset" -> {
+                playbackState.adjustLyricsOffset((params.num("deltaMs") ?: 100.0).toLong())
+                null
+            }
+            "source.load" -> {
+                val key = params.str("sourceKey") ?: params.str("key") ?: return null
+                val title = params.str("title") ?: params.str("name") ?: key
+                _sourceSelection.value = SourceSelection(key, title)
+                null
+            }
+            "source.playAll" -> {
+                val key = params.str("sourceKey") ?: _sourceSelection.value.sourceKey
+                val tracks = resolveTracksForSource(key)
+                if (tracks.isEmpty()) return "歌单暂无曲目"
+                switchToPlaylistQueue(
+                    context = appContext, state = playbackState, tracks = tracks,
+                    source = if (key == "all") null else PlaylistSource(key, _sourceSelection.value.title),
+                    metadataEnricher = metadataEnricher, startTrackId = null, autoPlay = true,
+                )
+                null
+            }
+            else -> null
+        }
+    }
+
+    private fun builtInSearchSources(): List<Map<String, String>> = listOf(
+        mapOf("key" to "wy", "name" to "网易云", "value" to "wy"),
+        mapOf("key" to "qq", "name" to "QQ 音乐", "value" to "qq"),
+        mapOf("key" to "kg", "name" to "酷狗", "value" to "kg"),
+        mapOf("key" to "kw", "name" to "酷我", "value" to "kw"),
+    )
+
+    private fun sourceLabel(key: String): String = when (key) {
+        "wy" -> "网易云"
+        "qq" -> "QQ 音乐"
+        "kg" -> "酷狗"
+        "kw" -> "酷我"
+        else -> key
+    }
+
+    private fun qualityLabel(q: MusicQuality): String = when (q) {
+        MusicQuality.LOSSLESS -> "无损音质"
+        MusicQuality.HIGH -> "极高音质"
+        MusicQuality.STANDARD -> "标准音质"
+        MusicQuality.HI_RES -> "Hi-Res"
+    }
+
+    private fun playModeLabel(mode: PlayMode): String = when (mode) {
+        PlayMode.RepeatAll -> "列表循环"
+        PlayMode.RepeatOne -> "单曲循环"
+        PlayMode.Shuffle -> "随机播放"
+    }
+
+    private fun tickerFlow(periodMs: Long): Flow<Long> = flow {
+        var tick = 0L
+        while (currentCoroutineContext().isActive) {
+            emit(tick++)
+            delay(periodMs)
+        }
+    }
+
+    private fun Map<String, Any?>.num(key: String): Double? = (this[key] as? Number)?.toDouble() ?: (this[key] as? String)?.toDoubleOrNull()
+    private fun Map<String, Any?>.str(key: String): String? = this[key]?.toString()
+
+}
+
+private fun lyricIndexAt(sortedTimes: List<Long>, positionMs: Long): Int {
+    if (sortedTimes.isEmpty()) return -1
+    var low = 0
+    var high = sortedTimes.lastIndex
+    var result = -1
+    while (low <= high) {
+        val mid = (low + high) ushr 1
+        if (sortedTimes[mid] <= positionMs) {
+            result = mid
+            low = mid + 1
+        } else {
+            high = mid - 1
+        }
+    }
+    return result
+}
