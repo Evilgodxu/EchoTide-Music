@@ -73,10 +73,10 @@ class UsbExclusiveOutput(
     private var awaiting: UsbDevice? = null
 
     /**
-     * 是否因失焦让出过设备。
-     * 只收回自己让出的，链路失效不置此位。
+     * 是否为换路交还而暂挂的会话。
+     * 只收回自己交出的，链路失效不置此位。
      */
-    private var suspendedForFocus = false
+    private var suspendedClaim = false
 
     private var state: UsbExclusiveState = UsbExclusiveState.Disabled
 
@@ -103,7 +103,7 @@ class UsbExclusiveOutput(
         if (this.enabled == enabled) return
         this.enabled = enabled
         if (!enabled) {
-            suspendedForFocus = false
+            suspendedClaim = false
             releaseClaim()
             publish(UsbExclusiveState.Disabled)
             return
@@ -113,28 +113,26 @@ class UsbExclusiveOutput(
     }
 
     /**
-     * 失焦时归还接口，让出设备。
-     *
-     * 继续持有会让来电与其他应用用不到它。
-     * 开关与授权不动，重获焦点再收回。
+     * 暂挂当前会话并交还设备，供换路回到平台混音前调用。
+     * 开关与授权不动，下次起播再尝试收回。
      */
     @Synchronized
-    fun releaseForFocusLoss() {
+    fun releaseSuspendedClaim() {
         if (claim == null) return
         releaseClaim()
-        suspendedForFocus = true
+        suspendedClaim = true
         publish(UsbExclusiveState.AwaitingDevice)
     }
 
     /**
-     * 重获焦点，收回此前让出的设备。
+     * 收回此前暂挂交出的设备。
      * 链路失效与拔出不在此重试。
      */
     @Synchronized
-    fun reclaimAfterFocusLoss() {
-        if (!suspendedForFocus) return
+    fun reclaimSuspendedClaim() {
+        if (!suspendedClaim) return
         if (!enabled || claim != null) {
-            suspendedForFocus = false
+            suspendedClaim = false
             return
         }
         ensureRegistered()
@@ -157,7 +155,7 @@ class UsbExclusiveOutput(
 
     @Synchronized
     override fun close() {
-        suspendedForFocus = false
+        suspendedClaim = false
         releaseClaim()
         if (registered) {
             runCatching { context.unregisterReceiver(receiver) }
@@ -225,8 +223,8 @@ class UsbExclusiveOutput(
             return
         }
         claim = opened
-        // 收回成功即消费失焦让出的那一轮
-        suspendedForFocus = false
+        // 收回成功即消费暂挂状态
+        suspendedClaim = false
         publish(UsbExclusiveState.Active(opened.deviceName))
     }
 
@@ -281,7 +279,7 @@ class UsbExclusiveOutput(
         val current = claim ?: return
         // 只有手里那台拔出才作废会话
         if (current.device.deviceName != device.deviceName) return
-        suspendedForFocus = false
+        suspendedClaim = false
         releaseClaim()
         if (enabled) acquire(prompt = true) else publish(UsbExclusiveState.Disabled)
     }
@@ -293,8 +291,8 @@ class UsbExclusiveOutput(
     @Synchronized
     fun onStreamFailed() {
         if (claim == null) return
-        // 链路已坏，不因失焦收回
-        suspendedForFocus = false
+        // 链路已坏，不在起播时收回
+        suspendedClaim = false
         releaseClaim()
         publish(UsbExclusiveState.AwaitingDevice)
     }

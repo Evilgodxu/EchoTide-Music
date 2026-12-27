@@ -2,11 +2,7 @@ package com.yichao.evilgodxu.service
 
 import android.app.Service
 import android.content.Intent
-import android.media.AudioFocusRequest
-import android.media.AudioManager
-import android.os.Handler
 import android.os.IBinder
-import android.os.Looper
 import com.yichao.evilgodxu.App
 import com.yichao.evilgodxu.core.audio.stream.AudioFault
 import com.yichao.evilgodxu.core.audio.stream.AudioStreamSpec
@@ -52,8 +48,6 @@ class MusicPlaybackService : Service() {
     private val playbackState: MusicPlaybackState
         get() = (application as App).container.playbackState
     private var mediaSession: PlaybackMediaSession? = null
-    private lateinit var audioManager: AudioManager
-    private var audioFocusRequest: AudioFocusRequest? = null
     /** USB 独占：接口收归本应用 */
     private lateinit var usbExclusiveOutput: UsbExclusiveOutput
     /** 交还设备期间先让路由离开独占端，再放手设备 */
@@ -78,28 +72,8 @@ class MusicPlaybackService : Service() {
     private val volumeWriteMutex = Mutex()
     // 引擎与 AudioTrack 仅在主线程访问
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    /** 音频焦点策略状态机：所有焦点裁决集中在纯 Kotlin 状态机中，避免异步引擎回调竞态 */
-    private val focusStateMachine = AudioFocusStateMachine()
-    private val audioFocusHandler = Handler(Looper.getMainLooper())
-
-    /** 焦点变化统一交给状态机裁决：通知提示音等可闪避抢占不暂停，真正短暂失焦恢复后续播 */
-    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
-        val event = when (focusChange) {
-            AudioManager.AUDIOFOCUS_GAIN -> AudioFocusStateMachine.FocusEvent.Gain
-            AudioManager.AUDIOFOCUS_LOSS -> AudioFocusStateMachine.FocusEvent.Loss
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> AudioFocusStateMachine.FocusEvent.LossTransient
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK ->
-                AudioFocusStateMachine.FocusEvent.LossTransientCanDuck
-            else -> null
-        }
-        if (event != null && ::engine.isInitialized) {
-            applyFocusEffects(focusStateMachine.onFocusChange(event, engine.playWhenReady))
-        }
-    }
-
     override fun onCreate() {
         super.onCreate()
-        audioManager = getSystemService(AudioManager::class.java)
         notification = PlaybackNotification(this, serviceScope) { mediaSession?.token }
         notification.createChannel()
         // 服务可能由后台 startForegroundService 拉起，创建后立刻占住前台资格；
@@ -140,9 +114,9 @@ class MusicPlaybackService : Service() {
                 serviceScope.launch { playbackState.usbExclusiveRoute = exclusive }
             },
             onSessionChanged = ::refreshSession,
-            // 路由离开独占端并拆流后立刻交还设备：赶在平台输出建立之前，失焦时也不例外
+            // 路由离开独占端并拆流后立刻交还设备：赶在平台输出建立之前
             onExclusiveStopped = {
-                if (::usbExclusiveOutput.isInitialized) usbExclusiveOutput.releaseForFocusLoss()
+                if (::usbExclusiveOutput.isInitialized) usbExclusiveOutput.releaseSuspendedClaim()
             },
         )
         playbackState.onEngineReady(engine)
@@ -164,12 +138,9 @@ class MusicPlaybackService : Service() {
                 playWhenReady: Boolean,
                 reason: PlayWhenReadyChangeReason,
             ) {
-                applyFocusEffects(
-                    focusStateMachine.onPlayWhenReadyChanged(
-                        playWhenReady = playWhenReady,
-                        endOfItem = reason == PlayWhenReadyChangeReason.END_OF_MEDIA_ITEM,
-                    )
-                )
+                if (playWhenReady && ::usbExclusiveOutput.isInitialized) {
+                    usbExclusiveOutput.reclaimSuspendedClaim()
+                }
                 if (reason == PlayWhenReadyChangeReason.END_OF_MEDIA_ITEM) {
                     // 停在曲末：由插队队列接管下一首
                     handleEndOfMediaItem(playbackState)
@@ -209,10 +180,7 @@ class MusicPlaybackService : Service() {
             service = this,
             contentIntent = notification.contentIntent,
             onPlay = { engine.setPlayWhenReady(true) },
-            onPause = {
-                focusStateMachine.onUserPause()
-                engine.pause()
-            },
+            onPause = { engine.pause() },
             onStop = { engine.stop() },
             onSeekTo = { positionMs ->
                 serviceScope.launch { engine.seekToMs(positionMs) }
@@ -258,7 +226,6 @@ class MusicPlaybackService : Service() {
         // 开关开着不等于接管成功，成色另由路由上报
         serviceScope.launch {
             usbExclusiveOutputModeFlow().collect { enabled ->
-                setExclusiveMode(enabled)
                 if (enabled) {
                     usbExclusiveOutput.setEnabled(true)
                 } else {
@@ -329,18 +296,9 @@ class MusicPlaybackService : Service() {
         when (intent?.action) {
             Intent.ACTION_MEDIA_BUTTON -> when (mediaKey) {
                 RemoteMediaKey.PLAY -> if (!engine.playWhenReady && engine.loadedItems.isNotEmpty()) engine.setPlayWhenReady(true)
-                RemoteMediaKey.PAUSE -> {
-                    focusStateMachine.onUserPause()
-                    engine.pause()
-                }
-                RemoteMediaKey.STOP -> {
-                    focusStateMachine.onUserPause()
-                    engine.stop()
-                }
-                RemoteMediaKey.TOGGLE -> if (engine.playWhenReady) {
-                    focusStateMachine.onUserPause()
-                    engine.pause()
-                } else engine.setPlayWhenReady(true)
+                RemoteMediaKey.PAUSE -> engine.pause()
+                RemoteMediaKey.STOP -> engine.stop()
+                RemoteMediaKey.TOGGLE -> if (engine.playWhenReady) engine.pause() else engine.setPlayWhenReady(true)
                 RemoteMediaKey.NEXT -> if (engine.loadedItems.isNotEmpty()) handleNextTrack()
                 RemoteMediaKey.PREVIOUS -> if (engine.loadedItems.isNotEmpty()) handlePreviousTrack()
                 RemoteMediaKey.SEEK_FORWARD, RemoteMediaKey.SEEK_BACKWARD -> {
@@ -350,10 +308,7 @@ class MusicPlaybackService : Service() {
                 }
                 null, RemoteMediaKey.NONE -> Unit
             }
-            PlaybackNotification.ACTION_TOGGLE -> if (engine.playWhenReady) {
-                focusStateMachine.onUserPause()
-                engine.pause()
-            } else engine.setPlayWhenReady(true)
+            PlaybackNotification.ACTION_TOGGLE -> if (engine.playWhenReady) engine.pause() else engine.setPlayWhenReady(true)
             PlaybackNotification.ACTION_PREVIOUS -> handlePreviousTrack()
             PlaybackNotification.ACTION_NEXT -> handleNextTrack()
             PlaybackNotification.ACTION_DISMISS -> if (!isPlaybackInProgress()) stopPlayback()
@@ -560,86 +515,6 @@ class MusicPlaybackService : Service() {
         }
     }
 
-    /** 独占模式切换：独占下彻底退出焦点体系，播放不受来电等任何外部因素打断 */
-    private fun setExclusiveMode(enabled: Boolean) {
-        applyFocusEffects(
-            focusStateMachine.setExclusiveMode(enabled, wantsPlayback = engine.isPlaying || engine.playWhenReady)
-        )
-    }
-
-    /** 串行执行状态机给出的焦点副作用；焦点申请结果同步回喂状态机 */
-    private fun applyFocusEffects(effects: List<AudioFocusStateMachine.Effect>) {
-        if (!::engine.isInitialized) return
-        for (effect in effects) {
-            when (effect) {
-                AudioFocusStateMachine.Effect.RequestFocus ->
-                    applyFocusEffects(focusStateMachine.onFocusRequestResult(requestAudioFocus()))
-                AudioFocusStateMachine.Effect.AbandonFocus -> abandonAudioFocus()
-                AudioFocusStateMachine.Effect.PauseEngine -> engine.pause()
-                AudioFocusStateMachine.Effect.ResumeEngine -> engine.setPlayWhenReady(true)
-                AudioFocusStateMachine.Effect.ReleaseUsbDevice -> releaseExclusiveDevice()
-                AudioFocusStateMachine.Effect.ReclaimUsbDevice -> reclaimExclusiveDevice()
-            }
-        }
-    }
-
-    private fun requestAudioFocus(): AudioFocusStateMachine.FocusRequestResult {
-        val request = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-            .setAudioAttributes(
-                android.media.AudioAttributes.Builder()
-                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
-            )
-            // 音乐走共享混音轨，通知提示音等 MAY_DUCK 请求交给系统自动压低并恢复音量；
-            // 设 willPauseWhenDucked=true 会让每次状态栏通知响铃都把歌曲打断暂停
-            .setWillPauseWhenDucked(false)
-            // 焦点被临时锁定时排队等系统授予（授予后回调 GAIN），避免重申请失败后不在焦点栈内而永久停播
-            .setAcceptsDelayedFocusGain(true)
-            .setOnAudioFocusChangeListener(audioFocusListener, audioFocusHandler)
-            .build()
-            .also { audioFocusRequest = it }
-        return when (audioManager.requestAudioFocus(request)) {
-            AudioManager.AUDIOFOCUS_REQUEST_GRANTED -> AudioFocusStateMachine.FocusRequestResult.Granted
-            AudioManager.AUDIOFOCUS_REQUEST_DELAYED -> AudioFocusStateMachine.FocusRequestResult.Delayed
-            else -> AudioFocusStateMachine.FocusRequestResult.Failed
-        }
-    }
-
-    private fun abandonAudioFocus() {
-        audioFocusRequest?.let { request ->
-            audioManager.abandonAudioFocusRequest(request)
-            audioFocusRequest = null
-        }
-    }
-
-    /** 失焦归还解码器：继续持有会卡住系统音频栈 */
-    private fun releaseExclusiveDevice() {
-        if (!::usbExclusiveOutput.isInitialized) return
-        // 先让路由离开独占端并拆流，同一趟里归还设备（换路中间不插定位，也不依赖定位成功）
-        serviceScope.launch {
-            exclusiveReleasePending = true
-            try {
-                if (::engine.isInitialized) {
-                    runCatching { engine.refreshOutputRoute(reseek = true) }
-                        .onFailure { CrashLogManager.logException("MusicPlaybackService", "失焦换路失败", it) }
-                }
-                // 路由原本就不在独占端时不会经过归还钩子，这里兜底
-                usbExclusiveOutput.releaseForFocusLoss()
-            } finally {
-                exclusiveReleasePending = false
-                // 归还途中焦点已回来并收回了设备：补一次换路，别停在平台路径上
-                if (::engine.isInitialized && usbExclusiveOutput.currentSession() != null) {
-                    serviceScope.launch { engine.refreshOutputRoute(reseek = true) }
-                }
-            }
-        }
-    }
-
-    private fun reclaimExclusiveDevice() {
-        if (::usbExclusiveOutput.isInitialized) usbExclusiveOutput.reclaimAfterFocusLoss()
-    }
-
     /** 任务被移除时只保留仍在推进的播放，其余直接收服务 */
     override fun onTaskRemoved(rootIntent: Intent?) {
         if (!isPlaybackInProgress()) stopPlayback()
@@ -653,8 +528,6 @@ class MusicPlaybackService : Service() {
         shuttingDown = true
         preparingTimeoutJob?.cancel()
         preparingTimeoutJob = null
-        focusStateMachine.reset()
-        abandonAudioFocus()
         engine.stop()
         if (::notification.isInitialized) notification.clear()
         mediaSession?.release()
@@ -666,8 +539,6 @@ class MusicPlaybackService : Service() {
         shuttingDown = true
         preparingTimeoutJob?.cancel()
         preparingTimeoutJob = null
-        focusStateMachine.reset()
-        abandonAudioFocus()
         serviceScope.cancel()
         // 独占必须显式归还，否则内核驱动一直解绑
         if (::usbExclusiveOutput.isInitialized) usbExclusiveOutput.close()
