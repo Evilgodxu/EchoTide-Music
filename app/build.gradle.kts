@@ -20,8 +20,8 @@ android {
     namespace = "com.yichao.evilgodxu"
     defaultConfig {
         applicationId = "com.yichao.evilgodxu"
-        versionCode = 197
-        versionName = "10.1.2"
+        versionCode = 198
+        versionName = "10.1.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             // 仅打包 arm64
