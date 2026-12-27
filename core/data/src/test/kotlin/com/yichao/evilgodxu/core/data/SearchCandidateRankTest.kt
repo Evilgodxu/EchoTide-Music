@@ -1,10 +1,13 @@
 package com.yichao.evilgodxu.core.data
 
+import com.yichao.evilgodxu.core.data.panel.candidateQueries
 import com.yichao.evilgodxu.core.data.panel.rankTrackCandidates
+import com.yichao.evilgodxu.core.data.panel.titleVariants
 import com.yichao.evilgodxu.core.data.panel.trackCandidateScore
 import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 歌词/封面刷新候选的相关度过滤与排序 */
@@ -86,5 +89,64 @@ class SearchCandidateRankTest {
     @Test
     fun `与标题无关的分数为 null`() {
         assertNull(trackCandidateScore("晴天", "周杰伦", 0L, song(1, "遇见", "孙燕姿")))
+    }
+
+    @Test
+    fun `带版本标记的目标优先同类版本`() {
+        val results = listOf(
+            song(1, "晴天", "周杰伦"),
+            song(2, "晴天 (DJ版)", "DJ阿哲"),
+            song(3, "晴天 (Live)", "周杰伦"),
+        )
+        assertEquals(
+            listOf(2L, 1L, 3L),
+            rankTrackCandidates("晴天 (DJ版)", "周杰伦", results).map { it.id },
+        )
+    }
+
+    @Test
+    fun `标题尾部紧贴版本词也能匹配并降权`() {
+        val results = listOf(
+            song(1, "晴天Remix", "某人"),
+            song(2, "遇见", "孙燕姿"),
+        )
+        assertEquals(listOf(1L), rankTrackCandidates("晴天", "周杰伦", results).map { it.id })
+        assertTrue("晴天" in titleVariants("晴天Remix"))
+    }
+
+    @Test
+    fun `连字符版本后缀可识别且同类版本排前`() {
+        val results = listOf(
+            song(1, "晴天", "周杰伦"),
+            song(2, "晴天 - Live", "周杰伦"),
+        )
+        assertEquals(
+            listOf(2L, 1L),
+            rankTrackCandidates("晴天 - Live", "周杰伦", results).map { it.id },
+        )
+    }
+
+    @Test
+    fun `严格匹配为空时保留宽松候选供手动挑选`() {
+        val results = listOf(
+            song(1, "晴天娃娃", "某人"),
+            song(2, "另一首", "周杰伦"),
+        )
+        assertEquals(
+            listOf(2L, 1L),
+            rankTrackCandidates("晴天", "周杰伦", results).map { it.id },
+        )
+    }
+
+    @Test
+    fun `带版本词曲目追加版本查询词`() {
+        assertEquals(
+            listOf("晴天 (DJ版) 周杰伦", "晴天 (DJ版)", "晴天 DJ版 周杰伦"),
+            candidateQueries("晴天 (DJ版)", "周杰伦"),
+        )
+        assertEquals(
+            listOf("Lemon 米津玄師", "Lemon"),
+            candidateQueries("Lemon", "米津玄師"),
+        )
     }
 }

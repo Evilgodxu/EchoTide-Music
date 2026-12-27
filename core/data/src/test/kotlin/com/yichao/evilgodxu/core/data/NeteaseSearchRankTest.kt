@@ -79,4 +79,22 @@ class NeteaseSearchRankTest {
         )
         assertEquals(listOf(1L, 2L), NeteaseMusicApi.rankSearchResults(results, "??").map { it.id })
     }
+
+    @Test
+    fun `搜索词明确指定版本时同类版本排在原版前`() {
+        val results = listOf(
+            song(1, "晴天", "周杰伦"),
+            song(2, "晴天 (Remix)", "某人"),
+        )
+        assertEquals(listOf(2L, 1L), NeteaseMusicApi.rankSearchResults(results, "晴天 remix").map { it.id })
+    }
+
+    @Test
+    fun `搜索词指定现场版时现场版不再被降权`() {
+        val results = listOf(
+            song(1, "晴天", "周杰伦"),
+            song(2, "晴天 (Live)", "周杰伦"),
+        )
+        assertEquals(listOf(2L, 1L), NeteaseMusicApi.rankSearchResults(results, "晴天 live").map { it.id })
+    }
 }

@@ -56,11 +56,18 @@ object NeteaseMusicApi : OnlineMusicSource {
         )
     }
 
-    override suspend fun search(keyword: String, page: Int, pageSize: Int): List<NeteaseSongSearchResult> = withContext(Dispatchers.IO) {
+    override suspend fun search(keyword: String, page: Int, pageSize: Int): List<NeteaseSongSearchResult> =
+        searchPage(keyword, page, pageSize).items
+
+    override suspend fun searchPage(keyword: String, page: Int, pageSize: Int): OnlineSearchPage = withContext(Dispatchers.IO) {
         val root = requestCloudSearch(keyword, page, pageSize)
         val songs = root.optJSONObject("result")?.optJSONArray("songs") ?: JSONArray()
         val results = List(songs.length()) { index -> songResult(songs.getJSONObject(index)) }
-        fillMissingCovers(rankSearchResults(results, keyword))
+        OnlineSearchPage(
+            items = fillMissingCovers(rankSearchResults(results, keyword)),
+            // 过滤会减少当页条数，分页判断必须看平台原始条数
+            hasMore = songs.length() >= pageSize,
+        )
     }
 
     // 云搜索明文接口：weapi/search/get 缺登录态时偶发回空包，明文接口响应自带封面且与 musicdl 一致
@@ -92,18 +99,29 @@ object NeteaseMusicApi : OnlineMusicSource {
             .filter { it.isNotEmpty() }
         val matched = results.filter { result -> tokens.isEmpty() || matchesQuery(result, tokens) }
         // 搜索词是番剧、专辑等作品名时，单曲标题与歌手未必含关键词；过滤后为空则保留原结果，避免整页搜不到
+        val wantedVersions = versionKindsOf(query)
         val kept = matched.ifEmpty { results }
         return kept
             .sortedBy { result ->
                 val nt = normalize(result.title)
                 var score = if (nq.isNotBlank() && nt.isNotEmpty() && (nq == nt || nq.contains(nt) || nt.contains(nq))) -100 else 0
-                if (VERSION_MARKERS.any { result.title.lowercase().contains(it) }) score += 60
+                score += versionSearchScore(result.title, wantedVersions)
                 // 歌名剔除后仍有歌手关键词但未匹配，则降权
                 val normArtist = normalize(result.artist)
                 val residue = nq.replace(nt, "")
                 if (residue.isNotEmpty() && normArtist.isNotEmpty() && !nq.contains(normArtist)) score += 80
                 score
             }.distinctBy { it.id }
+    }
+
+    // 未指定版本时降权翻唱/伴奏等版本；搜索词明确指定版本时，同类版本改用加分
+    private fun versionSearchScore(title: String, wantedVersions: Set<TrackVersionKind>): Int {
+        val titleVersions = versionKindsOf(title)
+        return when {
+            wantedVersions.isEmpty() -> if (titleVersions.isEmpty()) 0 else VERSION_PENALTY
+            titleVersions.any { it in wantedVersions } -> -VERSION_MATCH_BONUS
+            else -> VERSION_PENALTY
+        }
     }
 
     // 任一关键词出现在标题或歌手即算相关；标题、歌手本身被关键词包含也算（如“周杰伦晴天”）
@@ -117,11 +135,8 @@ object NeteaseMusicApi : OnlineMusicSource {
         }
     }
 
-    // 翻唱/伴奏等版本标记，命中即降权
-    private val VERSION_MARKERS = listOf(
-        "深情版", "女声版", "男声版", "童声", "翻唱", "现场", "弹唱", "伴奏",
-        "演唱会", "钢琴", "吉他", "纯音乐", "dj版", "remix", "cover", "live版", "重唱"
-    )
+    private const val VERSION_PENALTY = 60
+    private const val VERSION_MATCH_BONUS = 80
 
     private fun fillMissingCovers(results: List<NeteaseSongSearchResult>): List<NeteaseSongSearchResult> {
         val missingIds = results.filter { it.coverUrl.isNullOrBlank() }.map { it.id }

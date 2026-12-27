@@ -2,6 +2,7 @@ package com.yichao.evilgodxu.core.data.panel
 
 import android.content.Context
 import com.yichao.evilgodxu.core.common.CrashLogManager
+import com.yichao.evilgodxu.core.data.api.OnlineSearchPage
 import com.yichao.evilgodxu.core.data.api.builtInSourceOf
 import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.core.data.proxy.ProxySourceEngine
@@ -19,6 +20,9 @@ private const val SEARCH_PAGE_SIZE = 20
 private const val PROXY_FETCH_COUNT = 60
 
 private const val MAX_PROXY_COVER_FILL = 8
+
+// 单次加载更多最多连续翻过的空页数，避免被过滤空的页导致提前终止
+private const val MAX_EMPTY_PAGE_FETCHES = 2
 
 suspend fun performSearch(
     playbackState: MusicPlaybackState,
@@ -60,11 +64,10 @@ suspend fun performSearch(
                 playbackState.searchPending.isNotEmpty() || playbackState.searchPendingFull
         } else {
             // 内置平台按页请求；自定义平台仅靠代理
-            val results = builtInSourceOf(playbackState.searchSource)
-                ?.let { runCatching { it.search(query, 1, SEARCH_PAGE_SIZE) }.getOrDefault(emptyList()) }
-                .orEmpty()
-            playbackState.searchResults = results.distinctBy { it.source to it.id }
-            playbackState.hasMoreSearchResults = results.size >= SEARCH_PAGE_SIZE
+            val page = builtInSourceOf(playbackState.searchSource)
+                ?.let { runCatching { it.searchPage(query, 1, SEARCH_PAGE_SIZE) }.getOrNull() }
+            playbackState.searchResults = page?.items.orEmpty().distinctBy { it.source to it.id }
+            playbackState.hasMoreSearchResults = page?.hasMore ?: false
         }
         playbackState.searchPage = 1
         if (playbackState.searchResults.isNotEmpty()) playbackState.addSearchHistory(query)
@@ -91,7 +94,7 @@ private suspend fun fetchSearchPage(
     context: Context,
     query: String,
     page: Int,
-): List<NeteaseSongSearchResult> {
+): OnlineSearchPage {
     val proxyResults = ProxySourceEngine.search(
         playbackState.proxySourceStore,
         playbackState.searchSource,
@@ -99,13 +102,18 @@ private suspend fun fetchSearchPage(
         page = page,
         pageSize = SEARCH_PAGE_SIZE,
     )
-    return if (proxyResults != null) {
-        proxyResults
-    } else {
-        builtInSourceOf(playbackState.searchSource)
-            ?.let { runCatching { it.search(query, page, SEARCH_PAGE_SIZE) }.getOrDefault(emptyList()) }
-            .orEmpty()
-    }.distinctBy { it.source to it.id }
+    if (proxyResults != null) {
+        return OnlineSearchPage(
+            items = proxyResults.distinctBy { it.source to it.id },
+            hasMore = proxyResults.size >= SEARCH_PAGE_SIZE,
+        )
+    }
+    val builtInPage = builtInSourceOf(playbackState.searchSource)
+        ?.let { runCatching { it.searchPage(query, page, SEARCH_PAGE_SIZE) }.getOrNull() }
+    return OnlineSearchPage(
+        items = builtInPage?.items.orEmpty().distinctBy { it.source to it.id },
+        hasMore = builtInPage?.hasMore ?: false,
+    )
 }
 
 // 加载下一页：先消费代理缓冲，再请求
@@ -135,22 +143,32 @@ suspend fun loadMoreSearchResults(
     playbackState.searchLoadJob = currentCoroutineContext()[Job] ?: return
     playbackState.isLoadingMore = true
     try {
-        val nextPage = playbackState.searchPage + 1
-        val pageResults = fetchSearchPage(playbackState, context, query, page = nextPage)
-        // 新搜索已取代则丢弃本页
-        if (playbackState.searchLoadJob != currentCoroutineContext()[Job]) return
-        val existingKeys = playbackState.searchResults.map { it.source to it.id }.toSet()
-        val newItems = pageResults.filter { (it.source to it.id) !in existingKeys }
+        val existingKeys = playbackState.searchResults.map { it.source to it.id }.toMutableSet()
+        var nextPage = playbackState.searchPage + 1
+        var pageHasMore = false
+        var newItems = emptyList<NeteaseSongSearchResult>()
+        var attempts = 0
+        // 当页被过滤光时继续追下一页，直到拿到新增条目或平台没有更多
+        while (attempts < MAX_EMPTY_PAGE_FETCHES) {
+            val pageResult = fetchSearchPage(playbackState, context, query, page = nextPage)
+            // 新搜索已取代则丢弃本页
+            if (playbackState.searchLoadJob != currentCoroutineContext()[Job]) return
+            pageHasMore = pageResult.hasMore
+            newItems = pageResult.items.filter { existingKeys.add(it.source to it.id) }
+            nextPage++
+            attempts++
+            if (newItems.isNotEmpty() || !pageHasMore) break
+        }
         if (newItems.isEmpty()) {
             // 无新增条目即视为加载完毕
             playbackState.hasMoreSearchResults = false
             return
         }
         playbackState.searchResults = playbackState.searchResults + newItems
-        playbackState.searchPage = nextPage
-        playbackState.hasMoreSearchResults = pageResults.size >= SEARCH_PAGE_SIZE
+        playbackState.searchPage = nextPage - 1
+        playbackState.hasMoreSearchResults = pageHasMore
         // 代理封面逐条换取，后台渐进补齐
-        if (newItems.isNotEmpty()) fillProxySearchCovers(playbackState, context)
+        fillProxySearchCovers(playbackState, context)
     } catch (e: kotlinx.coroutines.CancellationException) {
         // 新搜索导致的取消，向上传递
         throw e

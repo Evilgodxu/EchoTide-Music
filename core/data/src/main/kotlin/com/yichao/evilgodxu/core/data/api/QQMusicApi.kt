@@ -22,7 +22,8 @@ object QQMusicApi : OnlineMusicSource {
 
     private const val ENDPOINT = "https://u.y.qq.com/cgi-bin/musicu.fcg"
     private const val MUSIC_DOMAIN = "https://isure.stream.qqmusic.qq.com/"
-    private const val WEB_SEARCH_ENDPOINT = "https://c.y.qq.com/soso/fcgi-bin/search_for_qq_cp"
+    // 网页搜索旧接口 search_for_qq_cp 已返回 500，改用 client_search_cp（返回结构一致）
+    private const val WEB_SEARCH_ENDPOINT = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp"
     // 搜索框联想接口，网页搜索失效时兜底；只返回少量精确结果
     private const val SMARTBOX_ENDPOINT = "https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg"
     // 网页版单曲详情补齐音轨号、碟号、发行日期
