@@ -67,6 +67,7 @@ import com.yichao.evilgodxu.core.model.uiplugin.UiActionSpec
 import com.yichao.evilgodxu.core.model.uiplugin.UiBinding
 import com.yichao.evilgodxu.core.model.uiplugin.UiNode
 import com.yichao.evilgodxu.core.model.uiplugin.formatDurationMs
+import com.yichao.evilgodxu.core.ui.RemoteCover
 import com.yichao.evilgodxu.core.ui.rememberSystemThumbnail
 import kotlinx.coroutines.isActive
 
@@ -80,13 +81,15 @@ internal fun PaperCoverNode(
     ctx: UiRenderContext,
     modifier: Modifier,
 ) {
+    val coverUrl = strValue(evalBindingValue(node.prop("coverUrl"), env, ctx), "")
     val explicitTrack = evalBindingValue(node.prop("trackId"), env, ctx) as? Number
-    val currentId = if (node.prop("trackId") == null) currentTrackIdFromState(env) else explicitTrack?.toLong()
+    val currentId = if (coverUrl.isNotBlank()) null else (if (node.prop("trackId") == null) currentTrackIdFromState(env) else explicitTrack?.toLong())
     val track = currentId?.let { env.bridge.findTrack(it) }
     val fallbackDp = (node.layoutVal("width") as? UiBinding.Const)?.value?.let { (it as? Number)?.toFloat() } ?: 360f
     val density = LocalDensity.current.density
     var measuredPx by remember { mutableIntStateOf(0) }
     val targetPx = (measuredPx.takeIf { it > 0 } ?: (fallbackDp * density).toInt()).coerceIn(64, 1400)
+    val remoteSizeDp = with(LocalDensity.current) { targetPx.toDp() }
     val thumb = rememberSystemThumbnail(track, targetPx)
     // 与参考主题一致：新图未就绪时保留上一张图，绝不退回斜纹占位图闪“加载态”
     var lastThumb by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -110,49 +113,32 @@ internal fun PaperCoverNode(
                 .onSizeChanged { if (it.width > 0) measuredPx = it.width },
         ) {
             if (morphChange) {
-                val coverKey = currentId ?: 0L
-                AnimatedContent(
-                    targetState = coverKey,
+                val coverKey: Any = if (coverUrl.isNotBlank()) "url:$coverUrl" else (currentId ?: 0L)
+                PaperGrainRefresh(
+                    target = PaperCoverFrame(coverKey, coverUrl.ifBlank { null }, thumb ?: lastThumb),
+                    targetKey = coverKey,
                     modifier = Modifier.fillMaxSize().clipToBounds(),
-                    contentAlignment = Alignment.Center,
-                    transitionSpec = {
-                        (EnterTransition.None togetherWith ExitTransition.KeepUntilTransitionsFinished) using SizeTransform(clip = false)
-                    },
-                    label = "paper_cover_morph",
-                ) { key ->
-                    val branchTrack = if (key == coverKey) track else (key.takeIf { it != 0L }?.let { env.bridge.findTrack(it) })
-                    val branchThumb = rememberSystemThumbnail(branchTrack, targetPx)
-                    val v by transition.animateFloat(
-                        transitionSpec = { tween(PaperPictureMs, easing = PaperPictureEase) },
-                        label = "cover_morph",
-                    ) { s -> if (s == EnterExitState.Visible) 1f else 0f }
-                    val blurDp = ((1f - v) * 7f).coerceAtLeast(0f).dp
-                    val alphaV = if (v <= 0.001f) 0f else v.coerceIn(0f, 1f)
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                val r = blurDp.toPx()
-                                renderEffect = if (r > 0.3f) BlurEffect(r, r, TileMode.Decal) else null
-                                alpha = alphaV
-                                clip = false
-                            },
-                    ) {
-                        PaperCoverArtwork(
-                            image = branchThumb,
-                            bg = bg,
-                            fa = fa,
-                            ln = ln,
-                            mu = mu,
-                            mu2 = mu2,
-                            paperTint = paperTint,
-                            contentDesc = branchTrack?.title,
-                        )
-                    }
+                    durationMs = PaperPictureMs - 120,
+                    easing = PaperPictureEase,
+                ) { frame ->
+                    PaperCoverArtwork(
+                        image = frame.image,
+                        coverUrl = frame.url,
+                        remoteSizeDp = remoteSizeDp,
+                        bg = bg,
+                        fa = fa,
+                        ln = ln,
+                        mu = mu,
+                        mu2 = mu2,
+                        paperTint = paperTint,
+                        contentDesc = track?.title,
+                    )
                 }
             } else {
                 PaperCoverArtwork(
                     image = thumb ?: lastThumb,
+                    coverUrl = coverUrl.ifBlank { null },
+                    remoteSizeDp = remoteSizeDp,
                     bg = bg,
                     fa = fa,
                     ln = ln,
@@ -212,9 +198,13 @@ internal fun PaperCoverNode(
     }
 }
 
+private data class PaperCoverFrame(val key: Any, val url: String?, val image: ImageBitmap?)
+
 @Composable
 private fun PaperCoverArtwork(
     image: ImageBitmap?,
+    coverUrl: String? = null,
+    remoteSizeDp: androidx.compose.ui.unit.Dp = 96.dp,
     bg: Color,
     fa: Color,
     ln: Color,
@@ -223,7 +213,15 @@ private fun PaperCoverArtwork(
     paperTint: Boolean,
     contentDesc: String?,
 ) {
-    if (image != null) {
+    if (!coverUrl.isNullOrBlank()) {
+        RemoteCover(
+            url = coverUrl,
+            contentDescription = contentDesc,
+            targetSize = remoteSizeDp,
+            modifier = Modifier.fillMaxSize().paperCoverSurface(paper = bg, enabled = paperTint),
+            fadeInMillis = 0,
+        )
+    } else if (image != null) {
         Image(
             bitmap = image,
             contentDescription = contentDesc,
@@ -321,7 +319,7 @@ internal fun PaperProgressNode(
         }
     }
 
-    val canvasModifier = (if (variant == "lyrics") Modifier else modifier)
+    val canvasModifier = Modifier
         .fillMaxWidth()
         .height(if (variant == "lyrics") 24.dp else 28.dp)
         .pointerInput(durationMs) {

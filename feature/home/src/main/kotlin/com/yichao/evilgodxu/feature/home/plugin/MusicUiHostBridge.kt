@@ -75,6 +75,7 @@ internal class MusicUiHostBridge(
     override val lyrics: StateFlow<UiLyricsSnapshot> = _lyricsState.asStateFlow()
 
     private val _pickerPlaylistId = MutableStateFlow<Long?>(null)
+    private val _timerCustomMinutes = MutableStateFlow(45)
     private val _sourceSelection = MutableStateFlow(SourceSelection("smart:FAVORITE", "收藏"))
     private val _sourceTracksTab = MutableStateFlow("songs")
     private val _sourceTracksQuery = MutableStateFlow("")
@@ -243,6 +244,22 @@ internal class MusicUiHostBridge(
                 "isFavorite" to (track != null && track.id in playbackState.likedIds),
                 "formatLabel" to formatText,
                 "qualityTag" to paperQualityBadge(format?.format ?: track?.path?.substringAfterLast('.', ""), format?.sampleRate, format?.bitDepth, format?.bitrate),
+                "sampleRateLabel" to formatRateLabel(format?.sampleRate),
+                "outputRateLabel" to formatRateLabel(format?.outputRate),
+                "bitDepthLabel" to (format?.bitDepth?.takeIf { it > 0 }?.let { "$it bit" } ?: "\u2014"),
+                "channelsLabel" to when (format?.channels) {
+                    null -> "\u2014"
+                    1 -> "单声道"
+                    2 -> "立体声 (2.0)"
+                    6 -> "5.1 声道"
+                    else -> "${format.channels} 声道"
+                },
+                "bitrateLabel" to formatBitrateLabel(format?.bitrate),
+                "sampleRouteLabel" to when {
+                    format?.sampleRate == null || format.outputRate == null -> "跟随系统音频链路"
+                    format.sampleRate == format.outputRate -> "原生采样率直通"
+                    else -> "重采样输出"
+                },
                 "errorMsg" to playbackState.errorMsg,
             )
         }.distinctUntilChanged()
@@ -449,13 +466,18 @@ internal class MusicUiHostBridge(
     }
 
     private fun timerScopeFlow(): Flow<Map<String, Any?>> =
-        playbackState.sleepTimerState.map { state ->
+        combine(playbackState.sleepTimerState, _timerCustomMinutes) { state, customMin ->
+            val customClamped = customMin.coerceIn(5, 240)
             mapOf<String, Any?>(
+                "active" to (state.remainingMinutes > 0),
                 "minutes" to state.minutes,
                 "remainingMinutes" to state.remainingMinutes,
-                "active" to (state.remainingMinutes > 0),
-                "presets" to listOf(15, 30, 45, 60, 90, 120).map { m ->
-                    mapOf<String, Any?>("minutes" to m, "name" to "$m 分钟", "value" to m)
+                "statusText" to (if (state.remainingMinutes > 0) "定时关闭，剩余 ${state.remainingMinutes} 分钟" else "未开启"),
+                "remainingText" to (if (state.remainingMinutes > 0) "剩余约 ${state.remainingMinutes} 分钟" else "未开启"),
+                "customMinutes" to customClamped,
+                "customMinutesLabel" to if (customClamped >= 60) "${customClamped / 60} 小时 ${customClamped % 60} 分" else "${customClamped} 分钟",
+                "presets" to listOf(10, 20, 30, 60, 90).map { m ->
+                    mapOf<String, Any?>("minutes" to m, "value" to m, "name" to "$m 分钟", "label" to "$m 分钟")
                 },
             )
         }.distinctUntilChanged()
@@ -480,6 +502,8 @@ internal class MusicUiHostBridge(
             "batteryPercent" to battery,
             "batteryText" to (if (battery >= 0) "$battery%" else ""),
             "outputDevice" to output,
+            "isUsbExclusive" to (output == "UsbExclusive"),
+            "outputModeLabel" to (if (output == "UsbExclusive") "USB 独占输出" else "系统音频输出"),
             "outputLabel" to when (output) {
                 "UsbExclusive" -> "USB 独占"
                 "Bluetooth" -> "蓝牙输出"
@@ -554,6 +578,17 @@ internal class MusicUiHostBridge(
         )
     }
 
+    private fun formatRateLabel(hz: Int?): String = hz?.takeIf { it > 0 }?.let {
+        val khz10 = it * 10 / 1000
+        "${khz10 / 10}.${khz10 % 10} kHz"
+    } ?: "\u2014"
+
+    private fun formatBitrateLabel(bitrate: Int?): String {
+        if (bitrate == null || bitrate <= 0) return "\u2014"
+        val kbps = if (bitrate < 10_000) bitrate else bitrate / 1000
+        return "$kbps kbps"
+    }
+
     private fun trackToMap(track: MusicTrack, likedIds: Set<Long>): Map<String, Any?> = mapOf(
         "id" to track.id,
         "trackId" to track.id,
@@ -579,6 +614,8 @@ internal class MusicUiHostBridge(
         "durationText" to formatDurationMs(r.duration.toDouble()),
         "source" to r.source.key,
         "sourceId" to r.sourceId.orEmpty(),
+        "coverUrl" to (r.coverUrl ?: r.coverThumbUrl).orEmpty(),
+        "coverThumbUrl" to (r.coverThumbUrl ?: r.coverUrl).orEmpty(),
     )
 
     private fun snapshotLyrics(): UiLyricsSnapshot {
@@ -640,12 +677,12 @@ override suspend fun execute(action: String, params: Map<String, Any?>): String?
                 null
             }
             "track.toggleFavorite" -> {
-                val id = params.num("trackId")?.toLong() ?: params.num("id")?.toLong() ?: playbackState.currentTrack?.id
+                val id = params.longParam("trackId") ?: params.longParam("id") ?: playbackState.currentTrack?.id
                 if (id != null) playbackState.toggleFavorite(id)
                 null
             }
             "track.playFromSource" -> {
-                val trackId = params.num("trackId")?.toLong() ?: params.num("id")?.toLong() ?: return null
+                val trackId = params.longParam("trackId") ?: params.longParam("id") ?: return null
                 val sourceKey = params.str("sourceKey")
                 val sourceTitle = params.str("sourceTitle") ?: sourceKey ?: "歌单"
                 if (sourceKey.isNullOrBlank() || sourceKey == "all" || sourceKey == "queue") {
@@ -666,13 +703,13 @@ override suspend fun execute(action: String, params: Map<String, Any?>): String?
                 null
             }
             "track.togglePlayNext" -> {
-                val id = params.num("trackId")?.toLong() ?: return null
+                val id = params.longParam("trackId") ?: return null
                 val track = findTrack(id) ?: return "未找到该曲目"
                 playbackState.togglePlayNext(track)
                 null
             }
             "track.removeFromQueue" -> {
-                val id = params.num("trackId")?.toLong() ?: return null
+                val id = params.longParam("trackId") ?: return null
                 playbackState.playlistRemoval.remove(id, advanceToNext = true)
                 null
             }
@@ -691,34 +728,38 @@ override suspend fun execute(action: String, params: Map<String, Any?>): String?
                 "已创建歌单「${created.name}」"
             }
             "playlist.rename" -> {
-                val id = params.num("playlistId")?.toLong() ?: params.num("id")?.toLong() ?: return null
+                val id = params.longParam("playlistId") ?: params.longParam("id") ?: return null
                 val name = params.str("name")?.trim().orEmpty()
                 if (name.isEmpty()) return "名称不能为空"
                 playlistStore.rename(id, name)
                 null
             }
             "playlist.delete" -> {
-                val id = params.num("playlistId")?.toLong() ?: params.num("id")?.toLong() ?: return null
+                val id = params.longParam("playlistId") ?: params.longParam("id") ?: return null
                 playlistStore.delete(id)
                 null
             }
             "playlist.toggleTrack" -> {
-                val pid = params.num("playlistId")?.toLong() ?: return null
-                val tid = params.num("trackId")?.toLong() ?: return null
+                val pid = params.longParam("playlistId")?.takeIf { id -> playlistStore.playlists.any { it.id == id } }
+                    ?: _pickerPlaylistId.value?.takeIf { id -> playlistStore.playlists.any { it.id == id } }
+                    ?: return "歌单不存在"
+                val tid = params.longParam("trackId") ?: return null
                 val target = playlistStore.playlists.firstOrNull { it.id == pid } ?: return "歌单不存在"
                 if (tid in target.trackIds) playlistStore.removeTracks(pid, listOf(tid))
                 else playlistStore.addTracks(pid, listOf(tid))
                 null
             }
             "playlist.removeTrack" -> {
-                val pid = params.num("playlistId")?.toLong() ?: return null
-                val tid = params.num("trackId")?.toLong() ?: return null
+                val pid = params.longParam("playlistId")?.takeIf { id -> playlistStore.playlists.any { it.id == id } }
+                    ?: _pickerPlaylistId.value ?: return null
+                val tid = params.longParam("trackId") ?: return null
                 playlistStore.removeTracks(pid, listOf(tid))
                 null
             }
             "playlist.moveTrack" -> {
-                val pid = params.num("playlistId")?.toLong() ?: return null
-                val tid = params.num("trackId")?.toLong() ?: return null
+                val pid = params.longParam("playlistId")?.takeIf { id -> playlistStore.playlists.any { it.id == id } }
+                    ?: _pickerPlaylistId.value ?: return null
+                val tid = params.longParam("trackId") ?: return null
                 val delta = (params.num("direction") ?: 0.0).toInt()
                 val target = playlistStore.playlists.firstOrNull { it.id == pid } ?: return null
                 val ordered = target.trackIds.toMutableList()
@@ -732,7 +773,7 @@ override suspend fun execute(action: String, params: Map<String, Any?>): String?
                 null
             }
             "playlist.openPicker" -> {
-                val pid = params.num("playlistId")?.toLong() ?: return null
+                val pid = params.longParam("playlistId") ?: return null
                 _pickerPlaylistId.value = pid
                 null
             }
@@ -764,7 +805,7 @@ override suspend fun execute(action: String, params: Map<String, Any?>): String?
             "search.resultClick" -> {
                 val currentResults = onlineSearch.uiState.value.results
                 val index = params.num("index")?.toInt()
-                val id = params.num("trackId")?.toLong() ?: params.num("id")?.toLong()
+                val id = params.longParam("trackId") ?: params.longParam("id")
                 val result: NeteaseSongSearchResult? = when {
                     index != null && index in currentResults.indices -> currentResults[index]
                     id != null -> currentResults.firstOrNull { it.id == id }
@@ -785,9 +826,15 @@ override suspend fun execute(action: String, params: Map<String, Any?>): String?
                 playbackState.startTimer(minutes.coerceIn(5, 999))
                 null
             }
+            "timer.adjustCustom" -> {
+                val delta = params.num("delta")?.toInt() ?: 0
+                _timerCustomMinutes.value = (_timerCustomMinutes.value + delta).coerceIn(5, 240)
+                null
+            }
             "timer.start" -> {
                 val minutes = params.num("minutes")?.toInt() ?: playbackState.sleepTimerState.value.minutes
                 playbackState.startTimer(minutes.coerceIn(5, 999))
+                _timerCustomMinutes.value = minutes.coerceIn(5, 240)
                 null
             }
             "timer.stop" -> { playbackState.stopTimer(); null }
@@ -796,7 +843,7 @@ override suspend fun execute(action: String, params: Map<String, Any?>): String?
                 null
             }
             "lyrics.seekLine" -> {
-                val timeMs = params.num("timeMs")?.toLong() ?: return null
+                val timeMs = params.longParam("timeMs") ?: return null
                 seekToAndPlay(playbackState, playbackState.toPlayerPosition(timeMs))
                 playbackState.recordLyricPosition(playbackState.currentTrack?.id, timeMs)
                 null
@@ -827,7 +874,7 @@ override suspend fun execute(action: String, params: Map<String, Any?>): String?
                 null
             }
             "sourceTracks.playVisible" -> {
-                val trackId = params.num("trackId")?.toLong() ?: params.num("id")?.toLong() ?: return null
+                val trackId = params.longParam("trackId") ?: params.longParam("id") ?: return null
                 val input = libraryInputsFlow.first()
                 val selection = _sourceSelection.value
                 val baseTracks = if (selection.sourceKey == "all") input.allTracks else resolveTracksForInput(input, selection.sourceKey)
@@ -845,7 +892,7 @@ override suspend fun execute(action: String, params: Map<String, Any?>): String?
                 null
             }
             "track.share" -> {
-                val trackId = params.num("trackId")?.toLong() ?: playbackState.currentTrack?.id ?: return "暂无正在播放的曲目"
+                val trackId = params.longParam("trackId") ?: playbackState.currentTrack?.id ?: return "暂无正在播放的曲目"
                 val track = findTrack(trackId) ?: return "未找到该曲目"
                 if (shareTrack(appContext, track, "分享歌曲")) {
                     null
@@ -935,9 +982,22 @@ override suspend fun execute(action: String, params: Map<String, Any?>): String?
     }
 
     private fun Map<String, Any?>.num(key: String): Double? = (this[key] as? Number)?.toDouble() ?: (this[key] as? String)?.toDoubleOrNull()
+    private fun Map<String, Any?>.longParam(key: String): Long? = uiParamLong(this, key)
     private fun Map<String, Any?>.str(key: String): String? = this[key]?.toString()
 
 }
+
+/** 大 64 位 ID（如 (毫秒时间戳 shl 20) or 序号）不能经 Double 中转，否则低位被舍入后反查歌单失败。 */
+internal fun uiParamLong(params: Map<String, Any?>, key: String): Long? =
+    when (val v = params[key]) {
+        is Long -> v
+        is Int -> v.toLong()
+        is Short -> v.toLong()
+        is Byte -> v.toLong()
+        is String -> v.trim().toLongOrNull() ?: v.trim().toDoubleOrNull()?.toLong()
+        is Number -> v.toLong()
+        else -> null
+    }
 
 private fun lyricIndexAt(sortedTimes: List<Long>, positionMs: Long): Int {
     if (sortedTimes.isEmpty()) return -1

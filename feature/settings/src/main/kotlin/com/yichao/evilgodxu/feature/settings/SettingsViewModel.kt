@@ -151,13 +151,23 @@ internal class SettingsViewModel(
     // 处理中只收起对话框，任务继续跑
     fun dismissGainBatch() = environment.dismissGainBatch()
 
-    // 层级只记去向
+    // 记录来路以支持三级页逐级退回
+    private val pageBackStack = ArrayDeque<SettingsPage>()
+
     fun openPage(page: SettingsPage) {
+        val current = _uiState.value.page
+        if (current != page) pageBackStack.addLast(current)
         _uiState.update { it.copy(page = page) }
+    }
+
+    fun onPageBack() {
+        val previous = pageBackStack.removeLastOrNull() ?: SettingsPage.ROOT
+        _uiState.update { it.copy(page = previous) }
     }
 
     // 只落盘，浮动层由应用根容器按 AppUiState 显示
     fun backToRoot() {
+        pageBackStack.clear()
         _uiState.update { it.copy(page = SettingsPage.ROOT) }
     }
 

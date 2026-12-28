@@ -85,7 +85,7 @@ fun SettingsScreen(
 
     // 层级先接管返回，根页才交给导航栈
     BackHandler(enabled = uiState.page != SettingsPage.ROOT) {
-        viewModel.backToRoot()
+        viewModel.onPageBack()
     }
 
     // 弹层挂在骨架层，组装器只上抛请求
@@ -97,7 +97,7 @@ fun SettingsScreen(
         windowSizeClass = rememberWindowSizeClass(),
         uiState = uiState,
         onBack = onBack,
-        onPageBack = viewModel::backToRoot,
+        onPageBack = viewModel::onPageBack,
         onOpenPage = viewModel::openPage,
         onThemeClick = { position ->
             pendingThemeClickPosition = position

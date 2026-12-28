@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -23,6 +24,9 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -185,7 +189,8 @@ internal fun Modifier.buildLayoutModifier(
     edgeInsets(evaluatedLayout["margin"])?.let { m = m.padding(it) }
     // 系统安全区先于尺寸与权重测量扣除，避免 fillMaxSize 子节点压到手势条/状态栏
     // 沉浸式隐藏系统状态栏时 statusBars 高度为 0，并入 displayCutout 才能避开摄像头挖孔
-    if (boolValue(evaluatedLayout["statusBarsPadding"], false)) {
+    val statusBand = boolValue(evaluatedLayout["statusBand"], false)
+    if (boolValue(evaluatedLayout["statusBarsPadding"], false) && !statusBand) {
         m = m.windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
     }
     if (boolValue(evaluatedLayout["navigationBarsPadding"], false)) m = m.navigationBarsPadding()
@@ -226,7 +231,38 @@ internal fun Modifier.buildLayoutModifier(
     if (clip || cornerRadius > 0f) m = m.clip(shape)
     if (background.alpha > 0f) m = m.background(background, shape)
     if (borderWidth > 0f) m = m.border(borderWidth.dp, borderColor, shape)
-    edgeInsets(evaluatedLayout["padding"])?.let { m = m.padding(it) }
+    if (statusBand) {
+        val d = LocalDensity.current
+        val view = LocalView.current
+        val containerW = LocalWindowInfo.current.containerSize.width
+        val w = if (view.width > 0) view.width else containerW
+        val topInsetPx = WindowInsets.statusBarsIgnoringVisibility.getTop(d)
+        val bandHeight = with(d) { maxOf(26.dp.toPx(), topInsetPx.toFloat()).toDp() }
+        m = m.height(bandHeight)
+        var padL = 22.dp
+        var padR = 22.dp
+        val extra = 6.dp
+        view.rootWindowInsets?.displayCutout?.boundingRects.orEmpty().forEach { r ->
+            if (r.top <= 0 && w > 0) {
+                if (r.centerX() < w / 3f) {
+                    padL = maxOf(padL, with(d) { r.right.toDp() } + extra)
+                } else if (r.centerX() > w * 2f / 3f) {
+                    padR = maxOf(padR, with(d) { (w - r.left).toDp() } + extra)
+                }
+            }
+        }
+        val basePad = edgeInsets(evaluatedLayout["padding"])
+        m = m.padding(
+            PaddingValues(
+                start = padL,
+                top = basePad?.calculateTopPadding() ?: 0.dp,
+                end = padR,
+                bottom = basePad?.calculateBottomPadding() ?: 0.dp,
+            ),
+        )
+    } else {
+        edgeInsets(evaluatedLayout["padding"])?.let { m = m.padding(it) }
+    }
 
     val align = evaluatedLayout["align"] as? String
     if (align != null && boxScope != null) {
@@ -390,6 +426,7 @@ internal fun iconFor(name: String): ImageVector = when (name.lowercase()) {
     "arrowback" -> AppIcons.ArrowBack
     "timer", "alarm", "sleep" -> AppIcons.Timer
     "equalizer", "spectrum" -> AppIcons.Equalizer
+    "edit" -> AppIcons.Edit
     "folder", "local" -> AppIcons.Folder
     "person", "user", "artist" -> AppIcons.Person
     "album" -> AppIcons.Album

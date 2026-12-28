@@ -3,6 +3,8 @@ package com.yichao.evilgodxu.core.ui.plugin
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -13,6 +15,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -31,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageShader
@@ -41,6 +46,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -92,7 +99,7 @@ internal fun PaperLyricsNode(
     val currentIndex by remember(lyrics.lines) {
         derivedStateOf { findLyricIndexAt(lyrics.lines, positionHolder.longValue) }
     }
-    val anchor = numValue(evalBindingValue(node.prop("anchor"), env, ctx), 0.26f).coerceIn(0.1f, 0.8f)
+    val anchor = numValue(evalBindingValue(node.prop("anchor"), env, ctx), 0.5f).coerceIn(0.1f, 0.9f)
     val fontSizeSp = numValue(evalBindingValue(node.prop("fontSizeSp"), env, ctx), 23f)
     val lineSpacing = numValue(evalBindingValue(node.prop("lineSpacing"), env, ctx), 18f)
     val showTranslation = evalBindingValue(node.prop("showTranslation"), env, ctx)?.let { boolValue(it, true) } ?: true
@@ -118,7 +125,9 @@ internal fun PaperLyricsNode(
     BoxWithConstraints(modifier = modifier.fillMaxSize().clipToBounds()) {
         val listState = rememberLazyListState()
         val topSpace = maxHeight * anchor
-        val topSpacePx = with(LocalDensity.current) { topSpace.toPx() }.toInt()
+        val density = LocalDensity.current
+        val topSpacePx = with(density) { topSpace.toPx() }.toInt()
+        val approxHalfPx = with(density) { (fontSizeSp * 1.3f + lineSpacing * 0.5f).dp.toPx() }.toInt().coerceAtLeast(8)
         val hasIntro = (lyrics.lines.firstOrNull()?.timeMs ?: 0L) > 800L
         val dragged by listState.interactionSource.collectIsDraggedAsState()
         var browsing by remember { mutableStateOf(false) }
@@ -129,20 +138,42 @@ internal fun PaperLyricsNode(
                 browsing = false
             }
         }
-        LaunchedEffect(currentIndex, browsing, lyrics.trackId, topSpacePx) {
+        var placedForTrack by remember { mutableStateOf(false) }
+        LaunchedEffect(lyrics.trackId, topSpacePx) {
+            placedForTrack = false
             if (browsing || lyrics.lines.isEmpty()) return@LaunchedEffect
-            // 前奏圆点占一个 Lazy item，索引需额外偏移；负 scrollOffset 抵消锚点上方的 contentPadding
             val target = currentIndex.coerceAtLeast(0).coerceAtMost(lyrics.lines.lastIndex) + (if (hasIntro) 1 else 0)
-            if (listState.firstVisibleItemIndex == 0 && !listState.isScrollInProgress && currentIndex <= 0) {
-                listState.scrollToItem(target, -topSpacePx)
-            } else {
-                listState.animateScrollToItem(target, -topSpacePx)
-            }
+            listState.scrollToItem(target, approxHalfPx)
+            val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
+            if (info != null) listState.scrollToItem(target, info.size / 2)
+            placedForTrack = true
+        }
+        LaunchedEffect(currentIndex, browsing, placedForTrack) {
+            if (!placedForTrack || browsing || lyrics.lines.isEmpty()) return@LaunchedEffect
+            val target = currentIndex.coerceAtLeast(0).coerceAtMost(lyrics.lines.lastIndex) + (if (hasIntro) 1 else 0)
+            val halfPx = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }?.let { it.size / 2 } ?: approxHalfPx
+            listState.animateScrollToItem(target, halfPx)
         }
 
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.13f to Color.Black,
+                            0.87f to Color.Black,
+                            1f to Color.Transparent,
+                            startY = 0f,
+                            endY = size.height,
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
+                },
             userScrollEnabled = draggable,
             contentPadding = PaddingValues(top = topSpace, bottom = maxHeight * (1f - anchor)),
         ) {
@@ -202,31 +233,45 @@ internal fun PaperLyricsNode(
         }
 
         if (browsing) {
-            val aimedIndex by remember(lyrics.lines) {
+            val aimedIndex by remember(lyrics.lines, hasIntro, topSpacePx) {
                 derivedStateOf {
-                    val firstOffset = listState.firstVisibleItemIndex - (if (linesHasIntro(lyrics.lines)) 1 else 0)
-                    firstOffset.coerceAtLeast(0).coerceAtMost(linesLastIndex(lyrics.lines))
+                    val infos = listState.layoutInfo.visibleItemsInfo
+                    val info = infos.minByOrNull { abs((it.offset + it.size / 2) - topSpacePx) }
+                    val raw = info?.index ?: listState.firstVisibleItemIndex
+                    (raw - (if (hasIntro) 1 else 0)).coerceIn(0, linesLastIndex(lyrics.lines))
                 }
             }
             Row(
                 Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
-                    .padding(top = (topSpace.value - 14f).coerceAtLeast(0f).dp, start = 24.dp, end = 24.dp),
+                    .padding(top = (topSpace - 14.dp).coerceAtLeast(0.dp), start = 24.dp, end = 24.dp)
+                    .height(28.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .height(1.dp)
-                        .drawWithContent { drawRect(mu.copy(alpha = 0.6f)) },
-                ) {}
-                Spacer(Modifier.height(1.dp))
                 BasicText(
                     text = formatGuideTime(lyrics.lines.getOrNull(aimedIndex)?.timeMs ?: 0L),
                     style = TextStyle(color = mu, fontSize = 10.sp, fontFamily = fontFamily),
-                    modifier = Modifier
+                )
+                Canvas(
+                    Modifier
+                        .weight(1f)
+                        .padding(horizontal = 10.dp)
+                        .height(2.dp),
+                ) {
+                    drawLine(
+                        color = mu,
+                        start = Offset(0f, size.height / 2f),
+                        end = Offset(size.width, size.height / 2f),
+                        strokeWidth = 1.5.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 5.dp.toPx())),
+                    )
+                }
+                Box(
+                    Modifier
+                        .size(28.dp)
                         .backgroundGuide(bg)
+                        .border(1.dp, fg)
                         .pointerInput(aimedIndex) {
                             detectTapGestures {
                                 val t = lyrics.lines.getOrNull(aimedIndex)?.timeMs ?: return@detectTapGestures
@@ -236,9 +281,19 @@ internal fun PaperLyricsNode(
                                 )
                                 browsing = false
                             }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(Modifier.size(12.dp)) {
+                        val p = Path().apply {
+                            moveTo(size.width * 0.22f, size.height * 0.12f)
+                            lineTo(size.width * 0.88f, size.height * 0.5f)
+                            lineTo(size.width * 0.22f, size.height * 0.88f)
+                            close()
                         }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                )
+                        drawPath(p, color = fg)
+                    }
+                }
             }
         }
     }
@@ -246,7 +301,6 @@ internal fun PaperLyricsNode(
 
 private fun linesLastIndex(lines: List<LyricLine>): Int = (lines.size - 1).coerceAtLeast(0)
 
-private fun linesHasIntro(lines: List<LyricLine>): Boolean = (lines.firstOrNull()?.timeMs ?: 0L) > 800L
 
 private fun Modifier.backgroundGuide(color: Color): Modifier = this.drawWithContent {
         drawRect(color)
@@ -255,7 +309,7 @@ private fun Modifier.backgroundGuide(color: Color): Modifier = this.drawWithCont
 
 private fun formatGuideTime(ms: Long): String {
     val s = (ms.coerceAtLeast(0L) / 1000L)
-    return "${s / 60}:${(s % 60).toString().padStart(2, '0')}  ▶"
+    return "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
 }
 
 internal fun findLyricIndexAt(lines: List<LyricLine>, positionMs: Long): Int {

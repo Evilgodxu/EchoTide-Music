@@ -39,7 +39,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -131,11 +136,24 @@ fun JsonUiSurface(
     PluginSystemBarsEffect(isTopLayer, lightBarsToken)
     PluginBackHandler(session, enabled = isTopLayer)
 
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     MaterialTheme(colorScheme = colorScheme) {
         Box(
             modifier = modifier
                 .fillMaxSize()
                 .background(bg)
+                .pointerInput(focusManager, keyboardController) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.type == PointerEventType.Press) {
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                            }
+                        }
+                    }
+                }
                 .paperTonerSurface(bg),
         ) {
             val shell = document.shell

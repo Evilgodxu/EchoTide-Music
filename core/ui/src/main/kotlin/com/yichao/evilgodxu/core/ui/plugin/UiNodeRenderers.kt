@@ -1,5 +1,9 @@
 package com.yichao.evilgodxu.core.ui.plugin
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -8,7 +12,6 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Box
@@ -22,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -49,6 +53,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -70,6 +76,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -239,7 +247,19 @@ internal fun UiRenderNode(
         "ForEach" -> ForEachNode(node, env, ctx, rowScope, columnScope, boxScope)
         "If" -> {
             val condition = evalBindingValue(node.condition ?: node.prop("value"), env, ctx)
-            if (boolValue(condition, false)) {
+            val showThen = boolValue(condition, false)
+            val branchFade = strValue(evalBindingValue(node.prop("changeEffect"), env, ctx), "") == "fade"
+            if (branchFade) {
+                Crossfade(targetState = showThen, modifier = modifier, animationSpec = tween(280), label = "if_branch_fade") { target ->
+                    if (target) {
+                        val then = node.thenNode ?: node.children.firstOrNull()
+                        then?.let { UiRenderNode(it, env, ctx) }
+                    } else {
+                        val elseNode = node.elseNode ?: node.children.getOrNull(1)
+                        elseNode?.let { UiRenderNode(it, env, ctx) }
+                    }
+                }
+            } else if (showThen) {
                 val then = node.thenNode ?: node.children.firstOrNull()
                 then?.let { UiRenderNode(it, env, ctx, rowScope, columnScope, boxScope) }
             } else {
@@ -264,7 +284,7 @@ internal fun UiRenderNode(
                 UiRenderNode(target, env, childCtx, rowScope, columnScope, boxScope)
             }
         }
-        "RouteView" -> RouteViewNode(modifier, env, ctx)
+        "RouteView" -> RouteViewNode(node, modifier, env, ctx)
         "HostView" -> {
             val viewName = strValue(evalBindingValue(node.prop("view"), env, ctx), "")
             env.hostViews[viewName]?.invoke { env.session.handleBack() }
@@ -315,10 +335,13 @@ private fun Modifier.applyEventsModifier(
 
     if (hasClick || hasLong || hasDouble) {
         val interactionSource = remember(node.id) { MutableInteractionSource() }
-        val pressed by interactionSource.collectIsPressedAsState()
         val pressEffect = node.props["pressPreset"]?.let { strValue(evalBindingValue(it, env, ctx)) }
         if (pressEffect != "none") {
-            m = m.graphicsLayer { alpha = if (pressed) 0.72f else 1f }
+            m = m.paperInkPress(
+                enabled = true,
+                interactionSource = interactionSource,
+                color = env.colorToken("colors.fg", Color(0xFF191919)),
+            )
         }
         m = m.combinedClickable(
             interactionSource = interactionSource,
@@ -419,7 +442,13 @@ private fun TextNode(node: UiNode, env: UiRenderEnv, ctx: UiRenderContext, modif
             },
         )
     }
-    if (changeEffect == "paperMorph" || changeEffect == "fade") {
+    if (changeEffect == "paperMorph") {
+        PaperGrainRefresh(
+            target = text,
+            durationMs = 460,
+            contentAlignment = Alignment.Center,
+        ) { value -> content(value) }
+    } else if (changeEffect == "fade") {
         androidx.compose.animation.Crossfade(
             targetState = text,
             animationSpec = tween(320),
@@ -590,10 +619,16 @@ private fun LazyColumnNode(node: UiNode, env: UiRenderEnv, ctx: UiRenderContext,
     val items = (evalBindingValue(node.prop("items"), env, ctx) as? List<*>) ?: emptyList<Any?>()
     val spacing = numValue(evalBindingValue(node.prop("spacing"), env, ctx), 0f).dp
     val listState = rememberLazyListState()
-    EndReachedEffect(node, env, ctx, items.size, listState)
+    val pullLoad = boolValue(evalBindingValue(node.prop("pullLoad"), env, ctx), false)
+    val hasMore = evalBindingValue(node.prop("hasMore"), env, ctx)?.let { boolValue(it, true) } ?: true
+    val loadBusy = evalBindingValue(node.prop("loadBusy"), env, ctx)?.let { boolValue(it, false) } ?: false
+    if (!pullLoad) {
+        EndReachedEffect(node, env, ctx, items.size, listState)
+    }
     val fontFamily = fontFamilyOf(env, evalBindingValue(node.prop("font"), env, ctx))
     val refreshActions = node.events["onRefresh"]
     val useGestures = (node.prop("overscroll") == null || boolValue(evalBindingValue(node.prop("overscroll"), env, ctx), true)) || !refreshActions.isNullOrEmpty()
+    val mu = env.colorToken("colors.mu", Color(0xFF6E6D68))
 
     val listContent: @Composable () -> Unit = {
         LazyColumn(
@@ -623,11 +658,33 @@ private fun LazyColumnNode(node: UiNode, env: UiRenderEnv, ctx: UiRenderContext,
                         }
                     }
                 }
+                if (pullLoad && !hasMore && items.isNotEmpty()) {
+                    item(key = "pull-load-end") {
+                        Box(
+                            Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            BasicText(text = "已显示全部结果", style = TextStyle(color = mu.copy(alpha = 0.75f), fontSize = 11.sp, fontFamily = fontFamily))
+                        }
+                    }
+                }
             }
         }
     }
 
-    if (useGestures) {
+    if (pullLoad) {
+        PullLoadMoreBox(
+            node = node,
+            env = env,
+            ctx = ctx,
+            listState = listState,
+            itemsCount = items.size,
+            hasMore = hasMore,
+            loadBusy = loadBusy,
+            fontFamily = fontFamily,
+            modifier = modifier,
+        ) { listContent() }
+    } else if (useGestures) {
         PaperOverscrollBox(
             node = node,
             env = env,
@@ -637,6 +694,117 @@ private fun LazyColumnNode(node: UiNode, env: UiRenderEnv, ctx: UiRenderContext,
         ) { listContent() }
     } else {
         Box(modifier = modifier.fillMaxWidth()) { listContent() }
+    }
+}
+
+/** 底部上拉加载更多：滚动到底部后继续上滑展开提示行，松手加载一次，杜绝触底自动连发导致的无限加载。 */
+@Composable
+private fun PullLoadMoreBox(
+    node: UiNode,
+    env: UiRenderEnv,
+    ctx: UiRenderContext,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    itemsCount: Int,
+    hasMore: Boolean,
+    loadBusy: Boolean,
+    fontFamily: FontFamily,
+    modifier: Modifier,
+    content: @Composable () -> Unit,
+) {
+    val loadActions = node.events["onEndReached"].orEmpty()
+    var pullDistance by remember { mutableFloatStateOf(0f) }
+    var loadInProgress by remember { mutableStateOf(false) }
+    var loadRequest by remember { mutableIntStateOf(0) }
+    var settlingAfterLoad by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val fullPullPx = with(density) { 60.dp.toPx() }
+    val rowHeight = 40.dp
+    val rowHeightPx = with(density) { rowHeight.toPx() }
+    val bg = env.colorToken("colors.bg", Color(0xFFECEBE6))
+    val mu = env.colorToken("colors.mu", Color(0xFF6E6D68))
+
+    fun settlePull() {
+        val shouldLoad = pullDistance > 0f && !loadInProgress && !listState.canScrollForward &&
+            hasMore && !loadBusy && itemsCount > 0 && loadActions.isNotEmpty()
+        if (shouldLoad) {
+            loadInProgress = true
+            loadRequest++
+        }
+        pullDistance = 0f
+    }
+
+    LaunchedEffect(loadRequest) {
+        if (loadRequest == 0) return@LaunchedEffect
+        val startedAt = android.os.SystemClock.elapsedRealtime()
+        try {
+            env.session.dispatchAll(loadActions, ctx.extras)
+            val remaining = 500L - (android.os.SystemClock.elapsedRealtime() - startedAt)
+            if (remaining > 0) kotlinx.coroutines.delay(remaining)
+        } finally {
+            loadInProgress = false
+        }
+    }
+
+    val expandFraction by animateFloatAsState(
+        targetValue = when {
+            loadInProgress || (settlingAfterLoad && hasMore) -> 1f
+            !hasMore -> 0f
+            else -> (pullDistance / fullPullPx).coerceIn(0f, 1f)
+        },
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh),
+        label = "pull_load_more_expand",
+    )
+    LaunchedEffect(loadInProgress, expandFraction <= 0f) {
+        when {
+            loadInProgress -> settlingAfterLoad = true
+            expandFraction <= 0f -> settlingAfterLoad = false
+        }
+    }
+    val expandHeight = rowHeightPx * expandFraction
+
+    Box(
+        modifier = modifier
+            .clipToBounds()
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        var anchorY: Float? = null
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            if (listState.canScrollForward) {
+                                anchorY = null
+                                pullDistance = 0f
+                            } else {
+                                val anchor = anchorY
+                                if (anchor == null) {
+                                    anchorY = change.position.y
+                                    pullDistance = 0f
+                                } else {
+                                    pullDistance = (anchor - change.position.y).coerceAtLeast(0f)
+                                }
+                            }
+                        }
+                        settlePull()
+                    }
+                }
+            },
+    ) {
+        Box(Modifier.fillMaxSize().graphicsLayer { translationY = -expandHeight }) {
+            content()
+        }
+        Box(
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(rowHeight * expandFraction)
+                .background(bg).clipToBounds(),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.fillMaxWidth().requiredHeight(rowHeight), contentAlignment = Alignment.Center) {
+                val label = if (loadInProgress || settlingAfterLoad) "加载中…" else "松开加载更多"
+                BasicText(text = label, style = TextStyle(color = mu, fontSize = 11.sp, fontFamily = fontFamily))
+            }
+        }
     }
 }
 

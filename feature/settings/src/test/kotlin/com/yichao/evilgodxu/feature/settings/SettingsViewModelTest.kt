@@ -81,6 +81,20 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `三级页面逐级返回回到来路而非根页`() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.openPage(SettingsPage.APPEARANCE)
+        viewModel.openPage(SettingsPage.UI_PLUGIN)
+        assertEquals(SettingsPage.UI_PLUGIN, viewModel.uiState.value.page)
+
+        viewModel.onPageBack()
+        assertEquals(SettingsPage.APPEARANCE, viewModel.uiState.value.page)
+
+        viewModel.onPageBack()
+        assertEquals(SettingsPage.ROOT, viewModel.uiState.value.page)
+    }
+
+    @Test
     fun `播放设置写入经仓库回流更新状态`() = runTest(dispatcher) {
         val viewModel = viewModel()
 

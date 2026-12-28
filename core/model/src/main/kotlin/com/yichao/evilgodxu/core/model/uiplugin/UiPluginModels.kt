@@ -42,6 +42,7 @@ object UiPluginProtocol {
         "source.load", "source.playAll", "lyrics.requestMetadata", "lyrics.adjustOffset",
         "track.share", "playlist.switchSource", "source.refresh",
         "sourceTracks.setTab", "sourceTracks.setQuery", "sourceTracks.setSort", "sourceTracks.playVisible", "lyrics.toggleTranslation",
+        "timer.adjustCustom",
     )
 
     val ALL_ACTIONS: Set<String> = NAVIGATION_ACTIONS + HOST_ACTIONS

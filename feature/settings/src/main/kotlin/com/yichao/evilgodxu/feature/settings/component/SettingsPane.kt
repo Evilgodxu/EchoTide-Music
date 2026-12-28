@@ -11,9 +11,8 @@ import com.yichao.evilgodxu.feature.settings.component.info.AppInfo
 import com.yichao.evilgodxu.feature.settings.component.playback.PlaybackModeEntry
 import com.yichao.evilgodxu.feature.settings.component.proxy.ProxySourceEntry
 import com.yichao.evilgodxu.feature.settings.component.typography.TypographyEntry
-import com.yichao.evilgodxu.feature.settings.component.uip.UiPluginEntry
 
-/** 设置根页：五个入口 + 品牌与版本 */
+/** 设置根页：功能入口与品牌版本 */
 @Composable
 internal fun SettingsPane(
     uiState: SettingsUiState,
@@ -29,11 +28,6 @@ internal fun SettingsPane(
         ProxySourceEntry(
             sourceCount = uiState.proxySources.size,
             onClick = { onOpenPage(SettingsPage.PROXY_SOURCE) },
-        )
-        UiPluginEntry(
-            installedCount = uiState.uiPlugins.size,
-            activeName = uiState.uiPlugins.firstOrNull { it.id == uiState.activeUiPluginId && uiState.uiPluginActiveError == null }?.name,
-            onClick = { onOpenPage(SettingsPage.UI_PLUGIN) },
         )
         CacheEntry(
             totalBytes = uiState.cacheTotalBytes,

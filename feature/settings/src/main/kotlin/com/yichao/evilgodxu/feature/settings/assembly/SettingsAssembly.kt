@@ -96,9 +96,8 @@ internal fun SettingsAssembly(
                 targetState = page,
                 // 设置层级保持整宽滑入滑出，与右滑返回手势方向一致
                 transitionSpec = {
-                    // 去向非根页即为前进
                     val spec = tween<IntOffset>(AppMotion.Standard)
-                    if (targetState != SettingsPage.ROOT) {
+                    if (targetState.pageNavDepth > initialState.pageNavDepth) {
                         slideInHorizontally(spec) { it } togetherWith
                             slideOutHorizontally(spec) { -it }
                     } else {
@@ -125,6 +124,9 @@ internal fun SettingsAssembly(
                             onThemeClick = onThemeClick,
                             onWordByWordRenderingChange = onWordByWordRenderingChange,
                             onBackgroundFlowChange = onBackgroundFlowChange,
+                            uiPluginInstalledCount = uiState.uiPlugins.size,
+                            uiPluginActiveName = uiState.uiPlugins.firstOrNull { it.id == uiState.activeUiPluginId && uiState.uiPluginActiveError == null }?.name,
+                            onUiPluginClick = { onOpenPage(SettingsPage.UI_PLUGIN) },
                         )
 
                         SettingsPage.PLAYBACK_MODE -> PlaybackModePane(
@@ -185,3 +187,10 @@ internal fun SettingsAssembly(
         }
     }
 }
+
+private val SettingsPage.pageNavDepth: Int
+    get() = when (this) {
+        SettingsPage.ROOT -> 0
+        SettingsPage.UI_PLUGIN -> 2
+        else -> 1
+    }

@@ -20,7 +20,7 @@ object UiPluginParser {
         "width", "height", "minWidth", "minHeight", "maxWidth", "maxHeight",
         "fillMaxWidth", "fillMaxHeight", "fillMaxSize", "weight", "weightFill", "aspectRatio",
         "padding", "margin", "align", "horizontalAlignment", "verticalAlignment", "statusBarsPadding", "navigationBarsPadding",
-        "horizontalArrangement", "verticalArrangement", "spacedBy", "clip", "zIndex",
+        "horizontalArrangement", "verticalArrangement", "spacedBy", "clip", "zIndex", "statusBand",
     )
 
     private val allowedProps = setOf(
@@ -33,7 +33,7 @@ object UiPluginParser {
         "showTimes", "showDurationBadges", "buffering", "durationMs", "positionMs", "level", "percent", "charging", "route",
         "transition", "component", "direction", "showHandle", "title", "message", "dismissOnScrim", "maxHeightFraction",
         "verticalBias", "horizontalBias", "border", "shadow", "fadeEdges", "frame", "paperTint", "motionLevel", "asset",
-        "variant", "view", "overscroll", "autoFocus",
+        "variant", "view", "overscroll", "autoFocus", "coverUrl", "noBarsRoutes", "pullLoad", "hasMore", "loadBusy",
     )
 
     private val systemFonts = setOf("default", "sans", "sansSerif", "serif", "monospace")

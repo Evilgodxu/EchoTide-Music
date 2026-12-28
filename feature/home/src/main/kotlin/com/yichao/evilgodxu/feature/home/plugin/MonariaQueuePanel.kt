@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,11 +38,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -159,6 +163,29 @@ internal fun MonariaQueuePanel(
     var searchExpanded by remember { mutableStateOf(false) }
     val searchState = rememberTextFieldState()
     val searchQuery = searchState.text.toString()
+    val searchFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    LaunchedEffect(searchExpanded) {
+        if (searchExpanded) {
+            delay(60)
+            try {
+                searchFocusRequester.requestFocus()
+            } catch (_: IllegalStateException) {
+            }
+            keyboardController?.show()
+            delay(140)
+            try {
+                searchFocusRequester.requestFocus()
+            } catch (_: IllegalStateException) {
+            }
+            keyboardController?.show()
+        } else {
+            keyboardController?.hide()
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { keyboardController?.hide() }
+    }
     var showSortMenu by remember { mutableStateOf(false) }
     var showSwitcher by remember { mutableStateOf(false) }
     var deleteTrack by remember { mutableStateOf<MusicTrack?>(null) }
@@ -166,17 +193,13 @@ internal fun MonariaQueuePanel(
     var soundRequest by remember { mutableStateOf<DefaultSoundRequest?>(null) }
     val shareChooserTitle = stringResource(R.string.playlist_advanced_menu_share)
 
-    val targetFraction = when {
-        searchExpanded -> 0.94f
-        showSwitcher || showSortMenu -> 0.8f
-        else -> 0.72f
-    }
+    val targetFraction = if (searchExpanded) 0.85f else 0.5f
     val heightFraction by animateFloatAsState(
         targetValue = targetFraction.coerceAtMost(0.96f),
         animationSpec = tween(320),
         label = "paper_queue_height",
     )
-    val sheetHeight = (containerHeight * heightFraction).coerceAtLeast(320.dp)
+    val sheetHeight = (containerHeight * heightFraction).coerceAtLeast(240.dp)
 
     val tracks = uiState.tracks
     val hits = remember(tracks, searchQuery) { searchPlaylistTracks(tracks, searchQuery) }
@@ -187,6 +210,9 @@ internal fun MonariaQueuePanel(
         delay(460)
         val currentIndex = tracks.indexOfFirst { it.id == uiState.currentTrackId }
         if (currentIndex >= 0 && searchQuery.isBlank()) listState.scrollToItem(currentIndex)
+    }
+    LaunchedEffect(searchQuery) {
+        if (searchQuery.isNotBlank()) listState.scrollToItem(0)
     }
 
     Box(Modifier.fillMaxWidth().height(sheetHeight)) {
@@ -296,7 +322,7 @@ internal fun MonariaQueuePanel(
                             }
                             BasicTextField(
                                 state = searchState,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().focusRequester(searchFocusRequester),
                                 lineLimits = TextFieldLineLimits.SingleLine,
                                 textStyle = paperTextStyle(12f, PaperFg, fontFamily),
                                 cursorBrush = SolidColor(PaperFg),
@@ -388,7 +414,7 @@ internal fun MonariaQueuePanel(
                                     modifier = Modifier.padding(horizontal = 4.dp),
                                 )
                                 PaperIconAction(
-                                    icon = AppIcons.QueueMusic,
+                                    icon = if (inPlayNext) AppIcons.Remove else AppIcons.Add,
                                     tint = if (inPlayNext) PaperFg else PaperMu,
                                     desc = "插队播放",
                                     iconSize = 17.dp,
@@ -719,17 +745,6 @@ private fun PaperAdvancedMenuDialog(
             PaperMenuOption(AppIcons.Equalizer, stringResource(R.string.playlist_advanced_menu_spectrum), actionsEnabled, fontFamily, onViewSpectrum)
             PaperMenuDivider()
             PaperMenuOption(AppIcons.Edit, stringResource(R.string.playlist_advanced_menu_metadata), actionsEnabled, fontFamily, onEditMetadata)
-            Spacer(Modifier.height(4.dp))
-            Box(Modifier.fillMaxWidth().height(0.5.dp).background(PaperLn))
-            Box(
-                Modifier.fillMaxWidth().clickable(onClick = onDismiss).padding(vertical = 11.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                BasicText(
-                    text = stringResource(android.R.string.cancel),
-                    style = paperTextStyle(12.5f, PaperMu, fontFamily, FontWeight.Medium),
-                )
-            }
         }
     }
 }
