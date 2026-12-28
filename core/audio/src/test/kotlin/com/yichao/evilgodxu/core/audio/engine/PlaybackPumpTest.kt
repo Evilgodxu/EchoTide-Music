@@ -178,6 +178,30 @@ class PlaybackPumpTest {
     }
 
     @Test
+    fun `坏帧经容错解码补静音后继续播放`() = runTest {
+        val planner = plannerWith("a" to 0.5f)
+        val core = PlaybackCore(planner)
+        val sink = FakeSink()
+        val spec = trackSpec(
+            decoded = listOf(byteArrayOf(1, 2, 3, 4), byteArrayOf(9, 9, 9, 9), byteArrayOf(5, 6, 7, 8)),
+            corruptFrames = setOf(1),
+        )
+        val pump = PlaybackPump(core, openerWith("a" to spec), sink, this)
+        core.load(this, entries("a"))
+        advanceUntilIdle()
+
+        assertEquals(PumpResult.PROGRESS, pump.pump())
+        assertEquals(PumpResult.PROGRESS, pump.pump())
+        assertEquals(PumpResult.PROGRESS, pump.pump())
+        assertEquals(PumpResult.ENDED, pump.pump())
+        // 坏帧走容错解码：按上一帧块长补等长静音，前后好帧原样写出，播放不中断
+        assertEquals(1, spec.decoder.skippedCorrupt)
+        assertEquals(listOf(1, 2, 3, 4), sink.writes[0].bytes.map { it.toInt() })
+        assertEquals(listOf(0, 0, 0, 0), sink.writes[1].bytes.map { it.toInt() })
+        assertEquals(listOf(5, 6, 7, 8), sink.writes[2].bytes.map { it.toInt() })
+    }
+
+    @Test
     fun `首部编码延迟样本与尾部填充在写出前裁剪`() = runTest {
         val planner = plannerWith("a" to 0.5f)
         val core = PlaybackCore(planner)
@@ -276,6 +300,7 @@ class PlaybackPumpTest {
         packetTimesUs: List<Long>? = null,
         packetDurationsUs: List<Long>? = null,
         seekToIndex: (Long) -> Int = { 0 },
+        corruptFrames: Set<Int> = emptySet(),
     ): TrackSpec {
         val info = AudioStreamInfo(
             format = PcmStreamFormat(PcmSampleFormat.Signed16, sampleRate, channelCount),
@@ -293,7 +318,7 @@ class PlaybackPumpTest {
                 packetDurationsUs = packetDurationsUs,
                 seekToIndex = seekToIndex,
             ),
-            decoder = FakeDecoder(channelCount, sampleRate, decoded),
+            decoder = FakeDecoder(channelCount, sampleRate, decoded, corruptFrames),
             encoding = encoding,
             channelCount = channelCount,
             sampleRate = sampleRate,
@@ -364,17 +389,33 @@ class PlaybackPumpTest {
         override val channelCount: Int,
         override val sampleRate: Int,
         private val frames: List<ByteArray>,
+        private val corruptFrames: Set<Int> = emptySet(),
     ) : InProcessDecoder {
         private var index = 0
         private var current: ByteArray = ByteArray(0)
         var closed = false
+        var skippedCorrupt = 0
 
         override val sampleCount: Int
             get() = current.size / (2 * channelCount)
 
         override fun decode(data: ByteArray, length: Int) {
-            current = frames.getOrElse(index) { ByteArray(0) }
+            val frameIndex = index
+            current = frames.getOrElse(frameIndex) { ByteArray(0) }
             index++
+            if (frameIndex in corruptFrames) throw IllegalArgumentException("帧内容校验失败")
+        }
+
+        override fun decodeSkippingCorrupt(data: ByteArray, length: Int) {
+            val frameIndex = index
+            if (frameIndex !in corruptFrames) {
+                decode(data, length)
+                return
+            }
+            index++
+            skippedCorrupt++
+            // 模拟解码核的补静音：块长与上一好帧相同、样本全零
+            current = ByteArray(frames.getOrElse(frameIndex) { ByteArray(4) }.size)
         }
 
         override fun frameByteCount(encoding: PcmEncoding): Int = current.size

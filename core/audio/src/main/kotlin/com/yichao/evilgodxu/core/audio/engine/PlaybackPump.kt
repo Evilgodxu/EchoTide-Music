@@ -151,6 +151,7 @@ data class OpenedTrackSnapshot(
  * 条目播完（解复用器到流尾，且尾裁滞留区已处理）时经 [PlaybackCore.advanceNaturally]
  * 推进并重开下一条目。
  * 定位经 [seekTo]：冲刷写出端、定位解复用器、重建解码器并重置裁剪，落点前多余的包读后丢弃。
+ * 每帧走 [InProcessDecoder.decodeSkippingCorrupt]，FLAC 坏帧由解码核重同步或补静音续播。
  * 一次 [pump] 至多写出一帧的 PCM 或其一部分；阻塞与等待都在挂起点上，由引擎调度。
  */
 class PlaybackPump(
@@ -336,7 +337,9 @@ class PlaybackPump(
         payload.get(packetBytes, 0, length)
         val decoder = track.decoder
         val encoding = track.outputEncoding
-        decoder.decode(packetBytes, length)
+        // 单帧损坏交给解码器就地容错（重同步下一个帧头或按上一帧块长补静音），
+        // 不因一个坏帧中断整条播放；确实解不出的格式仍按解码失败抛出
+        decoder.decodeSkippingCorrupt(packetBytes, length)
         val byteCount = decoder.frameByteCount(encoding)
         if (byteCount <= 0) return null
         val target = scratchFor(byteCount)
