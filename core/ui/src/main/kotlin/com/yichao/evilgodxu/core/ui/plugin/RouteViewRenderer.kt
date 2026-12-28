@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yichao.evilgodxu.core.model.uiplugin.UiNode
 
-private val MonariaScanEase = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
+internal val MonariaScanEase = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
 private val ScanGrainAlphas = floatArrayOf(0.25f, 0.6f, 1f, 0.6f, 0.25f)
 
 /**
@@ -185,7 +185,7 @@ internal fun RouteViewNode(node: UiNode, modifier: Modifier, env: UiRenderEnv, c
     }
 }
 
-private fun scanEdgeFade(fromTop: Float, toBottom: Float, half: Float): Float {
+internal fun scanEdgeFade(fromTop: Float, toBottom: Float, half: Float): Float {
     if (half <= 0f) return 1f
     fun smooth(x: Float): Float {
         val t = (x / half).coerceIn(0f, 1f)
@@ -194,7 +194,7 @@ private fun scanEdgeFade(fromTop: Float, toBottom: Float, half: Float): Float {
     return smooth(fromTop) * smooth(toBottom)
 }
 
-private fun createScanGrainTile(): androidx.compose.ui.graphics.ImageBitmap {
+internal fun createScanGrainTile(): androidx.compose.ui.graphics.ImageBitmap {
     val r = kotlin.random.Random(11)
     val n = 96
     val inkArgb = android.graphics.Color.argb(0xE1, 0x19, 0x19, 0x19)

@@ -23,6 +23,8 @@ class App : Application() {
         val playbackState = container.playbackState
         // 最先初始化崩溃日志，捕获启动阶段异常
         CrashLogManager.init(this)
+        // 提前订阅第三方界面索引：冷启动首帧就要拿到启动门控状态，避免先画官方原生界面再切换
+        container.uiPluginRepository
         // 首帧前同步预置播放状态；无镜像则跳过，异步会露空态
         if (playbackState.hasBootMirror(this)) {
             playbackState.seedFromBootMirror(this)

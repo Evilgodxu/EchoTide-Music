@@ -1,9 +1,11 @@
 package com.yichao.evilgodxu.feature.home.plugin
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -14,10 +16,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,13 +41,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
@@ -68,10 +75,10 @@ import com.yichao.evilgodxu.core.data.sharing.RingtoneUsage
 import com.yichao.evilgodxu.core.data.sharing.shareTrack
 import com.yichao.evilgodxu.core.model.MusicTrack
 import com.yichao.evilgodxu.core.model.SmartPlaylistType
-import com.yichao.evilgodxu.core.model.uiplugin.formatDurationMs
 import com.yichao.evilgodxu.core.permission.ensureTrackFileWritable
 import com.yichao.evilgodxu.core.permission.rememberAllFilesAccessRequest
 import com.yichao.evilgodxu.core.ui.AppIcons
+import com.yichao.evilgodxu.core.ui.rememberSystemThumbnail
 import com.yichao.evilgodxu.feature.home.LocalHomeDependencies
 import com.yichao.evilgodxu.feature.home.R
 import com.yichao.evilgodxu.feature.home.component.RemoveTrackDialog
@@ -142,6 +149,19 @@ private fun sortFieldLabelRes(field: PlaylistSortField): Int = when (field) {
     PlaylistSortField.DURATION -> R.string.music_panel_sort_by_duration
 }
 
+internal const val PaperQueueCollapsedFraction = 0.5f
+internal const val PaperQueueSearchExpandedFraction = 0.85f
+
+internal fun paperQueueTargetFraction(searchExpanded: Boolean): Float =
+    if (searchExpanded) PaperQueueSearchExpandedFraction else PaperQueueCollapsedFraction
+
+/** 搜索展开期间键盘曾弹出、随后被系统收起时，同步收回搜索框以恢复原面板高度。 */
+internal fun shouldCollapseQueueSearchForIme(
+    searchExpanded: Boolean,
+    sawImeVisible: Boolean,
+    imeVisible: Boolean,
+): Boolean = searchExpanded && sawImeVisible && !imeVisible
+
 /**
  * 功能与忆潮原生播放列表弹窗一致、外观为 Monaria 纸墨风格的播放队列面板。
  * 次级能力（歌单切换、删除确认、归属歌单、高级菜单、铃声/闹钟安装）直接复用原生组件。
@@ -161,10 +181,35 @@ internal fun MonariaQueuePanel(
     val containerHeight = LocalWindowInfo.current.containerDpSize.height
 
     var searchExpanded by remember { mutableStateOf(false) }
+    var sawImeVisible by remember { mutableStateOf(false) }
     val searchState = rememberTextFieldState()
     val searchQuery = searchState.text.toString()
     val searchFocusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val density = LocalDensity.current
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
+
+    LaunchedEffect(imeVisible, searchExpanded) {
+        if (!searchExpanded) {
+            sawImeVisible = false
+            return@LaunchedEffect
+        }
+        if (imeVisible) {
+            sawImeVisible = true
+        } else if (shouldCollapseQueueSearchForIme(searchExpanded, sawImeVisible, imeVisible)) {
+            searchExpanded = false
+            searchState.edit { replace(0, length, "") }
+            focusManager.clearFocus()
+            keyboardController?.hide()
+        }
+    }
+    BackHandler(enabled = searchExpanded) {
+        searchExpanded = false
+        searchState.edit { replace(0, length, "") }
+        focusManager.clearFocus()
+        keyboardController?.hide()
+    }
     LaunchedEffect(searchExpanded) {
         if (searchExpanded) {
             delay(60)
@@ -193,7 +238,7 @@ internal fun MonariaQueuePanel(
     var soundRequest by remember { mutableStateOf<DefaultSoundRequest?>(null) }
     val shareChooserTitle = stringResource(R.string.playlist_advanced_menu_share)
 
-    val targetFraction = if (searchExpanded) 0.85f else 0.5f
+    val targetFraction = paperQueueTargetFraction(searchExpanded)
     val heightFraction by animateFloatAsState(
         targetValue = targetFraction.coerceAtMost(0.96f),
         animationSpec = tween(320),
@@ -219,8 +264,7 @@ internal fun MonariaQueuePanel(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(PaperBg)
-                .imePadding(),
+                .background(PaperBg),
         ) {
             // 顶部细线与标题行
             Box(Modifier.fillMaxWidth().height(2.dp).background(PaperFg))
@@ -393,6 +437,8 @@ internal fun MonariaQueuePanel(
                                         BasicText(text = "▸", style = paperTextStyle(12f, PaperFg, fontFamily, FontWeight.Bold))
                                     }
                                 }
+                                QueueTrackThumbnail(track = track, size = 34.dp)
+                                Spacer(Modifier.width(8.dp))
                                 Column(Modifier.weight(1f)) {
                                     BasicText(
                                         text = track.title,
@@ -408,11 +454,6 @@ internal fun MonariaQueuePanel(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                BasicText(
-                                    text = formatDurationMs(track.duration.toDouble()),
-                                    style = paperTextStyle(10f, PaperMu, fontFamily),
-                                    modifier = Modifier.padding(horizontal = 4.dp),
-                                )
                                 PaperIconAction(
                                     icon = if (inPlayNext) AppIcons.Remove else AppIcons.Add,
                                     tint = if (inPlayNext) PaperFg else PaperMu,
@@ -489,6 +530,27 @@ internal fun MonariaQueuePanel(
             request = soundRequest,
             onRequestChange = { soundRequest = it },
         )
+    }
+}
+
+@Composable
+private fun QueueTrackThumbnail(track: MusicTrack, size: androidx.compose.ui.unit.Dp) {
+    val px = with(LocalDensity.current) { size.roundToPx() }.coerceAtLeast(64)
+    val thumb = rememberSystemThumbnail(track, px)
+    Box(
+        modifier = Modifier.size(size).border(0.5.dp, PaperLn).clipToBounds(),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (thumb != null) {
+            Image(
+                bitmap = thumb,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Icon(AppIcons.MusicNote, contentDescription = null, tint = PaperUnselected, modifier = Modifier.size(size * 0.55f))
+        }
     }
 }
 

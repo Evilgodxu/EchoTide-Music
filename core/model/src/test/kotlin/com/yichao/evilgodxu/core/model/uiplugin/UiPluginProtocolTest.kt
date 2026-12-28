@@ -49,6 +49,32 @@ class UiPluginProtocolTest {
     }
 
     @Test
+    fun `字体解析保留可变字面标记与回退链顺序`() {
+        val json = """
+            {
+              "schemaVersion": 1, "id": "font.test", "name": "font", "startRoute": "p",
+              "fonts": {
+                "serif": {
+                  "fallbackSystem": "serif",
+                  "faces": [ { "weight": 400, "asset": "fonts/serif.ttf", "variable": true } ],
+                  "fallbackTokens": ["latin", "emoji"]
+                },
+                "latin": { "faces": [ { "weight": 400, "asset": "fonts/latin.ttf", "variable": true } ] },
+                "emoji": { "faces": [ { "weight": 400, "asset": "fonts/emoji.ttf" } ] }
+              },
+              "routes": { "p": { "type": "Column", "props": {} } }
+            }
+        """.trimIndent()
+        val result = UiPluginParser.parse(json)
+        assertTrue(result.toString(), result is UiParseResult.Success)
+        val fonts = (result as UiParseResult.Success).document.fonts
+        val serif = fonts.getValue("serif")
+        assertEquals(true, serif.faces.single().variable)
+        assertEquals(listOf("latin", "emoji"), serif.fallbackTokens)
+        assertEquals(false, fonts.getValue("emoji").faces.single().variable)
+    }
+
+    @Test
     fun `表达式短路逻辑优先级与格式化正确`() {
         val ternary = UiExprCompiler().compile("10 + 2 * 3 > 5 && !false ? fmtTime(65000) : 'no'")
         assertEquals("1:05", ternary.eval { null })

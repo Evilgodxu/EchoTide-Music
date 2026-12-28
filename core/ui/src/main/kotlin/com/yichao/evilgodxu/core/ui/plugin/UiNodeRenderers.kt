@@ -204,6 +204,12 @@ internal fun UiRenderNode(
             modifier = modifier,
             fontFamily = fontFamilyOf(env, evalBindingValue(node.prop("font"), env, ctx)),
         )
+        "LyricStrip" -> PaperLyricStripNode(
+            node = node,
+            env = env,
+            modifier = modifier,
+            fontFamily = fontFamilyOf(env, evalBindingValue(node.prop("font"), env, ctx)),
+        )
         "Button" -> ButtonNode(node, env, ctx, modifier)
         "IconButton" -> {
             val iconName = strValue(evalBindingValue(node.prop("icon"), env, ctx), "music")
@@ -248,8 +254,21 @@ internal fun UiRenderNode(
         "If" -> {
             val condition = evalBindingValue(node.condition ?: node.prop("value"), env, ctx)
             val showThen = boolValue(condition, false)
-            val branchFade = strValue(evalBindingValue(node.prop("changeEffect"), env, ctx), "") == "fade"
-            if (branchFade) {
+            val changeEffect = strValue(evalBindingValue(node.prop("changeEffect"), env, ctx), "")
+            if (changeEffect == "scan") {
+                PaperScanBranchSwitch(
+                    showFirst = showThen,
+                    modifier = modifier,
+                    firstContent = {
+                        val then = node.thenNode ?: node.children.firstOrNull()
+                        then?.let { UiRenderNode(it, env, ctx, rowScope, columnScope, boxScope) }
+                    },
+                    secondContent = {
+                        val elseNode = node.elseNode ?: node.children.getOrNull(1)
+                        elseNode?.let { UiRenderNode(it, env, ctx, rowScope, columnScope, boxScope) }
+                    },
+                )
+            } else if (changeEffect == "fade") {
                 Crossfade(targetState = showThen, modifier = modifier, animationSpec = tween(280), label = "if_branch_fade") { target ->
                     if (target) {
                         val then = node.thenNode ?: node.children.firstOrNull()
@@ -697,6 +716,23 @@ private fun LazyColumnNode(node: UiNode, env: UiRenderEnv, ctx: UiRenderContext,
     }
 }
 
+internal fun pullLoadExpandTarget(
+    loadInProgress: Boolean,
+    hasMore: Boolean,
+    pullDistance: Float,
+    fullPullPx: Float,
+): Float = when {
+    loadInProgress -> 1f
+    !hasMore -> 0f
+    else -> (pullDistance / fullPullPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+}
+
+internal fun pullLoadStatusLabel(loadInProgress: Boolean, pullDistance: Float, fullPullPx: Float): String = when {
+    loadInProgress -> "加载中…"
+    pullDistance >= fullPullPx -> "松开加载更多"
+    else -> "上拉加载更多"
+}
+
 /** 底部上拉加载更多：滚动到底部后继续上滑展开提示行，松手加载一次，杜绝触底自动连发导致的无限加载。 */
 @Composable
 private fun PullLoadMoreBox(
@@ -715,7 +751,6 @@ private fun PullLoadMoreBox(
     var pullDistance by remember { mutableFloatStateOf(0f) }
     var loadInProgress by remember { mutableStateOf(false) }
     var loadRequest by remember { mutableIntStateOf(0) }
-    var settlingAfterLoad by remember { mutableStateOf(false) }
     val density = LocalDensity.current
     val fullPullPx = with(density) { 60.dp.toPx() }
     val rowHeight = 40.dp
@@ -724,7 +759,7 @@ private fun PullLoadMoreBox(
     val mu = env.colorToken("colors.mu", Color(0xFF6E6D68))
 
     fun settlePull() {
-        val shouldLoad = pullDistance > 0f && !loadInProgress && !listState.canScrollForward &&
+        val shouldLoad = pullDistance >= fullPullPx && !loadInProgress && !listState.canScrollForward &&
             hasMore && !loadBusy && itemsCount > 0 && loadActions.isNotEmpty()
         if (shouldLoad) {
             loadInProgress = true
@@ -746,20 +781,10 @@ private fun PullLoadMoreBox(
     }
 
     val expandFraction by animateFloatAsState(
-        targetValue = when {
-            loadInProgress || (settlingAfterLoad && hasMore) -> 1f
-            !hasMore -> 0f
-            else -> (pullDistance / fullPullPx).coerceIn(0f, 1f)
-        },
+        targetValue = pullLoadExpandTarget(loadInProgress, hasMore, pullDistance, fullPullPx),
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh),
         label = "pull_load_more_expand",
     )
-    LaunchedEffect(loadInProgress, expandFraction <= 0f) {
-        when {
-            loadInProgress -> settlingAfterLoad = true
-            expandFraction <= 0f -> settlingAfterLoad = false
-        }
-    }
     val expandHeight = rowHeightPx * expandFraction
 
     Box(
@@ -801,7 +826,7 @@ private fun PullLoadMoreBox(
             contentAlignment = Alignment.Center,
         ) {
             Box(Modifier.fillMaxWidth().requiredHeight(rowHeight), contentAlignment = Alignment.Center) {
-                val label = if (loadInProgress || settlingAfterLoad) "加载中…" else "松开加载更多"
+                val label = pullLoadStatusLabel(loadInProgress, pullDistance, fullPullPx)
                 BasicText(text = label, style = TextStyle(color = mu, fontSize = 11.sp, fontFamily = fontFamily))
             }
         }

@@ -23,6 +23,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
@@ -43,6 +45,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
@@ -273,6 +276,32 @@ internal fun Modifier.paperGrainMask(
     }
 }
 
+internal fun paperInkMorphBlurDp(defocus: Float): Float {
+    val v = defocus.coerceIn(0f, 1f)
+    return 4.2f * v * v + 1.8f * v
+}
+
+/** 旧内容离场颗粒保留比例：从 1 线性散到 0。 */
+internal fun paperMorphKeepOut(progress: Float, picture: Boolean): Float =
+    (1f - progress.coerceIn(0f, 1f)).coerceIn(0f, 1f)
+
+/**
+ * 新内容进场颗粒保留比例：新墨略滞后于旧墨散去（文字滞后系数 1.25，图片 1.04），
+ * 避免一开始两张完整字图或封面叠在一起重影。
+ */
+internal fun paperMorphKeepIn(progress: Float, picture: Boolean): Float {
+    val p = progress.coerceIn(0f, 1f)
+    val arriveLag = if (picture) 1.04f else 1.25f
+    val tk = ((1f - p) * arriveLag).coerceIn(0f, 1f)
+    return (1f - tk).coerceIn(0f, 1f)
+}
+
+/** 墨迹过渡失焦半径：文字峰值 6dp；图片按参考上限压到 1.6dp，避免封面化成模糊色团。 */
+internal fun paperMorphBlurDp(progress: Float, picture: Boolean): Float {
+    val r = paperInkMorphBlurDp(progress)
+    return if (picture) minOf(r, 1.6f) else r
+}
+
 /**
  * 参考主题 Refresh 的颗粒消散替换动画：旧内容颗粒散去的同时新内容在互补墨粒位置上聚合显影，结束后无额外图层开销。
  */
@@ -284,6 +313,9 @@ internal fun <T : Any> PaperGrainRefresh(
     durationMs: Int = 460,
     easing: Easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f),
     contentAlignment: Alignment = Alignment.Center,
+    grainScale: Float = 1f,
+    blur: Boolean = false,
+    picture: Boolean = false,
     content: @Composable (T) -> Unit,
 ) {
     var incoming by remember { mutableStateOf(target) }
@@ -316,16 +348,67 @@ internal fun <T : Any> PaperGrainRefresh(
 
     Box(modifier = modifier, contentAlignment = contentAlignment) {
         // 叠层须按内容收缩：fillMaxSize 会在未指定高度的外层 Box 内撑满父容器剩余高度，挤占同列后续兄弟节点
+        val runtime = remember { paperMorphRuntimeAvailable() }
         val prev = outgoing
+        val p = progress.value
         if (hasOutgoing && prev != null) {
-            Box(
-                Modifier.paperGrainMask(keep = { 1f - progress.value }, leaving = true, grainScale = 1.4f),
-                contentAlignment = contentAlignment,
-            ) { content(prev) }
+            if (runtime) {
+                // Android 13+：参考主题的 AGSL 粒子散射（外扩 bleed、边缘位移、互补颗粒），旧遮罩仅作低版本回退
+                Box(
+                    Modifier.paperInkMorphLayer(
+                        leaving = true,
+                        picture = picture,
+                        grainScale = grainScale,
+                        blur = blur,
+                    ) { progress.value },
+                    contentAlignment = contentAlignment,
+                ) { content(prev) }
+            } else {
+                val vOut = p
+                val outBlur = if (blur && vOut > 0.01f) {
+                    Modifier.blur(paperMorphBlurDp(vOut, picture).coerceAtLeast(0.05f).dp, BlurredEdgeTreatment.Unbounded)
+                } else {
+                    Modifier
+                }
+                Box(
+                    Modifier
+                        .then(outBlur)
+                        .paperGrainMask(
+                            keep = { paperMorphKeepOut(progress.value, picture) },
+                            leaving = true,
+                            grainScale = grainScale,
+                        ),
+                    contentAlignment = contentAlignment,
+                ) { content(prev) }
+            }
         }
-        Box(
-            Modifier.paperGrainMask(keep = { progress.value }, leaving = false, grainScale = 1.4f),
-            contentAlignment = contentAlignment,
-        ) { content(incoming) }
+        val vIn = 1f - p
+        if (runtime) {
+            Box(
+                Modifier.paperInkMorphLayer(
+                    leaving = false,
+                    picture = picture,
+                    grainScale = grainScale,
+                    blur = blur,
+                ) { 1f - progress.value },
+                contentAlignment = contentAlignment,
+            ) { content(incoming) }
+        } else {
+            val inBlur = if (blur && vIn > 0.01f) {
+                Modifier.blur(paperMorphBlurDp(vIn, picture).coerceAtLeast(0.05f).dp, BlurredEdgeTreatment.Unbounded)
+            } else {
+                Modifier
+            }
+            Box(
+                Modifier
+                    .then(inBlur)
+                    .paperGrainMask(
+                        keep = { paperMorphKeepIn(progress.value, picture) },
+                        leaving = false,
+                        grainScale = grainScale,
+                    ),
+                contentAlignment = contentAlignment,
+            ) { content(incoming) }
+        }
     }
 }

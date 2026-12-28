@@ -16,7 +16,7 @@ object UiPluginProtocol {
 
     val NODE_TYPES: Set<String> = setOf(
         "Box", "Row", "Column", "Spacer", "Text", "Icon", "Rule", "Badge",
-        "Cover", "ProgressBar", "BatteryIndicator", "Lyrics",
+        "Cover", "ProgressBar", "BatteryIndicator", "Lyrics", "LyricStrip",
         "Button", "IconButton", "TextField", "Switch", "Checkbox",
         "LazyColumn", "LazyRow", "LazyVerticalGrid", "ForEach",
         "If", "When", "Match", "Component", "RouteView", "SheetHost", "HostView",
@@ -121,6 +121,8 @@ data class UiFontFaceSpec(
     val weight: Int,
     val italic: Boolean,
     val asset: String,
+    /** 可变字体需写入 'wght' 轴再构建；静态字体写入可变轴会被忽略或报错。 */
+    val variable: Boolean = false,
 )
 
 data class UiFontSpec(

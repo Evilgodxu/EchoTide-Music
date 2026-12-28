@@ -1,5 +1,6 @@
 package com.yichao.evilgodxu.core.ui.plugin
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -11,7 +12,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -100,6 +101,7 @@ internal fun PaperLyricsNode(
         derivedStateOf { findLyricIndexAt(lyrics.lines, positionHolder.longValue) }
     }
     val anchor = numValue(evalBindingValue(node.prop("anchor"), env, ctx), 0.5f).coerceIn(0.1f, 0.9f)
+    val centered = evalBindingValue(node.prop("centered"), env, ctx)?.let { boolValue(it, true) } ?: true
     val fontSizeSp = numValue(evalBindingValue(node.prop("fontSizeSp"), env, ctx), 23f)
     val lineSpacing = numValue(evalBindingValue(node.prop("lineSpacing"), env, ctx), 18f)
     val showTranslation = evalBindingValue(node.prop("showTranslation"), env, ctx)?.let { boolValue(it, true) } ?: true
@@ -127,8 +129,11 @@ internal fun PaperLyricsNode(
         val topSpace = maxHeight * anchor
         val density = LocalDensity.current
         val topSpacePx = with(density) { topSpace.toPx() }.toInt()
-        val approxHalfPx = with(density) { (fontSizeSp * 1.3f + lineSpacing * 0.5f).dp.toPx() }.toInt().coerceAtLeast(8)
-        val hasIntro = (lyrics.lines.firstOrNull()?.timeMs ?: 0L) > 800L
+        val hasIntro = (lyrics.lines.firstOrNull()?.timeMs ?: 0L) > 0L
+        val introStep by remember(lyrics.lines) {
+            derivedStateOf { introCountInStep(lyrics.lines, positionHolder.longValue) }
+        }
+        val cur = if (introStep != null) -1 else currentIndex
         val dragged by listState.interactionSource.collectIsDraggedAsState()
         var browsing by remember { mutableStateOf(false) }
         LaunchedEffect(dragged, listState.isScrollInProgress) {
@@ -138,21 +143,31 @@ internal fun PaperLyricsNode(
                 browsing = false
             }
         }
-        var placedForTrack by remember { mutableStateOf(false) }
-        LaunchedEffect(lyrics.trackId, topSpacePx) {
-            placedForTrack = false
-            if (browsing || lyrics.lines.isEmpty()) return@LaunchedEffect
-            val target = currentIndex.coerceAtLeast(0).coerceAtMost(lyrics.lines.lastIndex) + (if (hasIntro) 1 else 0)
-            listState.scrollToItem(target, approxHalfPx)
+        var placed by remember(lyrics.trackId) { mutableStateOf(false) }
+        LaunchedEffect(lyrics.lines, cur, browsing) {
+            if (lyrics.lines.isEmpty() || browsing) return@LaunchedEffect
+            val target = (cur + 1).coerceAtLeast(0)
+            // 先定位到目标行量出实际高度，再按半行高把当前行中心（或行顶）对齐到锚点
+            fun halfPx(): Int = if (centered) {
+                (listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }?.size ?: 0) / 2
+            } else {
+                0
+            }
+            if (!placed) {
+                listState.scrollToItem(target)
+                listState.scrollToItem(target, halfPx())
+                placed = true
+                return@LaunchedEffect
+            }
             val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
-            if (info != null) listState.scrollToItem(target, info.size / 2)
-            placedForTrack = true
-        }
-        LaunchedEffect(currentIndex, browsing, placedForTrack) {
-            if (!placedForTrack || browsing || lyrics.lines.isEmpty()) return@LaunchedEffect
-            val target = currentIndex.coerceAtLeast(0).coerceAtMost(lyrics.lines.lastIndex) + (if (hasIntro) 1 else 0)
-            val halfPx = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }?.let { it.size / 2 } ?: approxHalfPx
-            listState.animateScrollToItem(target, halfPx)
+            if (info != null) {
+                listState.animateScrollBy(
+                    (info.offset + halfPx()).toFloat(),
+                    tween(durationMillis = 600, easing = CubicBezierEasing(0.3f, 0f, 0.2f, 1f)),
+                )
+            } else {
+                listState.animateScrollToItem(target, halfPx())
+            }
         }
 
         LazyColumn(
@@ -175,25 +190,27 @@ internal fun PaperLyricsNode(
                     )
                 },
             userScrollEnabled = draggable,
-            contentPadding = PaddingValues(top = topSpace, bottom = maxHeight * (1f - anchor)),
+            contentPadding = PaddingValues(top = topSpace, bottom = maxHeight),
         ) {
             val lines = lyrics.lines
-            if (hasIntro) {
-                item(key = "paper_intro_dots") {
-                    val showDots by remember(lines) { derivedStateOf { positionHolder.longValue < lines.first().timeMs } }
-                    if (showDots) {
-                        Box(Modifier.fillMaxWidth().height(fontSizeSp.dp * 2.2f)) {
-                            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                                val r = 3.5.dp.toPx()
-                                val cy = size.height / 2f
-                                val stroke = androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx())
-                                drawCircle(mu, radius = r, center = Offset(28.dp.toPx(), cy))
-                                drawCircle(mu, radius = r, center = Offset(44.dp.toPx(), cy), style = stroke)
-                                drawCircle(mu, radius = r, center = Offset(60.dp.toPx(), cy), style = stroke)
+            // 倒数圆点槽位在整首歌内保持固定 40dp 高度，首句开始后不塌缩，避免把下方歌词猛拉上去
+            item(key = "paper_intro_dots") {
+                Box(
+                    Modifier.fillMaxWidth().height(if (hasIntro) 40.dp else 0.dp).padding(start = 26.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    val step = introStep
+                    if (step != null) {
+                        androidx.compose.foundation.Canvas(Modifier.size(width = 44.dp, height = 16.dp)) {
+                            val r = 3.5.dp.toPx()
+                            val cy = size.height / 2f
+                            val stroke = androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx())
+                            for (i in 0 until 3) {
+                                val cx = r + i * 12.dp.toPx()
+                                if (i <= step) drawCircle(mu, radius = r, center = Offset(cx, cy))
+                                else drawCircle(mu, radius = r, center = Offset(cx, cy), style = stroke)
                             }
                         }
-                    } else {
-                        Spacer(Modifier.height(4.dp))
                     }
                 }
             }
@@ -207,8 +224,8 @@ internal fun PaperLyricsNode(
                     line = line,
                     nextTimeMs = nextTime,
                     positionHolder = positionHolder,
-                    isCurrent = index == currentIndex,
-                    distance = index - currentIndex,
+                    isCurrent = index == cur,
+                    distance = index - cur,
                     browsing = browsing,
                     fontFamily = fontFamily,
                     fontSizeSp = fontSizeSp,
@@ -233,12 +250,12 @@ internal fun PaperLyricsNode(
         }
 
         if (browsing) {
-            val aimedIndex by remember(lyrics.lines, hasIntro, topSpacePx) {
+            val aimedIndex by remember(lyrics.lines, currentIndex, topSpacePx) {
                 derivedStateOf {
-                    val infos = listState.layoutInfo.visibleItemsInfo
-                    val info = infos.minByOrNull { abs((it.offset + it.size / 2) - topSpacePx) }
-                    val raw = info?.index ?: listState.firstVisibleItemIndex
-                    (raw - (if (hasIntro) 1 else 0)).coerceIn(0, linesLastIndex(lyrics.lines))
+                    val infos = listState.layoutInfo.visibleItemsInfo.filter { it.index > 0 }
+                    val hit = infos.firstOrNull { it.offset <= 0 && it.offset + it.size > 0 }
+                        ?: infos.minByOrNull { abs(it.offset.toFloat()) }
+                    ((hit?.index ?: (currentIndex + 1)) - 1).coerceIn(0, linesLastIndex(lyrics.lines))
                 }
             }
             Row(
@@ -355,12 +372,12 @@ private fun PaperLyricLine(
         animationSpec = tween(600, easing = FastOutSlowInEasing),
         label = "lyric_blur",
     )
-    val knots = listOf(0f, 1.0f, 2.2f, 3.4f)
+    val knots = listOf(0f, 0.55f, 1.5f, 2.85f)
     val lo = floor(blurDist).toInt().coerceIn(0, 2)
     val frac = (blurDist - lo).coerceIn(0f, 1f)
     val radiusPx = with(LocalDensity.current) { (knots[lo] + (knots[lo + 1] - knots[lo]) * frac).dp.toPx() }
     val levelIdx = blurDist.roundToInt().coerceIn(0, 3)
-    val holes = listOf(0f, 0.1f, 0.24f, 0.4f)[levelIdx]
+    val holes = listOf(0f, 0.17f, 0.34f, 0.51f)[levelIdx]
     val tile = remember(levelIdx) { dissolvePaperTile(holes) }
     val tileBrush = remember(tile) { ShaderBrush(ImageShader(tile, TileMode.Repeated, TileMode.Repeated)) }
     val currentBase = lerp(base, mu, e)
@@ -387,7 +404,7 @@ private fun PaperLyricLine(
             .graphicsLayer {
                 compositingStrategy = CompositingStrategy.Offscreen
                 renderEffect = if (radiusPx > 0.2f) BlurEffect(radiusPx, radiusPx, TileMode.Decal) else null
-                clip = radiusPx > 0.2f
+                clip = false
             }
             .drawWithContent {
                 drawContent()

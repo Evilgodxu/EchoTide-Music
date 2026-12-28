@@ -28,7 +28,7 @@ object UiPluginParser {
         "alpha", "fontSize", "fontSizeSp", "fontWeight", "font", "fontFamily", "lineHeight", "letterSpacing", "maxLines",
         "overflow", "textAlign", "textStyle", "changeEffect", "icon", "size", "iconSize", "tint", "iconTint", "iconStyle",
         "shapePreset", "pressPreset", "thickness", "dotted", "double", "count", "label", "subtitle", "value", "checked",
-        "enabled", "placeholder", "singleLine", "maxLength", "keyboardAction", "items", "columns", "itemWidth", "spacing",
+        "enabled", "placeholder", "singleLine", "maxLength", "keyboardAction", "items", "columns", "itemWidth", "spacing", "centered",
         "rowSpacing", "preset", "trackId", "showTranslation", "anchor", "lineSpacing", "draggable", "formatLabel",
         "showTimes", "showDurationBadges", "buffering", "durationMs", "positionMs", "level", "percent", "charging", "route",
         "transition", "component", "direction", "showHandle", "title", "message", "dismissOnScrim", "maxHeightFraction",
@@ -173,10 +173,11 @@ object UiPluginParser {
                     val weight = f.int("weight", 400).coerceIn(100, 900)
                     val italic = f.str("style") == "italic"
                     val asset = f.str("asset").orEmpty()
+                    val variable = f.bool("variable", false)
                     if (!isSafeRelativePath(asset)) {
                         error("$path.faces[$index].asset", "字体 asset 路径不合法：$asset")
                     } else {
-                        faces.add(UiFontFaceSpec(weight, italic, asset))
+                        faces.add(UiFontFaceSpec(weight, italic, asset, variable))
                     }
                 }
                 val fallbackTokens = (o.arr("fallbackTokens") ?: JsonArray(emptyList())).mapNotNull { (it as? JsonPrimitive)?.content }

@@ -11,7 +11,13 @@ import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.core.data.metadata.MetadataEnricher
 import com.yichao.evilgodxu.core.data.library.PlaylistRefresher
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import com.yichao.evilgodxu.core.data.uiplugin.UiPluginBootPhase
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
@@ -101,6 +107,7 @@ fun HomeScreen(
 
         val loadedPlugin by uiPluginRepository.loadedPlugin.collectAsStateWithLifecycle()
         val activePluginId by uiPluginRepository.activeId.collectAsStateWithLifecycle()
+        val bootPhase by uiPluginRepository.bootPhase.collectAsStateWithLifecycle()
         val activePlugin = loadedPlugin?.takeIf {
             activePluginId.isNotBlank() && it.plugin.id == activePluginId
         }
@@ -114,6 +121,13 @@ fun HomeScreen(
                 onOpenSpectrum = onOpenSpectrum,
                 onOpenMetadata = onOpenMetadata,
                 onRefreshLibrary = onRefreshLibrary,
+            )
+        } else if (bootPhase != UiPluginBootPhase.OFFICIAL) {
+            // 插件尚未校验/加载完成：只铺启动纸色，绝不先组合官方原生首页再切到插件（冷启动闪原生 UI）
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color(uiPluginRepository.bootPaperColor)),
             )
         } else {
             val expandedForm = rememberExpandedForm()

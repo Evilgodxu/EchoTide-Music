@@ -96,6 +96,35 @@ half4 main(float2 p) {
 }
 """
 
+private val inkGlyphBrushCache = HashMap<Int, ShaderBrush>()
+
+/**
+ * 参考 InkText 的字形墨粉笔刷：用 96px 墨粉密度 tile 的 alpha 乘上文字颜色的 alpha，再以 Repeated 平铺填进字形。
+ * 字形因此带低频浓淡起伏与针孔，而不是纯平色块。
+ */
+internal fun paperInkGlyphBrush(color: Color): ShaderBrush {
+    val key = color.toArgb()
+    synchronized(inkGlyphBrushCache) {
+        inkGlyphBrushCache[key]?.let { return it }
+    }
+    val tile = sharedTonerTileBitmap()
+    val w = tile.width
+    val h = tile.height
+    val src = IntArray(w * h)
+    tile.getPixels(src, 0, w, 0, 0, w, h)
+    val argb = color.toArgb()
+    val colorAlpha = (argb ushr 24) and 0xff
+    val rgb = argb and 0x00ffffff
+    val px = IntArray(w * h) { i ->
+        val a = ((src[i] ushr 24) and 0xff) * colorAlpha / 255
+        (a shl 24) or rgb
+    }
+    val bmp = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
+    return ShaderBrush(ImageShader(bmp, TileMode.Repeated, TileMode.Repeated)).also {
+        synchronized(inkGlyphBrushCache) { inkGlyphBrushCache[key] = it }
+    }
+}
+
 private var sharedFiberBrush: ShaderBrush? = null
 
 /** 128px 纸纤维灰度砖（亮度 241..255），以 Multiply 叠在封面上形成纸纤维积墨感。 */

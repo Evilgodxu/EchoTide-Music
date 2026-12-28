@@ -26,12 +26,14 @@ import com.yichao.evilgodxu.core.model.MusicTrack
 import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.core.model.PlayMode
 import com.yichao.evilgodxu.core.model.TrackSwitchKind
+import com.yichao.evilgodxu.core.model.lyricIntroCountInStep
 import com.yichao.evilgodxu.core.model.uiplugin.UiLyricsSnapshot
 import com.yichao.evilgodxu.core.model.uiplugin.filterAndSortPaperTracks
 import com.yichao.evilgodxu.core.model.uiplugin.paperQualityBadge
 import com.yichao.evilgodxu.core.model.uiplugin.paperTrackSortLabel
 import com.yichao.evilgodxu.core.model.uiplugin.formatDurationMs
 import com.yichao.evilgodxu.core.ui.observeSnapshot
+import com.yichao.evilgodxu.feature.home.R
 import com.yichao.evilgodxu.core.ui.plugin.UiHostBridge
 import com.yichao.evilgodxu.feature.home.component.search.OnlineSearchViewModel
 import java.time.LocalTime
@@ -232,7 +234,7 @@ internal class MusicUiHostBridge(
                 "artist" to (track?.artist ?: ""),
                 "album" to (track?.albumName ?: ""),
                 "subtitle" to (track?.let { t -> t.artist + if (t.albumName.isNotBlank()) " · ${t.albumName}" else "" } ?: "尚未选择曲目"),
-                "sourceTitle" to (playbackState.queueFilter?.name ?: "播放队列"),
+                "sourceTitle" to (playbackState.queueFilter?.name ?: appContext.getString(R.string.playlist_switch_default)),
                 "albumId" to track?.albumId,
                 "durationMs" to duration,
                 "durationText" to formatDurationMs(duration.toDouble()),
@@ -271,11 +273,12 @@ internal class MusicUiHostBridge(
             val line = lyrics.lines.getOrNull(idx)
             mapOf<String, Any?>(
                 "trackId" to lyrics.trackId,
+                "introStep" to lyricIntroCountInStep(lyrics.lines, pos),
                 "currentIndex" to idx,
                 "index" to idx,
                 "count" to lyrics.lines.size,
                 "currentText" to (line?.text ?: if (lyrics.lines.isEmpty()) "暂无歌词" else ""),
-                "translation" to line?.translation.orEmpty(),
+                "translation" to (if (showTr) line?.translation.orEmpty() else ""),
                 "isPlaying" to lyrics.isPlaying,
                 "loading" to lyrics.loading,
                 "failed" to lyrics.failed,
@@ -373,6 +376,7 @@ internal class MusicUiHostBridge(
                 "history" to historyMaps,
                 "hasHistory" to historyMaps.isNotEmpty(),
                 "isSearching" to s.isSearching,
+                "isLoadingMore" to playbackState.isLoadingMore,
                 "showResults" to s.showResults,
                 "hasMoreResults" to s.hasMoreResults,
                 "qualityOpen" to (s.qualityPickTrack != null),

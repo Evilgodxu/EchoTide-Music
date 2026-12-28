@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Typeface
 import android.net.Uri
 import android.util.Log
+import androidx.core.content.edit
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.dataStore
@@ -41,6 +42,21 @@ data class UiPluginArchive(
     val activeId: String = "",
 )
 
+/** 冷启动门控：插件栈未就绪前宿主只画启动底色，绝不先组合官方原生界面再切换。 */
+enum class UiPluginBootPhase {
+    /** 首帧读取或插件包/校验尚未完成。 */
+    LOADING,
+    /** 使用官方原生界面。 */
+    OFFICIAL,
+    /** 第三方插件已校验并加载完成。 */
+    PLUGIN_READY,
+}
+
+private const val BOOT_PREFS = "ui_plugin_boot"
+private const val BOOT_KEY_ACTIVE_ID = "activeId"
+private const val BOOT_KEY_PAPER_COLOR = "paperColor"
+private const val DEFAULT_BOOT_PAPER_COLOR = 0xFFECEBE6.toInt()
+
 /**
  * 第三方 UI 插件仓库：只管包、索引和激活态；解析后的文档缓存为不可变快照。
  * 激活态写入与插件列表合并为一次 DataStore 事务，避免半截状态。
@@ -51,6 +67,8 @@ class UiPluginRepository(
     okHttpClient: OkHttpClient = MusicHttpClient.client,
 ) {
     private val appContext = context.applicationContext
+    // 同步镜像上次激活的插件与纸色：DataStore 首帧是异步的，冷启动必须同步知道该不该画官方界面
+    private val bootPrefs = appContext.getSharedPreferences(BOOT_PREFS, Context.MODE_PRIVATE)
     private val installer = UiPluginPackageInstaller(
         packagesRoot = uiPluginPackagesRoot(appContext),
         fontValidator = { fontFile ->
@@ -75,6 +93,18 @@ class UiPluginRepository(
     private val _loadedPlugin = MutableStateFlow<UiLoadedPluginData?>(null)
     val loadedPlugin: StateFlow<UiLoadedPluginData?> = _loadedPlugin.asStateFlow()
 
+    private val _bootPhase = MutableStateFlow(
+        if (bootPrefs.getString(BOOT_KEY_ACTIVE_ID, "").orEmpty().isNotBlank()) {
+            UiPluginBootPhase.LOADING
+        } else {
+            UiPluginBootPhase.OFFICIAL
+        },
+    )
+    val bootPhase: StateFlow<UiPluginBootPhase> = _bootPhase.asStateFlow()
+
+    /** 冷启动 Loading 阶段的启动底色：上次激活插件声明的 `colors.bg`，官方用户不会看到它。 */
+    val bootPaperColor: Int = bootPrefs.getInt(BOOT_KEY_PAPER_COLOR, DEFAULT_BOOT_PAPER_COLOR)
+
     private val loaded = CompletableDeferred<Unit>()
     private var loadedKey: String? = null
 
@@ -92,13 +122,36 @@ class UiPluginRepository(
                         if (activeMeta == null) {
                             _loadedPlugin.value = null
                             _activeError.value = if (archive.activeId.isNotBlank()) "第三方界面记录已失效，已回退官方界面" else null
+                            writeBootMirror(activeId = "", paperColor = null)
+                            _bootPhase.value = UiPluginBootPhase.OFFICIAL
                         } else {
+                            _bootPhase.value = UiPluginBootPhase.LOADING
                             loadActivePackage(activeMeta)
+                            _bootPhase.value = if (_loadedPlugin.value != null) UiPluginBootPhase.PLUGIN_READY else UiPluginBootPhase.OFFICIAL
                         }
+                    } else if (activeMeta == null) {
+                        _bootPhase.value = UiPluginBootPhase.OFFICIAL
+                    } else if (_loadedPlugin.value != null) {
+                        _bootPhase.value = UiPluginBootPhase.PLUGIN_READY
                     }
                     loaded.complete(Unit)
                 }
         }
+    }
+
+    private fun writeBootMirror(activeId: String, paperColor: Int?) {
+        bootPrefs.edit {
+            putString(BOOT_KEY_ACTIVE_ID, activeId)
+            if (paperColor != null) putInt(BOOT_KEY_PAPER_COLOR, paperColor)
+        }
+    }
+
+    private fun parsePaperColor(loadedData: UiLoadedPluginData): Int {
+        val raw = loadedData.document.tokens["colors.bg"]?.trim()?.removePrefix("#") ?: return DEFAULT_BOOT_PAPER_COLOR
+        return runCatching {
+            val value = raw.toLong(16)
+            if (raw.length == 6) (0xFF000000L or value).toInt() else value.toInt()
+        }.getOrDefault(DEFAULT_BOOT_PAPER_COLOR)
     }
 
     suspend fun awaitLoaded() = loaded.await()
@@ -169,6 +222,7 @@ class UiPluginRepository(
 
     suspend fun useOfficial() {
         appContext.uiPluginDataStore.updateData { archive -> archive.copy(activeId = "") }
+        writeBootMirror(activeId = "", paperColor = null)
     }
 
     suspend fun delete(id: String) {
@@ -196,9 +250,11 @@ class UiPluginRepository(
         if (loadedData != null && loadedKey == "${meta.id}:${meta.contentHash}") {
             _loadedPlugin.value = loadedData
             _activeError.value = null
+            writeBootMirror(activeId = meta.id, paperColor = parsePaperColor(loadedData))
         } else if (loadedKey == "${meta.id}:${meta.contentHash}") {
             _loadedPlugin.value = null
             _activeError.value = "「${meta.name}」插件包损坏或校验失败，已自动回退官方界面"
+            writeBootMirror(activeId = "", paperColor = null)
             Log.w("UiPluginRepository", "Active UI plugin verification failed: ${meta.id}")
         }
     }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,23 +28,22 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onSizeChanged
 import com.yichao.evilgodxu.core.model.MusicTrack
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -67,12 +67,28 @@ import com.yichao.evilgodxu.core.model.uiplugin.UiActionSpec
 import com.yichao.evilgodxu.core.model.uiplugin.UiBinding
 import com.yichao.evilgodxu.core.model.uiplugin.UiNode
 import com.yichao.evilgodxu.core.model.uiplugin.formatDurationMs
-import com.yichao.evilgodxu.core.ui.RemoteCover
-import com.yichao.evilgodxu.core.ui.rememberSystemThumbnail
+import com.yichao.evilgodxu.core.ui.LocalCoverVisuals
+import com.yichao.evilgodxu.core.ui.rememberThumbnailState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 
 private val PaperPictureEase = CubicBezierEasing(0.3f, 0f, 0.15f, 1f)
 private const val PaperPictureMs = 560
+
+/** 参考 surfaceMatrix 主题 A 的封面调色：饱和度 ×0.78，再做对比度 ×0.9 与 +18 亮度抬升（蓝通道再 ×0.97）。 */
+private val PaperCoverColorMatrix: ColorMatrix = run {
+    val saturation = ColorMatrix().apply { setToSaturation(0.78f) }
+    val contrast = ColorMatrix(
+        floatArrayOf(
+            0.9f, 0f, 0f, 0f, 18f,
+            0f, 0.9f, 0f, 0f, 18f,
+            0f, 0f, 0.9f * 0.97f, 0f, 18f,
+            0f, 0f, 0f, 1f, 0f,
+        ),
+    )
+    saturation.apply { timesAssign(contrast) }
+}
 
 @Composable
 internal fun PaperCoverNode(
@@ -81,130 +97,147 @@ internal fun PaperCoverNode(
     ctx: UiRenderContext,
     modifier: Modifier,
 ) {
+    val borderC = parseUiColor(evalBindingValue(node.prop("borderColor"), env, ctx), env.colorToken("colors.fg", Color(0xFF191919)))
+    val showBorder = evalBindingValue(node.prop("border"), env, ctx)?.let { boolValue(it, true) } ?: true
+    // 尺寸在布局约束里一次算定（不靠 onSizeChanged 事后回填），避免首帧先用兜底尺寸请求缩略图、
+    // 测到真实宽度后又按新尺寸重解码，导致同一封面二次切换。
+    val frameModifier = if (showBorder) modifier.border(1.dp, borderC).padding(4.dp) else modifier
+    BoxWithConstraints(modifier = frameModifier, contentAlignment = Alignment.Center) {
+        val fallbackDp = (node.layoutVal("width") as? UiBinding.Const)?.value?.let { (it as? Number)?.toFloat() } ?: 360f
+        val density = LocalDensity.current
+        val targetPx = (if (constraints.hasBoundedWidth) constraints.maxWidth else with(density) { fallbackDp.dp.roundToPx() })
+            .takeIf { it > 0 } ?: with(density) { fallbackDp.dp.roundToPx() }
+        PaperCoverContent(
+            node = node,
+            env = env,
+            ctx = ctx,
+            targetPx = targetPx.coerceIn(64, 1400),
+        )
+    }
+}
+
+@Composable
+private fun PaperCoverContent(
+    node: UiNode,
+    env: UiRenderEnv,
+    ctx: UiRenderContext,
+    targetPx: Int,
+) {
     val coverUrl = strValue(evalBindingValue(node.prop("coverUrl"), env, ctx), "")
     val explicitTrack = evalBindingValue(node.prop("trackId"), env, ctx) as? Number
     val currentId = if (coverUrl.isNotBlank()) null else (if (node.prop("trackId") == null) currentTrackIdFromState(env) else explicitTrack?.toLong())
     val track = currentId?.let { env.bridge.findTrack(it) }
-    val fallbackDp = (node.layoutVal("width") as? UiBinding.Const)?.value?.let { (it as? Number)?.toFloat() } ?: 360f
-    val density = LocalDensity.current.density
-    var measuredPx by remember { mutableIntStateOf(0) }
-    val targetPx = (measuredPx.takeIf { it > 0 } ?: (fallbackDp * density).toInt()).coerceIn(64, 1400)
-    val remoteSizeDp = with(LocalDensity.current) { targetPx.toDp() }
-    val thumb = rememberSystemThumbnail(track, targetPx)
-    // 与参考主题一致：新图未就绪时保留上一张图，绝不退回斜纹占位图闪“加载态”
-    var lastThumb by remember { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(thumb) { if (thumb != null) lastThumb = thumb }
+    val explicitCoverUrl = coverUrl.trim()
+    val thumbState = rememberThumbnailState(track, targetPx)
+    val coverVisuals = LocalCoverVisuals.current
+    val coverRevision = coverVisuals.revision
+
+    var remoteThumb by remember(explicitCoverUrl, targetPx) {
+        mutableStateOf(
+            explicitCoverUrl.takeIf { it.isNotBlank() }?.let { u ->
+                runCatching { coverVisuals.peekRemote(u, targetPx)?.asImageBitmap() }.getOrNull()
+            },
+        )
+    }
+    var remotePending by remember(explicitCoverUrl, targetPx) { mutableStateOf(explicitCoverUrl.isNotBlank() && remoteThumb == null) }
+    LaunchedEffect(explicitCoverUrl, targetPx, coverRevision) {
+        if (explicitCoverUrl.isBlank()) {
+            remoteThumb = null
+            remotePending = false
+            return@LaunchedEffect
+        }
+        val peeked = runCatching { coverVisuals.peekRemote(explicitCoverUrl, targetPx)?.asImageBitmap() }.getOrNull()
+        if (peeked != null) remoteThumb = peeked
+        remotePending = remoteThumb == null
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching { coverVisuals.loadRemote(explicitCoverUrl, targetPx)?.asImageBitmap() }.getOrNull()
+        }
+        remotePending = false
+        if (loaded != null) remoteThumb = loaded
+    }
+
+    val coverKey: String = when {
+        explicitCoverUrl.isNotBlank() -> "url:$explicitCoverUrl"
+        currentId != null -> "track:$currentId"
+        track != null -> "track:${track.id}:${track.audioUri}"
+        else -> "empty"
+    }
+    val directCandidate = if (explicitCoverUrl.isNotBlank()) remoteThumb else thumbState.bitmap
+    val candidate = directCandidate ?: PaperCoverHold.get(coverKey)
+    val stillPending = if (explicitCoverUrl.isNotBlank()) remotePending else thumbState.pending
+    var committed by remember { mutableStateOf(PaperCoverFrame(coverKey, candidate, 0)) }
+    LaunchedEffect(coverKey, candidate, stillPending) {
+        val current = committed
+        when {
+            candidate != null -> {
+                PaperCoverHold.put(coverKey, candidate)
+                committed = when {
+                    // 切歌换封面：整框走一次墨迹过渡
+                    current.key != coverKey -> PaperCoverFrame(coverKey, candidate, current.revision + 1)
+                    // 同曲首次从占位图显影：走一次过渡
+                    current.image == null -> PaperCoverFrame(coverKey, candidate, current.revision + 1)
+                    // 同曲图片实例更新（尺寸档位升级/缓存刷新）：只换底层位图，不重播整框切换
+                    current.image !== candidate -> PaperCoverFrame(coverKey, candidate, current.revision)
+                    else -> current
+                }
+            }
+            !stillPending && current.key != coverKey -> {
+                committed = PaperCoverFrame(coverKey, null, current.revision + 1)
+            }
+            // 新歌封面尚未解码：保留上一张封面直到新图到达，再直接做一次切歌过渡，不先闪占位图
+        }
+    }
 
     val bg = parseUiColor(evalBindingValue(node.prop("background"), env, ctx), env.colorToken("colors.bg", Color(0xFFECEBE6)))
-    val borderC = parseUiColor(evalBindingValue(node.prop("borderColor"), env, ctx), env.colorToken("colors.fg", Color(0xFF191919)))
     val fa = env.colorToken("colors.fa", Color(0xFFDCDAD3))
     val ln = env.colorToken("colors.ln", Color(0xFFC4C2BB))
     val mu = env.colorToken("colors.mu", Color(0xFF6E6D68))
     val mu2 = env.colorToken("colors.mu2", Color(0xFFA5A39D))
-    val showBorder = evalBindingValue(node.prop("border"), env, ctx)?.let { boolValue(it, true) } ?: true
     val paperTint = evalBindingValue(node.prop("paperTint"), env, ctx)?.let { boolValue(it, true) } ?: true
     val morphChange = strValue(evalBindingValue(node.prop("changeEffect"), env, ctx), "") == "paperMorph"
 
-    val content: @Composable () -> Unit = {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .clipToBounds()
-                .onSizeChanged { if (it.width > 0) measuredPx = it.width },
-        ) {
-            if (morphChange) {
-                val coverKey: Any = if (coverUrl.isNotBlank()) "url:$coverUrl" else (currentId ?: 0L)
-                PaperGrainRefresh(
-                    target = PaperCoverFrame(coverKey, coverUrl.ifBlank { null }, thumb ?: lastThumb),
-                    targetKey = coverKey,
-                    modifier = Modifier.fillMaxSize().clipToBounds(),
-                    durationMs = PaperPictureMs - 120,
-                    easing = PaperPictureEase,
-                ) { frame ->
-                    PaperCoverArtwork(
-                        image = frame.image,
-                        coverUrl = frame.url,
-                        remoteSizeDp = remoteSizeDp,
-                        bg = bg,
-                        fa = fa,
-                        ln = ln,
-                        mu = mu,
-                        mu2 = mu2,
-                        paperTint = paperTint,
-                        contentDesc = track?.title,
-                    )
-                }
-            } else {
-                PaperCoverArtwork(
-                    image = thumb ?: lastThumb,
-                    coverUrl = coverUrl.ifBlank { null },
-                    remoteSizeDp = remoteSizeDp,
-                    bg = bg,
-                    fa = fa,
-                    ln = ln,
-                    mu = mu,
-                    mu2 = mu2,
-                    paperTint = paperTint,
-                    contentDesc = track?.title,
-                )
-            }
+    if (morphChange) {
+        PaperGrainRefresh(
+            target = committed,
+            targetKey = "${committed.key}#${committed.revision}",
+            modifier = Modifier.fillMaxSize(),
+            durationMs = PaperPictureMs,
+            easing = PaperPictureEase,
+            contentAlignment = Alignment.Center,
+            grainScale = 1f,
+            blur = true,
+            picture = true,
+        ) { frame ->
+            PaperCoverArtwork(
+                image = frame.image,
+                bg = bg,
+                fa = fa,
+                ln = ln,
+                mu = mu,
+                mu2 = mu2,
+                paperTint = paperTint,
+                contentDesc = track?.title,
+            )
         }
-    }
-
-    if (!showBorder) {
-        Box(modifier = modifier.clipToBounds(), contentAlignment = Alignment.Center) { content() }
     } else {
-        // 画框外缘与墨晕同在 1:1 外盒内，四周各留 18dp 供散墨晕不裁切地铺开
-        Box(modifier = modifier, contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                val inset = 18.dp.toPx()
-                val l = inset
-                val t = inset
-                val r = size.width - inset
-                val b = size.height - inset
-                val dot = 0.85.dp.toPx()
-                for (i in 0 until 360) {
-                    val h1 = ((i * 1103515245 + 12345) ushr 8) and 0xFFFF
-                    val h2 = ((i * 22695477 + 31337) ushr 8) and 0xFFFF
-                    val h3 = ((i * 747796405 + 2891336453L).toInt() ushr 8) and 0xFFFF
-                    val edge = i % 4
-                    val along = (h1 % 1000) / 1000f
-                    val dist = 2.dp.toPx() + (h2 % 1000) / 1000f * 15.dp.toPx()
-                    val spread = ((h3 % 1000) / 1000f - 0.5f) * 12.dp.toPx()
-                    val (x, y) = when (edge) {
-                        0 -> (l + along * (r - l)) to (t - dist)
-                        1 -> (l + along * (r - l)) to (b + dist)
-                        2 -> (l - dist) to (t + along * (b - t))
-                        else -> (r + dist) to (t + along * (b - t))
-                    }
-                    val fade = (1f - dist / (18.dp.toPx())).coerceIn(0.08f, 0.85f)
-                    drawRect(
-                        borderC.copy(alpha = fade * 0.55f),
-                        Offset(x + spread * 0.3f, y + spread * 0.3f),
-                        Size(dot, dot),
-                    )
-                }
-            }
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .padding(18.dp)
-                    .border(1.dp, borderC)
-                    .padding(4.dp),
-            ) {
-                Box(Modifier.fillMaxSize().clipToBounds().border(1.dp, borderC)) { content() }
-            }
-        }
+        PaperCoverArtwork(
+            image = committed.image,
+            bg = bg,
+            fa = fa,
+            ln = ln,
+            mu = mu,
+            mu2 = mu2,
+            paperTint = paperTint,
+            contentDesc = track?.title,
+        )
     }
 }
 
-private data class PaperCoverFrame(val key: Any, val url: String?, val image: ImageBitmap?)
+private data class PaperCoverFrame(val key: String, val image: ImageBitmap?, val revision: Int)
 
 @Composable
 private fun PaperCoverArtwork(
     image: ImageBitmap?,
-    coverUrl: String? = null,
-    remoteSizeDp: androidx.compose.ui.unit.Dp = 96.dp,
     bg: Color,
     fa: Color,
     ln: Color,
@@ -213,19 +246,14 @@ private fun PaperCoverArtwork(
     paperTint: Boolean,
     contentDesc: String?,
 ) {
-    if (!coverUrl.isNullOrBlank()) {
-        RemoteCover(
-            url = coverUrl,
-            contentDescription = contentDesc,
-            targetSize = remoteSizeDp,
-            modifier = Modifier.fillMaxSize().paperCoverSurface(paper = bg, enabled = paperTint),
-            fadeInMillis = 0,
-        )
-    } else if (image != null) {
+    if (image != null) {
+        // 参考 Cover：coverTint 打开时先按 surfaceMatrix 调色，再叠纸色与纸粒正片叠底
+        val colorFilter = if (paperTint) ColorFilter.colorMatrix(PaperCoverColorMatrix) else null
         Image(
             bitmap = image,
             contentDescription = contentDesc,
             contentScale = ContentScale.Crop,
+            colorFilter = colorFilter,
             modifier = Modifier.fillMaxSize().paperCoverSurface(paper = bg, enabled = paperTint),
         )
     } else {
