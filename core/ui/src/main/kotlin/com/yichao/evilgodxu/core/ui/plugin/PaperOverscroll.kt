@@ -5,14 +5,16 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.OverscrollEffect
+import androidx.compose.foundation.OverscrollFactory
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.overscroll
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,13 +56,20 @@ import kotlin.math.sqrt
  * 插件列表手势：页面在边缘带阻尼跟随手指、松手临界阻尼回弹、甩动触边回弹（edgeBounce），
  * 边缘同步绘制双色墨粒波浪带（InkWaves）；顶部下拉超过阈值时触发下拉刷新并显示原版文案。
  */
-private class PaperInkOverscrollEffect(
+internal class PaperInkOverscrollEffect(
     private val scope: CoroutineScope,
     private val refreshable: Boolean,
     private val onRefresh: () -> Unit,
 ) : OverscrollEffect {
 
     var offset by mutableFloatStateOf(0f)
+        private set
+    /** 最近一次拖动到过的上下界，供自动化测试确认两端都真正接入了越界手势。 */
+    internal var minObservedOffset = 0f
+        private set
+    internal var maxObservedOffset = 0f
+        private set
+    internal var scrollDispatchCount = 0
         private set
     private var maxPx = 480f
     private var travelNow by mutableFloatStateOf(0f)
@@ -120,6 +129,7 @@ private class PaperInkOverscrollEffect(
     }
 
     override fun applyToScroll(delta: Offset, source: NestedScrollSource, performScroll: (Offset) -> Offset): Offset {
+        scrollDispatchCount++
         val user = source == NestedScrollSource.UserInput
         if (user && !refreshing && animJob?.isActive == true) {
             animJob?.cancel()
@@ -137,6 +147,8 @@ private class PaperInkOverscrollEffect(
         if (user && left != 0f && !refreshing) {
             val k = (1f - abs(offset) / maxPx).coerceIn(0f, 1f) * 0.45f
             offset = (offset + left * k).coerceIn(-maxPx, maxPx)
+            minObservedOffset = minOf(minObservedOffset, offset)
+            maxObservedOffset = maxOf(maxObservedOffset, offset)
             animJob?.cancel()
             travelNow = 0f
             peak = offset
@@ -153,10 +165,7 @@ private class PaperInkOverscrollEffect(
             startRefresh()
             return
         }
-        if (abs(offset) < 1f && !refreshing) {
-            offset = 0f
-            return
-        }
+        if (abs(offset) < 1f) offset = 0f
         if (offset != 0f || refreshing) {
             val from = offset
             val target = if (refreshing) pullHoldPx else 0f
@@ -282,8 +291,6 @@ internal fun PaperOverscrollBox(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
     val mu = env.colorToken("colors.mu", Color(0xFF6E6D68))
     val refreshActions = node.events["onRefresh"]
     val refreshable = !refreshActions.isNullOrEmpty()
@@ -294,34 +301,74 @@ internal fun PaperOverscrollBox(
         val actions = refreshActions
         if (!actions.isNullOrEmpty()) env.dispatch(actions, ctx.extras)
     }
+    PaperOverscrollContainer(
+        refreshable = refreshable,
+        overscrollEnabled = overscrollEnabled,
+        fontFamily = fontFamily,
+        mu = mu,
+        onRefresh = { latestOnRefresh() },
+        modifier = modifier,
+        content = content,
+    )
+}
+
+/**
+ * 列表外层的纸墨越界容器。必须同时把效果登记为 LocalOverscrollFactory：
+ * 滚动容器只从该 CompositionLocal 取效果并挂载绘制节点，单独 Modifier.overscroll(effect) 不会被手势调用。
+ */
+@Composable
+internal fun PaperOverscrollContainer(
+    refreshable: Boolean,
+    overscrollEnabled: Boolean,
+    fontFamily: FontFamily,
+    mu: Color,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+    onEffectCreated: (PaperInkOverscrollEffect) -> Unit = {},
+    content: @Composable () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    var latestOnRefresh by remember { mutableStateOf(onRefresh) }
+    latestOnRefresh = onRefresh
     val effect = remember(scope, refreshable) {
-        PaperInkOverscrollEffect(scope, refreshable) { latestOnRefresh() }
+        PaperInkOverscrollEffect(scope, refreshable) { latestOnRefresh() }.also(onEffectCreated)
     }
     effect.pullThresholdPx = with(density) { 56.dp.toPx() }
     effect.pullHoldPx = with(density) { 42.dp.toPx() }
+    val factory = remember(effect) {
+        object : OverscrollFactory {
+            override fun createOverscrollEffect(): OverscrollEffect = effect
+            override fun equals(other: Any?): Boolean = other === this
+            override fun hashCode(): Int = System.identityHashCode(this)
+        }
+    }
 
-    Box(modifier = modifier.fillMaxWidth().clipToBounds()) {
-        val pullPx = effect.offset.coerceAtLeast(0f)
-        if (effect.isRefreshing || pullPx > 4f) {
-            Box(
-                modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().height(46.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                val label = when {
-                    effect.isRefreshing -> "正在刷新…"
-                    pullPx >= effect.pullThresholdPx -> "松开刷新"
-                    else -> "下拉刷新"
+    val body: @Composable () -> Unit = {
+        Box(modifier = modifier.fillMaxWidth().clipToBounds()) {
+            val pullPx = effect.offset.coerceAtLeast(0f)
+            if (effect.isRefreshing || pullPx > 4f) {
+                Box(
+                    modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().height(46.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val label = when {
+                        effect.isRefreshing -> "正在刷新…"
+                        pullPx >= effect.pullThresholdPx -> "松开刷新"
+                        else -> "下拉刷新"
+                    }
+                    BasicText(text = label, style = TextStyle(color = mu, fontSize = 11.sp, fontFamily = fontFamily))
                 }
-                BasicText(text = label, style = TextStyle(color = mu, fontSize = 11.sp, fontFamily = fontFamily))
+            }
+            Box(modifier = Modifier.fillMaxSize()) {
+                content()
             }
         }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(if (overscrollEnabled) Modifier.overscroll(effect) else Modifier),
-        ) {
-            content()
-        }
+    }
+    if (overscrollEnabled) {
+        CompositionLocalProvider(LocalOverscrollFactory provides factory) { body() }
+    } else {
+        body()
     }
 }
 

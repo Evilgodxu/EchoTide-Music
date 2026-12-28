@@ -95,13 +95,15 @@ class MonariaInteractionFixesTest {
             ?: error("约定插件应注入 echotide.rootDir")
         val pluginDir = File(rootDir, "external-plugins/monaria-paper")
         assertTrue("插件源目录应存在：${pluginDir.absolutePath}", pluginDir.isDirectory)
-        val etui = File(pluginDir, "dist/MonariaEPaper-1.0.4.etui")
-        assertTrue("应生成 1.0.4 .etui 包：${etui.absolutePath}", etui.isFile)
+        val etui = File(pluginDir, "dist/MonariaEPaper-1.0.5.etui")
+        assertTrue("应生成 1.0.5 .etui 包：${etui.absolutePath}", etui.isFile)
 
         val fromDir = UiThemeSnapshotLoader.load(pluginDir).document
         val fromEtui = UiThemeSnapshotLoader.load(etui).document
         for (doc in listOf(fromDir, fromEtui)) {
-            assertEquals("1.0.4", doc.version)
+            assertEquals("1.0.5", doc.version)
+            assertTrue(doc.sheets.containsKey("searchPlatforms"))
+            assertTrue(doc.sheets.containsKey("trackSort"))
             // 主字体带与参考一致的独立回退族顺序：拉丁 → 单色 Emoji → 符号
             assertEquals(listOf("latin", "emoji", "symbols2", "symbols"), doc.fonts.getValue("serif").fallbackTokens)
             assertTrue(doc.fonts.getValue("serif").faces.all { it.variable })

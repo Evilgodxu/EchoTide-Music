@@ -83,9 +83,9 @@ internal object UiSnapshotDefaults {
         val trackMaps = ts.mapIndexed { i, t -> trackMap(t, i) }
         val current = trackMaps[1]
         val playlists = listOf(
-            mapOf<String, Any?>("id" to 101L, "playlistId" to 101L, "key" to "custom:101", "sourceKey" to "custom:101", "name" to "夜行通勤", "trackCount" to 24, "trackIds" to ts.map { it.id }, "isCustom" to true, "isSmart" to false),
-            mapOf<String, Any?>("id" to 102L, "playlistId" to 102L, "key" to "custom:102", "sourceKey" to "custom:102", "name" to "安静写字时听", "trackCount" to 13, "trackIds" to ts.map { it.id }, "isCustom" to true, "isSmart" to false),
-            mapOf<String, Any?>("id" to 103L, "playlistId" to 103L, "key" to "custom:103", "sourceKey" to "custom:103", "name" to "出差路上的 FLAC", "trackCount" to 41, "trackIds" to ts.map { it.id }, "isCustom" to true, "isSmart" to false),
+            mapOf<String, Any?>("id" to 101L, "playlistId" to 101L, "key" to "custom:101", "sourceKey" to "custom:101", "name" to "夜行通勤", "coverTrackId" to ts.first().id, "trackCount" to 24, "trackIds" to ts.map { it.id }, "isCustom" to true, "isSmart" to false),
+            mapOf<String, Any?>("id" to 102L, "playlistId" to 102L, "key" to "custom:102", "sourceKey" to "custom:102", "name" to "安静写字时听", "coverTrackId" to ts[1].id, "trackCount" to 13, "trackIds" to ts.map { it.id }, "isCustom" to true, "isSmart" to false),
+            mapOf<String, Any?>("id" to 103L, "playlistId" to 103L, "key" to "custom:103", "sourceKey" to "custom:103", "name" to "出差路上的 FLAC", "coverTrackId" to ts[2].id, "trackCount" to 41, "trackIds" to ts.map { it.id }, "isCustom" to true, "isSmart" to false),
         )
         val albums = listOf(
             mapOf<String, Any?>("id" to 1L, "albumId" to 1L, "key" to "album:1", "sourceKey" to "local", "name" to "夜行手记", "artist" to "陈初久", "trackCount" to 10),
@@ -100,6 +100,7 @@ internal object UiSnapshotDefaults {
                 "albumId" to current["album"], "durationMs" to 192_000L, "durationText" to "3:12",
                 "isPlaying" to false, "isPrepared" to true, "hasTrack" to true, "playMode" to "RepeatAll",
                 "playModeLabel" to "列表循环", "isFavorite" to true, "formatLabel" to "FLAC 16bit 44.1kHz",
+                "outputSpecLabel" to "PCM 24bit 44.1kHz",
                 "qualityTag" to "FLAC", "sampleRateLabel" to "44.1 kHz", "outputRateLabel" to "44.1 kHz",
                 "bitDepthLabel" to "16 bit", "channelsLabel" to "立体声 (2.0)", "bitrateLabel" to "962 kbps",
                 "sampleRouteLabel" to "原生采样率直通", "errorMsg" to "",
@@ -117,7 +118,14 @@ internal object UiSnapshotDefaults {
             ),
             "device" to mapOf<String, Any?>(
                 "clock" to "12:00", "batteryText" to "92%", "batteryPercent" to 92,
+                "batteryCharging" to true, "batteryFull" to false, "batteryLow" to false, "batteryStatusLabel" to "充电中",
                 "outputLabel" to "本机扬声器", "outputModeLabel" to "标准模式", "outputName" to "本机扬声器",
+            ),
+            "theme" to mapOf<String, Any?>(
+                "trueScreenEnabled" to true, "trueScreenStatus" to "已开启",
+            ),
+            "window" to mapOf<String, Any?>(
+                "widthDp" to 393, "heightDp" to 873, "isLandscape" to false, "isWide" to false,
             ),
             "library" to mapOf<String, Any?>(
                 "trackCount" to 1286, "albumCount" to 92, "artistCount" to 147, "favoriteCount" to 64,
@@ -135,13 +143,22 @@ internal object UiSnapshotDefaults {
                 "query" to "", "results" to emptyList<Map<String, Any?>>(), "resultCount" to 0, "showResults" to false,
                 "hasHistory" to false, "history" to emptyList<Any?>(), "isSearching" to false, "hasMoreResults" to false,
                 "qualityOpen" to false, "qualityBusy" to false, "qualityError" to "", "qualityTitle" to "音质",
-                "qualityOptions" to emptyList<Map<String, Any?>>(), "source" to "netease", "sourceLabel" to "网易云",
-                "sources" to listOf(mapOf("key" to "netease", "name" to "网易云", "label" to "网易云")),
+                "qualityOptions" to emptyList<Map<String, Any?>>(), "source" to "wy", "sourceKey" to "wy", "sourceLabel" to "网易云",
+                "sources" to listOf(
+                    mapOf("key" to "wy", "value" to "wy", "name" to "网易云", "detail" to "内置平台", "isCustom" to false),
+                    mapOf("key" to "qq", "value" to "qq", "name" to "QQ 音乐", "detail" to "内置平台", "isCustom" to false),
+                    mapOf("key" to "kg", "value" to "kg", "name" to "酷狗", "detail" to "内置平台", "isCustom" to false),
+                    mapOf("key" to "kw", "value" to "kw", "name" to "酷我", "detail" to "内置平台", "isCustom" to false),
+                    mapOf("key" to "cc", "value" to "cc", "name" to "歌词猫", "detail" to "自定义音源", "isCustom" to true),
+                ),
             ),
             "sourceTracks" to mapOf<String, Any?>(
                 "playlistId" to 101L, "title" to "夜行通勤", "query" to "", "sortKey" to "default",
-                "sortDirectionText" to "默认排序", "sourceKey" to "custom:101", "tab" to "tracks", "isCustom" to true,
-                "trackCount" to trackMaps.size, "visibleGroups" to emptyList<Map<String, Any?>>(), "visibleTracks" to trackMaps,
+                "sortLabel" to "默认顺序", "sortDirectionText" to "↑", "sourceKey" to "custom:101", "tab" to "songs", "isCustom" to true,
+                "coverTrackId" to 1L, "trackCount" to trackMaps.size, "visibleTrackCount" to trackMaps.size,
+                "sortOptions" to listOf("default" to "默认顺序", "title" to "标题", "artist" to "歌手", "album" to "专辑", "duration" to "时长")
+                    .map { (key, name) -> mapOf("key" to key, "value" to key, "name" to name, "selected" to (key == "default")) },
+                "visibleGroups" to emptyList<Map<String, Any?>>(), "visibleTracks" to trackMaps,
             ),
             "capabilities" to mapOf<String, Any?>(
                 "onlinePlaylistSquare" to false, "onlineAccount" to false, "localPlaylists" to true, "engineVersion" to 1,

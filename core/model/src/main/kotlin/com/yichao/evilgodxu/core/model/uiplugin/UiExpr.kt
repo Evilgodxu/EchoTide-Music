@@ -95,6 +95,7 @@ sealed interface UiExpr {
                 }
                 "startsWith" -> values.firstOrNull().displayString().startsWith(values.getOrNull(1).displayString())
                 "join" -> (values.firstOrNull() as? List<*>)?.joinToString(values.getOrNull(1).displayString().ifEmpty { ", " }) { it.displayString() }
+                "pad2" -> toDouble(values.firstOrNull())?.toInt()?.let { it.toString().padStart(2, '0') } ?: ""
                 else -> null
             }
         }
@@ -356,6 +357,6 @@ private sealed interface Tok {
 private object UiExprFunctionNames {
     val ALLOWED: Set<String> = setOf(
         "min", "max", "clamp", "abs", "round", "floor", "coalesce", "fmtTime",
-        "str", "len", "lower", "upper", "contains", "startsWith", "join",
+        "str", "len", "lower", "upper", "contains", "startsWith", "join", "pad2",
     )
 }

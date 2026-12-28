@@ -131,14 +131,83 @@ class UiThemeSnapshotTest {
             if (doc.routes.containsKey("library")) {
                 add(UiSnapshotCase(name = "library", route = "library", expectTexts = listOf("曲库"), strictOverlap = true))
             }
+            if (doc.routes.containsKey("sourceTracks")) {
+                add(UiSnapshotCase(name = "sourceTracks-custom", route = "sourceTracks", expectTexts = listOf("歌单", "夜行通勤", "播放全部"), strictOverlap = true))
+                add(
+                    UiSnapshotCase(
+                        name = "sourceTracks-local",
+                        route = "sourceTracks",
+                        scopes = mapOf(
+                            "sourceTracks" to mapOf(
+                                "playlistId" to 0L, "title" to "本地音乐", "sourceKey" to "all", "isCustom" to false,
+                                "coverTrackId" to 1L, "trackCount" to 1286, "visibleTrackCount" to 5, "sortLabel" to "标题",
+                            ),
+                        ),
+                        expectTexts = listOf("本地音乐", "播放全部"), strictOverlap = true,
+                    ),
+                )
+            }
             if (doc.routes.containsKey("lyrics")) {
                 add(UiSnapshotCase(name = "lyrics", route = "lyrics"))
+            }
+            if (doc.routes.containsKey("themeSettings")) {
+                add(UiSnapshotCase(name = "themeSettings", route = "themeSettings", expectTexts = listOf("主题设置", "真实屏幕效果", "当前状态"), strictOverlap = true))
+            }
+            if (doc.sheets.containsKey("audioInfo")) {
+                add(UiSnapshotCase(name = "sheet-audioInfo", sheet = "audioInfo", expectTexts = listOf("原始规格", "输出规格", "PCM 24bit 44.1kHz"), strictOverlap = true))
+            }
+            if (doc.sheets.containsKey("more")) {
+                add(UiSnapshotCase(name = "sheet-more", sheet = "more", expectTexts = listOf("主题设置", "忆潮设置"), strictOverlap = true))
+            }
+            if (doc.sheets.containsKey("searchPlatforms")) {
+                add(UiSnapshotCase(name = "sheet-searchPlatforms", sheet = "searchPlatforms", expectTexts = listOf("搜索平台", "自定义音源"), strictOverlap = true))
+            }
+            if (doc.sheets.containsKey("trackSort")) {
+                add(UiSnapshotCase(name = "sheet-trackSort", sheet = "trackSort", expectTexts = listOf("排序", "默认顺序")))
             }
         }
         val frames = UiThemeSnapshotter(rule).renderCases(loaded.document, loaded.archive, cases, outDir)
         assertTrue(frames.isNotEmpty())
         println("SNAPSHOT DIR: ${outDir.absolutePath}")
         println("SNAPSHOT INDEX: ${File(outDir, "index.json").absolutePath}")
+    }
+
+    @Test(timeout = 240000)
+    @Config(qualifiers = "w873dp-h393dp-440dpi")
+    fun `横屏主题关键页面默认快照无布局错误`() {
+        val rootDir = rootDir()
+        val overrideTheme = System.getProperty("ui.snapshot.theme")?.trim()
+        val themePath = if (!overrideTheme.isNullOrBlank()) File(resolvePath(rootDir, overrideTheme)) else File(rootDir, "external-plugins/monaria-paper")
+        assumeTrue("外部主题工程缺失时显式跳过：${themePath.absolutePath}", themePath.exists())
+
+        val loaded = UiThemeSnapshotLoader.load(themePath)
+        val doc = loaded.document
+        val outDir = File(rootDir, "core/ui/build/ui-snapshots/landscape")
+        val landscapeWindow = mapOf<String, Any?>("widthDp" to 873, "heightDp" to 393, "isLandscape" to true, "isWide" to true)
+        val scopes = mapOf("window" to landscapeWindow)
+        val cases = buildList {
+            if (doc.routes.containsKey("player")) {
+                add(UiSnapshotCase(name = "landscape-player", route = "player", scopes = scopes, widthPx = 2400, heightPx = 1080, expectTexts = listOf("忘记时间"), strictOverlap = true))
+            }
+            if (doc.routes.containsKey("library")) {
+                add(UiSnapshotCase(name = "landscape-library", route = "library", scopes = scopes, widthPx = 2400, heightPx = 1080, expectTexts = listOf("曲库", "夜行通勤"), strictOverlap = true))
+            }
+            if (doc.routes.containsKey("search")) {
+                add(UiSnapshotCase(name = "landscape-search", route = "search", scopes = scopes, widthPx = 2400, heightPx = 1080, expectTexts = listOf("搜索"), strictOverlap = true))
+            }
+            if (doc.routes.containsKey("sourceTracks")) {
+                add(UiSnapshotCase(name = "landscape-sourceTracks", route = "sourceTracks", scopes = scopes, widthPx = 2400, heightPx = 1080, expectTexts = listOf("歌单", "夜行通勤"), strictOverlap = true))
+            }
+            if (doc.routes.containsKey("themeSettings")) {
+                add(UiSnapshotCase(name = "landscape-themeSettings", route = "themeSettings", scopes = scopes, widthPx = 2400, heightPx = 1080, expectTexts = listOf("主题设置", "真实屏幕效果"), strictOverlap = true))
+            }
+            if (doc.routes.containsKey("lyrics")) {
+                add(UiSnapshotCase(name = "landscape-lyrics", route = "lyrics", scopes = scopes, widthPx = 2400, heightPx = 1080, expectTexts = listOf("忘记时间"), strictOverlap = true))
+            }
+        }
+        val frames = UiThemeSnapshotter(rule).renderCases(loaded.document, loaded.archive, cases, outDir)
+        assertTrue(frames.isNotEmpty())
+        println("LANDSCAPE SNAPSHOT DIR: ${outDir.absolutePath}")
     }
 
     @Test(timeout = 240000)

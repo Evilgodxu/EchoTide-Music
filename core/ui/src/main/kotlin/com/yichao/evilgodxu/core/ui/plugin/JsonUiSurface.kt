@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -56,6 +57,7 @@ import com.yichao.evilgodxu.core.model.uiplugin.UiPluginDocument
 import com.yichao.evilgodxu.core.ui.LocalIsTopLayer
 import com.yichao.evilgodxu.core.ui.LocalScreenActive
 import com.yichao.evilgodxu.core.ui.theme.SystemBarAppearance
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -70,15 +72,32 @@ fun JsonUiSurface(
     modifier: Modifier = Modifier,
     hostViews: Map<String, @Composable (onClose: () -> Unit) -> Unit> = emptyMap(),
 ) {
-    val allScopeFlows = remember(document.id, bridge, session) {
+    val windowFlow = remember { MutableStateFlow<Map<String, Any?>>(emptyMap()) }
+    val hostProvidesWindow = remember(bridge) { "window" in bridge.scopes }
+    val allScopeFlows = remember(document.id, bridge, session, windowFlow, hostProvidesWindow) {
         buildMap<String, kotlinx.coroutines.flow.Flow<Map<String, Any?>>> {
             putAll(bridge.scopes)
             putAll(session.scopeFlows)
+            if (!hostProvidesWindow) put("window", windowFlow)
         }
     }
     val stateMaps = remember(allScopeFlows) {
         HashMap<String, SnapshotStateMap<String, Any?>>().apply {
             allScopeFlows.keys.forEach { put(it, mutableStateMapOf()) }
+        }
+    }
+    val configuration = LocalConfiguration.current
+    val widthDp = configuration.screenWidthDp.toFloat()
+    val heightDp = configuration.screenHeightDp.toFloat()
+    SideEffect {
+        if (!hostProvidesWindow) {
+            val next = mapOf<String, Any?>(
+                "widthDp" to widthDp,
+                "heightDp" to heightDp,
+                "isLandscape" to (widthDp > heightDp),
+                "isWide" to (widthDp >= 600f),
+            )
+            if (windowFlow.value != next) windowFlow.value = next
         }
     }
 
@@ -115,6 +134,8 @@ fun JsonUiSurface(
     }
 
     val bg = env.colorToken("colors.bg", Color(0xFFECEBE6))
+    // 未提供 theme 作用域的旧主题保持默认开启，只有明确关掉时才跳过整屏墨粉着色器。
+    val trueScreenEnabled = stateMaps["theme"]?.get("trueScreenEnabled") as? Boolean ?: true
     val fg = env.colorToken("colors.fg", Color(0xFF191919))
     val fa = env.colorToken("colors.fa", Color(0xFFDCDAD3))
     val mu = env.colorToken("colors.mu", Color(0xFF6E6D68))
@@ -159,7 +180,7 @@ fun JsonUiSurface(
                     }
                 }
                 .onGloballyPositioned { tonerRootCoords = it }
-                .paperTonerSurface(bg),
+                .then(if (trueScreenEnabled) Modifier.paperTonerSurface(bg) else Modifier),
         ) {
             CompositionLocalProvider(LocalPaperTonerRoot provides tonerRootCoords) {
                 val shell = document.shell

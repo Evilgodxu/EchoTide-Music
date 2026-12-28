@@ -82,6 +82,8 @@ class UiPluginProtocolTest {
         assertEquals(false, shortCircuit.eval { null })
         val divZero = UiExprCompiler().compile("10 / 0")
         assertEquals(null, divZero.eval { null })
+        val padded = UiExprCompiler().compile("pad2(1) + '-' + pad2(12)")
+        assertEquals("01-12", padded.eval { null })
     }
 
     @Test

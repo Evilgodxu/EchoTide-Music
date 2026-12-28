@@ -59,6 +59,7 @@ internal fun PluginHomeHost(
             artistOrderStore = deps.artistOrderStore,
             albumOrderStore = deps.albumOrderStore,
             favoriteOrderStore = deps.favoriteOrderStore,
+            proxySourceStore = deps.proxySourceStore,
             metadataEnricher = deps.metadataEnricher,
             onlineSearch = onlineSearch,
             scope = coroutineScope,

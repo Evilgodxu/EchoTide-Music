@@ -10,7 +10,7 @@ object UiPluginProtocol {
 
     val SCOPES: Set<String> = setOf(
         "player", "lyrics", "time", "library", "playlists", "queue", "picker", "search", "sourceTracks",
-        "timer", "device", "window", "capabilities", "route", "sheet", "local",
+        "timer", "device", "theme", "window", "capabilities", "route", "sheet", "local",
         "args", "item", "index", "isCurrentTrack", "isFavorite", "event",
     )
 
@@ -42,7 +42,7 @@ object UiPluginProtocol {
         "source.load", "source.playAll", "lyrics.requestMetadata", "lyrics.adjustOffset",
         "track.share", "playlist.switchSource", "source.refresh",
         "sourceTracks.setTab", "sourceTracks.setQuery", "sourceTracks.setSort", "sourceTracks.playVisible", "lyrics.toggleTranslation",
-        "timer.adjustCustom",
+        "timer.adjustCustom", "theme.setTrueScreen",
     )
 
     val ALL_ACTIONS: Set<String> = NAVIGATION_ACTIONS + HOST_ACTIONS

@@ -14,8 +14,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -63,17 +66,32 @@ internal fun PaperLyricStripNode(
     val lyrics by env.bridge.lyrics.collectAsStateWithLifecycle()
     val scopeMap = env.stateMaps["lyrics"]
     val showTranslation = boolValue(scopeMap?.get("showTranslation"), true)
-    val pos = env.bridge.lyricPositionMsProvider()
-    val introStep = (scopeMap?.get("introStep") as? Number)?.toInt()
-        ?: if (scopeMap == null) introCountInStep(lyrics.lines, pos) else null
+    // 直接读引擎歌词时间轴：作用域快照每 250ms 才推一次，底部歌词条再等一次轮询会明显慢半拍。
+    val livePos = produceState(
+        initialValue = env.bridge.lyricPositionMsProvider(),
+        key1 = lyrics.trackId,
+        key2 = lyrics.isPlaying,
+    ) {
+        while (true) {
+            value = env.bridge.lyricPositionMsProvider()
+            delay(if (lyrics.isPlaying) 40L else 200L)
+        }
+    }
+    val liveDriven = lyrics.lines.isNotEmpty()
+    val liveIndex by remember(lyrics.lines, liveDriven) {
+        derivedStateOf { if (liveDriven) findLyricIndexAt(lyrics.lines, livePos.value) else -1 }
+    }
+    val liveIntroStep by remember(lyrics.lines, liveDriven) {
+        derivedStateOf { if (liveDriven) introCountInStep(lyrics.lines, livePos.value) else null }
+    }
+    val introStep = if (liveDriven) liveIntroStep else (scopeMap?.get("introStep") as? Number)?.toInt()
     val scopeLineText = scopeMap?.get("currentText") as? String
-    val fallbackLine = lyrics.lines.getOrNull(
-        findLyricIndexAt(lyrics.lines, pos).coerceAtLeast(0),
-    )
+    val fallbackLine = lyrics.lines.getOrNull(liveIndex.coerceAtLeast(0))
     val loading = boolValue(scopeMap?.get("loading"), lyrics.loading)
     val failed = boolValue(scopeMap?.get("failed"), lyrics.failed)
     val mainText = when {
         introStep != null -> ""
+        liveDriven -> fallbackLine?.text.orEmpty()
         scopeLineText != null -> scopeLineText
         fallbackLine != null -> fallbackLine.text
         loading -> "正在加载…"
@@ -81,7 +99,14 @@ internal fun PaperLyricStripNode(
         else -> "暂无歌词"
     }
     val rawTranslation = if (introStep == null && showTranslation) {
-        (scopeMap?.get("translation") as? String) ?: fallbackLine?.translation.orEmpty()
+        when {
+            !liveDriven -> (scopeMap?.get("translation") as? String) ?: fallbackLine?.translation.orEmpty()
+            // 测试或宿主覆盖译文时，作用域里的当前句仍与实时句一致；换句瞬间快照尚未追上时以实时句为准，避免译文慢半拍。
+            scopeLineText == fallbackLine?.text ->
+                (scopeMap?.get("translation") as? String)?.takeIf { it.isNotBlank() }
+                    ?: fallbackLine?.translation.orEmpty()
+            else -> fallbackLine?.translation.orEmpty()
+        }
     } else {
         ""
     }

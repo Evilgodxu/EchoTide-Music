@@ -50,7 +50,9 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import com.yichao.evilgodxu.core.model.MusicTrack
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -572,13 +574,19 @@ internal fun PaperBatteryNode(
     val percent = (evalBindingValue(node.prop("percent"), env, ctx) as? Number)?.toInt()
         ?: (env.stateMaps["device"]?.get("batteryPercent") as? Number)?.toInt() ?: 0
     val fg = parseUiColor(evalBindingValue(node.prop("color"), env, ctx), env.colorToken("colors.fg", Color(0xFF191919)))
+    val bg = env.colorToken("colors.bg", Color(0xFFECEBE6))
+    val deviceState = env.stateMaps["device"]
+    val charging = evalBindingValue(node.prop("charging"), env, ctx)?.let { boolValue(it, false) }
+        ?: boolValue(deviceState?.get("batteryCharging"), false)
+    val full = evalBindingValue(node.prop("full"), env, ctx)?.let { boolValue(it, false) }
+        ?: boolValue(deviceState?.get("batteryFull"), false)
     Canvas(modifier) {
         val w = 1.3.dp.toPx()
         val capW = 2.dp.toPx()
         val bodyW = (size.width - capW).coerceAtLeast(w * 4)
-        drawRect(fg, Offset(0f, 0f), Size(bodyW, size.height), style = androidx.compose.ui.graphics.drawscope.Stroke(w))
+        drawRect(fg, Offset(0f, 0f), Size(bodyW, size.height), style = Stroke(w))
         drawRect(fg, Offset(bodyW, size.height * 0.3f), Size(capW, size.height * 0.4f))
-        val lit = ((percent + 12) / 25).coerceIn(0, 4)
+        val lit = if (full) 4 else ((percent + 12) / 25).coerceIn(0, 4)
         val gap = 1.5.dp.toPx()
         val inset = 2.5.dp.toPx()
         val bw = ((bodyW - inset * 2 - gap * 3) / 4).coerceAtLeast(1f)
@@ -588,6 +596,22 @@ internal fun PaperBatteryNode(
                 Offset(inset + i * (bw + gap), inset),
                 Size(bw, (size.height - inset * 2).coerceAtLeast(1f)),
             )
+        }
+        if (charging) {
+            // 充电闪电从电量条里镂空，再描一圈墨线，保持电子纸只有纸色与墨色两层。
+            val cx = bodyW / 2f
+            val h = size.height
+            val bolt = Path().apply {
+                moveTo(cx + h * 0.10f, h * 0.08f)
+                lineTo(cx - h * 0.32f, h * 0.56f)
+                lineTo(cx - h * 0.02f, h * 0.56f)
+                lineTo(cx - h * 0.12f, h * 0.92f)
+                lineTo(cx + h * 0.32f, h * 0.44f)
+                lineTo(cx + h * 0.02f, h * 0.44f)
+                close()
+            }
+            drawPath(bolt, bg)
+            drawPath(bolt, fg, style = Stroke(w * 0.8f))
         }
     }
 }

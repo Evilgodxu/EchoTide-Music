@@ -20,10 +20,13 @@ import com.yichao.evilgodxu.core.data.playlist.PlaylistStore
 import com.yichao.evilgodxu.core.data.playlist.albumGroups
 import com.yichao.evilgodxu.core.data.playlist.artistGroups
 import com.yichao.evilgodxu.core.data.playlist.resolveSourceTracks
+import com.yichao.evilgodxu.core.data.proxy.OnlinePlatformRegistry
+import com.yichao.evilgodxu.core.data.proxy.ProxySourceStore
 import com.yichao.evilgodxu.core.data.sharing.shareTrack
 import com.yichao.evilgodxu.core.model.MusicSearchSource
 import com.yichao.evilgodxu.core.model.MusicTrack
 import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
+import com.yichao.evilgodxu.core.model.OnlinePlatformOption
 import com.yichao.evilgodxu.core.model.PlayMode
 import com.yichao.evilgodxu.core.model.TrackSwitchKind
 import com.yichao.evilgodxu.core.model.lyricIntroCountInStep
@@ -66,6 +69,7 @@ internal class MusicUiHostBridge(
     private val artistOrderStore: ArtistOrderStore,
     private val albumOrderStore: AlbumOrderStore,
     private val favoriteOrderStore: FavoriteOrderStore,
+    private val proxySourceStore: ProxySourceStore,
     private val metadataEnricher: MetadataEnricher,
     private val onlineSearch: OnlineSearchViewModel,
     private val scope: CoroutineScope,
@@ -83,6 +87,8 @@ internal class MusicUiHostBridge(
     private val _sourceTracksQuery = MutableStateFlow("")
     private val _sourceTracksSortKey = MutableStateFlow("default")
     private val _sourceTracksSortDesc = MutableStateFlow(false)
+    private val themePrefs = appContext.getSharedPreferences(THEME_PREFS_NAME, Context.MODE_PRIVATE)
+    private val _trueScreenEnabled = MutableStateFlow(themePrefs.getBoolean(KEY_TRUE_SCREEN_EFFECT, true))
 
     override val capabilities: Set<String> = setOf(
         "player", "search", "lyrics", "playlists", "library", "queue", "timer", "device", "fontPackage",
@@ -202,6 +208,12 @@ internal class MusicUiHostBridge(
             "sourceTracks" to sourceTracksScopeFlow(),
             "timer" to timerScopeFlow(),
             "device" to deviceScopeFlow(),
+            "theme" to _trueScreenEnabled.map { enabled ->
+                mapOf(
+                    "trueScreenEnabled" to enabled,
+                    "trueScreenStatus" to (if (enabled) "已开启" else "已关闭"),
+                )
+            }.distinctUntilChanged(),
             "capabilities" to kotlinx.coroutines.flow.flowOf(
                 mapOf<String, Any?>(
                     "onlinePlaylistSquare" to false,
@@ -220,13 +232,10 @@ internal class MusicUiHostBridge(
             playbackState.audioSignalState.map { it.audioSignalPathFormat }.distinctUntilChanged(),
         ) { _, duration, format ->
             val track = playbackState.currentTrack
-            val formatText = buildString {
-                if (format != null) {
-                    format.format?.takeIf { it.isNotBlank() }?.let { append(it.uppercase()) }
-                    format.bitDepth?.let { if (it > 0) append(" ").append(it).append("bit") }
-                    format.sampleRate?.takeIf { it > 0 }?.let { append(" ").append(it / 1000.0).append("kHz") }
-                }
-            }
+            val formatText = compactAudioSpecLabel(format?.format, format?.bitDepth, format?.sampleRate, format?.bitrate)
+            val outputSpecText = playbackState.audioOutputSpec?.let { spec ->
+                compactAudioSpecLabel(spec.codec, spec.bitWidth, spec.sampleRate, bitrate = null, isFloat = spec.isFloat)
+            }.orEmpty()
             mapOf<String, Any?>(
                 "currentTrackId" to track?.id,
                 "trackId" to track?.id,
@@ -245,6 +254,7 @@ internal class MusicUiHostBridge(
                 "playModeLabel" to playModeLabel(playbackState.playMode),
                 "isFavorite" to (track != null && track.id in playbackState.likedIds),
                 "formatLabel" to formatText,
+                "outputSpecLabel" to outputSpecText.ifBlank { "\u2014" },
                 "qualityTag" to paperQualityBadge(format?.format ?: track?.path?.substringAfterLast('.', ""), format?.sampleRate, format?.bitDepth, format?.bitrate),
                 "sampleRateLabel" to formatRateLabel(format?.sampleRate),
                 "outputRateLabel" to formatRateLabel(format?.outputRate),
@@ -353,7 +363,7 @@ internal class MusicUiHostBridge(
             .distinctUntilChanged()
 
     private fun searchScopeFlow(): Flow<Map<String, Any?>> =
-        onlineSearch.uiState.map { s ->
+        combine(onlineSearch.uiState, proxySourceStore.sources) { s, proxySources ->
             val resultMaps = s.results.mapIndexed { index, r -> searchResultMap(r, index) }
             val historyMaps = s.history.mapIndexed { index, q ->
                 mapOf<String, Any?>("id" to index, "query" to q, "value" to q)
@@ -366,11 +376,13 @@ internal class MusicUiHostBridge(
                     "selected" to (s.pendingQuality == q),
                 )
             }
+            val platformOptions = OnlinePlatformRegistry.options(appContext, proxySources)
+            val sourceNames = platformOptions.associate { it.source.key to it.name }
             mapOf<String, Any?>(
                 "query" to s.query,
                 "source" to s.source.key,
                 "sourceKey" to s.source.key,
-                "sourceLabel" to sourceLabel(s.source.key),
+                "sourceLabel" to (sourceNames[s.source.key] ?: s.source.key),
                 "results" to resultMaps,
                 "resultCount" to resultMaps.size,
                 "history" to historyMaps,
@@ -386,7 +398,7 @@ internal class MusicUiHostBridge(
                 "qualityError" to s.qualityError.orEmpty(),
                 "pendingQuality" to (s.pendingQuality?.name ?: ""),
                 "qualityOptions" to options,
-                "sources" to builtInSearchSources(),
+                "sources" to searchPlatformRows(platformOptions),
             )
         }.distinctUntilChanged()
 
@@ -449,6 +461,7 @@ internal class MusicUiHostBridge(
                     mapOf<String, Any?>(
                         "sourceKey" to selection.sourceKey,
                         "title" to selection.title,
+                        "coverTrackId" to tracks.firstOrNull()?.id,
                         "tracks" to tracks.map { trackToMap(it, input.likedIds) },
                         "trackCount" to tracks.size,
                         "count" to tracks.size,
@@ -460,6 +473,9 @@ internal class MusicUiHostBridge(
                         "sortDesc" to pack.sortDesc,
                         "sortLabel" to paperTrackSortLabel(pack.sortKey),
                         "sortDirectionText" to (if (pack.sortDesc) "↓" else "↑"),
+                        "sortOptions" to SOURCE_TRACK_SORTS.map { (key, name) ->
+                            mapOf("key" to key, "value" to key, "name" to name, "selected" to (key == pack.sortKey))
+                        },
                         "visibleTracks" to visibleTracks.map { trackToMap(it, input.likedIds) },
                         "visibleTrackCount" to visibleTracks.size,
                         "visibleGroups" to groups,
@@ -494,17 +510,34 @@ internal class MusicUiHostBridge(
     }.distinctUntilChanged()
 
     private fun currentDeviceMap(): Map<String, Any?> {
+        var charging = false
+        var full = false
         val battery = runCatching {
             val intent = appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+            val plugged = (intent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+            charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                (plugged && status == BatteryManager.BATTERY_STATUS_FULL)
+            full = status == BatteryManager.BATTERY_STATUS_FULL && plugged
             val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
             val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
             if (level >= 0 && scale > 0) level * 100 / scale else -1
         }.getOrDefault(-1)
+        val low = battery in 0..15 && !charging
         val output = playbackState.outputDevice.name
         return mapOf<String, Any?>(
             "clock" to LocalTime.now().format(clockFormat),
             "batteryPercent" to battery,
             "batteryText" to (if (battery >= 0) "$battery%" else ""),
+            "batteryCharging" to charging,
+            "batteryFull" to full,
+            "batteryLow" to low,
+            "batteryStatusLabel" to when {
+                full -> "已充满"
+                charging -> "充电中"
+                low -> "电量低"
+                else -> ""
+            },
             "outputDevice" to output,
             "isUsbExclusive" to (output == "UsbExclusive"),
             "outputModeLabel" to (if (output == "UsbExclusive") "USB 独占输出" else "系统音频输出"),
@@ -527,6 +560,7 @@ internal class MusicUiHostBridge(
                 "key" to "custom:${p.id}",
                 "sourceKey" to "custom:${p.id}",
                 "name" to p.name,
+                "coverTrackId" to p.trackIds.firstOrNull { it in tracksById },
                 "trackCount" to resolvedCount,
                 "trackIds" to p.trackIds,
                 "isCustom" to true,
@@ -790,7 +824,8 @@ override suspend fun execute(action: String, params: Map<String, Any?>): String?
             "search.clear" -> { onlineSearch.onClearQuery(); null }
             "search.setSource" -> {
                 val key = params.str("source") ?: params.str("key") ?: return null
-                val source = MusicSearchSource.BUILT_IN.firstOrNull { it.key == key } ?: MusicSearchSource(key)
+                val options = OnlinePlatformRegistry.options(appContext, proxySourceStore.sources.value)
+                val source = options.firstOrNull { it.source.key == key }?.source ?: MusicSearchSource(key)
                 onlineSearch.onSourceSelect(source)
                 null
             }
@@ -842,6 +877,16 @@ override suspend fun execute(action: String, params: Map<String, Any?>): String?
                 null
             }
             "timer.stop" -> { playbackState.stopTimer(); null }
+            "theme.setTrueScreen" -> {
+                val enabled = when (val raw = params["enabled"] ?: params["value"]) {
+                    is Boolean -> raw
+                    is String -> raw.toBooleanStrictOrNull() ?: true
+                    else -> true
+                }
+                _trueScreenEnabled.value = enabled
+                themePrefs.edit().putBoolean(KEY_TRUE_SCREEN_EFFECT, enabled).apply()
+                null
+            }
             "host.refreshLibrary" -> {
                 onRefreshLibrary()
                 null
@@ -949,21 +994,6 @@ override suspend fun execute(action: String, params: Map<String, Any?>): String?
         }
     }
 
-    private fun builtInSearchSources(): List<Map<String, String>> = listOf(
-        mapOf("key" to "wy", "name" to "网易云", "value" to "wy"),
-        mapOf("key" to "qq", "name" to "QQ 音乐", "value" to "qq"),
-        mapOf("key" to "kg", "name" to "酷狗", "value" to "kg"),
-        mapOf("key" to "kw", "name" to "酷我", "value" to "kw"),
-    )
-
-    private fun sourceLabel(key: String): String = when (key) {
-        "wy" -> "网易云"
-        "qq" -> "QQ 音乐"
-        "kg" -> "酷狗"
-        "kw" -> "酷我"
-        else -> key
-    }
-
     private fun qualityLabel(q: MusicQuality): String = when (q) {
         MusicQuality.LOSSLESS -> "无损音质"
         MusicQuality.HIGH -> "极高音质"
@@ -990,6 +1020,49 @@ override suspend fun execute(action: String, params: Map<String, Any?>): String?
     private fun Map<String, Any?>.str(key: String): String? = this[key]?.toString()
 
 }
+
+private const val THEME_PREFS_NAME = "ui_plugin_theme"
+private const val KEY_TRUE_SCREEN_EFFECT = "true_screen_effect"
+
+private val SOURCE_TRACK_SORTS = listOf(
+    "default" to "默认顺序",
+    "title" to "标题",
+    "artist" to "歌手",
+    "album" to "专辑",
+    "duration" to "时长",
+)
+
+/** 搜索平台菜单项：内置平台与已启用音源自定义平台保持同一结构，顺序沿用 OnlinePlatformRegistry。 */
+/** 播放链路弹窗的紧凑规格：编码 位深 采样率，例如 PCM 24bit 44.1kHz；与原始规格同一写法。 */
+internal fun compactAudioSpecLabel(
+    codec: String?,
+    bitDepth: Int?,
+    sampleRate: Int?,
+    bitrate: Int? = null,
+    isFloat: Boolean = false,
+): String = buildString {
+    codec?.takeIf { it.isNotBlank() }?.let { append(it.uppercase()) }
+    bitDepth?.takeIf { it > 0 }?.let { depth ->
+        if (isNotEmpty()) append(' ')
+        append(if (isFloat) "float$depth" else "${depth}bit")
+    }
+    sampleRate?.takeIf { it > 0 }?.let { rate ->
+        if (isNotEmpty()) append(' ')
+        append(rate / 1000.0).append("kHz")
+    }
+}
+
+internal fun searchPlatformRows(options: List<OnlinePlatformOption>): List<Map<String, Any?>> =
+    options.map { option ->
+        val custom = option.source.key !in MusicSearchSource.builtInKeys
+        mapOf(
+            "key" to option.source.key,
+            "value" to option.source.key,
+            "name" to option.name,
+            "detail" to if (custom) "自定义音源" else "内置平台",
+            "isCustom" to custom,
+        )
+    }
 
 /** 大 64 位 ID（如 (毫秒时间戳 shl 20) or 序号）不能经 Double 中转，否则低位被舍入后反查歌单失败。 */
 internal fun uiParamLong(params: Map<String, Any?>, key: String): Long? =
