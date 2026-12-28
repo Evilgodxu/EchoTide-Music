@@ -3,6 +3,7 @@ package com.yichao.evilgodxu.core.audio.flac
 import com.yichao.evilgodxu.core.audio.codec.InProcessDecoder
 import com.yichao.evilgodxu.core.audio.codec.NativeCodec
 import com.yichao.evilgodxu.core.audio.codec.PcmEncoding
+import com.yichao.evilgodxu.core.common.CrashLogManager
 import java.nio.ByteBuffer
 
 /**
@@ -41,6 +42,9 @@ class FlacNativeDecoder(private val config: FlacSpecificConfig) : InProcessDecod
     /** 上一次容错解码的失败原因，供上层记日志 */
     var lastFailure: String? = null
         private set
+
+    /** 跳过坏帧只报一次，连续损坏区间不刷屏 */
+    private var skipReported: Boolean = false
 
     override fun decode(data: ByteArray, length: Int) {
         decode(data, offset = 0, length = length)
@@ -102,6 +106,7 @@ class FlacNativeDecoder(private val config: FlacSpecificConfig) : InProcessDecod
             sampleCount = decoded
             consumedBytes = NativeCodec.flacConsumedBytes(handle)
             skippedBytes = NativeCodec.flacSkippedBytes(handle)
+            reportSkipIfNeeded()
             return
         }
         val failure = NativeCodec.describe(decoded)
@@ -111,6 +116,17 @@ class FlacNativeDecoder(private val config: FlacSpecificConfig) : InProcessDecod
         if (silence <= 0) throw IllegalArgumentException("$failure，且没有可用的块长补静音")
         sampleCount = silence
         consumedBytes = length
+        reportSkipIfNeeded()
+    }
+
+    /** 播放侧每个解码器实例只记一条跳过日志，损坏区间往往连着一片 */
+    private fun reportSkipIfNeeded() {
+        if (skipReported || skippedBytes <= 0) return
+        skipReported = true
+        CrashLogManager.logException(
+            TAG,
+            "FLAC 坏帧已跳过：${skippedBytes} 字节，${lastFailure ?: "已对齐到下一个帧头"}",
+        )
     }
 
     override fun frameByteCount(encoding: PcmEncoding): Int =
@@ -124,5 +140,9 @@ class FlacNativeDecoder(private val config: FlacSpecificConfig) : InProcessDecod
 
     override fun close() {
         NativeCodec.destroyFlac(handle)
+    }
+
+    private companion object {
+        const val TAG = "FlacNativeDecoder"
     }
 }
