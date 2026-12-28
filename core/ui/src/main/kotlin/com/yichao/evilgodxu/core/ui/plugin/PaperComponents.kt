@@ -26,11 +26,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +46,8 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import com.yichao.evilgodxu.core.model.MusicTrack
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -164,7 +168,13 @@ private fun PaperCoverContent(
     }
     val directCandidate = if (explicitCoverUrl.isNotBlank()) remoteThumb else thumbState.bitmap
     val candidate = directCandidate ?: PaperCoverHold.get(coverKey)
-    val stillPending = if (explicitCoverUrl.isNotBlank()) remotePending else thumbState.pending
+    // 曲目 id 已切到新歌但曲库快照里还查不到时按“仍在加载”处理，否则会把 committed 置成空图闪一帧占位
+    val trackUnresolved = explicitCoverUrl.isBlank() && currentId != null && track == null
+    val stillPending = when {
+        explicitCoverUrl.isNotBlank() -> remotePending
+        trackUnresolved -> true
+        else -> thumbState.pending
+    }
     var committed by remember { mutableStateOf(PaperCoverFrame(coverKey, candidate, 0)) }
     LaunchedEffect(coverKey, candidate, stillPending) {
         val current = committed
@@ -188,6 +198,26 @@ private fun PaperCoverContent(
         }
     }
 
+    // 整屏墨粉着色器按封面矩形跳过图片像素（参考主题的 noToner 标记在宿主单层着色器里无法透传）
+    val tonerRoot = LocalPaperTonerRoot.current
+    val currentTonerRoot by rememberUpdatedState(tonerRoot)
+    val coverRectOwner = remember { Any() }
+    val latestCoverCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    fun syncTonerRect(coords: LayoutCoordinates?, root: LayoutCoordinates?) {
+        val rect = if (coords != null && root != null && coords.isAttached && root.isAttached) {
+            runCatching { root.localBoundingBoxOf(coords, clipBounds = false) }.getOrNull()
+        } else {
+            null
+        }
+        if (rect != null && rect.width > 0f && rect.height > 0f) {
+            PaperTonerCoverRects.set(coverRectOwner, rect)
+        } else {
+            PaperTonerCoverRects.remove(coverRectOwner)
+        }
+    }
+    LaunchedEffect(tonerRoot) { syncTonerRect(latestCoverCoords[0], tonerRoot) }
+    DisposableEffect(coverRectOwner) { onDispose { PaperTonerCoverRects.remove(coverRectOwner) } }
+
     val bg = parseUiColor(evalBindingValue(node.prop("background"), env, ctx), env.colorToken("colors.bg", Color(0xFFECEBE6)))
     val fa = env.colorToken("colors.fa", Color(0xFFDCDAD3))
     val ln = env.colorToken("colors.ln", Color(0xFFC4C2BB))
@@ -196,20 +226,40 @@ private fun PaperCoverContent(
     val paperTint = evalBindingValue(node.prop("paperTint"), env, ctx)?.let { boolValue(it, true) } ?: true
     val morphChange = strValue(evalBindingValue(node.prop("changeEffect"), env, ctx), "") == "paperMorph"
 
-    if (morphChange) {
-        PaperGrainRefresh(
-            target = committed,
-            targetKey = "${committed.key}#${committed.revision}",
-            modifier = Modifier.fillMaxSize(),
-            durationMs = PaperPictureMs,
-            easing = PaperPictureEase,
-            contentAlignment = Alignment.Center,
-            grainScale = 1f,
-            blur = true,
-            picture = true,
-        ) { frame ->
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                latestCoverCoords[0] = coords
+                syncTonerRect(coords, currentTonerRoot)
+            },
+    ) {
+        if (morphChange) {
+            PaperGrainRefresh(
+                target = committed,
+                targetKey = "${committed.key}#${committed.revision}",
+                modifier = Modifier.fillMaxSize(),
+                durationMs = PaperPictureMs,
+                easing = PaperPictureEase,
+                contentAlignment = Alignment.Center,
+                grainScale = 1f,
+                blur = true,
+                picture = true,
+            ) { frame ->
+                PaperCoverArtwork(
+                    image = frame.image,
+                    bg = bg,
+                    fa = fa,
+                    ln = ln,
+                    mu = mu,
+                    mu2 = mu2,
+                    paperTint = paperTint,
+                    contentDesc = track?.title,
+                )
+            }
+        } else {
             PaperCoverArtwork(
-                image = frame.image,
+                image = committed.image,
                 bg = bg,
                 fa = fa,
                 ln = ln,
@@ -219,17 +269,6 @@ private fun PaperCoverContent(
                 contentDesc = track?.title,
             )
         }
-    } else {
-        PaperCoverArtwork(
-            image = committed.image,
-            bg = bg,
-            fa = fa,
-            ln = ln,
-            mu = mu,
-            mu2 = mu2,
-            paperTint = paperTint,
-            contentDesc = track?.title,
-        )
     }
 }
 

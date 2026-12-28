@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -38,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -138,6 +141,7 @@ fun JsonUiSurface(
 
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    var tonerRootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     MaterialTheme(colorScheme = colorScheme) {
         Box(
             modifier = modifier
@@ -154,17 +158,20 @@ fun JsonUiSurface(
                         }
                     }
                 }
+                .onGloballyPositioned { tonerRootCoords = it }
                 .paperTonerSurface(bg),
         ) {
-            val shell = document.shell
-            if (shell != null) {
-                UiRenderNode(shell, env)
-            } else {
-                UiRenderNode(UiNode(type = "RouteView"), env)
-            }
-            val shellHasSheetHost = remember(shell) { containsNodeType(shell, "SheetHost") }
-            if (!shellHasSheetHost) {
-                SheetOverlayHost(env)
+            CompositionLocalProvider(LocalPaperTonerRoot provides tonerRootCoords) {
+                val shell = document.shell
+                if (shell != null) {
+                    UiRenderNode(shell, env)
+                } else {
+                    UiRenderNode(UiNode(type = "RouteView"), env)
+                }
+                val shellHasSheetHost = remember(shell) { containsNodeType(shell, "SheetHost") }
+                if (!shellHasSheetHost) {
+                    SheetOverlayHost(env)
+                }
             }
         }
     }

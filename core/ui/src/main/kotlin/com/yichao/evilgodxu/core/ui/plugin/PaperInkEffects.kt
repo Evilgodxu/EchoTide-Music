@@ -47,9 +47,11 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -343,6 +345,11 @@ internal fun <T : Any> PaperGrainRefresh(
         } finally {
             hasOutgoing = false
             outgoing = null
+            // 连续快速切换会打断上一段过渡：进度停在中间时离场层已卸载、进场层只显了一半颗粒，
+            // 会出现一两帧接近空白。这里立刻补齐到完全显示当前内容，下一段过渡再从完整状态出发。
+            if (progress.value < 1f) {
+                withContext(NonCancellable) { progress.snapTo(1f) }
+            }
         }
     }
 

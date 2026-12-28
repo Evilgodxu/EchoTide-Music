@@ -2,7 +2,10 @@ package com.yichao.evilgodxu.core.ui.plugin
 
 import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -15,25 +18,72 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.LayoutCoordinates
 import kotlin.math.roundToInt
+
+/** 整屏墨粉着色器所在根节点的布局坐标：封面据此换算自己在根节点里的矩形并登记给 [PaperTonerCoverRects]。 */
+internal val LocalPaperTonerRoot = compositionLocalOf<LayoutCoordinates?> { null }
 
 /**
  * 复刻参考主题的墨粉颗粒层：纸张底色保持不变，深色墨迹（文字、图标、线条、按钮）叠加
  * 碳粉密度起伏（0.7..1.0 双线性低频噪声）与约 4% 针孔，消除纯平数字黑字的干净感。
  * Android 13+ 使用 RuntimeShader，与参考主题 TrueScreen 的 inkTexture 同一模型。
+ *
+ * 封面图片必须原样通过：参考主题里图片带 noToner 标记，整屏着色器跳过图片像素；
+ * 宿主整屏是一层效果，图片的 254/255 alpha 标记合成到不透明纸底上就变成 1，单靠标记无法跳过，
+ * 因此改由宿主登记封面矩形，着色器对矩形内的像素直接返回原色，避免纸色正片叠底之外的二次褪色与颗粒。
  */
 @Composable
 internal fun Modifier.paperTonerSurface(paperColor: Color): Modifier {
     if (android.os.Build.VERSION.SDK_INT < 33) return this
-    val effect = remember(paperColor) { createTonerRenderEffect(paperColor) }
     return this.graphicsLayer {
+        // 读取版本号：封面位置/数量变化时重建效果，其余帧复用缓存
+        val version = PaperTonerCoverRects.version
+        val key = paperColor.toArgb() * 31 + version
+        val cached = sharedTonerEffect
+        val effect = if (cached != null && sharedTonerEffectKey == key) {
+            cached
+        } else {
+            createTonerRenderEffect(paperColor, PaperTonerCoverRects.snapshot()).also {
+                sharedTonerEffect = it
+                sharedTonerEffectKey = key
+            }
+        }
         renderEffect = effect
         clip = true
     }
 }
 
+private var sharedTonerEffect: androidx.compose.ui.graphics.RenderEffect? = null
+private var sharedTonerEffectKey: Int = 0
+
+/** 宿主层登记的封面矩形（根节点局部 px），最多 4 个，供整屏墨粉着色器跳过。 */
+internal object PaperTonerCoverRects {
+    private const val MAX_RECTS = 4
+    private val rects = java.util.concurrent.ConcurrentHashMap<Any, androidx.compose.ui.geometry.Rect>()
+
+    var version by mutableIntStateOf(0)
+        private set
+
+    fun set(owner: Any, rect: androidx.compose.ui.geometry.Rect) {
+        val previous = rects.put(owner, rect)
+        if (previous != rect) version++
+    }
+
+    fun remove(owner: Any) {
+        if (rects.remove(owner) != null) version++
+    }
+
+    fun snapshot(): List<androidx.compose.ui.geometry.Rect> = rects.values.take(MAX_RECTS)
+
+    internal fun snapshotOwnersForTest(): Set<Any> = rects.keys.toSet()
+}
+
 @androidx.annotation.RequiresApi(33)
-private fun createTonerRenderEffect(paperColor: Color) =
+private fun createTonerRenderEffect(
+    paperColor: Color,
+    coverRects: List<androidx.compose.ui.geometry.Rect>,
+) =
     android.graphics.RenderEffect.createRuntimeShaderEffect(
         android.graphics.RuntimeShader(TONER_SKSL).apply {
             val tile = sharedTonerTileBitmap()
@@ -46,6 +96,16 @@ private fun createTonerRenderEffect(paperColor: Color) =
                 ),
             )
             setColorUniform("paper", paperColor.copy(alpha = 1f).toArgb())
+            val values = FloatArray(16)
+            coverRects.forEachIndexed { index, rect ->
+                val base = index * 4
+                values[base] = rect.left
+                values[base + 1] = rect.top
+                values[base + 2] = rect.right
+                values[base + 3] = rect.bottom
+            }
+            setFloatUniform("coverRects", values)
+            setFloatUniform("coverCount", coverRects.size.toFloat())
         },
         "content",
     ).asComposeRenderEffect()
@@ -80,10 +140,18 @@ private const val TONER_SKSL = """
 uniform shader content;
 uniform shader toner;
 layout(color) uniform half4 paper;
+uniform float4 coverRects[4];
+uniform float coverCount;
 float lumG(float3 c) { return dot(pow(max(c, float3(0.0)), float3(1.0 / 2.2)), float3(0.299, 0.587, 0.114)); }
 bool marked(float a) { return a > 0.9863 && a < 0.9984; }
 half4 main(float2 p) {
     half4 c = content.eval(p);
+    // 封面矩形内原样返回：封面只做参考的调色矩阵 + 纸色/纸纤维正片叠底，不再被墨粉层二次褪色与打点
+    for (int i = 0; i < 4; i++) {
+        if (float(i) >= coverCount) break;
+        float4 r = coverRects[i];
+        if (p.x >= r.x && p.x <= r.z && p.y >= r.y && p.y <= r.w) return c;
+    }
     if (c.a == 0.0) return half4(paper.rgb, 1.0);
     if (marked(float(c.a))) return c;
     if (c.a == 1.0 && c.rgb == paper.rgb) return half4(paper.rgb, 1.0);

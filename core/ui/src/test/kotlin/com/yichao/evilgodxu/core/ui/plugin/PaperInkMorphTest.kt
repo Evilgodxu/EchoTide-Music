@@ -70,6 +70,29 @@ class PaperInkMorphTest {
     }
 
     @Test
+    fun `封面色粉跳过矩形登记按内容变化递增版本并在释放后清空`() {
+        val owner = Any()
+        try {
+            val snapshotBefore = PaperTonerCoverRects.snapshot().toSet()
+            val v0 = PaperTonerCoverRects.version
+            PaperTonerCoverRects.set(owner, androidx.compose.ui.geometry.Rect(0f, 0f, 10f, 10f))
+            assertEquals(v0 + 1, PaperTonerCoverRects.version)
+            assertTrue(owner in PaperTonerCoverRects.snapshotOwnersForTest())
+            // 同一矩形重复登记不触发重建
+            PaperTonerCoverRects.set(owner, androidx.compose.ui.geometry.Rect(0f, 0f, 10f, 10f))
+            assertEquals(v0 + 1, PaperTonerCoverRects.version)
+            PaperTonerCoverRects.remove(owner)
+            assertEquals(v0 + 2, PaperTonerCoverRects.version)
+            assertEquals(snapshotBefore, PaperTonerCoverRects.snapshot().toSet())
+            // 移除不存在的登记不递增
+            PaperTonerCoverRects.remove(owner)
+            assertEquals(v0 + 2, PaperTonerCoverRects.version)
+        } finally {
+            PaperTonerCoverRects.remove(owner)
+        }
+    }
+
+    @Test
     fun `模糊半径文字无上限图片钳到一点六倍密度且关闭模糊时为零`() {
         assertEquals(6f, paperMorphBlurPx(1f, picture = false, density = 1f, blur = true), 1e-4f)
         assertEquals(1.6f, paperMorphBlurPx(1f, picture = true, density = 1f, blur = true), 1e-4f)
