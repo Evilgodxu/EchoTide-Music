@@ -159,7 +159,7 @@ internal fun UiPluginPane(
                 onClick = { fileLauncher.launch(arrayOf("*/*")) },
             )
             SettingsEntry(
-                icon = AppIcons.Palette,
+                icon = AppIcons.Apparel,
                 title = stringResource(R.string.settings_uip_import_url),
                 subtitle = stringResource(R.string.settings_uip_import_url_subtitle),
                 onClick = { showUrlDialog = true },
