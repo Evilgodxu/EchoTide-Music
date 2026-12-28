@@ -34,6 +34,7 @@ orgJson = "20261213"
 baselineprofile = "1.5.0"
 benchmarkMacro = "1.5.0"
 uiautomator = "2.4.1"
+robolectric = "4.18.1"
 
 [libraries]
 
@@ -76,6 +77,7 @@ okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhtt
 
 # 单测使用真实 org.json 实现，android.jar 中的只有桩
 org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
+robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
 
 # 基准配置与启动配置生成（:baselineprofile 测试模块使用）
 androidx-benchmark-macro-junit4 = { group = "androidx.benchmark", name = "benchmark-macro-junit4", version.ref = "benchmarkMacro" }
