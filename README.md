@@ -4,8 +4,6 @@
 
 # 忆潮音乐 · Echo Tide
 
-[English](README.md) | **简体中文**
-
 <img src="docs/Screenshot/promo-hero.webp" width="100%" alt="忆潮音乐 界面预览：带壳截图的竖屏播放器、横屏播放器与横屏 3D 封面轮播" />
 
 </div>
