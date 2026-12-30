@@ -29,3 +29,13 @@
 -keepclassmembers public class **$$serializer {
     private ** descriptor;
 }
+
+# ============================================================
+# Release 移除调试日志：抹除 Log.d / Log.v 调用及其拼接字符串
+# ============================================================
+-assumenosideeffects class android.util.Log {
+    public static int d(java.lang.String, java.lang.String);
+    public static int d(java.lang.String, java.lang.String, java.lang.Throwable);
+    public static int v(java.lang.String, java.lang.String);
+    public static int v(java.lang.String, java.lang.String, java.lang.Throwable);
+}
