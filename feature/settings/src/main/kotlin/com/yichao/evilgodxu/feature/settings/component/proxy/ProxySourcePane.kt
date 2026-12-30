@@ -6,8 +6,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Icon
@@ -32,7 +35,6 @@ import com.yichao.evilgodxu.core.ui.AppIcons
 import com.yichao.evilgodxu.core.ui.AppSwitch
 import com.yichao.evilgodxu.core.ui.GroupCard
 import com.yichao.evilgodxu.feature.settings.R
-import com.yichao.evilgodxu.feature.settings.component.SettingsScrollColumn
 import com.yichao.evilgodxu.feature.settings.component.dialog.ProxySourceImportDialog
 import com.yichao.evilgodxu.feature.settings.component.dialog.ProxySourceInputDialog
 import com.yichao.evilgodxu.feature.settings.component.entry.SettingsEntry
@@ -66,7 +68,17 @@ internal fun ProxySourcePane(
         if (!text.isNullOrBlank()) onImport(text)
     }
 
-    SettingsScrollColumn(innerPadding = innerPadding) {
+    // 页面不滚动，音源列表撑到屏幕底部为止，超出后才在列表内滚动
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .consumeWindowInsets(innerPadding)
+            .padding(innerPadding)
+            .padding(horizontal = 16.dp)
+            .navigationBarsPadding()
+            // 底部留白，避免列表贴到导航栏或屏幕底缘
+            .padding(bottom = 16.dp)
+    ) {
         GroupCard(title = stringResource(R.string.settings_section_sources)) {
             SettingsEntry(
                 icon = AppIcons.Folder,
@@ -74,7 +86,12 @@ internal fun ProxySourcePane(
                 subtitle = stringResource(R.string.settings_proxy_source_import_desc),
                 onClick = { showImportDialog = true },
             )
-            ImportedSourceList(sources, onToggle, onRemove)
+            ImportedSourceList(
+                modifier = Modifier.weight(1f, fill = false),
+                sources = sources,
+                onToggle = onToggle,
+                onRemove = onRemove,
+            )
             ImportMessage(
                 message = importMessage,
                 failed = importFailed,
@@ -121,9 +138,10 @@ internal fun ProxySourcePane(
     }
 }
 
-// 音源列表：最多显示三行，超出滚动
+// 音源列表：可用高度由父布局剩余空间约束，超出后列表内滚动
 @Composable
 private fun ImportedSourceList(
+    modifier: Modifier,
     sources: List<ProxySourceSpec>,
     onToggle: (String, Boolean) -> Unit,
     onRemove: (String) -> Unit,
@@ -133,16 +151,11 @@ private fun ImportedSourceList(
             text = stringResource(R.string.settings_proxy_source_empty),
             fontSize = 13.sp,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = modifier.padding(horizontal = 16.dp, vertical = 10.dp),
         )
         return
     }
-    // 三行内按实高，超出固定三行
-    val listHeight = PROXY_SOURCE_LIST_ROW_HEIGHT * minOf(sources.size, PROXY_SOURCE_LIST_VISIBLE_ROWS)
-    LazyColumn(modifier = Modifier
-        .fillMaxWidth()
-        .height(listHeight)
-    ) {
+    LazyColumn(modifier = modifier.fillMaxWidth()) {
         items(sources.size, key = { index -> sources[index].name }) { index ->
             ProxySourceRow(
                 source = sources[index],
@@ -164,7 +177,7 @@ private fun ProxySourceRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(PROXY_SOURCE_LIST_ROW_HEIGHT)
+            .height(PROXY_SOURCE_ROW_HEIGHT)
             .padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -204,9 +217,7 @@ private fun ProxySourceRow(
     }
 }
 
-// 行高 56dp，可见 3 行
-private val PROXY_SOURCE_LIST_ROW_HEIGHT = 56.dp
-private const val PROXY_SOURCE_LIST_VISIBLE_ROWS = 3
+private val PROXY_SOURCE_ROW_HEIGHT = 56.dp
 
 // 导入提示：失败红字，超时自动消失
 @Composable
