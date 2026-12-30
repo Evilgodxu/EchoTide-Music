@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -35,6 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +47,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
@@ -64,12 +66,14 @@ import com.yichao.evilgodxu.core.ui.AppIcons
 import com.yichao.evilgodxu.core.ui.DialogOption
 import com.yichao.evilgodxu.core.ui.ExpandDirection
 import com.yichao.evilgodxu.core.ui.ExpandPicker
+import com.yichao.evilgodxu.core.ui.LocalScreenActive
 import com.yichao.evilgodxu.core.ui.SEARCH_BAR_BORDER_ALPHA
 import com.yichao.evilgodxu.core.ui.SEARCH_BAR_FILL_ALPHA
 import com.yichao.evilgodxu.core.ui.rememberSyncedTextFieldState
 import com.yichao.evilgodxu.core.ui.theme.AppShape
 import com.yichao.evilgodxu.feature.home.R
 import com.yichao.evilgodxu.feature.home.component.dialog.SearchResultsLazyList
+import com.yichao.evilgodxu.feature.home.component.player.rememberVirtualNavigationBarEnabled
 import com.yichao.evilgodxu.feature.home.component.qualityLabelRes
 import com.yichao.evilgodxu.feature.home.rememberOnlinePlatformOptions
 
@@ -78,9 +82,6 @@ private val SearchBarHeight = 44.dp
 private val SearchBarShape = AppShape.Control
 private val SearchBarFill = Color.White.copy(alpha = SEARCH_BAR_FILL_ALPHA)
 private val SearchBarBorder = Color.White.copy(alpha = SEARCH_BAR_BORDER_ALPHA)
-
-// 面板统一区块间距 12dp，标题/搜索条/历史/结果共用
-internal val SearchPanelSectionGap = 12.dp
 
 // 在线搜索面板：输入、历史与结果在此封装；状态来自 ViewModel，本组件只负责渲染
 @Composable
@@ -100,8 +101,17 @@ internal fun OnlineSearchPanel(
     modifier: Modifier = Modifier,
 ) {
     val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     // 聚焦态，键盘展开时拦截空白点击
     var searchInputFocused by remember { mutableStateOf(false) }
+    // 离开搜索页即收起键盘并释放焦点，避免键盘跟到播放页
+    val screenActive = LocalScreenActive.current
+    LaunchedEffect(screenActive) {
+        if (!screenActive) {
+            keyboardController?.hide()
+            focusManager.clearFocus()
+        }
+    }
     Box(modifier = modifier) {
         // 拦截层在内容之下，不抢上层交互
         if (searchInputFocused) {
@@ -120,13 +130,58 @@ internal fun OnlineSearchPanel(
                     }
             )
         }
-        // inset 取 ime 与导航栏，键盘只压缩结果区
+        // 键盘只压缩上方结果区，把底部历史与搜索框抬到键盘上方；底部导航留白与播放页同规则
+        val density = LocalDensity.current
+        val hasVirtualNavigationBar = rememberVirtualNavigationBarEnabled()
+        val navigationBarBottom = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+        val imeBottom = with(density) { WindowInsets.ime.getBottom(this).toDp() }
+        val bottomClearance = searchBottomClearance(hasVirtualNavigationBar, navigationBarBottom, imeBottom)
+        // 键盘由展开变为收起时释放输入焦点，避免搜索框光标继续闪烁
+        val keyboardVisible = imeBottom > 0.dp
+        var keyboardShown by remember { mutableStateOf(false) }
+        LaunchedEffect(keyboardVisible) {
+            if (keyboardVisible) {
+                keyboardShown = true
+            } else if (keyboardShown) {
+                keyboardShown = false
+                focusManager.clearFocus()
+            }
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+                .windowInsetsPadding(WindowInsets.ime)
         ) {
             PanelHeader()
+            // 上方区域留给结果/空态，把「最近搜索 + 搜索框」压进底部拇指区
+            if (uiState.showResults) {
+                SearchResultList(
+                    uiState = uiState,
+                    onSearch = onSearch,
+                    // 有历史时刷新并入下方「清空」右侧；无历史时保留在结果标题行兜底
+                    showRefresh = uiState.history.isEmpty(),
+                    onLoadMore = onLoadMore,
+                    onResultClick = onResultClick,
+                    modifier = Modifier.weight(1f),
+                )
+            } else if (uiState.history.isEmpty()) {
+                // 无历史无结果时显示空态提示
+                SearchEmptyHint(modifier = Modifier.weight(1f))
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+            }
+            // 底部聚合：历史与搜索框紧邻，键盘弹出时整组贴在键盘上方
+            if (uiState.history.isNotEmpty()) {
+                SearchHistoryTags(
+                    history = uiState.history,
+                    onQueryClick = onHistoryClick,
+                    onRemove = onHistoryRemove,
+                    onClear = onHistoryClear,
+                    onRefresh = onSearch,
+                    refreshEnabled = !uiState.isSearching,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
             SearchInput(
                 uiState = uiState,
                 onQueryChange = onQueryChange,
@@ -135,27 +190,7 @@ internal fun OnlineSearchPanel(
                 onSourceSelect = onSourceSelect,
                 onFocusChanged = { searchInputFocused = it },
             )
-            // 历史常驻搜索条下方，结果排在历史之后
-            if (uiState.history.isNotEmpty()) {
-                SearchHistoryTags(
-                    history = uiState.history,
-                    onQueryClick = onHistoryClick,
-                    onRemove = onHistoryRemove,
-                    onClear = onHistoryClear,
-                )
-            }
-            if (uiState.showResults) {
-                SearchResultList(
-                    uiState = uiState,
-                    onSearch = onSearch,
-                    onLoadMore = onLoadMore,
-                    onResultClick = onResultClick,
-                    modifier = Modifier.weight(1f),
-                )
-            } else if (uiState.history.isEmpty()) {
-                // 无历史无结果时显示空态提示
-                SearchEmptyHint(modifier = Modifier.weight(1f))
-            }
+            Spacer(modifier = Modifier.height(bottomClearance))
             // 音质选择对话框（独立窗口，不参与面板布局）
             SearchQualityDialog(
                 track = uiState.qualityPickTrack,
@@ -169,19 +204,26 @@ internal fun OnlineSearchPanel(
     }
 }
 
-// 标题栏只显示标题，下边距取区块间距
+// 标题栏只显示标题，保持紧凑 44dp 高度，不附加按钮
 @Composable
 private fun PanelHeader() {
-    Text(
-        text = stringResource(R.string.music_panel_search_title),
-        color = Color.White,
-        fontSize = 16.sp,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = SearchPanelSectionGap)
-    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.music_panel_search_title),
+            color = Color.White,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
 }
 
-// 输入框：放大镜切换平台，有关键词则重搜
+// 输入框：左侧「平台 + 竖分隔线」分段切换（菜单向上弹出），后接输入区与清空
 @Composable
 private fun SearchInput(
     uiState: OnlineSearchUiState,
@@ -217,28 +259,28 @@ private fun SearchInput(
             modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 平台切换触发器：向下展开的动画选择器
+            // 平台切换触发器：搜索框在底部，菜单向上展开避免钻入导航栏/键盘
             ExpandPicker(
                 options = platformOptions,
                 selected = currentPlatform,
-                expandDirection = ExpandDirection.Down,
+                expandDirection = ExpandDirection.Up,
                 horizontalAlignment = Alignment.Start,
                 trigger = {
                     Row(
-                        modifier = Modifier.padding(start = 14.dp, end = 6.dp),
+                        modifier = Modifier.padding(start = 14.dp, end = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Icon(
-                            imageVector = AppIcons.Search,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
                         Text(
                             text = currentPlatformName,
-                            color = Color.White.copy(alpha = 0.75f),
+                            color = Color.White.copy(alpha = 0.88f),
                             fontSize = 12.sp,
-                            modifier = Modifier.padding(start = 4.dp)
+                        )
+                        Icon(
+                            imageVector = AppIcons.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.6f),
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                 },
@@ -254,11 +296,18 @@ private fun SearchInput(
                 },
                 onItemClick = { platform -> onSourceSelect(platform.source) },
             )
+            // 细分隔线划清「平台切换」与「关键词输入」边界
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(15.dp)
+                    .background(Color.White.copy(alpha = 0.22f))
+            )
             BasicTextField(
                 state = searchState,
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 2.dp)
+                    .padding(start = 10.dp)
                     .onFocusChanged { onFocusChanged(it.isFocused) },
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
                     color = Color.White,
@@ -322,6 +371,7 @@ private fun SearchEmptyHint(modifier: Modifier = Modifier) {
 private fun SearchResultList(
     uiState: OnlineSearchUiState,
     onSearch: () -> Unit,
+    showRefresh: Boolean,
     onLoadMore: suspend () -> Unit,
     onResultClick: (NeteaseSongSearchResult) -> Unit,
     modifier: Modifier = Modifier,
@@ -329,8 +379,8 @@ private fun SearchResultList(
     Column(
         modifier = modifier
             .fillMaxSize()
-            // 上边距取区块间距，与上方同一档
-            .padding(start = 12.dp, end = 12.dp, top = SearchPanelSectionGap)
+            // 结果区位于顶栏与底部历史组之间，上下留白收紧
+            .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)
     ) {
         val resultCount = uiState.results.size
         Row(
@@ -345,14 +395,16 @@ private fun SearchResultList(
             SearchSectionLabel(
                 text = pluralStringResource(R.plurals.music_panel_search_result_count, resultCount, resultCount),
             )
-            // 与历史「清空」共用动作按钮样式
-            SearchPanelAction(
-                icon = AppIcons.Refresh,
-                label = stringResource(R.string.music_panel_search_refresh),
-                // 搜索中禁用，避免重复发起
-                enabled = !uiState.isSearching,
-                onClick = onSearch,
-            )
+            if (showRefresh) {
+                // 与历史「清空」共用动作按钮样式
+                SearchPanelAction(
+                    icon = AppIcons.Refresh,
+                    label = stringResource(R.string.music_panel_search_refresh),
+                    // 搜索中禁用，避免重复发起
+                    enabled = !uiState.isSearching,
+                    onClick = onSearch,
+                )
+            }
         }
         // 加载/空/结果间淡入淡出
         AnimatedContent(

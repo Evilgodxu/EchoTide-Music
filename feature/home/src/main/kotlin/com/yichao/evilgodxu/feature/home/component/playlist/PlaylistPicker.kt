@@ -30,17 +30,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -50,7 +47,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import com.yichao.evilgodxu.core.common.ignoreFailure
 import com.yichao.evilgodxu.core.model.MusicTrack
 import com.yichao.evilgodxu.core.model.Playlist
 import com.yichao.evilgodxu.core.ui.AppIcons
@@ -58,6 +54,7 @@ import com.yichao.evilgodxu.core.ui.DialogCard
 import com.yichao.evilgodxu.core.ui.LIST_EDGE_FADE_BOTTOM_PADDING_DP
 import com.yichao.evilgodxu.core.ui.LIST_EDGE_FADE_DIALOG_TOP_DP
 import com.yichao.evilgodxu.core.ui.PlaylistArt
+import com.yichao.evilgodxu.core.ui.autoFocusOnShow
 import com.yichao.evilgodxu.core.ui.R as UiR
 import com.yichao.evilgodxu.core.ui.immersiveBackdrop
 import com.yichao.evilgodxu.core.ui.theme.AppAlpha
@@ -74,13 +71,12 @@ internal fun CreatePlaylistDialog(
 ) {
     if (!visible) return
     var name by remember { mutableStateOf("") }
-    val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
-    // 弹窗内容首帧挂载后再取焦，让软键盘随弹窗自动唤起
-    LaunchedEffect(Unit) {
-        withFrameNanos { }
-        ignoreFailure { focusRequester.requestFocus() }
-        keyboardController?.show()
+    // 弹窗关闭时先主动收键盘，避免焦点窗口移除后软键盘残留
+    val dismissKeyboard = {
+        keyboardController?.hide()
+        focusManager.clearFocus()
     }
     DialogCard(onDismiss = onDismiss) {
         Column(
@@ -102,7 +98,7 @@ internal fun CreatePlaylistDialog(
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .focusRequester(focusRequester),
+                    .autoFocusOnShow(),
             )
             Spacer(modifier = Modifier.height(16.dp))
             Row(
@@ -113,7 +109,10 @@ internal fun CreatePlaylistDialog(
                     modifier = Modifier.weight(1f),
                     shape = AppShape.Control,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                    onClick = onDismiss,
+                    onClick = {
+                        dismissKeyboard()
+                        onDismiss()
+                    },
                 ) {
                     Text(
                         text = stringResource(UiR.string.music_panel_rename_cancel),
@@ -130,7 +129,10 @@ internal fun CreatePlaylistDialog(
                     color = MaterialTheme.colorScheme.primary,
                     onClick = {
                         val trimmed = name.trim()
-                        if (trimmed.isNotEmpty()) onConfirm(trimmed)
+                        if (trimmed.isNotEmpty()) {
+                            dismissKeyboard()
+                            onConfirm(trimmed)
+                        }
                     },
                 ) {
                     Text(
@@ -155,6 +157,13 @@ internal fun RenamePlaylistDialog(
 ) {
     if (playlist == null) return
     var name by remember(playlist.id) { mutableStateOf(playlist.name) }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    // 弹窗关闭时先主动收键盘，避免焦点窗口移除后软键盘残留
+    val dismissKeyboard = {
+        keyboardController?.hide()
+        focusManager.clearFocus()
+    }
     DialogCard(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
@@ -173,7 +182,9 @@ internal fun RenamePlaylistDialog(
                 value = name,
                 onValueChange = { name = it },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .autoFocusOnShow(),
             )
             Spacer(modifier = Modifier.height(16.dp))
             Row(
@@ -184,7 +195,10 @@ internal fun RenamePlaylistDialog(
                     modifier = Modifier.weight(1f),
                     shape = AppShape.Control,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                    onClick = onDismiss,
+                    onClick = {
+                        dismissKeyboard()
+                        onDismiss()
+                    },
                 ) {
                     Text(
                         text = stringResource(UiR.string.music_panel_rename_cancel),
@@ -201,7 +215,10 @@ internal fun RenamePlaylistDialog(
                     color = MaterialTheme.colorScheme.primary,
                     onClick = {
                         val trimmed = name.trim()
-                        if (trimmed.isNotEmpty()) onConfirm(trimmed)
+                        if (trimmed.isNotEmpty()) {
+                            dismissKeyboard()
+                            onConfirm(trimmed)
+                        }
                     },
                 ) {
                     Text(

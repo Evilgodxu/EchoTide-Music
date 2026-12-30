@@ -28,8 +28,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.yichao.evilgodxu.core.model.MusicTrack
-import com.yichao.evilgodxu.core.ui.R
-import com.yichao.evilgodxu.core.ui.theme.AppAlpha
 
 // 索引取系统缩略图，否则内嵌封面
 @Composable
@@ -87,17 +85,11 @@ public fun CoverContextMenu(
             properties = PopupProperties(focusable = true),
             popupPositionProvider = menuEdgePositionProvider(atTop = false),
         ) {
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.immersiveBackdrop(
-                    shape = RoundedCornerShape(8.dp),
-                    baseColor = MaterialTheme.colorScheme.surfaceVariant,
-                    baseAlpha = AppAlpha.ImmersiveDialog,
-                ),
-            ) {
-                Row(horizontalArrangement = Arrangement.Center) {
+            ImmersiveMenuSurface {
+                Row(
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.Center,
+                ) {
                     Surface(shape = RoundedCornerShape(6.dp), color = Color.Transparent, onClick = onOnlineCover) {
                         Text(
                             text = stringResource(R.string.music_panel_online_cover),
@@ -154,18 +146,7 @@ public fun MiniContextMenu(
             onDismissRequest = onDismiss,
             popupPositionProvider = menuEdgePositionProvider(atTop = true),
         ) {
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .padding(top = 2.dp)
-                    .immersiveBackdrop(
-                        shape = RoundedCornerShape(8.dp),
-                        baseColor = MaterialTheme.colorScheme.surfaceVariant,
-                        baseAlpha = AppAlpha.ImmersiveDialog,
-                    ),
-            ) {
+            ImmersiveMenuSurface {
                 if (showSearchTargets) {
                     // 二级菜单：横向排列搜索目标
                     Row(

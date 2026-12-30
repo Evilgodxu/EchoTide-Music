@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import com.yichao.evilgodxu.core.ui.ImmersiveMenuSurface
 import com.yichao.evilgodxu.core.ui.menuEdgePositionProvider
 import com.yichao.evilgodxu.feature.spectrum.R
 
@@ -37,12 +38,11 @@ internal fun SpectrumContextMenu(
         ),
         popupPositionProvider = menuEdgePositionProvider(atTop = false, insideAnchor = true),
     ) {
-        Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            tonalElevation = 4.dp,
-        ) {
-            Row(horizontalArrangement = Arrangement.Center) {
+        ImmersiveMenuSurface {
+            Row(
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.Center,
+            ) {
                 SpectrumMenuItem(
                     text = stringResource(R.string.spectrum_menu_share_image),
                     onClick = onShare,

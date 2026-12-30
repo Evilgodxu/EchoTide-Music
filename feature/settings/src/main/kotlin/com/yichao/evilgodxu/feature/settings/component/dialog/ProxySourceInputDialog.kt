@@ -19,6 +19,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.core.ui.AppDialog
+import com.yichao.evilgodxu.core.ui.autoFocusOnShow
 import com.yichao.evilgodxu.core.ui.theme.AppShape
 import com.yichao.evilgodxu.feature.settings.R
 
@@ -81,7 +82,8 @@ internal fun ProxySourceInputDialog(
             singleLine = singleLine,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 220.dp),
+                .heightIn(max = 220.dp)
+                .autoFocusOnShow(),
         )
     }
 }

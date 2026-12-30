@@ -36,6 +36,7 @@ import com.yichao.evilgodxu.core.model.MusicTrack
 import com.yichao.evilgodxu.core.permission.ensureTrackFileWritable
 import com.yichao.evilgodxu.core.permission.rememberAllFilesAccessRequest
 import com.yichao.evilgodxu.core.ui.DialogCard
+import com.yichao.evilgodxu.core.ui.autoFocusOnShow
 import com.yichao.evilgodxu.core.ui.R as UiR
 import com.yichao.evilgodxu.core.ui.swipeBack
 import com.yichao.evilgodxu.core.ui.theme.AppShape
@@ -196,7 +197,9 @@ private fun EditAlbumDialog(
                 value = value,
                 onValueChange = { value = it },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .autoFocusOnShow(),
             )
             Spacer(modifier = Modifier.height(16.dp))
             Row(

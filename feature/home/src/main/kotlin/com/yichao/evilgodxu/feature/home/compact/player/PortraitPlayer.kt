@@ -45,11 +45,10 @@ import com.yichao.evilgodxu.core.model.MusicSearchSource
 import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.core.permission.ensureTrackFileWritable
 import com.yichao.evilgodxu.core.permission.rememberAllFilesAccessRequest
+import com.yichao.evilgodxu.core.ui.ImmersiveMenuSurface
 import com.yichao.evilgodxu.core.ui.LocalIsTopLayer
 import com.yichao.evilgodxu.core.ui.PlayModeSelectionScrim
-import com.yichao.evilgodxu.core.ui.immersiveBackdrop
 import com.yichao.evilgodxu.core.ui.menuEdgePositionProvider
-import com.yichao.evilgodxu.core.ui.theme.AppAlpha
 import com.yichao.evilgodxu.feature.home.R
 import com.yichao.evilgodxu.feature.home.component.analysis.LibraryAnalysisController
 import com.yichao.evilgodxu.feature.home.component.analysis.LibraryAnalysisSheetHost
@@ -315,18 +314,7 @@ private fun LyricsContextMenu(
             onDismissRequest = onDismiss,
             popupPositionProvider = menuEdgePositionProvider(atTop = false),
         ) {
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .padding(top = 2.dp)
-                    .immersiveBackdrop(
-                        shape = RoundedCornerShape(8.dp),
-                        baseColor = MaterialTheme.colorScheme.surfaceVariant,
-                        baseAlpha = AppAlpha.ImmersiveDialog,
-                    ),
-            ) {
+            ImmersiveMenuSurface {
                 Row(
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.Center,

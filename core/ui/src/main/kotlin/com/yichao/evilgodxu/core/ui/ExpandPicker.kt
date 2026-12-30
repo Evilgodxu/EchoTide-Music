@@ -19,7 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -68,9 +67,9 @@ fun <T> ExpandPicker(
     horizontalAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
     verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
     maxMenuHeight: Dp? = null,
-    // 默认抬升色阶，与对话框容器区分
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    containerShape: Shape = AppShape.Control,
+    // 默认与长按菜单同一基色与圆角，保证浮层视觉统一
+    containerColor: Color = MaterialTheme.colorScheme.surface,
+    containerShape: Shape = AppShape.Option,
     itemShape: Shape = AppShape.Micro,
     itemHighlightColor: Color = MaterialTheme.colorScheme.primary.copy(alpha = AppAlpha.Selected),
     trigger: @Composable () -> Unit,
@@ -189,11 +188,11 @@ private fun <T> ExpandMenuContent(
         initial = if (direction == ExpandDirection.Up) Int.MAX_VALUE else 0,
     )
 
-    Surface(
+    ImmersiveMenuSurface(
         modifier = Modifier
             .graphicsLayer { alpha = containerAlpha }
             .drawWithContent {
-                // 自锚点一侧向外裁切
+                // 自锚点一侧向外裁切（连同一并渲染的底色）
                 when (direction) {
                     ExpandDirection.Up -> clipRect(
                         left = 0f,
@@ -216,16 +215,9 @@ private fun <T> ExpandMenuContent(
                         bottom = size.height,
                     ) { this@drawWithContent.drawContent() }
                 }
-            }
-            // 垫在裁切内侧：浮现动画连同底色一起展开
-            .immersiveBackdrop(
-                shape = containerShape,
-                baseColor = containerColor,
-                baseAlpha = AppAlpha.ImmersiveDialog,
-            ),
+            },
         shape = containerShape,
-        color = Color.Transparent,
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        baseColor = containerColor,
     ) {
         Column(
             modifier = Modifier

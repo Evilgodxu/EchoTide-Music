@@ -10,7 +10,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 
-// 菜单居中于锚点贴边，2dp 间隔，可向内展开
+// 菜单居中于锚点贴边，可视间隔 2dp，可向内展开
 @Composable
 fun menuEdgePositionProvider(
     atTop: Boolean,
@@ -26,11 +26,12 @@ fun menuEdgePositionProvider(
                 popupContentSize: IntSize,
             ): IntOffset {
                 val gapPx = with(density) { 2.dp.roundToPx() }
+                val bodyHeight = popupContentSize.height
                 val y = when {
-                    !insideAnchor && atTop -> anchorBounds.top - popupContentSize.height - gapPx
+                    !insideAnchor && atTop -> anchorBounds.top - bodyHeight - gapPx
                     !insideAnchor -> anchorBounds.bottom + gapPx
                     atTop -> anchorBounds.top + gapPx
-                    else -> anchorBounds.bottom - popupContentSize.height - gapPx
+                    else -> anchorBounds.bottom - bodyHeight - gapPx
                 }
                 return IntOffset(
                     x = anchorBounds.left + (anchorBounds.width - popupContentSize.width) / 2,

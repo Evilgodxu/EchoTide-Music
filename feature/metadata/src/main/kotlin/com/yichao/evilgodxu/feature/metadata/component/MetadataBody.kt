@@ -67,6 +67,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.yichao.evilgodxu.core.common.ignoreFailure
 import com.yichao.evilgodxu.core.ui.AppDialog
+import com.yichao.evilgodxu.core.ui.ImmersiveMenuSurface
 import com.yichao.evilgodxu.core.ui.R
 import com.yichao.evilgodxu.core.ui.menuEdgePositionProvider
 import com.yichao.evilgodxu.core.ui.rememberSyncedTextFieldState
@@ -334,12 +335,7 @@ internal fun MetadataPopupMenu(
         onDismissRequest = onDismiss,
         popupPositionProvider = menuEdgePositionProvider(atTop = true),
     ) {
-        Surface(
-            shape = AppShape.Option,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 4.dp,
-            modifier = Modifier.padding(top = 2.dp),
-        ) {
+        ImmersiveMenuSurface {
             Row(
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.Center,

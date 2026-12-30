@@ -70,7 +70,7 @@ private val TagScrollBlocker = object : NestedScrollConnection {
         Velocity(available.x, 0f)
 }
 
-// 搜索历史：单行横滑标签，历史增减不影响区块高度
+// 搜索历史：单行横滑标签，历史增减不影响区块高度；底部锚定时刷新收在清空右侧
 @Composable
 internal fun SearchHistoryTags(
     history: List<String>,
@@ -78,25 +78,40 @@ internal fun SearchHistoryTags(
     onRemove: (String) -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
+    onRefresh: (() -> Unit)? = null,
+    refreshEnabled: Boolean = true,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                // 上边距取区块间距；下 4dp 是标签贴标题
-                .padding(start = 12.dp, end = 12.dp, top = SearchPanelSectionGap, bottom = 4.dp),
+                // 下 4dp 是标签贴标题，顶部留白交给外层布局
+                .padding(start = 12.dp, end = 12.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SearchSectionLabel(
                 text = stringResource(R.string.music_panel_search_history_recent),
             )
-            // 与单条删除同面板，图标需配文字
-            SearchPanelAction(
-                icon = AppIcons.Delete,
-                label = stringResource(R.string.music_panel_search_history_clear_action),
-                onClick = onClear,
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // 与单条删除同面板，图标需配文字
+                SearchPanelAction(
+                    icon = AppIcons.Delete,
+                    label = stringResource(R.string.music_panel_search_history_clear_action),
+                    onClick = onClear,
+                )
+                if (onRefresh != null) {
+                    SearchPanelAction(
+                        icon = AppIcons.Refresh,
+                        label = stringResource(R.string.music_panel_search_refresh),
+                        enabled = refreshEnabled,
+                        onClick = onRefresh,
+                    )
+                }
+            }
         }
         val listState = rememberLazyListState()
         val fadeWidthPx = with(LocalDensity.current) { TagFadeWidth.toPx() }

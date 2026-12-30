@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.core.ui.DialogCard
+import com.yichao.evilgodxu.core.ui.autoFocusOnShow
 import com.yichao.evilgodxu.core.ui.R as UiR
 import com.yichao.evilgodxu.feature.home.R
 
@@ -77,7 +78,9 @@ private fun RenameContent(
             value = value,
             onValueChange = { value = it },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .autoFocusOnShow()
         )
         Spacer(modifier = Modifier.height(16.dp))
         Row(

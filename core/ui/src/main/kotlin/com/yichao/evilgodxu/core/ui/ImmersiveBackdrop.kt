@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -49,6 +50,7 @@ fun Modifier.immersiveBackdrop(
     shape: Shape,
     baseColor: Color = MaterialTheme.colorScheme.surface,
     baseAlpha: Float = AppAlpha.ImmersiveSheet,
+    borderWidth: Dp = 0.5.dp,
 ): Modifier {
     val backdrop = LocalImmersiveBackdrop.current
     val borderColor = MaterialTheme.colorScheme.outlineVariant
@@ -95,7 +97,7 @@ fun Modifier.immersiveBackdrop(
             }
             drawRect(color = baseColor.copy(alpha = baseAlpha))
         }
-        .border(width = 0.5.dp, color = borderColor, shape = shape)
+        .border(width = borderWidth, color = borderColor, shape = shape)
 }
 
 /** 浮层内的抬升条目底色：用前景色薄叠，避免半透明白卡盖在彩色背景上发灰发花 */
