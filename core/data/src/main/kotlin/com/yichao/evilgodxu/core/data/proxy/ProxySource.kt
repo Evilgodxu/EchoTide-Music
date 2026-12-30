@@ -12,10 +12,12 @@ data class ProxySourceSpec(
     val homepage: String,
     val description: String,
     val platforms: Map<String, ProxyPlatformSpec>,
-    // 原始 JSON，持久化与转发展示使用
+    // 原始 JSON，持久化与转发展示使用；洛雪源存原始 JS 脚本
     val rawJson: String,
     // 停用的音源不参与任何平台解析
     val enabled: Boolean = true,
+    // 洛雪 JS 音源：不参与声明式搜索/直链模板，仅由沙箱运行时取链
+    val lxScript: Boolean = false,
 )
 
 // 动作可缺省（自定义 search 除外），缺省回退内置

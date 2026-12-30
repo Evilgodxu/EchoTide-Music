@@ -1,6 +1,7 @@
 package com.yichao.evilgodxu.core.data.proxy
 
 import com.yichao.evilgodxu.core.data.api.MusicQuality
+import com.yichao.evilgodxu.core.data.proxy.lx.parseLxScriptMeta
 import com.yichao.evilgodxu.core.model.MusicSearchSource
 import org.json.JSONArray
 import org.json.JSONObject
@@ -25,6 +26,11 @@ object ProxySourceParser {
     )
 
     fun parse(raw: String): ProxyParseResult {
+        val trimmed = raw.trim()
+        // 洛雪自定义源是 JS 脚本，按脚本头与 lx 宿主引用识别
+        if (!trimmed.startsWith("{") && looksLikeLxScript(trimmed)) {
+            return ProxyParseResult.Success(parseLxScript(trimmed))
+        }
         val root = try {
             JSONObject(raw)
         } catch (e: Exception) {
@@ -72,6 +78,35 @@ object ProxySourceParser {
             )
         )
     }
+
+    // 洛雪源在运行前不声明具体平台，导入阶段统一登记内置平台，取链时以脚本 inited 声明为准
+    private fun parseLxScript(script: String): ProxySourceSpec {
+        val meta = parseLxScriptMeta(script)
+        val platforms = MusicSearchSource.BUILT_IN.associate { source ->
+            source.key to ProxyPlatformSpec()
+        }
+        return ProxySourceSpec(
+            name = meta.name.ifBlank { "洛雪音源" },
+            version = meta.version,
+            author = meta.author,
+            homepage = meta.homepage,
+            description = meta.description,
+            platforms = platforms,
+            rawJson = script,
+            lxScript = true,
+        )
+    }
+
+    // 混淆脚本不会以明文出现 lx 标识，头部 @name 注释是最稳的识别特征
+    private fun looksLikeLxScript(text: String): Boolean {
+        if (LX_MARKERS.any { text.contains(it) }) return true
+        val header = text.take(LX_HEADER_PROBE_CHARS)
+        return header.contains("@name") && LX_HEADER_KEYS.any { header.contains(it) }
+    }
+
+    private val LX_MARKERS = listOf("globalThis.lx", "lx.request", "lx.send(", "lx.on(", "EVENT_NAMES", "lx-music/")
+    private val LX_HEADER_KEYS = listOf("@version", "@description", "@author")
+    private const val LX_HEADER_PROBE_CHARS = 1024
 
     private fun parsePlatform(platform: JSONObject, name: String?): ProxyPlatformSpec? {
         return ProxyPlatformSpec(

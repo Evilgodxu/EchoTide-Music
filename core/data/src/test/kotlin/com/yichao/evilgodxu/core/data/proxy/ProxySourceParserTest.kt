@@ -121,4 +121,44 @@ class ProxySourceParserTest {
         )
         assertTrue(missingSearch is ProxyParseResult.Failure)
     }
+
+    @Test
+    fun `洛雪 JS 音源按脚本头解析为 lx 音源并登记内置平台`() {
+        val script = """
+            /*!
+             * @name 聚合API接口 (CF)
+             * @description v3
+             * @version 3
+             * @author lerd
+             */
+            let{EVENT_NAMES:n,request:b,on,send:y}=globalThis.lx;on(n.request,()=>Promise.resolve(''));
+        """.trimIndent()
+        val spec = (ProxySourceParser.parse(script) as ProxyParseResult.Success).spec
+        assertTrue(spec.lxScript)
+        assertEquals("聚合API接口 (CF)", spec.name)
+        assertEquals("3", spec.version)
+        assertEquals(setOf("wy", "qq", "kg", "kw"), spec.platforms.keys)
+        assertTrue(spec.platforms.values.none { it.hasAnyAction })
+        assertEquals(script, spec.rawJson)
+    }
+
+    @Test
+    fun `混淆脚本无明文 lx 标识时按头部注释识别`() {
+        val script = """
+            /**
+             * @name 野草
+             * @version 1
+             */
+            (function(){var a=globalThis['\x6c\x78'];})();
+        """.trimIndent()
+        val spec = (ProxySourceParser.parse(script) as ProxyParseResult.Success).spec
+        assertTrue(spec.lxScript)
+        assertEquals("野草", spec.name)
+    }
+
+    @Test
+    fun `既非 JSON 也无脚本特征的文本仍按解析失败处理`() {
+        val parsed = ProxySourceParser.parse("hello world")
+        assertTrue(parsed is ProxyParseResult.Failure)
+    }
 }

@@ -5,11 +5,14 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.dataStore
 import com.yichao.evilgodxu.core.common.CrashLogManager
+import com.yichao.evilgodxu.core.data.api.MusicQuality
 import com.yichao.evilgodxu.core.data.persistence.JsonSerializer
 import com.yichao.evilgodxu.core.data.persistence.PersistedData
 import com.yichao.evilgodxu.core.data.persistence.PersistedFileKind
 import com.yichao.evilgodxu.core.data.persistence.catchPersistenceIo
+import com.yichao.evilgodxu.core.data.proxy.lx.LxSourceResolver
 import com.yichao.evilgodxu.core.model.MusicSearchSource
+import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,6 +47,8 @@ class ProxySourceStore(context: Context, scope: CoroutineScope) {
     private val appContext = context.applicationContext
     private val _sources = MutableStateFlow<List<ProxySourceSpec>>(emptyList())
     private val loaded = CompletableDeferred<Unit>()
+    // 洛雪 JS 音源沙箱运行时，首次取链时才连接
+    private val lxResolver by lazy { LxSourceResolver(appContext) }
 
     // 当前音源快照，含停用项，供设置页与菜单刷新
     val sources: StateFlow<List<ProxySourceSpec>> = _sources.asStateFlow()
@@ -110,6 +115,10 @@ class ProxySourceStore(context: Context, scope: CoroutineScope) {
             )
         }
     }
+
+    // 洛雪 JS 音源取链，不支持的设备或脚本初始化失败时返回 null 由调用方回退内置
+    suspend fun resolveLxUrl(target: NeteaseSongSearchResult, quality: MusicQuality): String? =
+        lxResolver.resolve(all(), target, quality)
 
     // 全部音源（含停用项），按导入顺序
     suspend fun all(): List<ProxySourceSpec> {

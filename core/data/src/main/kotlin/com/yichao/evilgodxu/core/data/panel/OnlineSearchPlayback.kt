@@ -293,7 +293,9 @@ suspend fun resolvePlayUrlByQuality(
     target: NeteaseSongSearchResult,
     quality: MusicQuality,
 ): String? = withContext(Dispatchers.IO) {
-    val url = ProxySourceEngine.resolveUrl(sourceStore, target, quality) ?: when (target.source) {
+    val url = ProxySourceEngine.resolveUrl(sourceStore, target, quality)
+        ?: sourceStore.resolveLxUrl(target, quality)
+        ?: when (target.source) {
         MusicSearchSource.NETEASE -> NeteaseMusicApi.songUrl(target.id, quality)
         MusicSearchSource.QQ -> QQMusicApi.songUrl(target.sourceId.orEmpty(), quality)
         MusicSearchSource.KUGOU -> KugouMusicApi.songUrl(target.sourceId.orEmpty())

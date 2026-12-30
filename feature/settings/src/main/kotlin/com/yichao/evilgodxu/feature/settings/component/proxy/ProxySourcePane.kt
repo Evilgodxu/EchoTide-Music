@@ -88,7 +88,7 @@ internal fun ProxySourcePane(
             onDismiss = { showImportDialog = false },
             onLocalImport = {
                 showImportDialog = false
-                filePickerLauncher.launch(arrayOf("text/*", "application/json"))
+                filePickerLauncher.launch(arrayOf("*/*"))
             },
             onLinkImport = {
                 showImportDialog = false

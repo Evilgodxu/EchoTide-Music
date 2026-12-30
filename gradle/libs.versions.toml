@@ -33,6 +33,7 @@ okhttp = "5.5.1"
 orgJson = "20261213"
 baselineprofile = "1.5.0"
 benchmarkMacro = "1.5.0"
+javascriptengine = "1.1.1"
 uiautomator = "2.4.1"
 
 [libraries]
@@ -81,3 +82,6 @@ org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
 # 基准配置与启动配置生成（:baselineprofile 测试模块使用）
 androidx-benchmark-macro-junit4 = { group = "androidx.benchmark", name = "benchmark-macro-junit4", version.ref = "benchmarkMacro" }
 androidx-test-uiautomator = { group = "androidx.test.uiautomator", name = "uiautomator", version.ref = "uiautomator" }
+
+# 洛雪音源脚本沙箱：进程外 JS 引擎，由系统 WebView 提供实现
+androidx-javascriptengine = { group = "androidx.javascriptengine", name = "javascriptengine", version.ref = "javascriptengine" }
