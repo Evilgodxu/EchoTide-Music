@@ -30,13 +30,18 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.yichao.evilgodxu.core.common.ignoreFailure
 import com.yichao.evilgodxu.core.model.MusicTrack
 import com.yichao.evilgodxu.core.model.Playlist
 import com.yichao.evilgodxu.core.ui.AppIcons
@@ -68,6 +74,14 @@ internal fun CreatePlaylistDialog(
 ) {
     if (!visible) return
     var name by remember { mutableStateOf("") }
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    // 弹窗内容首帧挂载后再取焦，让软键盘随弹窗自动唤起
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        ignoreFailure { focusRequester.requestFocus() }
+        keyboardController?.show()
+    }
     DialogCard(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
@@ -86,7 +100,9 @@ internal fun CreatePlaylistDialog(
                 value = name,
                 onValueChange = { name = it },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester),
             )
             Spacer(modifier = Modifier.height(16.dp))
             Row(
