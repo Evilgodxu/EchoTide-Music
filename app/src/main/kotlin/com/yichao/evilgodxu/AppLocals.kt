@@ -2,9 +2,9 @@ package com.yichao.evilgodxu
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yichao.evilgodxu.core.data.metadata.CoverColorCache
 import com.yichao.evilgodxu.core.data.metadata.CurrentCoverCache
 import com.yichao.evilgodxu.core.data.metadata.LargeCoverStore
@@ -22,8 +22,8 @@ import com.yichao.evilgodxu.update.LocalUpdateViewModel
 @Composable
 internal fun ProvideAppDependencies(container: AppContainer, content: @Composable () -> Unit) {
     val playbackState = container.playbackState
-    val coverRevision by playbackState.coverRevisionFlow.collectAsState()
-    val savedBackgroundColor by playbackState.backgroundColors.state.collectAsState()
+    val coverRevision by playbackState.coverRevisionFlow.collectAsStateWithLifecycle()
+    val savedBackgroundColor by playbackState.backgroundColors.state.collectAsStateWithLifecycle()
     val appContext = container.application.applicationContext
     val coverVisuals = remember(playbackState, coverRevision, savedBackgroundColor) {
         CoverVisuals(

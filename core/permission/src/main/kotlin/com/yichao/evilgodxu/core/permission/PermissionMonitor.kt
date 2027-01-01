@@ -22,9 +22,6 @@ enum class PermissionType {
     NOTIFICATIONS,           // 通知（运行时权限，系统页改写授权态）
 }
 
-// 通知运行时权限 Android 13 才引入：直接写权限名，低版本系统库没有该字段
-private const val PERMISSION_POST_NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS"
-
 // 媒体权限 Android 13 起按类型拆分，Android 12/12L 统一申请外部存储读取
 fun mediaAudioPermission(): String =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -41,7 +38,11 @@ fun mediaImagePermission(): String =
     }
 
 // 前台播放通知与锁屏控制依赖它
-fun notificationPermission(): String = PERMISSION_POST_NOTIFICATIONS
+// 权限值在编译期已内联；直接写字面量避免 minSdk 31 下引用 API 33 常量触发 InlinedApi
+private const val POST_NOTIFICATIONS_PERMISSION = "android.permission.POST_NOTIFICATIONS"
+
+// 前台播放通知与锁屏控制依赖它
+fun notificationPermission(): String = POST_NOTIFICATIONS_PERMISSION
 
 class PermissionMonitor(private val context: Context) {
 

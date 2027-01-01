@@ -1,6 +1,5 @@
 package com.yichao.evilgodxu.feature.metadata.component
 
-import com.yichao.evilgodxu.feature.metadata.rememberOnlinePlatformOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +19,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yichao.evilgodxu.core.data.proxy.ProxySourceStore
 import com.yichao.evilgodxu.core.model.MusicSearchSource
 import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.core.ui.CoverRefreshDialog
@@ -31,6 +31,7 @@ import com.yichao.evilgodxu.feature.metadata.R
 @Composable
 internal fun MetadataCoverOverlays(
     uiState: MetadataUiState,
+    proxySourceStore: ProxySourceStore,
     onSameAlbumDismiss: () -> Unit,
     onSameAlbumSelected: (ByteArray) -> Unit,
     onCoverRefreshSourceSelected: (MusicSearchSource) -> Unit,
@@ -47,7 +48,7 @@ internal fun MetadataCoverOverlays(
         onSelected = onSameAlbumSelected,
     )
     CoverRefreshDialog(
-            platformOptions = rememberOnlinePlatformOptions(),
+        platformOptions = rememberOnlinePlatformOptions(proxySourceStore = proxySourceStore),
         visible = uiState.coverRefreshVisible,
         track = uiState.targetTrack,
         searching = uiState.isCoverSearching || uiState.coverRefreshSaving,

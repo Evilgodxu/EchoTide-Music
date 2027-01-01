@@ -25,10 +25,8 @@ internal data class SettingsUiState(
     val overlayPermissionPending: Boolean = false,
     val version: String = "",
     val proxySources: List<ProxySourceSpec> = emptyList(),
-    // 导入提示，显示后自动清空
-    val proxyImportMessage: String? = null,
-    // 导入是否失败，决定提示颜色
-    val proxyImportFailed: Boolean = false,
+    // 导入失败提示，显示后自动清空；成功不单独提示
+    val proxyImportMessage: ProxyImportMessage? = null,
     // 缓存合计，供入口显示
     val cacheTotalBytes: Long = 0L,
     // 批量增益计算进度，任务本身在应用作用域

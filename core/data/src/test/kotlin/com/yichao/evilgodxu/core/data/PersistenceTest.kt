@@ -5,9 +5,12 @@ import com.yichao.evilgodxu.core.data.persistence.JsonSerializer
 import com.yichao.evilgodxu.core.data.persistence.PersistedData
 import com.yichao.evilgodxu.core.data.persistence.PersistedFileKind
 import com.yichao.evilgodxu.core.data.persistence.catchPersistenceIo
+import com.yichao.evilgodxu.core.data.persistence.consumePersistenceWrites
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -87,6 +90,53 @@ class PersistenceTest {
                     .toList()
             }
         }
+    }
+
+    @Test
+    fun `读取遇到取消异常时不回落默认值`() {
+        assertThrows(CancellationException::class.java) {
+            runBlocking {
+                flow<Int> { throw CancellationException("cancel") }
+                    .catchPersistenceIo("test") { 7 }
+                    .toList()
+            }
+        }
+    }
+
+    @Test
+    fun `写入队列单次 IO 失败不中断后续消费`() = runTest {
+        val queue = Channel<Int>(Channel.UNLIMITED)
+        val attempted = mutableListOf<Int>()
+        val succeeded = mutableListOf<Int>()
+        listOf(1, 2, 3).forEach { queue.trySend(it) }
+        queue.close()
+
+        consumePersistenceWrites(queue, "test") { value ->
+            attempted += value
+            if (value == 1) throw IOException("disk full")
+            succeeded += value
+        }
+
+        assertEquals(listOf(1, 2, 3), attempted)
+        assertEquals(listOf(2, 3), succeeded)
+    }
+
+    @Test
+    fun `写入队列遇到取消异常立即退出且不吞取消`() {
+        val queue = Channel<Int>(Channel.UNLIMITED)
+        listOf(1, 2).forEach { queue.trySend(it) }
+        queue.close()
+        val attempted = mutableListOf<Int>()
+
+        assertThrows(CancellationException::class.java) {
+            runBlocking {
+                consumePersistenceWrites(queue, "test") { value ->
+                    attempted += value
+                    throw CancellationException("cancel")
+                }
+            }
+        }
+        assertEquals(listOf(1), attempted)
     }
 
     @Test

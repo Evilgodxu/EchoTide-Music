@@ -47,6 +47,7 @@ import com.yichao.evilgodxu.core.model.MusicTrack
 import com.yichao.evilgodxu.core.model.PlaylistGroup
 import com.yichao.evilgodxu.core.model.SmartPlaylistType
 import com.yichao.evilgodxu.core.ui.AppIcons
+import com.yichao.evilgodxu.core.ui.CoverPrefetch
 import com.yichao.evilgodxu.core.ui.LIST_EDGE_FADE_BOTTOM_PADDING_DP
 import com.yichao.evilgodxu.core.ui.LIST_EDGE_FADE_TOP_DP
 import com.yichao.evilgodxu.core.ui.PlaylistArt
@@ -56,7 +57,6 @@ import com.yichao.evilgodxu.core.ui.SearchInputBar
 import com.yichao.evilgodxu.core.ui.theme.AppShape
 import com.yichao.evilgodxu.core.ui.verticalListEdgeFade
 import com.yichao.evilgodxu.feature.home.R
-import com.yichao.evilgodxu.core.ui.CoverPrefetch
 import com.yichao.evilgodxu.feature.home.component.RemoveTrackDialog
 
 // 专辑/歌手分组页：分组与封面由 ViewModel 提供，关键词只过滤展示

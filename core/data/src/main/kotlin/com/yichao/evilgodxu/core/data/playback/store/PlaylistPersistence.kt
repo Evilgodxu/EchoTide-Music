@@ -10,6 +10,7 @@ import com.yichao.evilgodxu.core.data.persistence.JsonSerializer
 import com.yichao.evilgodxu.core.data.persistence.PersistedData
 import com.yichao.evilgodxu.core.data.persistence.PersistedFileKind
 import com.yichao.evilgodxu.core.data.persistence.catchPersistenceIo
+import com.yichao.evilgodxu.core.data.persistence.consumePersistenceWrites
 import com.yichao.evilgodxu.core.data.playback.queue.PlaylistSortField
 import com.yichao.evilgodxu.core.data.playlist.PlaylistSource
 import com.yichao.evilgodxu.core.model.MusicTrack
@@ -82,7 +83,7 @@ class PlaylistPersistence(
 
     init {
         scope.launch {
-            for (snapshot in writeQueue) {
+            consumePersistenceWrites(writeQueue, "PlaylistPersistence") { snapshot ->
                 appContext.playbackQueueDataStore.updateData { archive -> archive.withSnapshot(snapshot) }
             }
         }

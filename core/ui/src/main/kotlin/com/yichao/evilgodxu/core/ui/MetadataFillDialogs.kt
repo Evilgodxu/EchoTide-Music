@@ -24,6 +24,8 @@ import com.yichao.evilgodxu.core.model.MusicSearchSource
 import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.core.model.OnlinePlatformOption
 import com.yichao.evilgodxu.core.ui.R
+import com.yichao.evilgodxu.core.ui.theme.AppShape
+import com.yichao.evilgodxu.core.ui.theme.AppAlpha
 
 /**
  * 在线补全候选对话框：与刷新封面同一控件，确认后另选补全方式
@@ -109,8 +111,8 @@ fun FillModeDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             ) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f),
+                    shape = AppShape.Control,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = AppAlpha.DialogButtonSurface),
                     onClick = onDismiss,
                 ) {
                     Text(
@@ -120,7 +122,7 @@ fun FillModeDialog(
                     )
                 }
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = AppShape.Control,
                     color = MaterialTheme.colorScheme.primary,
                     onClick = { if (!applying) onConfirm() },
                 ) {
@@ -156,7 +158,7 @@ private fun FillModeOption(
     onClick: () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = AppShape.Control,
         color = MaterialTheme.colorScheme.primary.copy(alpha = if (selected) 0.16f else 0.06f),
         modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick),
     ) {

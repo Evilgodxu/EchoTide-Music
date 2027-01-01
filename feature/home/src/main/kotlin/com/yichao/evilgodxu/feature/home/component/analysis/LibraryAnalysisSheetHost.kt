@@ -8,17 +8,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.yichao.evilgodxu.feature.home.LocalHomeDependencies
+import com.yichao.evilgodxu.core.data.metadata.MetadataEnricher
+import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
 
 // 曲库分析面板接线：工厂在非组合上下文执行，依赖先取出
 @Composable
 internal fun LibraryAnalysisSheetHost(
     visible: Boolean,
+    playbackState: MusicPlaybackState,
+    metadataEnricher: MetadataEnricher,
     onDismiss: () -> Unit,
 ) {
-    val playbackState = LocalHomeDependencies.current.playbackState
     val context = LocalContext.current
-    val metadataEnricher = LocalHomeDependencies.current.metadataEnricher
     val viewModel: LibraryAnalysisViewModel = viewModel(
         factory = viewModelFactory {
             initializer {

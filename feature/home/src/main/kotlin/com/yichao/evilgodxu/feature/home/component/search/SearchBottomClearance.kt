@@ -10,11 +10,10 @@ private val PlayerControlIconInset = 8.dp
 
 // 与播放页同一套底部净空：键盘收起时对齐播放控制栏图标下沿，键盘弹出时只留 8dp 贴键盘间距
 internal fun searchBottomClearance(
-    hasVirtualNavigationBar: Boolean,
     visibleNavigationBarBottom: Dp,
     imeBottom: Dp,
 ): Dp = if (imeBottom > 0.dp) {
     KeyboardOpenBottomGap
 } else {
-    playerBottomClearance(hasVirtualNavigationBar, visibleNavigationBarBottom) + PlayerControlIconInset
+    playerBottomClearance(visibleNavigationBarBottom) + PlayerControlIconInset
 }

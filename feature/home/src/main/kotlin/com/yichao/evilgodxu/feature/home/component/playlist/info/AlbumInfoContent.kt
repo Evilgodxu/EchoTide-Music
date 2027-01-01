@@ -27,15 +27,16 @@ import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.core.common.formatSampleRateKHz
 import com.yichao.evilgodxu.core.common.formatTime
 import com.yichao.evilgodxu.core.data.metadata.TagField
+import com.yichao.evilgodxu.core.data.proxy.ProxySourceStore
 import com.yichao.evilgodxu.core.model.MusicSearchSource
 import com.yichao.evilgodxu.core.permission.ensureTrackFileWritable
-import com.yichao.evilgodxu.core.permission.rememberAllFilesAccessRequest
 import com.yichao.evilgodxu.core.ui.AppIcons
 import com.yichao.evilgodxu.core.ui.FillModeDialog
 import com.yichao.evilgodxu.core.ui.MetadataFillDialog
 import com.yichao.evilgodxu.core.ui.R as UiR
 import com.yichao.evilgodxu.feature.home.R
-import com.yichao.evilgodxu.feature.home.rememberOnlinePlatformOptions
+import com.yichao.evilgodxu.feature.home.component.permission.rememberAllFilesAccessRequest
+import com.yichao.evilgodxu.feature.home.component.rememberOnlinePlatformOptions
 
 /**
  * 专辑页「信息」栏：展示调用方指定的那首曲目，与头图同源。
@@ -44,6 +45,7 @@ import com.yichao.evilgodxu.feature.home.rememberOnlinePlatformOptions
 @Composable
 internal fun AlbumInfoContent(
     uiState: AlbumInfoUiState,
+    proxySourceStore: ProxySourceStore,
     onOpenFill: () -> Unit,
     onFillSourceSelected: (MusicSearchSource) -> Unit,
     onFillReload: () -> Unit,
@@ -114,7 +116,7 @@ internal fun AlbumInfoContent(
         AlbumInfoPathRow(loaded.path)
     }
     MetadataFillDialog(
-            platformOptions = rememberOnlinePlatformOptions(),
+            platformOptions = rememberOnlinePlatformOptions(proxySourceStore = proxySourceStore),
         visible = uiState.fillVisible,
         searching = uiState.fillSearching,
         candidates = uiState.fillCandidates,

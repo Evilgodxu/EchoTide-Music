@@ -44,10 +44,6 @@ internal interface MetadataEnvironment {
 
     // 详情接口补音轨号等，超时回落候选
     suspend fun enrichCandidate(candidate: NeteaseSongSearchResult): NeteaseSongSearchResult
-
-    fun text(resId: Int): String
-
-    fun quantityText(resId: Int, count: Int): String
 }
 
 internal class AndroidMetadataEnvironment(private val context: Context) : MetadataEnvironment {
@@ -75,11 +71,6 @@ internal class AndroidMetadataEnvironment(private val context: Context) : Metada
 
     override suspend fun enrichCandidate(candidate: NeteaseSongSearchResult): NeteaseSongSearchResult =
         withTimeoutOrNull(METADATA_FILL_DETAIL_WAIT_MS) { enrichTrackDetail(candidate) } ?: candidate
-
-    override fun text(resId: Int): String = context.getString(resId)
-
-    override fun quantityText(resId: Int, count: Int): String =
-        context.resources.getQuantityString(resId, count, count)
 
     /** 内嵌与缓存取较新的一份；时间不可比时优先内嵌 */
     private suspend fun resolveLyrics(target: MusicTrack, embedded: String?, embeddedMs: Long): String {

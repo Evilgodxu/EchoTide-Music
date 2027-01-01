@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.yichao.evilgodxu.core.model.MusicTrack
+import com.yichao.evilgodxu.core.ui.theme.AppShape
 
 // 索引取系统缩略图，否则内嵌封面
 @Composable
@@ -90,7 +91,7 @@ public fun CoverContextMenu(
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.Center,
                 ) {
-                    Surface(shape = RoundedCornerShape(6.dp), color = Color.Transparent, onClick = onOnlineCover) {
+                    Surface(shape = AppShape.Micro, color = Color.Transparent, onClick = onOnlineCover) {
                         Text(
                             text = stringResource(R.string.music_panel_online_cover),
                             color = MaterialTheme.colorScheme.primary,
@@ -99,7 +100,7 @@ public fun CoverContextMenu(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                         )
                     }
-                    Surface(shape = RoundedCornerShape(6.dp), color = Color.Transparent, onClick = onLocalCover) {
+                    Surface(shape = AppShape.Micro, color = Color.Transparent, onClick = onLocalCover) {
                         Text(
                             text = stringResource(R.string.music_panel_local_cover),
                             color = MaterialTheme.colorScheme.primary,
@@ -108,7 +109,7 @@ public fun CoverContextMenu(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                         )
                     }
-                    Surface(shape = RoundedCornerShape(6.dp), color = Color.Transparent, onClick = onSaveCover) {
+                    Surface(shape = AppShape.Micro, color = Color.Transparent, onClick = onSaveCover) {
                         Text(
                             text = stringResource(R.string.music_panel_save_cover),
                             color = MaterialTheme.colorScheme.primary,
@@ -156,7 +157,7 @@ public fun MiniContextMenu(
                         searchTargets.forEachIndexed { index, target ->
                             if (index > 0) Spacer(modifier = Modifier.width(2.dp))
                             Surface(
-                                shape = RoundedCornerShape(6.dp),
+                                shape = AppShape.Micro,
                                 color = Color.Transparent,
                                 onClick = { onSearchTarget(target) }
                             ) {
@@ -177,7 +178,7 @@ public fun MiniContextMenu(
                         horizontalArrangement = Arrangement.Center
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
+                            shape = AppShape.Micro,
                             color = Color.Transparent,
                             onClick = onCopy
                         ) {
@@ -192,7 +193,7 @@ public fun MiniContextMenu(
                         }
                         Spacer(modifier = Modifier.width(2.dp))
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
+                            shape = AppShape.Micro,
                             color = Color.Transparent,
                             onClick = onRename
                         ) {
@@ -208,7 +209,7 @@ public fun MiniContextMenu(
                         if (searchTargets.isNotEmpty()) {
                             Spacer(modifier = Modifier.width(2.dp))
                             Surface(
-                                shape = RoundedCornerShape(6.dp),
+                                shape = AppShape.Micro,
                                 color = Color.Transparent,
                                 onClick = {
                                     if (searchTargets.size > 1) {

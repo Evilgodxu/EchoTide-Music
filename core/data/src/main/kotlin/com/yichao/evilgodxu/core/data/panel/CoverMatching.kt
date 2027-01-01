@@ -12,6 +12,7 @@ import com.yichao.evilgodxu.core.model.MusicTrack
 import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.core.model.RecentCover
 import com.yichao.evilgodxu.core.permission.hasAllFilesAccess
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -31,6 +32,8 @@ suspend fun searchCoverCandidates(
             ).filter { !it.coverUrl.isNullOrBlank() || !it.coverId.isNullOrBlank() },
             track.duration,
         ).take(30)
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         CrashLogManager.logException("CoverMatching", "搜索封面候选失败: 歌曲=${track.title}", e)
         playbackState.coverCandidates = emptyList()
@@ -62,6 +65,8 @@ suspend fun applyCoverCandidate(
             playbackState.coverCandidates = emptyList()
         }
         true
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         CrashLogManager.logException("CoverMatching", "应用封面候选失败: 歌曲=${track.title} 路径=${track.path}", e)
         false
@@ -89,6 +94,8 @@ suspend fun applyLocalCover(
             playbackState.setLocalCoverCandidates(emptyList())
         }
         true
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         CrashLogManager.logException("CoverMatching", "应用本地封面失败: 歌曲=${track.title} 路径=${track.path}", e)
         false

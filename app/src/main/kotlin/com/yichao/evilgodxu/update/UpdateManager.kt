@@ -14,6 +14,7 @@ import com.yichao.evilgodxu.core.data.api.MusicHttpClient
 import com.yichao.evilgodxu.core.data.persistence.StoragePaths
 import java.io.File
 import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -43,10 +44,6 @@ data class UpdateInfo(
 
     fun packageFor(variant: UpdateVariant): UpdatePackage? =
         packages.firstOrNull { it.variant == variant }
-
-    /** 首选变体缺失时（如历史单附件 Release）回退到实际存在的安装包 */
-    fun resolvedVariant(preferred: UpdateVariant): UpdateVariant =
-        if (packageFor(preferred) != null) preferred else packages.first().variant
 }
 
 sealed class DownloadState {
@@ -63,9 +60,6 @@ object UpdateManager {
     private const val GITHUB_OWNER = "Evilgodxu"
     private const val GITHUB_REPO = "EchoTide-Music"
     const val GITHUB_REPOSITORY_URL = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO"
-
-    private val fullApkNameRegex = Regex("^EchoTideMusic-.+-full-arm64-v8a\\.apk$", RegexOption.IGNORE_CASE)
-    private val standardApkNameRegex = Regex("^EchoTideMusic-.+-arm64-v8a\\.apk$", RegexOption.IGNORE_CASE)
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -85,23 +79,24 @@ object UpdateManager {
         val digest: String = ""
     )
 
-    /**
-     * 按变体精确选附件，避免两包同发时取到另一个版本。
-     * Full 必须匹配带 -full 的标准命名；Standard 兼容旧 Release 里非 -full 的自定义 APK 名。
-     */
-    internal fun selectApkAsset(assets: List<GitHubAsset>, variant: UpdateVariant): GitHubAsset? {
-        val apks = assets.filter { it.name.endsWith(".apk", ignoreCase = true) && it.browser_download_url.isNotBlank() }
-        return when (variant) {
-            UpdateVariant.Full -> apks.firstOrNull { fullApkNameRegex.matches(it.name) }
-            UpdateVariant.Standard -> apks.firstOrNull {
-                standardApkNameRegex.matches(it.name) && !fullApkNameRegex.matches(it.name)
-            } ?: apks.firstOrNull { !fullApkNameRegex.matches(it.name) }
-        }
+    // Release 资产按版本与变体精确命名匹配，拒绝非标准命名或跨变体兜底
+    internal fun apkAssetName(version: String, variant: UpdateVariant): String = when (variant) {
+        UpdateVariant.Standard -> "EchoTideMusic-$version-arm64-v8a.apk"
+        UpdateVariant.Full -> "EchoTideMusic-$version-full-arm64-v8a.apk"
     }
 
-    internal fun collectPackages(assets: List<GitHubAsset>): List<UpdatePackage> =
+    internal fun selectApkAsset(
+        assets: List<GitHubAsset>,
+        version: String,
+        variant: UpdateVariant,
+    ): GitHubAsset? {
+        val expectedName = apkAssetName(version, variant)
+        return assets.firstOrNull { it.name == expectedName && it.browser_download_url.isNotBlank() }
+    }
+
+    internal fun collectPackages(assets: List<GitHubAsset>, version: String): List<UpdatePackage> =
         UpdateVariant.entries.mapNotNull { variant ->
-            val asset = selectApkAsset(assets, variant) ?: return@mapNotNull null
+            val asset = selectApkAsset(assets, version, variant) ?: return@mapNotNull null
             val url = asset.browser_download_url.trim()
             if (!url.startsWith("https://")) return@mapNotNull null
             UpdatePackage(variant = variant, downloadUrl = url, sha256 = sha256FromDigest(asset.digest))
@@ -110,10 +105,6 @@ object UpdateManager {
     // 哈希取自 digest 里的 sha256: 前缀，缺失留空，下载时拒绝安装
     internal fun sha256FromDigest(digest: String): String =
         digest.substringAfter("sha256:", "").trim().lowercase()
-
-    // 判定是否提示更新：版本更高且不在忽略列表
-    internal fun shouldOfferUpdate(latest: String, current: String, ignored: String?): Boolean =
-        isNewerVersion(latest, current) && latest != ignored
 
     fun currentDay(): String =
         java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
@@ -138,16 +129,8 @@ object UpdateManager {
 
             val latest = normalizeVersion(release.tag_name)
             val current = getCurrentVersion(context)
-            val ignored = store.ignoredVersion()?.let(::normalizeVersion)
-            val offerUpdate = shouldOfferUpdate(latest, current, ignored)
-
-            // 顺带清理旧版本安装包；保留目标版本下两个变体的包
-            withContext(Dispatchers.IO) {
-                pruneOutdatedPackages(context, keepVersion = if (offerUpdate) latest else null)
-            }
-
-            if (offerUpdate) {
-                val packages = collectPackages(release.assets)
+            if (isNewerVersion(latest, current)) {
+                val packages = collectPackages(release.assets, latest)
                 if (packages.isEmpty()) throw IllegalStateException("GitHub Release 未提供可用 APK")
                 val pending = PendingUpdate(version = latest, packages = packages, changelog = release.body)
                 store.recordCheck(today = day, pending = pending)
@@ -161,6 +144,8 @@ object UpdateManager {
                 store.recordCheck(today = day, pending = null)
                 null
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             CrashLogManager.logException(TAG, "检查更新失败", e)
             onError?.invoke(e)
@@ -171,22 +156,6 @@ object UpdateManager {
     internal fun apkFileName(version: String, variant: UpdateVariant): String =
         "EchoTideMusic_${version}_${variant.fileTag}.apk"
 
-    private fun versionPrefix(version: String): String = "EchoTideMusic_${version}_"
-
-    // 清理非目标版本的安装包；keepVersion 为 null 时全清
-    private fun pruneOutdatedPackages(context: Context, keepVersion: String?) {
-        val dir = File(context.getExternalFilesDir(null), StoragePaths.UPDATE_DIR_NAME)
-        pruneApkFiles(dir, keepVersion?.let(::versionPrefix))
-    }
-
-    // 只删非保留版本前缀的 APK 文件，目录与非 APK 文件不动
-    internal fun pruneApkFiles(dir: File, keepPrefix: String?) {
-        dir.listFiles()
-            ?.filter { it.isFile && it.extension.equals("apk", ignoreCase = true) }
-            ?.filterNot { keepPrefix != null && it.name.startsWith(keepPrefix) }
-            ?.forEach { it.delete() }
-    }
-
     private fun readJson(url: String): String {
         val request = Request.Builder()
             .url(url)
@@ -195,7 +164,7 @@ object UpdateManager {
             .header("User-Agent", "EchoTideMusic/$GITHUB_REPO")
             .build()
         return MusicHttpClient.client.newCall(request).execute().use { resp ->
-            val text = resp.body.string().orEmpty()
+            val text = resp.body.string()
             if (!resp.isSuccessful) throw IllegalStateException("更新服务响应异常: HTTP ${resp.code}")
             text
         }
@@ -245,9 +214,8 @@ object UpdateManager {
             }
 
             val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            // 进程被杀后系统下载可能仍在跑，先停掉旧任务并清掉旧版本残留，避免占用目标目录
+            // 进程被杀后系统下载可能仍在跑，取消同地址或同目录的旧任务避免重复写入
             cancelStaleDownloads(dm, downloadUrl, updateDir)
-            pruneApkFiles(updateDir, keepPrefix = null)
 
             // 每次尝试用独立目标文件，杜绝复用半截文件导致断点续传与进度口径错位
             val downloadFile = File(
@@ -352,7 +320,7 @@ object UpdateManager {
         return if (downloadFile.renameTo(finalFile)) finalFile else downloadFile
     }
 
-    // 拉起系统安装器后清除待更新提示；APK 文件留给替换完成广播后统一按一键清理规则回收
+    // 拉起系统安装器后清除待更新提示；安装包只由存储页一键清理手动回收
     private suspend fun installApk(store: UpdateStore, context: Context, apkFile: File) {
         val uri = FileProvider.getUriForFile(
             context,

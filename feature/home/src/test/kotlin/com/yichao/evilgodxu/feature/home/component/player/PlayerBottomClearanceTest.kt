@@ -2,46 +2,28 @@ package com.yichao.evilgodxu.feature.home.component.player
 
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlayerBottomClearanceTest {
 
     @Test
-    fun `三键导航模式识别为虚拟按键开启`() {
-        assertTrue(isVirtualNavigationBarEnabled(0, 47.27.dp))
-        assertTrue(isVirtualNavigationBarEnabled(0, 0.dp))
+    fun `可见导航栏按实际底部高度避让`() {
+        assertEquals(48.dp, playerBottomClearance(48.dp))
+        assertEquals(56.dp, playerBottomClearance(56.dp))
+        assertEquals(47.dp, playerBottomClearance(47.dp))
     }
 
     @Test
-    fun `全面屏手势模式识别为未开启虚拟按键`() {
-        assertFalse(isVirtualNavigationBarEnabled(2, 20.dp))
-        assertFalse(isVirtualNavigationBarEnabled(2, 48.dp))
+    fun `导航栏隐藏或手势细条时保留最小留白`() {
+        assertEquals(24.dp, playerBottomClearance(0.dp))
+        assertEquals(24.dp, playerBottomClearance(16.dp))
+        assertEquals(30.dp, playerBottomClearance(30.dp))
     }
 
     @Test
-    fun `读不到导航模式设置时按忽略可见性的高度兜底区分`() {
-        assertTrue(isVirtualNavigationBarEnabled(null, 48.dp))
-        assertFalse(isVirtualNavigationBarEnabled(null, 20.dp))
-    }
-
-    @Test
-    fun `虚拟按键开启时竖屏固定预留48dp`() {
-        assertEquals(48.dp, playerBottomClearance(true, 0.dp))
-        assertEquals(48.dp, playerBottomClearance(true, 47.dp))
-    }
-
-    @Test
-    fun `全面屏手势时竖屏保持原有留白逻辑`() {
-        assertEquals(24.dp, playerBottomClearance(false, 0.dp))
-        assertEquals(24.dp, playerBottomClearance(false, 16.dp))
-        assertEquals(30.dp, playerBottomClearance(false, 30.dp))
-    }
-
-    @Test
-    fun `横屏只在虚拟按键开启时预留底部空间`() {
-        assertEquals(48.dp, playerLandscapeBottomClearance(true))
-        assertEquals(0.dp, playerLandscapeBottomClearance(false))
+    fun `横屏按可见导航栏底部高度预留`() {
+        assertEquals(48.dp, playerLandscapeBottomClearance(48.dp))
+        assertEquals(16.dp, playerLandscapeBottomClearance(16.dp))
+        assertEquals(0.dp, playerLandscapeBottomClearance(0.dp))
     }
 }

@@ -9,6 +9,7 @@ import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.core.data.proxy.ProxySourceEngine
 import com.yichao.evilgodxu.core.model.LyricLine
 import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -79,7 +80,13 @@ suspend fun fetchCandidateLyrics(
         ?.takeIf { it.isNotEmpty() }
     val needsPlatform = proxyLines == null || !proxyLines.hasAnyTranslation() || !proxyLines.hasAnyReading()
     val platformLines = if (needsPlatform) {
-        runCatching { fetchPlatformLyrics(candidate) }.getOrNull()?.takeIf { it.isNotEmpty() }
+        try {
+            fetchPlatformLyrics(candidate).takeIf { it.isNotEmpty() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
     } else {
         null
     }
@@ -110,8 +117,13 @@ suspend fun probeLyricsCandidates(
             semaphore.withPermit {
                 val active = withContext(Dispatchers.Main) { playbackState.lyricsCandidateProbeToken == token }
                 if (!active) return@withPermit
-                val lines = runCatching { fetchCandidateLyrics(playbackState, candidate) }.getOrNull()
-                    ?: return@withPermit
+                val lines = try {
+                    fetchCandidateLyrics(playbackState, candidate)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                } ?: return@withPermit
                 val features = lines.candidateLyricsFeatures()
                 withContext(Dispatchers.Main) {
                     if (playbackState.lyricsCandidateProbeToken == token) {

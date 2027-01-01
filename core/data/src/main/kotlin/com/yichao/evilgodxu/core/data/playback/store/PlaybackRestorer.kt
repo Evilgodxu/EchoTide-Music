@@ -7,6 +7,7 @@ import com.yichao.evilgodxu.core.data.playback.search.resolveSearchSource
 import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.core.data.proxy.customSearchPlatforms
 import com.yichao.evilgodxu.core.model.MusicSearchSource
+import com.yichao.evilgodxu.core.model.MusicTrack
 import com.yichao.evilgodxu.core.model.PlayMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -60,17 +61,15 @@ class PlaybackRestorer(private val state: MusicPlaybackState) {
                     state.playlist = restored.map { it.copy(isFavorite = state.likedIds.contains(it.id)) }
                 }
             }
-            // 列表就绪后为预置曲目归位
-            adoptSeededCurrentTrack()
-            // 列表为空则撤下预置曲目，交由扫描恢复
-            if (state.playlist.isEmpty()) state.currentTrack = null
+            // DataStore 为权威来源，预置镜像只作兜底与首帧歌词来源
+            val resolved = resolveRestoredCurrent(state.playlist, savedUri, state.currentTrack)
+            state.currentIndex = resolved?.first ?: -1
+            state.currentTrack = resolved?.second
             state.pendingSavedUri = savedUri
             state.pendingResumePosition = savedPosition
             // 首帧已预置同曲取色则不覆盖
             state.backgroundColors.restoreFrom(preferences)
-            if (state.currentTrack == null) {
-                state.currentPosition = savedPosition
-            }
+            state.currentPosition = savedPosition
             state.playMode = PlayMode.entries.getOrElse(savedMode) { PlayMode.RepeatAll }
         }
         // 预读上次曲目落盘封面，不阻塞恢复
@@ -82,21 +81,27 @@ class PlaybackRestorer(private val state: MusicPlaybackState) {
             state.refreshIdleTrackFormatInfo(context)
         }
     }
+}
 
-    // 预置曲目归位并补下标，保留首帧歌词
-    private fun adoptSeededCurrentTrack() {
-        if (state.playlist.isEmpty()) return
-        val seeded = state.currentTrack
-        val index = when {
-            seeded != null -> state.playlist.indexOfFirst { it.id == seeded.id }
-            else -> state.pendingSavedUri?.let { uri -> state.playlist.indexOfFirst { it.audioUri == uri } } ?: -1
-        }.takeIf { it >= 0 } ?: 0
-        state.currentIndex = index
-        val target = state.playlist[index]
-        state.currentTrack = if (seeded != null && seeded.id == target.id && seeded.lyricLines.isNotEmpty()) {
-            target.copy(lyricLines = seeded.lyricLines)
-        } else {
-            target
-        }
+// 优先按 DataStore 保存地址归位；未命中回退预置曲目，再回退首项
+internal fun resolveRestoredCurrent(
+    playlist: List<MusicTrack>,
+    savedUri: String?,
+    seeded: MusicTrack?,
+): Pair<Int, MusicTrack>? {
+    if (playlist.isEmpty()) return null
+    val savedIndex = savedUri?.let { uri -> playlist.indexOfFirst { it.audioUri == uri } } ?: -1
+    val seededIndex = seeded?.let { track -> playlist.indexOfFirst { it.id == track.id } } ?: -1
+    val index = when {
+        savedIndex >= 0 -> savedIndex
+        seededIndex >= 0 -> seededIndex
+        else -> 0
     }
+    val target = playlist[index]
+    val track = if (seeded != null && seeded.audioUri == target.audioUri && seeded.lyricLines.isNotEmpty()) {
+        target.copy(lyricLines = seeded.lyricLines)
+    } else {
+        target
+    }
+    return index to track
 }

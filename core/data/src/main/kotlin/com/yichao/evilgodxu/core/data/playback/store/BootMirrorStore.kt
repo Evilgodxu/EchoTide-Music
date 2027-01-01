@@ -9,9 +9,15 @@ import com.yichao.evilgodxu.core.data.persistence.persistenceJson
 import com.yichao.evilgodxu.core.model.ArgbColor
 import com.yichao.evilgodxu.core.model.MusicTrack
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
@@ -35,15 +41,19 @@ private data class BootSnapshot(
 )
 
 /** 播放启动镜像：只服务冷启动首帧；以 DataStore 为准 */
-class BootMirrorStore(
+class BootMirrorStore internal constructor(
     private val scope: () -> CoroutineScope,
     private val context: () -> Context?,
+    private val writePayload: (String) -> Unit = { payload ->
+        context()?.let { writeFileAtomically(BOOT_MIRROR_STORE.locate(it), payload) }
+    },
 ) {
 
-    private var writeJob: Job? = null
+    private val lock = Any()
+    private var tailJob: Job? = null
 
-    /** 在途写入任务，退出前须等它落盘 */
-    val inFlightWrite: Job? get() = writeJob
+    /** 在途写入任务，链式包含此前全部已提交写入；退出前须等它落盘 */
+    val inFlightWrite: Job? get() = synchronized(lock) { tailJob }
 
     /** 是否有可预置的镜像 */
     fun has(context: Context): Boolean = BOOT_MIRROR_STORE.locate(context).let { it.isFile && it.length() > 0L }
@@ -84,27 +94,44 @@ class BootMirrorStore(
         colorUri: String,
         colors: CoverBackgroundColors?,
     ) {
-        val context = context() ?: return
-        writeJob = scope().launch(Dispatchers.IO) {
-            runCatching {
-                val snapshot = BootSnapshot(
-                    track = track.toStoredTrack(),
-                    position = position,
-                    modeOrdinal = modeOrdinal,
-                    colorUri = colorUri,
-                    colors = colors?.toStoredColors(),
-                )
-                val file = BOOT_MIRROR_STORE.locate(context)
-                val temp = File(file.parentFile, "${BOOT_MIRROR_STORE.fileName}.tmp")
-                temp.writeText(persistenceJson.encodeToString(BootSnapshot.serializer(), snapshot))
-                if (!temp.renameTo(file)) {
-                    temp.delete()
-                    file.writeText(persistenceJson.encodeToString(BootSnapshot.serializer(), snapshot))
+        val snapshot = BootSnapshot(
+            track = track.toStoredTrack(),
+            position = position,
+            modeOrdinal = modeOrdinal,
+            colorUri = colorUri,
+            colors = colors?.toStoredColors(),
+        )
+        val content = persistenceJson.encodeToString(BootSnapshot.serializer(), snapshot)
+        synchronized(lock) {
+            val previous = tailJob
+            tailJob = scope().launch(Dispatchers.IO) {
+                // 链式串行写，保证 inFlightWrite 覆盖全部排队写入且不并发共用临时文件
+                previous?.join()
+                try {
+                    currentCoroutineContext().ensureActive()
+                    writePayload(content)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    CrashLogManager.logException("BootMirrorStore", "写入播放启动镜像失败", e)
                 }
-            }.onFailure {
-                CrashLogManager.logException("BootMirrorStore", "写入播放启动镜像失败", it)
             }
         }
+    }
+}
+
+internal fun writeFileAtomically(file: File, content: String) {
+    val temp = File(file.parentFile, "${file.name}.tmp")
+    temp.writeText(content, Charsets.UTF_8)
+    try {
+        Files.move(
+            temp.toPath(),
+            file.toPath(),
+            StandardCopyOption.ATOMIC_MOVE,
+            StandardCopyOption.REPLACE_EXISTING,
+        )
+    } catch (_: AtomicMoveNotSupportedException) {
+        Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
     }
 }
 

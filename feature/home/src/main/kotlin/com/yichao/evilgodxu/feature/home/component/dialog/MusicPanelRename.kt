@@ -26,8 +26,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.core.ui.DialogCard
-import com.yichao.evilgodxu.core.ui.autoFocusOnShow
 import com.yichao.evilgodxu.core.ui.R as UiR
+import com.yichao.evilgodxu.core.ui.autoFocusOnShow
 import com.yichao.evilgodxu.feature.home.R
 
 @Composable

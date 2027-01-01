@@ -26,6 +26,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.yichao.evilgodxu.core.model.RecentCover
 import com.yichao.evilgodxu.core.ui.R
+import com.yichao.evilgodxu.core.ui.theme.AppShape
+import com.yichao.evilgodxu.core.ui.theme.AppAlpha
 
 @Composable
 public fun LocalCoverDialog(
@@ -70,7 +72,7 @@ private fun LocalCoverContent(
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             items(candidates, key = { it.id }) { cover ->
                 Box(
-                    modifier = Modifier.size(84.dp).clip(RoundedCornerShape(8.dp)).clickable { onSelected(cover) },
+                    modifier = Modifier.size(84.dp).clip(AppShape.Option).clickable { onSelected(cover) },
                     contentAlignment = Alignment.Center
                 ) {
                     RemoteCover(
@@ -87,8 +89,8 @@ private fun LocalCoverContent(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f),
+                shape = AppShape.Control,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = AppAlpha.DialogButtonSurface),
                 onClick = onCancel
             ) {
                 Text(
@@ -98,7 +100,7 @@ private fun LocalCoverContent(
                 )
             }
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = AppShape.Control,
                 color = if (selected != null && !saving) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                 onClick = { if (selected != null && !saving) onConfirm() }
             ) {

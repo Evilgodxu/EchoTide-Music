@@ -1,10 +1,13 @@
 package com.yichao.evilgodxu.core.common
 
+import kotlinx.coroutines.CancellationException
 
-// 尽力而为的收尾动作：失败不影响主流程，也不必留下无人观察的 Result
+// 尽力而为的收尾动作：普通失败不影响主流程，协程取消与严重错误照常抛出
 inline fun ignoreFailure(block: () -> Unit) {
     try {
         block()
-    } catch (_: Throwable) {
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
     }
 }

@@ -8,8 +8,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.yichao.evilgodxu.feature.home.LocalHomeDependencies
-import com.yichao.evilgodxu.feature.home.compact.player.PortraitLyricsSection
+import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.feature.home.component.player.portrait.PortraitLyricsSection
 
 // 竖屏歌词区接线：工厂在非组合上下文执行，依赖先取出
 @Composable
@@ -19,10 +19,10 @@ internal fun PortraitLyricsSectionHost(
     onVerticalFling: ((next: Boolean) -> Unit)?,
     onLongPress: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    playbackState: MusicPlaybackState,
     // 菜单须挂在本区域，Popup 以调用处为锚点
     menuContent: @Composable () -> Unit = {},
 ) {
-    val playbackState = LocalHomeDependencies.current.playbackState
     val viewModel: LyricsViewModel = viewModel(
         factory = viewModelFactory {
             initializer {

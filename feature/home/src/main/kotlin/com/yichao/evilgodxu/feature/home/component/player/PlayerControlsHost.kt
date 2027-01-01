@@ -8,7 +8,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.yichao.evilgodxu.feature.home.LocalHomeDependencies
+import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
 
 // 底部控制栏接线：工厂在非组合上下文执行，依赖先取出
 @Composable
@@ -17,6 +17,7 @@ internal fun PlayerControlsHost(
     volumeSwipe: VolumeSwipeState,
     // 模式展开态；展开时中间按钮换成模式选项
     modeSelectorExpanded: Boolean,
+    playbackState: MusicPlaybackState,
     onModeSelectorExpandedChange: (Boolean) -> Unit,
     onPlaylistClick: () -> Unit,
     onPlaylistLongClick: () -> Unit = {},
@@ -27,7 +28,6 @@ internal fun PlayerControlsHost(
     // 音量调节中，宿主据此暂停自动收起
     onVolumeAdjustingChange: (Boolean) -> Unit = {},
 ) {
-    val playbackState = LocalHomeDependencies.current.playbackState
     val context = LocalContext.current
     val viewModel: PlayerControlsViewModel = viewModel(
         factory = viewModelFactory {

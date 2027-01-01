@@ -8,7 +8,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.yichao.evilgodxu.feature.home.LocalHomeDependencies
+import com.yichao.evilgodxu.core.data.library.PlaylistRefresher
+import com.yichao.evilgodxu.core.data.metadata.MetadataEnricher
+import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.core.data.playlist.AlbumOrderStore
+import com.yichao.evilgodxu.core.data.playlist.ArtistOrderStore
+import com.yichao.evilgodxu.core.data.playlist.FavoriteOrderStore
+import com.yichao.evilgodxu.core.data.playlist.PlaylistStore
 
 // 播放列表面板接线：工厂在非组合上下文执行，依赖先取出
 @Composable
@@ -16,20 +22,20 @@ internal fun PlaylistSheetHost(
     visible: Boolean,
     // 授权状态，用于区分空列表成因
     mediaAudioGranted: Boolean,
+    playbackState: MusicPlaybackState,
+    playlistStore: PlaylistStore,
+    artistOrderStore: ArtistOrderStore,
+    albumOrderStore: AlbumOrderStore,
+    favoriteOrderStore: FavoriteOrderStore,
+    metadataEnricher: MetadataEnricher,
+    playlistRefresher: PlaylistRefresher,
     onDismiss: () -> Unit,
     // 「查看频谱」：跳转频谱页
     onViewSpectrum: (Long) -> Unit = {},
     // 「编辑元数据」：跳转元数据页
     onEditMetadata: (Long) -> Unit = {},
 ) {
-    val playbackState = LocalHomeDependencies.current.playbackState
     val context = LocalContext.current
-    val playlistStore = LocalHomeDependencies.current.playlistStore
-    val albumOrderStore = LocalHomeDependencies.current.albumOrderStore
-    val artistOrderStore = LocalHomeDependencies.current.artistOrderStore
-    val favoriteOrderStore = LocalHomeDependencies.current.favoriteOrderStore
-    val metadataEnricher = LocalHomeDependencies.current.metadataEnricher
-    val playlistRefresher = LocalHomeDependencies.current.playlistRefresher
     val viewModel: PlaylistSheetViewModel = viewModel(
         factory = viewModelFactory {
             initializer {
@@ -64,5 +70,7 @@ internal fun PlaylistSheetHost(
         onFavoriteClick = viewModel::onFavoriteClick,
         onPlayNextClick = viewModel::onPlayNextClick,
         onDeleteTrack = viewModel::onDeleteTrackConfirmed,
+        playbackState = playbackState,
+        playlistStore = playlistStore,
     )
 }

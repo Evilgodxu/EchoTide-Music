@@ -54,8 +54,8 @@ import com.yichao.evilgodxu.core.ui.DialogCard
 import com.yichao.evilgodxu.core.ui.LIST_EDGE_FADE_BOTTOM_PADDING_DP
 import com.yichao.evilgodxu.core.ui.LIST_EDGE_FADE_DIALOG_TOP_DP
 import com.yichao.evilgodxu.core.ui.PlaylistArt
-import com.yichao.evilgodxu.core.ui.autoFocusOnShow
 import com.yichao.evilgodxu.core.ui.R as UiR
+import com.yichao.evilgodxu.core.ui.autoFocusOnShow
 import com.yichao.evilgodxu.core.ui.immersiveBackdrop
 import com.yichao.evilgodxu.core.ui.theme.AppAlpha
 import com.yichao.evilgodxu.core.ui.theme.AppShape

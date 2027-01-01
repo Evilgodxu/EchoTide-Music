@@ -9,6 +9,7 @@ import com.yichao.evilgodxu.core.data.persistence.JsonSerializer
 import com.yichao.evilgodxu.core.data.persistence.PersistedData
 import com.yichao.evilgodxu.core.data.persistence.PersistedFileKind
 import com.yichao.evilgodxu.core.data.persistence.catchPersistenceIo
+import com.yichao.evilgodxu.core.data.persistence.consumePersistenceWrites
 import com.yichao.evilgodxu.core.model.PlayEvent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -86,7 +87,7 @@ class RecentPlayedStore(context: Context, scope: CoroutineScope) {
                 }
         }
         scope.launch {
-            for (value in writeQueue) {
+            consumePersistenceWrites(writeQueue, "RecentPlayedStore") { value ->
                 appContext.recentPlayedDataStore.updateData { archive ->
                     RecentPlayedArchive(value.map { StoredPlayEvent(it.trackId, it.timestamp) })
                 }

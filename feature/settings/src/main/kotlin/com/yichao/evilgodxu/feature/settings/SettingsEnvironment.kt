@@ -13,15 +13,19 @@ import com.yichao.evilgodxu.core.data.proxy.ProxySourceStore
 import com.yichao.evilgodxu.core.model.GainBatchState
 import com.yichao.evilgodxu.core.permission.OverlayGrantMonitor
 import com.yichao.evilgodxu.core.permission.bringAppToFront
-import com.yichao.evilgodxu.core.ui.R as UiR
-import com.yichao.evilgodxu.feature.settings.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 
-/** 导入结果：文案已拼好，ViewModel 只放状态 */
-internal data class ProxyImportMessage(val text: String?, val failed: Boolean)
+/** 音源导入失败类型，文案资源由界面解析以随语言切换即时刷新 */
+internal sealed interface ProxyImportMessage {
+    // 链接拉取失败或内容为空
+    data object LinkFetchFailed : ProxyImportMessage
+
+    // 内容解析失败，附带解析器给出的原因
+    data class ParseFailed(val reason: String) : ProxyImportMessage
+}
 
 /** 平台能力出口，ViewModel 不持 Context */
 internal interface SettingsEnvironment {
@@ -31,7 +35,7 @@ internal interface SettingsEnvironment {
     // 音源状态流，外部与页内共用
     val proxySources: StateFlow<List<ProxySourceSpec>>
 
-    suspend fun importProxySource(content: String): ProxyImportMessage
+    suspend fun importProxySource(content: String): ProxyImportMessage?
 
     suspend fun setProxySourceEnabled(name: String, enabled: Boolean)
 
@@ -76,7 +80,7 @@ internal class AndroidSettingsEnvironment(
         get() = proxySourceStore.sources
 
     // 链接先拉取，文本直接解析
-    override suspend fun importProxySource(content: String): ProxyImportMessage =
+    override suspend fun importProxySource(content: String): ProxyImportMessage? =
         withContext(Dispatchers.IO) {
             val raw = if (content.startsWith("http://") || content.startsWith("https://")) {
                 fetchText(content)
@@ -84,19 +88,10 @@ internal class AndroidSettingsEnvironment(
                 content
             }
             when {
-                raw.isNullOrBlank() -> ProxyImportMessage(
-                    text = context.getString(
-                        UiR.string.settings_proxy_source_import_failed,
-                        context.getString(R.string.settings_proxy_source_link_error),
-                    ),
-                    failed = true,
-                )
+                raw.isNullOrBlank() -> ProxyImportMessage.LinkFetchFailed
                 else -> when (val result = proxySourceStore.import(raw)) {
-                    is ProxyParseResult.Success -> ProxyImportMessage(text = null, failed = false)
-                    is ProxyParseResult.Failure -> ProxyImportMessage(
-                        text = context.getString(UiR.string.settings_proxy_source_import_failed, result.reason),
-                        failed = true,
-                    )
+                    is ProxyParseResult.Success -> null
+                    is ProxyParseResult.Failure -> ProxyImportMessage.ParseFailed(result.reason)
                 }
             }
         }

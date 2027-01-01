@@ -245,7 +245,7 @@ class SettingsViewModelTest {
     @Test
     fun `导入失败时置位提示`() = runTest(dispatcher) {
         val environment = FakeSettingsEnvironment(
-            importResult = ProxyImportMessage(text = "格式不支持", failed = true),
+            importResult = ProxyImportMessage.ParseFailed("格式不支持"),
         )
         val viewModel = viewModel(environment = environment)
 
@@ -254,14 +254,27 @@ class SettingsViewModelTest {
 
         advanceUntilIdle()
 
-        assertEquals("格式不支持", viewModel.uiState.value.proxyImportMessage)
-        assertTrue(viewModel.uiState.value.proxyImportFailed)
+        assertEquals(ProxyImportMessage.ParseFailed("格式不支持"), viewModel.uiState.value.proxyImportMessage)
+        assertTrue(viewModel.uiState.value.proxyImportMessage is ProxyImportMessage.ParseFailed)
+    }
+
+    @Test
+    fun `链接拉取失败类型透传到状态`() = runTest(dispatcher) {
+        val environment = FakeSettingsEnvironment(
+            importResult = ProxyImportMessage.LinkFetchFailed,
+        )
+        val viewModel = viewModel(environment = environment)
+
+        viewModel.importProxySource("https://example.com/missing.js")
+        advanceUntilIdle()
+
+        assertEquals(ProxyImportMessage.LinkFetchFailed, viewModel.uiState.value.proxyImportMessage)
     }
 
     @Test
     fun `清除导入提示后状态归零`() = runTest(dispatcher) {
         val environment = FakeSettingsEnvironment(
-            importResult = ProxyImportMessage(text = "格式不支持", failed = true),
+            importResult = ProxyImportMessage.ParseFailed("格式不支持"),
         )
         val viewModel = viewModel(environment = environment)
 
@@ -272,7 +285,6 @@ class SettingsViewModelTest {
         viewModel.clearProxyImportMessage()
 
         assertNull(viewModel.uiState.value.proxyImportMessage)
-        assertFalse(viewModel.uiState.value.proxyImportFailed)
     }
 
     @Test

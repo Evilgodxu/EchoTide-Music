@@ -17,6 +17,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import com.yichao.evilgodxu.core.common.ignoreFailure
 import com.yichao.evilgodxu.core.data.playback.engine.EnginePlaybackState
 
@@ -61,7 +62,6 @@ internal fun remoteMediaKeyOf(keyCode: Int, action: Int, isPlaying: Boolean, rep
     }
 }
 
-@Suppress("DEPRECATION") // getParcelableExtra(String, Class) 的兼容路径对系统转发来的按键 Intent 不可用。
 internal fun remoteMediaKeyIntentOf(mediaButtonIntent: Intent?, packageName: String? = null): KeyEvent? {
     if (mediaButtonIntent == null || mediaButtonIntent.action != Intent.ACTION_MEDIA_BUTTON) return null
     val component = mediaButtonIntent.component
@@ -71,7 +71,7 @@ internal fun remoteMediaKeyIntentOf(mediaButtonIntent: Intent?, packageName: Str
         val targetPackage = mediaButtonIntent.`package`
         if (targetPackage != null && targetPackage != packageName) return null
     }
-    return runCatching { mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT) as? KeyEvent }.getOrNull()
+    return runCatching { IntentCompat.getParcelableExtra(mediaButtonIntent, Intent.EXTRA_KEY_EVENT, KeyEvent::class.java) }.getOrNull()
 }
 
 /**

@@ -8,6 +8,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -17,7 +18,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.yichao.evilgodxu.core.permission.hasAllFilesAccess
 import com.yichao.evilgodxu.core.permission.hasImageAccess
 import com.yichao.evilgodxu.core.permission.mediaImagePermission
-import com.yichao.evilgodxu.core.permission.rememberAllFilesAccessRequest
+import com.yichao.evilgodxu.core.permission.requestAllFilesAccess
 
 /** 进入即串行申请全部文件与图片权限，各最多一次 */
 @Composable
@@ -58,5 +59,17 @@ internal fun MetadataPermissionRequest() {
             imagePrompted = true
             imagePermissionLauncher.launch(mediaImagePermission())
         }
+    }
+}
+
+@Composable
+private fun rememberAllFilesAccessRequest(onReturn: () -> Unit = {}): () -> Unit {
+    val context = LocalContext.current
+    val currentOnReturn by rememberUpdatedState(onReturn)
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        currentOnReturn()
+    }
+    return remember(launcher, context) {
+        { requestAllFilesAccess(context, launcher::launch) }
     }
 }

@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.core.ui.ImmersiveBackdropState
 import com.yichao.evilgodxu.core.ui.LocalImmersiveBackdrop
 import com.yichao.evilgodxu.core.ui.LocalScreenActive
@@ -30,10 +31,11 @@ internal fun HomeShell(
     modifier: Modifier = Modifier,
     // 上层另有自绘背景时置 true：本层背景被完全盖住，不必再推帧
     backgroundSuppressed: Boolean = false,
+    playbackState: MusicPlaybackState,
     topBar: @Composable () -> Unit = {},
     content: @Composable BoxScope.(topInset: Dp) -> Unit,
 ) {
-    val backdropViewModel = homeBackdropViewModel()
+    val backdropViewModel = homeBackdropViewModel(playbackState = playbackState)
     val backdropState by backdropViewModel.uiState.collectAsStateWithLifecycle()
     Box(modifier = modifier.fillMaxSize()) {
         // 首页在场即代算背景帧，补后台时组合停摆，重复调用无副作用

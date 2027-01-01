@@ -1,6 +1,5 @@
 package com.yichao.evilgodxu.feature.metadata
 
-import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yichao.evilgodxu.core.audio.analysis.REPLAY_GAIN_REFERENCE_LUFS
@@ -15,13 +14,14 @@ import com.yichao.evilgodxu.core.data.metadata.fillPlan
 import com.yichao.evilgodxu.core.data.metadata.formatReplayGainDb
 import com.yichao.evilgodxu.core.data.metadata.formatReplayGainPeak
 import com.yichao.evilgodxu.core.data.metadata.formatReplayGainReferenceLoudness
-import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.core.model.LyricLine
 import com.yichao.evilgodxu.core.model.MusicSearchSource
 import com.yichao.evilgodxu.core.model.MusicTrack
 import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.core.ui.R as UiR
 import com.yichao.evilgodxu.feature.metadata.R
+import com.yichao.evilgodxu.feature.metadata.save.MetadataSaveState
+import com.yichao.evilgodxu.feature.metadata.source.MetadataSource
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -49,15 +49,6 @@ internal class MetadataViewModel internal constructor(
     private val environment: MetadataEnvironment,
 ) : ViewModel() {
 
-    constructor(
-        context: Context,
-        playbackState: MusicPlaybackState,
-        trackId: Long,
-    ) : this(
-        metadataSource = PlaybackMetadataSource(playbackState, context, trackId),
-        environment = AndroidMetadataEnvironment(context),
-    )
-
     private val _uiState = MutableStateFlow(MetadataUiState().withPlayback(metadataSource.snapshot()))
     val uiState: StateFlow<MetadataUiState> = _uiState.asStateFlow()
 
@@ -74,20 +65,18 @@ internal class MetadataViewModel internal constructor(
                 _uiState.update { it.withPlayback(snapshot) }
             }
         }
-        // 首次读取兜底：预览、测试单独构造时也有状态
+        // 每次打开由独立 ViewModelStore 承载新实例，创建时读取一次即可
         reload()
     }
 
-    /** 重读回填表单；读取时置 loading */
-    fun reload() {
+    // 读取并回填表单，读取期间禁止进入编辑
+    private fun reload() {
         val target = findTrack()
         if (target == null || !target.isLocalAudioSource) {
             // 在线流无本地文件，表单不可编辑
             _uiState.update { it.copy(loading = false, editable = false) }
             return
         }
-        // 曲目可能已被整体替换，重置快照与待写状态
-        resetEditingState()
         _uiState.update {
             it.copy(
                 loading = true,
@@ -113,13 +102,6 @@ internal class MetadataViewModel internal constructor(
             )
         }
         loadTags(target)
-    }
-
-    // 清空编辑中间态
-    private fun resetEditingState() {
-        saveJob?.cancel()
-        saveJob = null
-        saveState.reset()
     }
 
     // 队列与曲库各查一次
@@ -594,7 +576,7 @@ internal class MetadataViewModel internal constructor(
                     fillModeVisible = false,
                     fillSelectedId = null,
                     messageIsError = false,
-                    message = environment.quantityText(UiR.plurals.metadata_fill_done, plan.size),
+                    message = MetadataMessage.Plural(UiR.plurals.metadata_fill_done, plan.size),
                 )
             }
             metadataSource.setMetadataFillCandidates(emptyList())
@@ -709,5 +691,5 @@ internal class MetadataViewModel internal constructor(
         metadataSource.onTrackWritten(updated, coverChanged)
     }
 
-    private fun message(resId: Int): String = environment.text(resId)
+    private fun message(resId: Int): MetadataMessage = MetadataMessage.Text(resId)
 }

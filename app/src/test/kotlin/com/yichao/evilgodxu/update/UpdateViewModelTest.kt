@@ -1,5 +1,6 @@
 package com.yichao.evilgodxu.update
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -61,12 +62,22 @@ class UpdateViewModelTest {
     }
 
     @Test
-    fun `恢复的历史单包信息在完整版缺包时回退标准版`() = runTest(dispatcher) {
+    fun `恢复单包待更新时保持默认变体且不自动串包`() = runTest(dispatcher) {
         val gateway = FakeUpdateGateway().apply { pending = pendingUpdate(includeFull = false) }
         val viewModel = viewModel(gateway, defaultVariant = UpdateVariant.Full)
         advanceUntilIdle()
 
-        assertEquals(UpdateVariant.Standard, viewModel.selectedVariant.value)
+        assertEquals(UpdateVariant.Full, viewModel.selectedVariant.value)
+        viewModel.downloadAndInstall()
+        advanceUntilIdle()
+        assertEquals(0, gateway.downloadCalls)
+
+        viewModel.selectVariant(UpdateVariant.Standard)
+        viewModel.downloadAndInstall()
+        advanceUntilIdle()
+
+        assertEquals(UpdateVariant.Standard, gateway.lastDownloadVariant)
+        assertEquals(1, gateway.downloadCalls)
     }
 
     @Test
@@ -96,6 +107,39 @@ class UpdateViewModelTest {
         advanceUntilIdle()
 
         assertEquals(UpdateVariant.Standard, gateway.lastDownloadVariant)
+    }
+
+    @Test
+    fun `手动改选后新检查结果默认选中当前安装变体`() = runTest(dispatcher) {
+        val gateway = FakeUpdateGateway().apply {
+            pending = pendingUpdate()
+            checkResult = pendingUpdate()
+        }
+        val viewModel = viewModel(gateway, defaultVariant = UpdateVariant.Standard)
+        advanceUntilIdle()
+        viewModel.selectVariant(UpdateVariant.Full)
+        assertEquals(UpdateVariant.Full, viewModel.selectedVariant.value)
+
+        viewModel.checkForUpdate(force = true)
+        advanceUntilIdle()
+
+        assertEquals(UpdateVariant.Standard, viewModel.selectedVariant.value)
+    }
+
+    @Test
+    fun `下载抛取消异常时不转成失败态`() = runTest(dispatcher) {
+        val gateway = FakeUpdateGateway().apply {
+            pending = pendingUpdate()
+            downloadCancels = true
+        }
+        val viewModel = viewModel(gateway, defaultVariant = UpdateVariant.Standard)
+        advanceUntilIdle()
+
+        viewModel.downloadAndInstall()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.downloadState.value is DownloadState.Failed)
+        assertTrue(viewModel.showUpdateDialog.value)
     }
 
     @Test
@@ -310,6 +354,7 @@ private class FakeUpdateGateway : UpdateGateway {
     var checkFails = false
     var downloadResult = true
     var downloadThrows = false
+    var downloadCancels = false
     var downloadGate: CompletableDeferred<Unit>? = null
     var progressSteps: List<Float> = emptyList()
     var checkCalls = 0
@@ -339,6 +384,7 @@ private class FakeUpdateGateway : UpdateGateway {
         lastDownloadVariant = variant
         progressSteps.forEach(onProgress)
         downloadGate?.await()
+        if (downloadCancels) throw CancellationException("download cancelled")
         if (downloadThrows) throw IllegalStateException("download failed")
         return downloadResult
     }

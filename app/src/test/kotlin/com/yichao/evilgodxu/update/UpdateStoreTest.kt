@@ -88,7 +88,7 @@ class UpdateStoreTest {
     @Test
     fun `旧版单包字段被忽略且不会产生无类型待更新`() = runTest {
         val legacyJson = """
-            {"lastCheckDay":"2026-12-26","pendingVersion":"9.9.9","pendingUrl":"https://example.com/old.apk","pendingSha256":"aa"}
+            {"lastCheckDay":"2026-12-26","pendingVersion":"9.9.9","pendingUrl":"https://example.com/old.apk","pendingSha256":"aa","ignoredVersion":"9.9.9"}
         """.trimIndent().encodeToByteArray()
 
         val decoded = serializer.readFrom(ByteArrayInputStream(legacyJson))

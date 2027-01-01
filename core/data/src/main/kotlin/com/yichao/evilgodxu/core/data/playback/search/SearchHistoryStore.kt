@@ -9,6 +9,7 @@ import com.yichao.evilgodxu.core.data.persistence.JsonSerializer
 import com.yichao.evilgodxu.core.data.persistence.PersistedData
 import com.yichao.evilgodxu.core.data.persistence.PersistedFileKind
 import com.yichao.evilgodxu.core.data.persistence.catchPersistenceIo
+import com.yichao.evilgodxu.core.data.persistence.consumePersistenceWrites
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -16,8 +17,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 
 val SEARCH_HISTORY_STORE = PersistedData("search_history", PersistedFileKind.DATA_STORE_JSON)
@@ -68,7 +67,7 @@ class SearchHistoryStore(context: Context, scope: CoroutineScope) {
                 }
         }
         scope.launch {
-            for (entries in writeQueue) {
+            consumePersistenceWrites(writeQueue, "SearchHistoryStore") { entries ->
                 appContext.persistSearchHistory(entries)
             }
         }
@@ -101,15 +100,7 @@ suspend fun clearSearchHistory(context: Context) {
     context.applicationContext.persistSearchHistory(emptyList())
 }
 
-// 串行化写入与删除，避免清空删文件时被并发写入的旧值覆盖
-private val searchHistoryWriteLock = Mutex()
-
-// 空历史仍会写出 {"entries":[]}，清空后删掉文件；内存副本由 DataStore 数据流持有
+// DataStore 单写者约束：清空只写空档案，不外部删除活动存储文件
 private suspend fun Context.persistSearchHistory(entries: List<String>) {
-    searchHistoryWriteLock.withLock {
-        searchHistoryDataStore.updateData { SearchHistoryArchive(entries) }
-        if (entries.isEmpty()) {
-            SEARCH_HISTORY_STORE.locate(this@persistSearchHistory).delete()
-        }
-    }
+    searchHistoryDataStore.updateData { SearchHistoryArchive(entries) }
 }

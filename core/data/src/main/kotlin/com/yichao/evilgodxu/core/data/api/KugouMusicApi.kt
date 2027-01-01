@@ -213,7 +213,7 @@ object KugouMusicApi : OnlineMusicSource {
             .header("User-Agent", MusicHttpClient.MUSIC_USER_AGENT)
             .build()
         return MusicHttpClient.client.newCall(request).execute().use { resp ->
-            val response = resp.body.string().orEmpty()
+            val response = resp.body.string()
             if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
             response
         }

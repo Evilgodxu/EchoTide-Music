@@ -11,7 +11,7 @@ internal class FakeSettingsEnvironment(
     override val appVersion: String = "6.2.3",
     var overlayGranted: Boolean = true,
     var cacheBytes: Long = 0L,
-    var importResult: ProxyImportMessage = ProxyImportMessage(text = null, failed = false),
+    var importResult: ProxyImportMessage? = null,
 ) : SettingsEnvironment {
 
     var overlayMonitorStarted = false
@@ -63,7 +63,7 @@ internal class FakeSettingsEnvironment(
         sourcesState.value = value
     }
 
-    override suspend fun importProxySource(content: String): ProxyImportMessage = importResult
+    override suspend fun importProxySource(content: String): ProxyImportMessage? = importResult
 
     override suspend fun setProxySourceEnabled(name: String, enabled: Boolean) {
         proxySourceEnabledChanges += name to enabled

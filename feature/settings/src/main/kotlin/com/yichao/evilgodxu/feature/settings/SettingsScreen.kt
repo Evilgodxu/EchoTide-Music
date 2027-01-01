@@ -22,9 +22,9 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.yichao.evilgodxu.core.data.analysis.ReplayGainBatchController
 import com.yichao.evilgodxu.core.data.proxy.ProxySourceStore
 import com.yichao.evilgodxu.core.data.repository.SettingsRepository
-import com.yichao.evilgodxu.core.ui.rememberWindowSizeClass
+import com.yichao.evilgodxu.core.ui.rememberAppWindowMetrics
 import com.yichao.evilgodxu.core.ui.theme.StatusBarStyleEffect
-import com.yichao.evilgodxu.feature.settings.assembly.SettingsAssembly
+import com.yichao.evilgodxu.feature.settings.component.SettingsContent
 import com.yichao.evilgodxu.feature.settings.component.dialog.GainBatchDialog
 import com.yichao.evilgodxu.feature.settings.component.dialog.ThemeSelectionDialog
 
@@ -90,8 +90,8 @@ fun SettingsScreen(
     var pendingThemeClickPosition by remember { mutableStateOf(Offset.Zero) }
 
     // 尺寸类在此计算后下传
-    SettingsAssembly(
-        windowSizeClass = rememberWindowSizeClass(),
+    SettingsContent(
+        windowWidthClass = rememberAppWindowMetrics().widthClass,
         uiState = uiState,
         onBack = onBack,
         onPageBack = viewModel::backToRoot,

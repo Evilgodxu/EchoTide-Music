@@ -5,6 +5,8 @@ import com.yichao.evilgodxu.core.data.metadata.MusicMetadataCache
 import com.yichao.evilgodxu.core.data.metadata.TagField
 import com.yichao.evilgodxu.core.data.metadata.TrackTagFields
 import com.yichao.evilgodxu.core.model.LyricLine
+import com.yichao.evilgodxu.feature.metadata.save.MetadataSaveBatch
+import com.yichao.evilgodxu.feature.metadata.save.MetadataSaveState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

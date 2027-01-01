@@ -11,7 +11,9 @@ import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.core.model.MusicSearchSource
 import com.yichao.evilgodxu.core.model.MusicTrack
 import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 suspend fun searchLyricsCandidates(
@@ -40,7 +42,7 @@ suspend fun searchLyricsCandidates(
         if (candidates.isNotEmpty()) {
             probeLyricsCandidates(playbackState, candidates, probeToken)
         }
-    } catch (e: kotlinx.coroutines.CancellationException) {
+    } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         CrashLogManager.logException("LyricsMatching", "搜索歌词候选失败: 歌曲=${track.title}", e)
@@ -88,11 +90,13 @@ suspend fun applyLyricsCandidate(
             playbackState.updateTrack(updated)
         }
         true
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         CrashLogManager.logException("LyricsMatching", "应用歌词候选失败: 歌曲=${track.title} 路径=${track.path}", e)
         false
     } finally {
-        withContext(Dispatchers.Main) {
+        withContext(NonCancellable + Dispatchers.Main) {
             playbackState.isLyricsRefreshing = false
         }
     }
@@ -120,6 +124,8 @@ suspend fun applyLocalLyrics(
             playbackState.updateTrack(updated)
         }
         true
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         CrashLogManager.logException("LyricsMatching", "导入本地歌词失败: 歌曲=${track.title}", e)
         false

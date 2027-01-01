@@ -82,7 +82,7 @@ object NeteaseMusicApi : OnlineMusicSource {
             .header("Cookie", CLIENT_COOKIE)
             .build()
         return MusicHttpClient.client.newCall(request).execute().use { resp ->
-            val response = resp.body.string().orEmpty()
+            val response = resp.body.string()
             if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}: $response")
             JSONObject(response)
         }
@@ -245,7 +245,7 @@ object NeteaseMusicApi : OnlineMusicSource {
             .header("X-Forwarded-For", randomChinaIp())
             .build()
         return MusicHttpClient.client.newCall(request).execute().use { resp ->
-            val response = resp.body.string().orEmpty()
+            val response = resp.body.string()
             if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}: $response")
             JSONObject(response)
         }
@@ -265,7 +265,7 @@ object NeteaseMusicApi : OnlineMusicSource {
             .header("X-Forwarded-For", randomChinaIp())
             .build()
         return MusicHttpClient.client.newCall(request).execute().use { resp ->
-            val response = resp.body.string().orEmpty()
+            val response = resp.body.string()
             if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}: $response")
             JSONObject(response)
         }

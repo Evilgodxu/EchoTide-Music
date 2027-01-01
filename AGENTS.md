@@ -13,7 +13,7 @@
 
 - 模块 `namespace` 等于 Kotlin 根包，目录与包一致，禁止跨模块同包分裂；只做实际分层职责，不加空转发层。
 - `feature:*` 只依赖 `core:*`，彼此零横向依赖、不依赖 `:app`；对外只公开 `XxxScreen`，其余顶层声明一律 `internal`。
-- 页面根包只放 `XxxScreen.kt` / `XxxUiState.kt` / `XxxViewModel.kt` / `XxxEnvironment.kt`，其余进 `assembly/`、`component/` 或业务子包。`assembly/` 只组装 `component/` 组件、不承载业务逻辑；仅当结构确实不同才拆 `assembly/compact` 与 `assembly/expanded`（当前只有首页）。
+- 页面根包放页面级入口与契约：`XxxScreen.kt`、`XxxViewModel.kt`、`XxxUiState.kt`（含页面状态与提示/事件模型），以及触达平台能力所需的 `XxxEnvironment.kt`（其专用小型值类型就近同文件声明）。UI 组件、布局骨架、弹层、手势等就近放 `component/` 或语义业务子包，不单设 `assembly/` 层。布局骨架只有一份时直接命名 `XxxContent` 放 `component/`；存在多个结构分支时按真实分支维度命名（如首页宽屏双栏 `WidePlayerContent` 与竖向三页分页 `PlayerPagerContent`），不用脱离布局结构的 `compact`/`expanded` 空泛标签。
 
 | Gradle 模块 | 根包（均在 `com.yichao.evilgodxu` 下） | 职责边界 |
 | --- | --- | --- |
@@ -32,10 +32,11 @@
 
 ## 架构与状态
 
-- 数据流单向：`DataStore → Repository → ViewModel → StateFlow<UiState> → UI`，事件反向回传。变化通过 `StateFlow`、`collectAsStateWithLifecycle()` 与 `CompositionLocal` 观察。
-- 手动 DI：`App` 创建 `AppContainer`，`MainActivity` 经 `AppContent(container)` 显式传给 `AppRoot(container)`，各 Host 把依赖作为显式参数传给 `XxxScreen`。`ProvideAppDependencies` 只放应用壳自身状态（封面视觉、悬浮窗、更新 VM 等）；feature 内部共享依赖用模块 `internal` CompositionLocal，在 `XxxScreen` 根从显式入参装配，禁止跨模块业务 `Local*`。
-- 导航用 `navigation/AppRoot.kt` 分层覆盖层：播放页常驻底层，其余页面为 `AppDestination` 覆盖层，各自持有独立 `ViewModelStore`，关闭即清空；页内下一级优先用页内层级（如 `SettingsPage`）或弹窗/面板，不另增路由栈。
-- ViewModel 继承 `ViewModel` 并暴露不可变 `StateFlow`；只依赖仓库接口、`Environment` / `Source` 接口和纯模型。平台操作封装为 `XxxEnvironment` 接口（Context 由 Android 实现类持有），ViewModel 不继承 `AndroidViewModel`、不持有 `Application` / `Context`、不直接读写 DataStore、文件或网络。`{Screen}Screen` 只负责连接 VM、计算尺寸类参数下传和跨形态副作用，至少保留一个无状态可预览 Composable，组件不自行读取窗口尺寸类。
+- 数据流单向：`DataStore → Repository → ViewModel → StateFlow<UiState> → UI`，事件反向回传。变化通过 `StateFlow` 与 `collectAsStateWithLifecycle()` 观察，跨树共享的外观/环境事实经 `CompositionLocal` 下发。
+- 手动 DI：`App` 创建 `AppContainer`，`MainActivity` 经 `AppContent(container)` 显式传给 `AppRoot(container)`，各入口 Host 把依赖作为显式参数传给 `XxxScreen`。`ProvideAppDependencies` 只放应用壳自身状态（封面视觉、悬浮窗、更新 VM 等）；feature 内部组件用窄参数与事件回调显式下传各自实际用到的依赖，禁止用 `CompositionLocal` 传业务 Store/仓库/VM 或依赖聚合大包；`CompositionLocal` 仅限跨树外观/环境事实（如 `LocalIsTopLayer`、`LocalScreenActive`、主题与沉浸背景态）且应有合理默认值，禁止跨模块业务 `Local*`。不建只转发参数、不持有状态或副作用的薄 `Host` 层。
+- 导航用 `navigation/AppRoot.kt` 分层覆盖层：播放页常驻底层，其余页面为 `AppDestination` 覆盖层，各自持有独立 `ViewModelStore`，关闭即清空；页内下一级优先用页内层级（如 `SettingsPage`）或弹窗/面板，不另增路由栈；页内子层级随覆盖层销毁重置，需跨进程恢复的状态显式用 `rememberSaveable` 或持久化。
+- ViewModel 继承 `ViewModel` 并暴露不可变 `StateFlow`；只依赖仓库接口、纯 JVM 数据源/控制器接口、`Environment` / `Source` 接口和纯模型。必须触达 Context/系统服务/文件/网络的平台能力封装为 `XxxEnvironment` 接口（Context 由 Android 实现类持有）；直接持有 `Context` 的平台控制器（如 `ProxySourceStore`、`ReplayGainBatchController`）也经 `Environment` 暴露为可 fake 的窄接口，不把 Context 持有者直接注入 VM，也不为纯 JVM 仓库接口再包一层空转发 `Environment`。ViewModel 不继承 `AndroidViewModel`、不持有 `Application` / `Context`、不直接读写 DataStore、文件或网络。面向用户的提示文案不在 VM 或 `Environment` 里用 `Context.getString` 提前烘焙进 `UiState`；`UiState` 存 `@StringRes`/`@PluralsRes` 模型，在 Composable 用 `stringResource`/`pluralStringResource` 解析，保证切语言即时刷新。
+- `{Screen}Screen` 只负责连接 VM、计算尺寸参数下传和跨形态副作用，至少保留一个无状态可预览 Composable。窗口尺寸类断点对齐官方宽度 5 档（600/840/1200/1600dp）与高度 3 档（480/900dp），统一用 `core/ui/WindowMetrics.kt` 的 `AppWindowWidthClass` / `AppWindowHeightClass`（`rememberAppWindowMetrics()`），不自造同名 `WindowSizeClass` 与官方混淆；尺寸类只由 Screen 读取后下传，组件不自行读取窗口尺寸类；局部横竖比需求用实测宽高的 `rememberWindowLandscape()`，不以 `Configuration.orientation` 替代宽高比。
 - 状态持久化统一 DataStore：Preferences 键放 `SettingsKeys`，结构化数据用 `PersistedData(..., DATA_STORE_JSON)` 声明并复用于存储页统计。写入用 `suspend` + `DataStore.updateData {}` 原子提交，读取用 `catchPersistenceIo` 兜底；`BootMirrorStore` 只是首帧缓存。应用语言同步写系统 `LocaleManager`。旧键改语义/单位时直接删除，不写迁移与兼容分支。
 
 ## 界面规范

@@ -11,8 +11,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.core.data.proxy.ProxySourceStore
 import com.yichao.evilgodxu.core.model.MusicTrack
-import com.yichao.evilgodxu.feature.home.LocalHomeDependencies
 import com.yichao.evilgodxu.feature.home.R
 import com.yichao.evilgodxu.feature.home.component.playlist.EmptyHint
 
@@ -22,12 +23,13 @@ internal fun AlbumInfoHost(
     track: MusicTrack?,
     // 不可见时不读文件；两页常驻合成树
     visible: Boolean,
+    playbackState: MusicPlaybackState,
+    proxySourceStore: ProxySourceStore,
 ) {
     if (track == null) {
         EmptyHint(text = stringResource(R.string.playlist_empty))
         return
     }
-    val playbackState = LocalHomeDependencies.current.playbackState
     val context = LocalContext.current
     // 按曲目 id 分开实例：换曲即重新读取
     val viewModel: AlbumInfoViewModel = viewModel(
@@ -59,5 +61,6 @@ internal fun AlbumInfoHost(
         onFillOverwriteChange = viewModel::onFillOverwriteChange,
         onFillApply = viewModel::onFillApply,
         onFillModeDismiss = viewModel::onFillModeDismiss,
+        proxySourceStore = proxySourceStore,
     )
 }

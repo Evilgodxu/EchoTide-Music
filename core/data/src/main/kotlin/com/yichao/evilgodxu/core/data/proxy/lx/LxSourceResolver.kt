@@ -6,6 +6,7 @@ import com.yichao.evilgodxu.core.data.api.MusicQuality
 import com.yichao.evilgodxu.core.data.proxy.ProxySourceSpec
 import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -37,7 +38,13 @@ class LxSourceResolver(context: Context) {
         if (candidates.isEmpty()) return@withContext null
         mutex.withLock {
             for (spec in candidates.asReversed()) {
-                val url = runCatching { resolveWith(spec, platform, target, quality) }.getOrNull()
+                val url = try {
+                    resolveWith(spec, platform, target, quality)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
                 if (!url.isNullOrBlank()) return@withLock url
             }
             null
@@ -93,6 +100,8 @@ class LxSourceResolver(context: Context) {
         }
         val connected = try {
             withContext(Dispatchers.IO) { future.get(SANDBOX_TIMEOUT_MS, TimeUnit.MILLISECONDS) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             return null
         }

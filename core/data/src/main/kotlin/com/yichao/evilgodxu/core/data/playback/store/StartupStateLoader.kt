@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import com.yichao.evilgodxu.core.data.playback.search.SearchHistoryStore
 import com.yichao.evilgodxu.core.data.proxy.ProxySourceStore
-import com.yichao.evilgodxu.core.data.settings.settingsDataStore
+import com.yichao.evilgodxu.core.data.settings.settingsPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -25,7 +25,7 @@ class StartupStateLoader(
 
     suspend fun load(context: Context): Result = coroutineScope {
         val preferencesRead = async(Dispatchers.IO) {
-            context.settingsDataStore.data.first()
+            context.settingsPreferences.first()
         }
         val queueRead = async(Dispatchers.IO) {
             playlistPersistence.read()

@@ -7,6 +7,7 @@ import com.yichao.evilgodxu.core.data.api.builtInSourceOf
 import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.core.data.proxy.ProxySourceEngine
 import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -65,7 +66,15 @@ suspend fun performSearch(
         } else {
             // 内置平台按页请求；自定义平台仅靠代理
             val page = builtInSourceOf(playbackState.searchSource)
-                ?.let { runCatching { it.searchPage(query, 1, SEARCH_PAGE_SIZE) }.getOrNull() }
+                ?.let {
+                    try {
+                        it.searchPage(query, 1, SEARCH_PAGE_SIZE)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
             playbackState.searchResults = page?.items.orEmpty().distinctBy { it.source to it.id }
             playbackState.hasMoreSearchResults = page?.hasMore ?: false
         }
@@ -74,7 +83,7 @@ suspend fun performSearch(
         playbackState.showSearchResults = true
         // 代理封面逐条换取，后台渐进补齐
         if (playbackState.searchResults.isNotEmpty()) fillProxySearchCovers(playbackState, context)
-    } catch (e: kotlinx.coroutines.CancellationException) {
+    } catch (e: CancellationException) {
         // 退出搜索的取消，向上传递
         throw e
     } catch (e: Exception) {
@@ -109,7 +118,15 @@ private suspend fun fetchSearchPage(
         )
     }
     val builtInPage = builtInSourceOf(playbackState.searchSource)
-        ?.let { runCatching { it.searchPage(query, page, SEARCH_PAGE_SIZE) }.getOrNull() }
+        ?.let {
+            try {
+                it.searchPage(query, page, SEARCH_PAGE_SIZE)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
     return OnlineSearchPage(
         items = builtInPage?.items.orEmpty().distinctBy { it.source to it.id },
         hasMore = builtInPage?.hasMore ?: false,
@@ -169,7 +186,7 @@ suspend fun loadMoreSearchResults(
         playbackState.hasMoreSearchResults = pageHasMore
         // 代理封面逐条换取，后台渐进补齐
         fillProxySearchCovers(playbackState, context)
-    } catch (e: kotlinx.coroutines.CancellationException) {
+    } catch (e: CancellationException) {
         // 新搜索导致的取消，向上传递
         throw e
     } catch (e: Exception) {

@@ -33,6 +33,8 @@ import com.yichao.evilgodxu.core.model.MusicTrack
 import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.core.model.OnlinePlatformOption
 import com.yichao.evilgodxu.core.ui.R
+import com.yichao.evilgodxu.core.ui.theme.AppShape
+import com.yichao.evilgodxu.core.ui.theme.AppAlpha
 
 // 换封面预览显示边长
 private val COVER_PREVIEW_DP = 96.dp
@@ -88,7 +90,7 @@ public fun CoverCandidateItem(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Surface(
-            shape = RoundedCornerShape(8.dp),
+            shape = AppShape.Option,
             border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
             color = MaterialTheme.colorScheme.surfaceVariant
         ) {
@@ -96,7 +98,7 @@ public fun CoverCandidateItem(
                 url = candidate.coverUrl,
                 contentDescription = candidate.title,
                 targetSize = 84.dp,
-                modifier = Modifier.size(84.dp).clip(RoundedCornerShape(8.dp))
+                modifier = Modifier.size(84.dp).clip(AppShape.Option)
             )
         }
         Spacer(modifier = Modifier.height(1.dp))
@@ -160,7 +162,7 @@ private fun CoverReplaceContent(
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(vertical = 18.dp)) {
             AlbumArt(
                 track = track,
-                modifier = Modifier.size(COVER_PREVIEW_DP).clip(RoundedCornerShape(10.dp)),
+                modifier = Modifier.size(COVER_PREVIEW_DP).clip(AppShape.Control),
                 // 预览按控件尺寸换算请求档位
                 thumbnailSize = coverThumbnailSize(LocalDensity.current, COVER_PREVIEW_DP),
             )
@@ -168,14 +170,14 @@ private fun CoverReplaceContent(
                 url = candidate.coverUrl,
                 contentDescription = candidate.title,
                 targetSize = COVER_PREVIEW_DP,
-                modifier = Modifier.size(COVER_PREVIEW_DP).clip(RoundedCornerShape(10.dp))
+                modifier = Modifier.size(COVER_PREVIEW_DP).clip(AppShape.Control)
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f), onClick = onCancel) {
+            Surface(shape = AppShape.Control, color = MaterialTheme.colorScheme.onSurface.copy(alpha = AppAlpha.DialogButtonSurface), onClick = onCancel) {
                 Text(stringResource(R.string.music_panel_rename_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp))
             }
-            Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primary, onClick = { if (!saving) onConfirm() }) {
+            Surface(shape = AppShape.Control, color = MaterialTheme.colorScheme.primary, onClick = { if (!saving) onConfirm() }) {
                 Box(modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
                     Text(
                         stringResource(R.string.music_panel_rename_confirm),

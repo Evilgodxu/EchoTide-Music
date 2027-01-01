@@ -13,11 +13,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.yichao.evilgodxu.feature.home.LocalHomeDependencies
-import com.yichao.evilgodxu.feature.home.compact.player.PortraitPlayer
+import com.yichao.evilgodxu.core.data.library.PlaylistRefresher
+import com.yichao.evilgodxu.core.data.metadata.MetadataEnricher
+import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.core.data.playlist.AlbumOrderStore
+import com.yichao.evilgodxu.core.data.playlist.ArtistOrderStore
+import com.yichao.evilgodxu.core.data.playlist.FavoriteOrderStore
+import com.yichao.evilgodxu.core.data.playlist.PlaylistStore
+import com.yichao.evilgodxu.core.data.proxy.ProxySourceStore
 import com.yichao.evilgodxu.feature.home.component.analysis.LibraryAnalysisController
 import com.yichao.evilgodxu.feature.home.component.dialog.LyricsRefreshViewModel
 import com.yichao.evilgodxu.feature.home.component.dialog.PlaybackLyricsRefreshSource
+import com.yichao.evilgodxu.feature.home.component.player.portrait.PortraitPlayer
 
 // 竖屏播放页接线：组装页面自身状态与歌词刷新对话框状态；工厂在非组合上下文执行，依赖先取出
 @Composable
@@ -35,6 +42,14 @@ internal fun PortraitPlayerHost(
     libraryAnalysis: LibraryAnalysisController,
     // 播放列表显隐，显示时禁用纵向切歌
     playlistVisible: Boolean,
+    playbackState: MusicPlaybackState,
+    playlistStore: PlaylistStore,
+    artistOrderStore: ArtistOrderStore,
+    albumOrderStore: AlbumOrderStore,
+    favoriteOrderStore: FavoriteOrderStore,
+    proxySourceStore: ProxySourceStore,
+    metadataEnricher: MetadataEnricher,
+    playlistRefresher: PlaylistRefresher,
     onPlaylistVisibilityChange: (Boolean) -> Unit,
     // 上滑播放键唤出音频信息
     onAudioInfoOpen: () -> Unit = {},
@@ -46,7 +61,6 @@ internal fun PortraitPlayerHost(
     // 「编辑元数据」：跳转元数据页
     onOpenMetadata: (Long) -> Unit = {},
 ) {
-    val playbackState = LocalHomeDependencies.current.playbackState
     val appContext = LocalContext.current.applicationContext
     val context = LocalContext.current
     val viewModel: PortraitPlayerViewModel<Uri> = viewModel(
@@ -95,5 +109,13 @@ internal fun PortraitPlayerHost(
         onLyricsRefreshRefresh = lyricsRefreshViewModel::onRefresh,
         onLyricsRefreshConfirm = lyricsRefreshViewModel::onConfirm,
         onLyricsRefreshCancel = lyricsRefreshViewModel::onCancel,
+        playbackState = playbackState,
+        playlistStore = playlistStore,
+        artistOrderStore = artistOrderStore,
+        albumOrderStore = albumOrderStore,
+        favoriteOrderStore = favoriteOrderStore,
+        proxySourceStore = proxySourceStore,
+        metadataEnricher = metadataEnricher,
+        playlistRefresher = playlistRefresher,
     )
 }

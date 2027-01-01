@@ -14,6 +14,8 @@ import com.yichao.evilgodxu.core.model.MusicTrack
 import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.core.ui.R as ComponentsR
 import com.yichao.evilgodxu.feature.metadata.R
+import com.yichao.evilgodxu.feature.metadata.source.MetadataPlaybackSnapshot
+import com.yichao.evilgodxu.feature.metadata.source.MetadataSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -125,6 +127,21 @@ class MetadataViewModelTest {
     }
 
     @Test
+    fun `初始化只读取一次标签且不在停顿中重读覆盖输入`() = runTest(dispatcher) {
+        val environment = FakeMetadataEnvironment()
+        val viewModel = MetadataViewModel(FakeMetadataSource(localTrack()), environment)
+        advanceUntilIdle()
+
+        viewModel.onFieldChange(TagField.TITLE, "用户修改")
+        advanceTimeBy(100)
+        runCurrent()
+
+        assertEquals(1, environment.loadCalls)
+        assertFalse(viewModel.uiState.value.loading)
+        assertEquals("用户修改", viewModel.uiState.value.fields[TagField.TITLE])
+    }
+
+    @Test
     fun `在线流目标曲目不可编辑且不读取标签`() = runTest(dispatcher) {
         val environment = FakeMetadataEnvironment()
         val viewModel = MetadataViewModel(FakeMetadataSource(onlineTrack()), environment)
@@ -217,7 +234,7 @@ class MetadataViewModelTest {
         viewModel.onEditEnd()
 
         assertTrue(viewModel.uiState.value.messageIsError)
-        assertEquals("str-${R.string.metadata_lyrics_invalid}", viewModel.uiState.value.message)
+        assertEquals(MetadataMessage.Text(R.string.metadata_lyrics_invalid), viewModel.uiState.value.message)
         assertTrue(viewModel.uiState.value.lyricLines.isEmpty())
         assertNull(viewModel.uiState.value.editing)
     }
@@ -368,7 +385,6 @@ class MetadataViewModelTest {
         assertEquals("", environment.saves.single().fields[TagField.COMMENT])
     }
 
-
     @Test
     fun `离开页面先提交歌词草稿并立即落盘`() = runTest(dispatcher) {
         val environment = FakeMetadataEnvironment().apply {
@@ -425,7 +441,7 @@ class MetadataViewModelTest {
         assertEquals("新标题", viewModel.uiState.value.value(TagField.TITLE))
         assertFalse(viewModel.uiState.value.saving)
         assertFalse(viewModel.uiState.value.messageIsError)
-        assertEquals("str-${R.string.metadata_save_done}", viewModel.uiState.value.message)
+        assertEquals(MetadataMessage.Text(R.string.metadata_save_done), viewModel.uiState.value.message)
     }
 
     @Test
@@ -463,7 +479,7 @@ class MetadataViewModelTest {
         runCurrent()
 
         assertTrue(viewModel.uiState.value.messageIsError)
-        assertEquals("str-${R.string.metadata_save_failed}", viewModel.uiState.value.message)
+        assertEquals(MetadataMessage.Text(R.string.metadata_save_failed), viewModel.uiState.value.message)
         assertTrue(source.written.isEmpty())
         assertEquals("新标题", viewModel.uiState.value.value(TagField.TITLE))
 
@@ -525,7 +541,7 @@ class MetadataViewModelTest {
 
         assertTrue(environment.exported.isEmpty())
         assertTrue(viewModel.uiState.value.messageIsError)
-        assertEquals("str-${R.string.metadata_cover_none_to_save}", viewModel.uiState.value.message)
+        assertEquals(MetadataMessage.Text(R.string.metadata_cover_none_to_save), viewModel.uiState.value.message)
     }
 
     @Test
@@ -543,14 +559,14 @@ class MetadataViewModelTest {
         assertEquals(track, environment.exported.single())
         assertFalse(viewModel.uiState.value.exportingCover)
         assertFalse(viewModel.uiState.value.messageIsError)
-        assertEquals("str-${R.string.metadata_cover_saved}", viewModel.uiState.value.message)
+        assertEquals(MetadataMessage.Text(R.string.metadata_cover_saved), viewModel.uiState.value.message)
 
         environment.exportResult = false
         viewModel.onCoverExport()
         runCurrent()
 
         assertTrue(viewModel.uiState.value.messageIsError)
-        assertEquals("str-${R.string.metadata_cover_save_failed}", viewModel.uiState.value.message)
+        assertEquals(MetadataMessage.Text(R.string.metadata_cover_save_failed), viewModel.uiState.value.message)
     }
 
     @Test
@@ -664,7 +680,7 @@ class MetadataViewModelTest {
         assertNull(viewModel.uiState.value.coverRefreshSelectedId)
         assertFalse(viewModel.uiState.value.coverRefreshSaving)
         assertFalse(viewModel.uiState.value.messageIsError)
-        assertEquals("str-${R.string.metadata_cover_refresh_done}", viewModel.uiState.value.message)
+        assertEquals(MetadataMessage.Text(R.string.metadata_cover_refresh_done), viewModel.uiState.value.message)
         assertArrayEquals(refreshed, viewModel.uiState.value.coverBytes!!)
     }
 
@@ -688,7 +704,7 @@ class MetadataViewModelTest {
         assertTrue(viewModel.uiState.value.coverRefreshVisible)
         assertFalse(viewModel.uiState.value.coverRefreshSaving)
         assertTrue(viewModel.uiState.value.messageIsError)
-        assertEquals("str-${R.string.metadata_cover_refresh_failed}", viewModel.uiState.value.message)
+        assertEquals(MetadataMessage.Text(R.string.metadata_cover_refresh_failed), viewModel.uiState.value.message)
     }
 
     @Test
@@ -804,7 +820,7 @@ class MetadataViewModelTest {
         assertFalse(state.messageIsError)
         // 已有标题与歌手不被覆盖，只补空项
         assertEquals("曲目", state.value(TagField.TITLE))
-        assertEquals("qty-${ComponentsR.plurals.metadata_fill_done}-2", state.message)
+        assertEquals(MetadataMessage.Plural(ComponentsR.plurals.metadata_fill_done, 2), state.message)
         assertTrue(source.state.value.metadataFillCandidates.isEmpty())
         advanceUntilIdle()
     }
@@ -830,7 +846,7 @@ class MetadataViewModelTest {
         assertFalse(state.fillModeVisible)
         assertNull(state.fillSelectedId)
         assertFalse(state.messageIsError)
-        assertEquals("str-${ComponentsR.string.metadata_fill_nothing}", state.message)
+        assertEquals(MetadataMessage.Text(ComponentsR.string.metadata_fill_nothing), state.message)
         assertTrue(source.state.value.metadataFillCandidates.isEmpty())
     }
 
@@ -877,7 +893,7 @@ class MetadataViewModelTest {
         assertFalse(state.replayGainComputing)
         assertTrue(state.replayGainCalculated)
         assertFalse(state.messageIsError)
-        assertEquals("str-${R.string.metadata_replay_gain_done}", state.message)
+        assertEquals(MetadataMessage.Text(R.string.metadata_replay_gain_done), state.message)
         assertEquals(formatReplayGainDb(measurement.gainDb), state.value(TagField.REPLAY_GAIN_TRACK_GAIN))
         assertEquals(formatReplayGainPeak(measurement.peak), state.value(TagField.REPLAY_GAIN_TRACK_PEAK))
         assertTrue(state.value(TagField.REPLAY_GAIN_REFERENCE_LOUDNESS).isNotBlank())
@@ -897,7 +913,7 @@ class MetadataViewModelTest {
         assertFalse(state.replayGainComputing)
         assertFalse(state.replayGainCalculated)
         assertTrue(state.messageIsError)
-        assertEquals("str-${R.string.metadata_replay_gain_failed}", state.message)
+        assertEquals(MetadataMessage.Text(R.string.metadata_replay_gain_failed), state.message)
     }
 }
 
@@ -1002,9 +1018,6 @@ private class FakeMetadataEnvironment : MetadataEnvironment {
         return detailedCandidate ?: candidate
     }
 
-    override fun text(resId: Int): String = "str-$resId"
-
-    override fun quantityText(resId: Int, count: Int): String = "qty-$resId-$count"
 }
 
 private class SavedBatch(

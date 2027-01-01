@@ -2,12 +2,10 @@ package com.yichao.evilgodxu.core.data.settings
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.floatPreferencesKey
-import androidx.datastore.preferences.core.intPreferencesKey
-import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
@@ -98,69 +96,55 @@ data class LandscapeLyricLayoutParams(
     val fadeInsetLines: Float,
 )
 
-private val homePortraitFontSizeKey = intPreferencesKey("lyric_font_size_home_portrait")
-private val homePortraitLinesKey = intPreferencesKey("lyric_lines_home_portrait")
-private val homePortraitLineSpacingKey = intPreferencesKey("lyric_line_spacing_home_portrait")
-private val homePortraitAlignmentKey = stringPreferencesKey("lyric_alignment_home_portrait")
-private val homePortraitFadeKey = floatPreferencesKey("lyric_fade_lines_home_portrait")
-private val homePortraitFadeInsetKey = floatPreferencesKey("lyric_fade_inset_lines_home_portrait")
-private val landscapeFontSizeKey = intPreferencesKey("lyric_font_size_landscape")
-private val landscapeLinesKey = intPreferencesKey("lyric_lines_landscape")
-private val landscapeLineSpacingKey = intPreferencesKey("lyric_line_spacing_landscape")
-private val landscape3dKey = floatPreferencesKey("lyric_3d_intensity_landscape")
-private val landscapeFadeKey = floatPreferencesKey("lyric_fade_lines_landscape")
-private val landscapeFadeInsetKey = floatPreferencesKey("lyric_fade_inset_lines_landscape")
-private val lyricContentModeKey = stringPreferencesKey("lyric_content_mode")
-
 fun Context.homePortraitLyricLayoutFlow(): Flow<LyricLayoutParams> =
-    settingsDataStore.data.map { preferences ->
+    settingsPreferences.map { preferences ->
         LyricLayoutParams(
-            fontSizeSp = preferences[homePortraitFontSizeKey] ?: LyricLayoutDefaults.HOME_PORTRAIT_FONT_SIZE_SP,
-            visibleLines = preferences[homePortraitLinesKey] ?: LyricLayoutDefaults.HOME_PORTRAIT_VISIBLE_LINES,
-            lineSpacingDp = preferences[homePortraitLineSpacingKey] ?: LyricLayoutDefaults.LINE_SPACING_DEFAULT_DP,
-            alignment = preferences[homePortraitAlignmentKey].toLyricAlignment(),
+            fontSizeSp = preferences[SettingsKeys.HOME_PORTRAIT_FONT_SIZE] ?: LyricLayoutDefaults.HOME_PORTRAIT_FONT_SIZE_SP,
+            visibleLines = preferences[SettingsKeys.HOME_PORTRAIT_LINES] ?: LyricLayoutDefaults.HOME_PORTRAIT_VISIBLE_LINES,
+            lineSpacingDp = preferences[SettingsKeys.HOME_PORTRAIT_LINE_SPACING] ?: LyricLayoutDefaults.LINE_SPACING_DEFAULT_DP,
+            alignment = preferences[SettingsKeys.HOME_PORTRAIT_ALIGNMENT].toLyricAlignment(),
             fadeLines = snapHalfLines(
-                preferences[homePortraitFadeKey] ?: LyricLayoutDefaults.FADE_LINES_DEFAULT,
+                preferences[SettingsKeys.HOME_PORTRAIT_FADE] ?: LyricLayoutDefaults.FADE_LINES_DEFAULT,
                 LyricLayoutDefaults.FADE_LINES_MIN,
                 LyricLayoutDefaults.FADE_LINES_MAX,
             ),
             fadeInsetLines = snapHalfLines(
-                preferences[homePortraitFadeInsetKey] ?: LyricLayoutDefaults.FADE_INSET_LINES_DEFAULT,
+                preferences[SettingsKeys.HOME_PORTRAIT_FADE_INSET] ?: LyricLayoutDefaults.FADE_INSET_LINES_DEFAULT,
                 LyricLayoutDefaults.FADE_INSET_LINES_MIN,
                 LyricLayoutDefaults.FADE_INSET_LINES_MAX,
             ),
         )
-    }
+    }.distinctUntilChanged()
 
 fun Context.landscapeLyricLayoutFlow(): Flow<LandscapeLyricLayoutParams> =
-    settingsDataStore.data.map { preferences ->
+    settingsPreferences.map { preferences ->
         LandscapeLyricLayoutParams(
-            fontSizeSp = preferences[landscapeFontSizeKey] ?: LyricLayoutDefaults.LANDSCAPE_FONT_SIZE_SP,
-            visibleLines = preferences[landscapeLinesKey] ?: LyricLayoutDefaults.LANDSCAPE_VISIBLE_LINES,
-            lineSpacingDp = preferences[landscapeLineSpacingKey] ?: LyricLayoutDefaults.LINE_SPACING_DEFAULT_DP,
-            threeDIntensity = preferences[landscape3dKey] ?: LyricLayoutDefaults.LANDSCAPE_3D_INTENSITY,
+            fontSizeSp = preferences[SettingsKeys.LANDSCAPE_FONT_SIZE] ?: LyricLayoutDefaults.LANDSCAPE_FONT_SIZE_SP,
+            visibleLines = preferences[SettingsKeys.LANDSCAPE_LINES] ?: LyricLayoutDefaults.LANDSCAPE_VISIBLE_LINES,
+            lineSpacingDp = preferences[SettingsKeys.LANDSCAPE_LINE_SPACING] ?: LyricLayoutDefaults.LINE_SPACING_DEFAULT_DP,
+            threeDIntensity = preferences[SettingsKeys.LANDSCAPE_3D] ?: LyricLayoutDefaults.LANDSCAPE_3D_INTENSITY,
             fadeLines = snapHalfLines(
-                preferences[landscapeFadeKey] ?: LyricLayoutDefaults.FADE_LINES_DEFAULT,
+                preferences[SettingsKeys.LANDSCAPE_FADE] ?: LyricLayoutDefaults.FADE_LINES_DEFAULT,
                 LyricLayoutDefaults.FADE_LINES_MIN,
                 LyricLayoutDefaults.FADE_LINES_MAX,
             ),
             fadeInsetLines = snapHalfLines(
-                preferences[landscapeFadeInsetKey] ?: LyricLayoutDefaults.LANDSCAPE_FADE_INSET_LINES_DEFAULT,
+                preferences[SettingsKeys.LANDSCAPE_FADE_INSET] ?: LyricLayoutDefaults.LANDSCAPE_FADE_INSET_LINES_DEFAULT,
                 LyricLayoutDefaults.FADE_INSET_LINES_MIN,
                 LyricLayoutDefaults.FADE_INSET_LINES_MAX,
             ),
         )
-    }
+    }.distinctUntilChanged()
 
 // 显示内容全局共用，竖屏横屏同时生效
 fun Context.lyricContentModeFlow(): Flow<LyricContentMode> =
-    settingsDataStore.data.map { preferences ->
-        preferences[lyricContentModeKey].toLyricContentMode()
-    }
+    settingsPreferences.map { preferences ->
+        preferences[SettingsKeys.LYRIC_CONTENT_MODE].toLyricContentMode()
+    }.distinctUntilChanged()
 
-suspend fun Context.saveLyricContentMode(mode: LyricContentMode) = withContext(Dispatchers.IO) {
+suspend fun Context.saveLyricContentMode(mode: LyricContentMode) = withContext<Unit>(Dispatchers.IO) {
     settingsDataStore.edit { preferences ->
-        preferences[lyricContentModeKey] = mode.name
+        preferences[SettingsKeys.LYRIC_CONTENT_MODE] = mode.name
     }
 }
 
@@ -174,23 +158,23 @@ suspend fun Context.saveHomePortraitLyricLayout(
     alignment: LyricAlignment,
     fadeLines: Float,
     fadeInsetLines: Float,
-) = withContext(Dispatchers.IO) {
+) = withContext<Unit>(Dispatchers.IO) {
     settingsDataStore.edit { preferences ->
-        preferences[homePortraitFontSizeKey] = fontSizeSp.coerceIn(
+        preferences[SettingsKeys.HOME_PORTRAIT_FONT_SIZE] = fontSizeSp.coerceIn(
             LyricLayoutDefaults.FONT_SIZE_MIN_SP,
             LyricLayoutDefaults.FONT_SIZE_MAX_SP,
         )
-        preferences[homePortraitLinesKey] = nearestOddPreset(
+        preferences[SettingsKeys.HOME_PORTRAIT_LINES] = nearestOddPreset(
             visibleLines, LyricLayoutDefaults.HOME_PORTRAIT_LINE_PRESETS,
         )
-        preferences[homePortraitLineSpacingKey] = snapLineSpacing(lineSpacingDp)
-        preferences[homePortraitAlignmentKey] = alignment.name
-        preferences[homePortraitFadeKey] = snapHalfLines(
+        preferences[SettingsKeys.HOME_PORTRAIT_LINE_SPACING] = snapLineSpacing(lineSpacingDp)
+        preferences[SettingsKeys.HOME_PORTRAIT_ALIGNMENT] = alignment.name
+        preferences[SettingsKeys.HOME_PORTRAIT_FADE] = snapHalfLines(
             fadeLines,
             LyricLayoutDefaults.FADE_LINES_MIN,
             LyricLayoutDefaults.FADE_LINES_MAX,
         )
-        preferences[homePortraitFadeInsetKey] = snapHalfLines(
+        preferences[SettingsKeys.HOME_PORTRAIT_FADE_INSET] = snapHalfLines(
             fadeInsetLines,
             LyricLayoutDefaults.FADE_INSET_LINES_MIN,
             LyricLayoutDefaults.FADE_INSET_LINES_MAX,
@@ -205,28 +189,28 @@ suspend fun Context.saveLandscapeLyricLayout(
     threeDIntensity: Float,
     fadeLines: Float,
     fadeInsetLines: Float,
-) = withContext(Dispatchers.IO) {
+) = withContext<Unit>(Dispatchers.IO) {
     settingsDataStore.edit { preferences ->
-        preferences[landscapeFontSizeKey] = fontSizeSp.coerceIn(
+        preferences[SettingsKeys.LANDSCAPE_FONT_SIZE] = fontSizeSp.coerceIn(
             LyricLayoutDefaults.FONT_SIZE_MIN_SP,
             LyricLayoutDefaults.FONT_SIZE_MAX_SP,
         )
-        preferences[landscapeLinesKey] = nearestOddPreset(
+        preferences[SettingsKeys.LANDSCAPE_LINES] = nearestOddPreset(
             visibleLines, LyricLayoutDefaults.LANDSCAPE_LINE_PRESETS,
         )
-        preferences[landscapeLineSpacingKey] = snapLineSpacing(lineSpacingDp)
-        preferences[landscape3dKey] = (threeDIntensity / LyricLayoutDefaults.THREE_D_STEP)
+        preferences[SettingsKeys.LANDSCAPE_LINE_SPACING] = snapLineSpacing(lineSpacingDp)
+        preferences[SettingsKeys.LANDSCAPE_3D] = (threeDIntensity / LyricLayoutDefaults.THREE_D_STEP)
             .roundToInt()
             .coerceIn(
                 (LyricLayoutDefaults.THREE_D_MIN / LyricLayoutDefaults.THREE_D_STEP).toInt(),
                 (LyricLayoutDefaults.THREE_D_MAX / LyricLayoutDefaults.THREE_D_STEP).toInt(),
             ) * LyricLayoutDefaults.THREE_D_STEP
-        preferences[landscapeFadeKey] = snapHalfLines(
+        preferences[SettingsKeys.LANDSCAPE_FADE] = snapHalfLines(
             fadeLines,
             LyricLayoutDefaults.FADE_LINES_MIN,
             LyricLayoutDefaults.FADE_LINES_MAX,
         )
-        preferences[landscapeFadeInsetKey] = snapHalfLines(
+        preferences[SettingsKeys.LANDSCAPE_FADE_INSET] = snapHalfLines(
             fadeInsetLines,
             LyricLayoutDefaults.FADE_INSET_LINES_MIN,
             LyricLayoutDefaults.FADE_INSET_LINES_MAX,

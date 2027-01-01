@@ -7,6 +7,7 @@ import com.yichao.evilgodxu.core.data.panel.MetadataFillOutcome
 import com.yichao.evilgodxu.core.model.MusicSearchSource
 import com.yichao.evilgodxu.core.model.MusicTrack
 import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -145,9 +146,13 @@ internal class AlbumInfoViewModel(
         val candidate = source.snapshot().fillCandidates.firstOrNull { it.id == state.fillSelectedId } ?: return
         local.update { it.copy(fillApplying = true) }
         viewModelScope.launch {
-            val outcome = runCatching {
+            val outcome = try {
                 source.applyFill(target, info.fields, candidate, state.fillOverwrite)
-            }.getOrElse { MetadataFillOutcome.Failed }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                MetadataFillOutcome.Failed
+            }
             source.clearCandidates()
             val message = source.fillResultMessage(outcome)
             local.update {

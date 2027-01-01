@@ -3,10 +3,9 @@ package com.yichao.evilgodxu.core.data.playback.artwork
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.intPreferencesKey
-import androidx.datastore.preferences.core.stringPreferencesKey
 import com.yichao.evilgodxu.core.data.metadata.CoverBackgroundColors
 import com.yichao.evilgodxu.core.data.metadata.CoverColorCache
+import com.yichao.evilgodxu.core.data.settings.SettingsKeys
 import com.yichao.evilgodxu.core.data.settings.settingsDataStore
 import com.yichao.evilgodxu.core.model.ArgbColor
 import com.yichao.evilgodxu.core.model.MusicTrack
@@ -36,12 +35,6 @@ class BackgroundColorMemory(
     private val onCurrentTrackColorsChanged: () -> Unit,
 ) {
 
-    // 三段色按上中下语义落盘
-    private val uriKey = stringPreferencesKey("music_saved_gradient_uri")
-    private val topKey = intPreferencesKey("music_saved_gradient_top")
-    private val middleKey = intPreferencesKey("music_saved_gradient_middle")
-    private val bottomKey = intPreferencesKey("music_saved_gradient_bottom")
-
     private val mutableState = MutableStateFlow(SavedBackgroundColor())
 
     /** 落盘取色变化流，供界面观察 */
@@ -58,11 +51,11 @@ class BackgroundColorMemory(
 
     /** 恢复取色，与镜像同源时不覆盖 */
     fun restoreFrom(preferences: Preferences) {
-        val restoredUri = preferences[uriKey]
+        val restoredUri = preferences[SettingsKeys.MUSIC_SAVED_GRADIENT_URI]
         if (restoredUri == uri) return
-        val top = preferences[topKey]
-        val middle = preferences[middleKey]
-        val bottom = preferences[bottomKey]
+        val top = preferences[SettingsKeys.MUSIC_SAVED_GRADIENT_TOP]
+        val middle = preferences[SettingsKeys.MUSIC_SAVED_GRADIENT_MIDDLE]
+        val bottom = preferences[SettingsKeys.MUSIC_SAVED_GRADIENT_BOTTOM]
         val colors = if (top != null && middle != null && bottom != null) {
             CoverBackgroundColors(
                 top = ArgbColor(top),
@@ -85,10 +78,10 @@ class BackgroundColorMemory(
         scope().launch {
             withContext(Dispatchers.IO) {
                 context.settingsDataStore.edit { preferences ->
-                    preferences[uriKey] = toUri
-                    preferences[topKey] = colors.top.argb
-                    preferences[middleKey] = colors.middle.argb
-                    preferences[bottomKey] = colors.bottom.argb
+                    preferences[SettingsKeys.MUSIC_SAVED_GRADIENT_URI] = toUri
+                    preferences[SettingsKeys.MUSIC_SAVED_GRADIENT_TOP] = colors.top.argb
+                    preferences[SettingsKeys.MUSIC_SAVED_GRADIENT_MIDDLE] = colors.middle.argb
+                    preferences[SettingsKeys.MUSIC_SAVED_GRADIENT_BOTTOM] = colors.bottom.argb
                 }
             }
         }
@@ -106,10 +99,10 @@ class BackgroundColorMemory(
         scope().launch {
             withContext(Dispatchers.IO) {
                 context.settingsDataStore.edit { preferences ->
-                    preferences[uriKey] = uri
-                    preferences[topKey] = colors.top.argb
-                    preferences[middleKey] = colors.middle.argb
-                    preferences[bottomKey] = colors.bottom.argb
+                    preferences[SettingsKeys.MUSIC_SAVED_GRADIENT_URI] = uri
+                    preferences[SettingsKeys.MUSIC_SAVED_GRADIENT_TOP] = colors.top.argb
+                    preferences[SettingsKeys.MUSIC_SAVED_GRADIENT_MIDDLE] = colors.middle.argb
+                    preferences[SettingsKeys.MUSIC_SAVED_GRADIENT_BOTTOM] = colors.bottom.argb
                 }
             }
         }
@@ -125,10 +118,10 @@ class BackgroundColorMemory(
         scope().launch {
             withContext(Dispatchers.IO) {
                 context.settingsDataStore.edit { preferences ->
-                    preferences.remove(uriKey)
-                    preferences.remove(topKey)
-                    preferences.remove(middleKey)
-                    preferences.remove(bottomKey)
+                    preferences.remove(SettingsKeys.MUSIC_SAVED_GRADIENT_URI)
+                    preferences.remove(SettingsKeys.MUSIC_SAVED_GRADIENT_TOP)
+                    preferences.remove(SettingsKeys.MUSIC_SAVED_GRADIENT_MIDDLE)
+                    preferences.remove(SettingsKeys.MUSIC_SAVED_GRADIENT_BOTTOM)
                 }
             }
         }

@@ -72,7 +72,6 @@ class UpdateViewModel internal constructor(
         viewModelScope.launch {
             val pending = gateway.readPending()
             if (pending != null && _updateInfo.value == null) {
-                _selectedVariant.value = pending.resolvedVariant(defaultVariant)
                 _updateInfo.value = pending
                 _showUpdateDialog.value = true
             }
@@ -90,7 +89,7 @@ class UpdateViewModel internal constructor(
             var checkFailed = false
             val result = gateway.checkForUpdate(force) { checkFailed = true }
             if (result != null) {
-                _selectedVariant.value = result.resolvedVariant(_selectedVariant.value)
+                _selectedVariant.value = defaultVariant
                 _updateInfo.value = result
                 _showUpdateDialog.value = true
                 return@launch
@@ -112,7 +111,8 @@ class UpdateViewModel internal constructor(
     fun downloadAndInstall() {
         val info = _updateInfo.value ?: return
         if (_downloadState.value is DownloadState.Downloading) return
-        val variant = info.resolvedVariant(_selectedVariant.value)
+        val variant = _selectedVariant.value
+        if (info.packageFor(variant) == null) return
         _downloadState.value = DownloadState.Downloading(0f)
         viewModelScope.launch {
             val success = try {

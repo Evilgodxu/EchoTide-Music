@@ -9,13 +9,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.yichao.evilgodxu.feature.home.LocalHomeDependencies
+import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.core.data.proxy.ProxySourceStore
 
 // 在线搜索 VM 接线：搜索页面板与播放页「在线搜索」入口共用同一 Activity 作用域实例
 @Composable
-internal fun onlineSearchViewModel(): OnlineSearchViewModel {
+internal fun onlineSearchViewModel(playbackState: MusicPlaybackState): OnlineSearchViewModel {
     val appContext = LocalContext.current.applicationContext
-    val playbackState = LocalHomeDependencies.current.playbackState
     return viewModel(
         factory = viewModelFactory {
             initializer {
@@ -27,8 +27,8 @@ internal fun onlineSearchViewModel(): OnlineSearchViewModel {
 
 // 搜索页接线：工厂在非组合上下文执行，依赖先取出
 @Composable
-internal fun OnlineSearchPanelHost(modifier: Modifier = Modifier) {
-    val viewModel = onlineSearchViewModel()
+internal fun OnlineSearchPanelHost(modifier: Modifier = Modifier, playbackState: MusicPlaybackState, proxySourceStore: ProxySourceStore) {
+    val viewModel = onlineSearchViewModel(playbackState = playbackState)
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     OnlineSearchPanel(
         uiState = uiState,
@@ -44,5 +44,6 @@ internal fun OnlineSearchPanelHost(modifier: Modifier = Modifier) {
         onQualitySelect = viewModel::onQualitySelect,
         onQualityDismiss = viewModel::onQualityDismiss,
         modifier = modifier,
+        proxySourceStore = proxySourceStore,
     )
 }

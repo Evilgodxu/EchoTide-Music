@@ -1,10 +1,13 @@
 package com.yichao.evilgodxu.feature.metadata
 
+import androidx.annotation.PluralsRes
+import androidx.annotation.StringRes
 import com.yichao.evilgodxu.core.data.metadata.TagField
 import com.yichao.evilgodxu.core.model.LyricLine
 import com.yichao.evilgodxu.core.model.MusicSearchSource
 import com.yichao.evilgodxu.core.model.MusicTrack
 import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
+import com.yichao.evilgodxu.feature.metadata.source.MetadataPlaybackSnapshot
 
 // 编辑位：字段与歌词行共用，同时只编辑一项
 internal sealed interface MetadataEditTarget {
@@ -21,6 +24,13 @@ internal sealed interface MetadataEditTarget {
 
     // 全文编辑：整篇增强 LRC，与逐行互斥
     data object LyricsWhole : MetadataEditTarget
+}
+
+/** 页面反馈提示资源：在 Composable 解析，随应用语言切换即时刷新 */
+internal sealed interface MetadataMessage {
+    data class Text(@StringRes val resId: Int) : MetadataMessage
+
+    data class Plural(@PluralsRes val resId: Int, val quantity: Int) : MetadataMessage
 }
 
 /** 元数据页状态：字段用映射承载，未收录按空串 */
@@ -64,8 +74,8 @@ internal data class MetadataUiState(
     val replayGainComputing: Boolean = false,
     // 本次已算出过结果：入口转为重新计算
     val replayGainCalculated: Boolean = false,
-    // 保存结果提示，可被下次覆盖
-    val message: String? = null,
+    // 反馈提示资源，可被下次操作覆盖
+    val message: MetadataMessage? = null,
     val messageIsError: Boolean = false,
     // 以下来自播放侧快照：目标曲目与在线封面 / 补全候选的全局进度
     val targetTrack: MusicTrack? = null,

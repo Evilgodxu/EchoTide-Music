@@ -7,6 +7,7 @@ import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
 import java.net.URLEncoder
 import java.util.Base64
 import kotlin.random.Random
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -62,21 +63,35 @@ object QQMusicApi : OnlineMusicSource {
 
     override suspend fun search(keyword: String, page: Int, pageSize: Int): List<NeteaseSongSearchResult> = withContext(Dispatchers.IO) {
         // 网页版接口不校验登录票据，作为首选，但已经常返回 5xx
-        val webResults = runCatching { doWebSearch(keyword, page, pageSize) }
-            .onFailure { CrashLogManager.logException("QQMusicApi", "搜索歌曲失败", it) }
-            .getOrDefault(emptyList())
+        val webResults = try {
+            doWebSearch(keyword, page, pageSize)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            CrashLogManager.logException("QQMusicApi", "搜索歌曲失败", e)
+            emptyList()
+        }
         if (webResults.isNotEmpty()) return@withContext webResults
         // 客户端接口无登录态偶发返回空，作第二兜底
-        val mobileResults = runCatching {
+        val mobileResults = try {
             delay(150)
             doSearch(keyword, page, pageSize)
-        }.onFailure { CrashLogManager.logException("QQMusicApi", "搜索歌曲失败", it) }
-            .getOrDefault(emptyList())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            CrashLogManager.logException("QQMusicApi", "搜索歌曲失败", e)
+            emptyList()
+        }
         if (mobileResults.isNotEmpty()) return@withContext mobileResults
         // 联想接口最稳定，前两路都空时至少给出精确命中
-        runCatching { doSmartboxSearch(keyword, page, pageSize) }
-            .onFailure { CrashLogManager.logException("QQMusicApi", "联想搜索失败", it) }
-            .getOrDefault(emptyList())
+        try {
+            doSmartboxSearch(keyword, page, pageSize)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            CrashLogManager.logException("QQMusicApi", "联想搜索失败", e)
+            emptyList()
+        }
     }
 
     private fun doSmartboxSearch(keyword: String, page: Int, pageSize: Int): List<NeteaseSongSearchResult> {
@@ -223,7 +238,7 @@ object QQMusicApi : OnlineMusicSource {
             .header("Referer", "https://y.qq.com/")
             .build()
         return MusicHttpClient.client.newCall(request).execute().use { resp ->
-            val body = resp.body.string().orEmpty()
+            val body = resp.body.string()
             if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
             body
         }
@@ -372,7 +387,7 @@ object QQMusicApi : OnlineMusicSource {
             .header("Referer", "https://y.qq.com/portal/player.html")
             .build()
         val response = MusicHttpClient.client.newCall(request).execute().use { resp ->
-            val text = resp.body.string().orEmpty()
+            val text = resp.body.string()
             if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
             text
         }
@@ -415,7 +430,7 @@ object QQMusicApi : OnlineMusicSource {
             .header("Origin", "https://y.qq.com/")
             .build()
         return MusicHttpClient.client.newCall(request).execute().use { resp ->
-            val response = resp.body.string().orEmpty()
+            val response = resp.body.string()
             if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}: $response")
             JSONObject(response)
         }

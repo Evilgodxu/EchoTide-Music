@@ -13,8 +13,6 @@ dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:permission"))
     implementation(project(":core:ui"))
-    implementation(libs.androidx.datastore.preferences)
-    implementation(libs.androidx.datastore)
     implementation(libs.androidx.activity.compose)
     implementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.junit)

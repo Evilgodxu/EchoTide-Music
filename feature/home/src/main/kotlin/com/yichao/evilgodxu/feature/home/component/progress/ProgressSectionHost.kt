@@ -10,7 +10,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.yichao.evilgodxu.feature.home.LocalHomeDependencies
+import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.feature.home.component.player.ProgressSection
 
 // 进度区接线：工厂在非组合上下文执行，依赖先取出
@@ -19,8 +19,8 @@ internal fun ProgressSectionHost(
     onRequestLosslessUpgrade: () -> Unit,
     modifier: Modifier = Modifier,
     contentColor: Color? = null,
+    playbackState: MusicPlaybackState,
 ) {
-    val playbackState = LocalHomeDependencies.current.playbackState
     val viewModel: ProgressViewModel = viewModel(
         factory = viewModelFactory {
             initializer {

@@ -11,7 +11,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.yichao.evilgodxu.feature.home.LocalHomeDependencies
+import com.yichao.evilgodxu.core.data.metadata.MetadataEnricher
+import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.core.data.playlist.AlbumOrderStore
+import com.yichao.evilgodxu.core.data.playlist.ArtistOrderStore
+import com.yichao.evilgodxu.core.data.playlist.FavoriteOrderStore
+import com.yichao.evilgodxu.core.data.playlist.PlaylistStore
+import com.yichao.evilgodxu.core.data.proxy.ProxySourceStore
 
 // 歌单面板接线：工厂在非组合上下文执行，依赖先取出；页面栈状态变化回报给首页面板
 @Composable
@@ -30,11 +36,16 @@ internal fun PlaylistPanelHost(
     modifier: Modifier = Modifier,
     // 待打开的歌手名，非空时跳转
     pendingArtist: String? = null,
+    playbackState: MusicPlaybackState,
+    playlistStore: PlaylistStore,
+    artistOrderStore: ArtistOrderStore,
+    albumOrderStore: AlbumOrderStore,
+    favoriteOrderStore: FavoriteOrderStore,
+    proxySourceStore: ProxySourceStore,
+    metadataEnricher: MetadataEnricher,
     onPendingArtistHandled: () -> Unit = {},
 ) {
-    val playbackState = LocalHomeDependencies.current.playbackState
     val context = LocalContext.current
-    val playlistStore = LocalHomeDependencies.current.playlistStore
     val viewModel: PlaylistPanelViewModel = viewModel(
         factory = viewModelFactory {
             initializer {
@@ -80,5 +91,12 @@ internal fun PlaylistPanelHost(
         onDeleteConfirm = viewModel::onDeleteConfirm,
         onDeleteDismiss = viewModel::onDeleteDismiss,
         modifier = modifier,
+        playbackState = playbackState,
+        playlistStore = playlistStore,
+        artistOrderStore = artistOrderStore,
+        albumOrderStore = albumOrderStore,
+        favoriteOrderStore = favoriteOrderStore,
+        proxySourceStore = proxySourceStore,
+        metadataEnricher = metadataEnricher,
     )
 }

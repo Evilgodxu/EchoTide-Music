@@ -10,9 +10,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.core.ui.rememberWindowSizeClass
+import com.yichao.evilgodxu.core.ui.rememberAppWindowMetrics
 import com.yichao.evilgodxu.core.ui.theme.StatusBarStyleEffect
-import com.yichao.evilgodxu.feature.spectrum.assembly.SpectrumAssembly
+import com.yichao.evilgodxu.feature.spectrum.component.SpectrumContent
 
 // 页面入口：分发与副作用，不承载布局
 @Composable
@@ -42,8 +42,8 @@ fun SpectrumScreen(
     StatusBarStyleEffect()
 
     // 尺寸类在此计算后下传
-    SpectrumAssembly(
-        windowSizeClass = rememberWindowSizeClass(),
+    SpectrumContent(
+        windowWidthClass = rememberAppWindowMetrics().widthClass,
         uiState = uiState,
         onBack = onBack,
         modifier = modifier,

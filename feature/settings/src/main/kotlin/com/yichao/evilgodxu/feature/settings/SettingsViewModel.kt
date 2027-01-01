@@ -155,11 +155,9 @@ internal class SettingsViewModel(
     // 链接先拉取，文本直接解析
     fun importProxySource(content: String) {
         viewModelScope.launch {
-            val message = environment.importProxySource(content)
-            _uiState.update {
-                it.copy(proxyImportMessage = message.text, proxyImportFailed = message.failed)
-            }
-            // 列表由存储变更监听刷新
+            val result = environment.importProxySource(content)
+            // 音源列表由存储变更监听刷新
+            _uiState.update { it.copy(proxyImportMessage = result) }
         }
     }
 
@@ -173,7 +171,7 @@ internal class SettingsViewModel(
     }
 
     fun clearProxyImportMessage() {
-        _uiState.update { it.copy(proxyImportMessage = null, proxyImportFailed = false) }
+        _uiState.update { it.copy(proxyImportMessage = null) }
     }
 
     // 采样缓存合计，明细在缓存页

@@ -38,11 +38,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yichao.evilgodxu.core.data.metadata.MetadataEnricher
+import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.core.data.playlist.AlbumOrderStore
+import com.yichao.evilgodxu.core.data.playlist.ArtistOrderStore
+import com.yichao.evilgodxu.core.data.playlist.FavoriteOrderStore
+import com.yichao.evilgodxu.core.data.playlist.PlaylistStore
+import com.yichao.evilgodxu.core.data.proxy.ProxySourceStore
 import com.yichao.evilgodxu.core.model.MusicTrack
 import com.yichao.evilgodxu.core.model.Playlist
 import com.yichao.evilgodxu.core.model.PlaylistGroup
 import com.yichao.evilgodxu.core.model.SmartPlaylistType
 import com.yichao.evilgodxu.core.ui.AppIcons
+import com.yichao.evilgodxu.core.ui.CoverPrefetch
 import com.yichao.evilgodxu.core.ui.ExpandDirection
 import com.yichao.evilgodxu.core.ui.ExpandPicker
 import com.yichao.evilgodxu.core.ui.LIST_EDGE_FADE_BOTTOM_PADDING_DP
@@ -55,7 +63,6 @@ import com.yichao.evilgodxu.core.ui.swipeForward
 import com.yichao.evilgodxu.core.ui.theme.AppShape
 import com.yichao.evilgodxu.core.ui.verticalListEdgeFade
 import com.yichao.evilgodxu.feature.home.R
-import com.yichao.evilgodxu.core.ui.CoverPrefetch
 import com.yichao.evilgodxu.feature.home.component.smartTypeLabel
 
 // 歌单面板：逐级下钻
@@ -86,6 +93,13 @@ internal fun PlaylistPanel(
     onDeleteConfirm: () -> Unit,
     onDeleteDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    playbackState: MusicPlaybackState,
+    playlistStore: PlaylistStore,
+    artistOrderStore: ArtistOrderStore,
+    albumOrderStore: AlbumOrderStore,
+    favoriteOrderStore: FavoriteOrderStore,
+    proxySourceStore: ProxySourceStore,
+    metadataEnricher: MetadataEnricher,
 ) {
     PlaylistStackedPanel(
         visible = visible,
@@ -101,6 +115,13 @@ internal fun PlaylistPanel(
         onRenameClick = onRenameClick,
         onDeleteClick = onDeleteClick,
         modifier = modifier,
+        playbackState = playbackState,
+        playlistStore = playlistStore,
+        artistOrderStore = artistOrderStore,
+        albumOrderStore = albumOrderStore,
+        favoriteOrderStore = favoriteOrderStore,
+        proxySourceStore = proxySourceStore,
+        metadataEnricher = metadataEnricher,
     )
     CreatePlaylistDialog(
         visible = uiState.createVisible,
@@ -137,6 +158,13 @@ private fun PlaylistStackedPanel(
     onRenameClick: (Playlist) -> Unit,
     onDeleteClick: (Playlist) -> Unit,
     modifier: Modifier = Modifier,
+    playbackState: MusicPlaybackState,
+    playlistStore: PlaylistStore,
+    artistOrderStore: ArtistOrderStore,
+    albumOrderStore: AlbumOrderStore,
+    favoriteOrderStore: FavoriteOrderStore,
+    proxySourceStore: ProxySourceStore,
+    metadataEnricher: MetadataEnricher,
 ) {
     val pages = uiState.pages
     // 返回键逐级回退；被压住时让出
@@ -174,12 +202,19 @@ private fun PlaylistStackedPanel(
                     onOpenAlbum = onOpenAlbum,
                     // 「歌曲」标签右滑与返回键同出口
                     onSwipeBack = onBack,
+                    playbackState = playbackState,
+                    artistOrderStore = artistOrderStore,
+                    metadataEnricher = metadataEnricher,
                 )
             } else {
                 AlbumPlaylistPageHost(
                     group = immersiveGroup.group,
                     // 歌曲标签已无分页去向，右滑回退
                     onSwipeBack = onBack,
+                    playbackState = playbackState,
+                    albumOrderStore = albumOrderStore,
+                    proxySourceStore = proxySourceStore,
+                    metadataEnricher = metadataEnricher,
                 )
             }
         } else {
@@ -207,12 +242,21 @@ private fun PlaylistStackedPanel(
                     is PlaylistPanelPage.Groups -> PlaylistGroupsPageHost(
                         type = page.type,
                         onOpenGroup = { group -> onOpenGroup(page.type, group) },
+                        playbackState = playbackState,
+                        artistOrderStore = artistOrderStore,
+                        albumOrderStore = albumOrderStore,
                     )
                     is PlaylistPanelPage.SmartTracks -> PlaylistSmartTracksPageHost(
                         type = page.type,
+                        playbackState = playbackState,
+                        favoriteOrderStore = favoriteOrderStore,
+                        metadataEnricher = metadataEnricher,
                     )
                     is PlaylistPanelPage.Tracks -> PlaylistTracksPageHost(
                         playlist = page.playlist,
+                        playbackState = playbackState,
+                        playlistStore = playlistStore,
+                        metadataEnricher = metadataEnricher,
                     )
                     // 分组页已由上方分支接管，此处仅穷举
                     is PlaylistPanelPage.GroupTracks -> Unit

@@ -1,5 +1,5 @@
 plugins {
-    id("echotide.android.compose")
+    id("echotide.android.library")
 }
 
 android {
@@ -8,6 +8,5 @@ android {
 
 dependencies {
     implementation(project(":core:common"))
-    implementation(libs.androidx.activity.compose)
     implementation(libs.kotlinx.coroutines.android)
 }

@@ -13,9 +13,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.core.data.settings.LyricAlignment
 import com.yichao.evilgodxu.core.data.settings.LyricLayoutDefaults
-import com.yichao.evilgodxu.feature.home.LocalHomeDependencies
 import com.yichao.evilgodxu.feature.home.component.player.DEFAULT_VISIBLE_LINES
 import com.yichao.evilgodxu.feature.home.component.player.LyricsPanel
 
@@ -32,9 +32,9 @@ internal fun LyricsPanelHost(
     alignment: LyricAlignment = LyricAlignment.CENTER,
     fadeLines: Float = LyricLayoutDefaults.FADE_LINES_DEFAULT,
     fadeInsetLines: Float = LyricLayoutDefaults.FADE_INSET_LINES_DEFAULT,
+    playbackState: MusicPlaybackState,
     onVerticalFling: ((next: Boolean) -> Unit)? = null,
 ) {
-    val playbackState = LocalHomeDependencies.current.playbackState
     val viewModel: LyricsViewModel = viewModel(
         factory = viewModelFactory {
             initializer {

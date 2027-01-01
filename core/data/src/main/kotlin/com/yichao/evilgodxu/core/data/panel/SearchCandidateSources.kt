@@ -10,6 +10,7 @@ import com.yichao.evilgodxu.core.model.MusicSearchSource
 import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
 import java.text.Normalizer
 import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -21,8 +22,13 @@ private suspend fun searchSourceCandidates(
     query: String,
     limit: Int = CANDIDATE_QUERY_LIMIT,
 ): List<NeteaseSongSearchResult> =
-    runCatching { ProxySourceEngine.searchPlatform(sourceStore, source, query, page = 1, pageSize = limit).take(limit) }
-        .getOrDefault(emptyList())
+    try {
+        ProxySourceEngine.searchPlatform(sourceStore, source, query, page = 1, pageSize = limit).take(limit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        emptyList()
+    }
 
 // 基础查询并行执行；带版本标记的曲目追加「核心歌名 + 版本词」查询，避免混音/翻唱版本被原版挤出候选池
 suspend fun searchSingleSourceCandidates(

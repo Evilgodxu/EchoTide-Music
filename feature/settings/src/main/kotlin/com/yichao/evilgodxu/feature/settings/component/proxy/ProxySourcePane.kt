@@ -34,6 +34,8 @@ import com.yichao.evilgodxu.core.data.proxy.ProxySourceSpec
 import com.yichao.evilgodxu.core.ui.AppIcons
 import com.yichao.evilgodxu.core.ui.AppSwitch
 import com.yichao.evilgodxu.core.ui.GroupCard
+import com.yichao.evilgodxu.core.ui.R as UiR
+import com.yichao.evilgodxu.feature.settings.ProxyImportMessage
 import com.yichao.evilgodxu.feature.settings.R
 import com.yichao.evilgodxu.feature.settings.component.dialog.ProxySourceImportDialog
 import com.yichao.evilgodxu.feature.settings.component.dialog.ProxySourceInputDialog
@@ -44,8 +46,7 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun ProxySourcePane(
     sources: List<ProxySourceSpec>,
-    importMessage: String?,
-    importFailed: Boolean,
+    importMessage: ProxyImportMessage?,
     innerPadding: PaddingValues,
     onImport: (String) -> Unit,
     onToggle: (String, Boolean) -> Unit,
@@ -94,7 +95,6 @@ internal fun ProxySourcePane(
             )
             ImportMessage(
                 message = importMessage,
-                failed = importFailed,
                 onClick = onMessageDismiss,
             )
         }
@@ -219,24 +219,32 @@ private fun ProxySourceRow(
 
 private val PROXY_SOURCE_ROW_HEIGHT = 56.dp
 
-// 导入提示：失败红字，超时自动消失
+// 导入失败提示：红字展示 3 秒后自动消失
 @Composable
 private fun ImportMessage(
-    message: String?,
-    failed: Boolean,
+    message: ProxyImportMessage?,
     onClick: () -> Unit,
 ) {
     if (message == null) return
-    // 展示 3 秒后自动关闭
+    val text = when (message) {
+        ProxyImportMessage.LinkFetchFailed -> stringResource(
+            UiR.string.settings_proxy_source_import_failed,
+            stringResource(R.string.settings_proxy_source_link_error),
+        )
+        is ProxyImportMessage.ParseFailed -> stringResource(
+            UiR.string.settings_proxy_source_import_failed,
+            message.reason,
+        )
+    }
+    // 计时按消息模型而非文案，切换语言只刷新文案不重置倒计时
     LaunchedEffect(message) {
         delay(PROXY_IMPORT_MESSAGE_DISMISS_MS)
         onClick()
     }
     Text(
-        text = message,
+        text = text,
         fontSize = 13.sp,
-        color = if (failed) MaterialTheme.colorScheme.error
-        else MaterialTheme.colorScheme.primary,
+        color = MaterialTheme.colorScheme.error,
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)

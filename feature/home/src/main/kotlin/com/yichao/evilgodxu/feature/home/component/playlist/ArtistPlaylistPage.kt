@@ -23,12 +23,12 @@ import androidx.compose.ui.unit.dp
 import com.yichao.evilgodxu.core.model.MusicTrack
 import com.yichao.evilgodxu.core.model.PlaylistGroup
 import com.yichao.evilgodxu.core.ui.AppIcons
+import com.yichao.evilgodxu.core.ui.CoverPrefetch
 import com.yichao.evilgodxu.core.ui.LIST_EDGE_FADE_BOTTOM_PADDING_DP
 import com.yichao.evilgodxu.core.ui.LIST_EDGE_FADE_TOP_DP
 import com.yichao.evilgodxu.core.ui.swipeBack
 import com.yichao.evilgodxu.core.ui.verticalListEdgeFade
 import com.yichao.evilgodxu.feature.home.R
-import com.yichao.evilgodxu.core.ui.CoverPrefetch
 import com.yichao.evilgodxu.feature.home.component.SongImmersiveBackground
 import kotlinx.coroutines.launch
 

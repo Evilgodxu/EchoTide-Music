@@ -1,11 +1,13 @@
 package com.yichao.evilgodxu.feature.home.component.playlist.info
 
+import androidx.lifecycle.viewModelScope
 import com.yichao.evilgodxu.core.data.metadata.TagField
 import com.yichao.evilgodxu.core.data.panel.MetadataFillOutcome
 import com.yichao.evilgodxu.core.model.MusicSearchSource
 import com.yichao.evilgodxu.core.model.MusicTrack
 import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -393,6 +395,34 @@ class AlbumInfoViewModelTest {
         gate.complete(Unit)
         runCurrent()
         assertFalse(viewModel.uiState.value.fillApplying)
+    }
+
+    @Test
+    fun `写入进行中协程被取消时不当作失败也不清空候选`() = runTest(dispatcher) {
+        val source = FakeAlbumInfoSource()
+        source.replace(AlbumInfoUiState(fillCandidates = listOf(candidate(5L))))
+        val gate = CompletableDeferred<Unit>()
+        source.applyGate = gate
+        val viewModel = AlbumInfoViewModel(source, track(1L))
+        runCurrent()
+        viewModel.onVisible()
+        runCurrent()
+        viewModel.onOpenFill()
+        runCurrent()
+        viewModel.onFillCandidateSelected(5L)
+        runCurrent()
+        viewModel.onFillConfirm()
+        runCurrent()
+
+        viewModel.onFillApply()
+        runCurrent()
+        assertEquals(1, source.applyCalls.size)
+
+        viewModel.viewModelScope.cancel()
+        runCurrent()
+
+        assertEquals(0, source.clearCalls)
+        assertNull(viewModel.uiState.value.fillMessage)
     }
 
     @Test

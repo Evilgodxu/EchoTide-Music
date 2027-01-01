@@ -26,7 +26,6 @@ internal data class UpdateArchive(
     val pendingVersion: String? = null,
     val pendingChangelog: String = "",
     val pendingPackages: List<PendingPackageEntry> = emptyList(),
-    val ignoredVersion: String? = null,
 )
 
 private val Context.updateDataStore: DataStore<UpdateArchive> by dataStore(
@@ -65,7 +64,7 @@ internal fun pendingUpdateOf(
     return PendingUpdate(version = trimmedVersion, packages = packages, changelog = changelog)
 }
 
-/** 更新检查持久化：检查日、待更新（双变体）与忽略版本原子写入 */
+/** 更新检查持久化：原子保存检查日与待更新双变体安装包 */
 class UpdateStore(context: Context, scope: CoroutineScope) {
 
     private val appContext = context.applicationContext
@@ -80,9 +79,6 @@ class UpdateStore(context: Context, scope: CoroutineScope) {
 
     suspend fun shouldCheckUpdate(today: String): Boolean =
         archive.first().lastCheckDay != today
-
-    suspend fun ignoredVersion(): String? =
-        archive.first().ignoredVersion
 
     suspend fun readPending(): PendingUpdate? {
         val value = archive.first()

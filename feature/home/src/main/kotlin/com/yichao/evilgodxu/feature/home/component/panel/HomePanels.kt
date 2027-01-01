@@ -26,6 +26,13 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.core.view.drawToBitmap
 import com.yichao.evilgodxu.core.common.CrashLogManager
+import com.yichao.evilgodxu.core.data.metadata.MetadataEnricher
+import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.core.data.playlist.AlbumOrderStore
+import com.yichao.evilgodxu.core.data.playlist.ArtistOrderStore
+import com.yichao.evilgodxu.core.data.playlist.FavoriteOrderStore
+import com.yichao.evilgodxu.core.data.playlist.PlaylistStore
+import com.yichao.evilgodxu.core.data.proxy.ProxySourceStore
 import com.yichao.evilgodxu.core.ui.LocalScreenActive
 import com.yichao.evilgodxu.core.ui.TRACK_DISSOLVE_ENTER_SCALE
 import com.yichao.evilgodxu.core.ui.TRACK_DISSOLVE_EXIT_MS
@@ -53,6 +60,13 @@ internal fun HomePanels(
     // 歌单总览页继续左滑时的去向：打开设置页
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    playbackState: MusicPlaybackState,
+    playlistStore: PlaylistStore,
+    artistOrderStore: ArtistOrderStore,
+    albumOrderStore: AlbumOrderStore,
+    favoriteOrderStore: FavoriteOrderStore,
+    proxySourceStore: ProxySourceStore,
+    metadataEnricher: MetadataEnricher,
     // 播放器页，主体由调用方按形态提供
     playerPage: @Composable () -> Unit,
 ) {
@@ -153,6 +167,8 @@ internal fun HomePanels(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(top = topInset),
+                            playbackState = playbackState,
+                            proxySourceStore = proxySourceStore,
                     )
 
                     HomePage.PLAYER -> playerPage()
@@ -173,6 +189,13 @@ internal fun HomePanels(
                         pendingArtist = panelState.pendingArtistPlaylist,
                         onPendingArtistHandled = { panelState.pendingArtistPlaylist = null },
                         modifier = Modifier.fillMaxSize(),
+                        playbackState = playbackState,
+                        playlistStore = playlistStore,
+                        artistOrderStore = artistOrderStore,
+                        albumOrderStore = albumOrderStore,
+                        favoriteOrderStore = favoriteOrderStore,
+                        proxySourceStore = proxySourceStore,
+                        metadataEnricher = metadataEnricher,
                     )
                 }
             }

@@ -44,7 +44,6 @@ import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.core.ui.AppIcons
 import com.yichao.evilgodxu.core.ui.theme.AppAlpha
 import com.yichao.evilgodxu.core.ui.theme.AppShape
-import com.yichao.evilgodxu.feature.home.LocalHomeDependencies
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -156,10 +155,8 @@ private fun VolumeScale.toOverlay(): VolumeOverlay = VolumeOverlay(
     maxLabel = label(max),
 )
 
-// 音量手势状态是界面态而非业务状态：播放状态在这里取自 CompositionLocal，调用方不必经手
 @Composable
-internal fun rememberVolumeSwipeState(): VolumeSwipeState {
-    val playbackState = LocalHomeDependencies.current.playbackState
+internal fun rememberVolumeSwipeState(playbackState: MusicPlaybackState): VolumeSwipeState {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val rangePx = with(LocalDensity.current) { VOLUME_SWIPE_RANGE.toPx() }

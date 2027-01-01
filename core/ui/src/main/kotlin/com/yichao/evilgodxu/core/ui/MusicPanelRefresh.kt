@@ -29,6 +29,7 @@ import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.core.model.OnlinePlatformOption
 import com.yichao.evilgodxu.core.ui.R
 import com.yichao.evilgodxu.core.ui.theme.AppAlpha
+import com.yichao.evilgodxu.core.ui.theme.AppShape
 
 /**
  * 刷新封面与刷新歌词共用的候选选择对话框。
@@ -176,7 +177,7 @@ public fun RefreshCandidateContent(
         val confirmEnabled = selectedId != null && !saving
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = AppShape.Control,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = AppAlpha.DialogButtonSurface),
                 onClick = onCancel,
             ) {
@@ -187,7 +188,7 @@ public fun RefreshCandidateContent(
                 )
             }
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = AppShape.Control,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = AppAlpha.DialogButtonSurface),
                 enabled = confirmEnabled,
                 onClick = onConfirm,

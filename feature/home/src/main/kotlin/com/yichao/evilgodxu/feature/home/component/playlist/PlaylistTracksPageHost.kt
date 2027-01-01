@@ -8,16 +8,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.yichao.evilgodxu.core.data.metadata.MetadataEnricher
+import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.core.data.playlist.PlaylistStore
 import com.yichao.evilgodxu.core.model.Playlist
-import com.yichao.evilgodxu.feature.home.LocalHomeDependencies
 
 // 自定义歌单页接线：工厂在非组合上下文执行，依赖先取出
 @Composable
-internal fun PlaylistTracksPageHost(playlist: Playlist) {
-    val playbackState = LocalHomeDependencies.current.playbackState
+internal fun PlaylistTracksPageHost(playlist: Playlist, playbackState: MusicPlaybackState, playlistStore: PlaylistStore, metadataEnricher: MetadataEnricher) {
     val context = LocalContext.current
-    val playlistStore = LocalHomeDependencies.current.playlistStore
-    val metadataEnricher = LocalHomeDependencies.current.metadataEnricher
     // 按歌单 id 分开实例：同一次组合里不同歌单页互不串用
     val viewModel: PlaylistTracksViewModel = viewModel(
         key = "playlist-tracks-${playlist.id}",

@@ -120,10 +120,9 @@ private fun VariantSelector(
             compact = true,
             onClick = { onSelectVariant(UpdateVariant.Full) },
         )
-        val activeVariant = updateInfo.resolvedVariant(selectedVariant)
         Text(
             text = stringResource(
-                if (activeVariant == UpdateVariant.Full) {
+                if (selectedVariant == UpdateVariant.Full) {
                     R.string.update_variant_full_desc
                 } else {
                     R.string.update_variant_standard_desc

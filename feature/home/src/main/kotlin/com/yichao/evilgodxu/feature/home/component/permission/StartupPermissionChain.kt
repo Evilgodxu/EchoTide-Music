@@ -13,7 +13,6 @@ import androidx.compose.ui.platform.LocalContext
 import com.yichao.evilgodxu.core.permission.PermissionMonitor
 import com.yichao.evilgodxu.core.permission.mediaAudioPermission
 import com.yichao.evilgodxu.core.permission.notificationPermission
-import com.yichao.evilgodxu.core.permission.rememberAllFilesAccessRequest
 
 private const val REQUEST_AUDIO = "startup_audio"
 private const val REQUEST_NOTIFICATION = "startup_notification"

@@ -1,7 +1,5 @@
 package com.yichao.evilgodxu.feature.metadata.component
 
-import androidx.core.net.toUri
-import com.yichao.evilgodxu.feature.metadata.rememberOnlinePlatformOptions
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -38,10 +36,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
 import com.yichao.evilgodxu.core.common.copyToClipboard
 import com.yichao.evilgodxu.core.data.metadata.MusicMetadataCache
 import com.yichao.evilgodxu.core.data.metadata.TagField
 import com.yichao.evilgodxu.core.data.metadata.loadRecentCovers
+import com.yichao.evilgodxu.core.data.proxy.ProxySourceStore
 import com.yichao.evilgodxu.core.model.MusicSearchSource
 import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.core.model.RecentCover
@@ -56,6 +56,7 @@ import com.yichao.evilgodxu.core.ui.verticalListEdgeFade
 import com.yichao.evilgodxu.feature.metadata.MetadataEditTarget
 import com.yichao.evilgodxu.feature.metadata.MetadataUiState
 import com.yichao.evilgodxu.feature.metadata.R
+import com.yichao.evilgodxu.feature.metadata.component.rememberOnlinePlatformOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -64,6 +65,7 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun MetadataForm(
     uiState: MetadataUiState,
+    proxySourceStore: ProxySourceStore,
     onEditStart: (MetadataEditTarget) -> Unit,
     onEditEnd: () -> Unit,
     onFieldChange: (TagField, String) -> Unit,
@@ -126,6 +128,7 @@ internal fun MetadataForm(
     // 封面浮层：同专辑与在线刷新
     MetadataCoverOverlays(
         uiState = uiState,
+        proxySourceStore = proxySourceStore,
         onSameAlbumDismiss = onSameAlbumDismiss,
         onSameAlbumSelected = onCoverSelected,
         onCoverRefreshSourceSelected = onCoverRefreshSourceSelected,
@@ -136,7 +139,7 @@ internal fun MetadataForm(
     )
     // 在线补全：候选后二级选补全方式
     MetadataFillDialog(
-            platformOptions = rememberOnlinePlatformOptions(),
+        platformOptions = rememberOnlinePlatformOptions(proxySourceStore = proxySourceStore),
         visible = uiState.fillVisible,
         searching = uiState.isMetadataFillSearching,
         candidates = uiState.metadataFillCandidates,

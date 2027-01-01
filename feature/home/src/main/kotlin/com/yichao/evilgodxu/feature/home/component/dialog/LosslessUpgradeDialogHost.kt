@@ -9,16 +9,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.yichao.evilgodxu.feature.home.LocalHomeDependencies
+import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.core.data.proxy.ProxySourceStore
 
 // 无损升级对话框接线：工厂在非组合上下文执行，依赖先取出
 @Composable
 internal fun LosslessUpgradeDialogHost(
     visible: Boolean,
+    playbackState: MusicPlaybackState,
+    proxySourceStore: ProxySourceStore,
     onDismiss: () -> Unit,
 ) {
     val appContext = LocalContext.current.applicationContext
-    val playbackState = LocalHomeDependencies.current.playbackState
     val viewModel: LosslessUpgradeViewModel = viewModel(
         factory = viewModelFactory {
             initializer {
@@ -46,5 +48,6 @@ internal fun LosslessUpgradeDialogHost(
         onCandidateSelect = viewModel::onCandidateSelect,
         onConfirm = viewModel::onConfirm,
         onDismiss = viewModel::onDismissRequest,
+        proxySourceStore = proxySourceStore,
     )
 }

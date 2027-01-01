@@ -10,8 +10,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.yichao.evilgodxu.feature.home.LocalHomeDependencies
-import com.yichao.evilgodxu.feature.home.compact.player.PortraitCoverSection
+import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.core.data.proxy.ProxySourceStore
+import com.yichao.evilgodxu.feature.home.component.player.portrait.PortraitCoverSection
 
 // 竖屏封面区接线：工厂在非组合上下文执行，依赖先取出
 @Composable
@@ -19,9 +20,10 @@ internal fun PortraitCoverSectionHost(
     topBarInset: Dp,
     swipePreviewText: String?,
     modifier: Modifier = Modifier,
+    playbackState: MusicPlaybackState,
+    proxySourceStore: ProxySourceStore,
 ) {
     val appContext = LocalContext.current.applicationContext
-    val playbackState = LocalHomeDependencies.current.playbackState
     val viewModel: PortraitCoverViewModel = viewModel(
         factory = viewModelFactory {
             initializer {
@@ -53,5 +55,6 @@ internal fun PortraitCoverSectionHost(
         topBarInset = topBarInset,
         swipePreviewText = swipePreviewText,
         modifier = modifier,
+        proxySourceStore = proxySourceStore,
     )
 }

@@ -13,6 +13,7 @@ import com.yichao.evilgodxu.core.data.settings.applyPlaybackSettings
 import com.yichao.evilgodxu.core.data.settings.miniPlayerLayoutStore
 import com.yichao.evilgodxu.core.data.settings.saveUsbExclusiveOutputMode
 import com.yichao.evilgodxu.core.data.settings.settingsDataStore
+import com.yichao.evilgodxu.core.data.settings.settingsPreferences
 import com.yichao.evilgodxu.core.data.settings.toPlaybackSettings
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
@@ -45,14 +46,14 @@ interface SettingsRepository {
 class DataStoreSettingsRepository(private val context: Context) : SettingsRepository {
 
     // edit 会重发整份 Preferences，按派生值去重
-    override val settings: Flow<SettingsState> = context.settingsDataStore.data.map { preferences ->
+    override val settings: Flow<SettingsState> = context.settingsPreferences.map { preferences ->
         SettingsState(
             themeMode = ThemeMode.fromValue(preferences[SettingsKeys.THEME_MODE] ?: ThemeMode.SYSTEM.value),
         )
     }.distinctUntilChanged()
 
     // 按快照去重，避免无效刷新
-    override val playbackSettings: Flow<PlaybackSettings> = context.settingsDataStore.data.map { preferences ->
+    override val playbackSettings: Flow<PlaybackSettings> = context.settingsPreferences.map { preferences ->
         preferences.toPlaybackSettings()
     }.distinctUntilChanged()
 

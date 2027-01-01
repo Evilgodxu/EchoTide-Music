@@ -1,16 +1,5 @@
 package com.yichao.evilgodxu.feature.home
 
-import com.yichao.evilgodxu.core.data.repository.SettingsRepository
-import com.yichao.evilgodxu.core.data.proxy.ProxySourceStore
-import com.yichao.evilgodxu.core.data.playlist.PlaylistStore
-import com.yichao.evilgodxu.core.data.playlist.FavoriteOrderStore
-import com.yichao.evilgodxu.core.data.playlist.ArtistOrderStore
-import com.yichao.evilgodxu.core.data.playlist.AlbumOrderStore
-import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
-import com.yichao.evilgodxu.core.data.metadata.MetadataEnricher
-import com.yichao.evilgodxu.core.data.library.PlaylistRefresher
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.runtime.CompositionLocalProvider
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
@@ -20,26 +9,37 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.yichao.evilgodxu.core.data.library.PlaylistRefresher
+import com.yichao.evilgodxu.core.data.metadata.MetadataEnricher
+import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.core.data.playlist.AlbumOrderStore
+import com.yichao.evilgodxu.core.data.playlist.ArtistOrderStore
+import com.yichao.evilgodxu.core.data.playlist.FavoriteOrderStore
+import com.yichao.evilgodxu.core.data.playlist.PlaylistStore
+import com.yichao.evilgodxu.core.data.proxy.ProxySourceStore
+import com.yichao.evilgodxu.core.data.repository.SettingsRepository
+import com.yichao.evilgodxu.core.ui.AppWindowWidthClass
 import com.yichao.evilgodxu.core.ui.LocalIsTopLayer
-import com.yichao.evilgodxu.core.ui.rememberExpandedForm
+import com.yichao.evilgodxu.core.ui.rememberAppWindowMetrics
 import com.yichao.evilgodxu.core.ui.rememberWindowLandscape
 import com.yichao.evilgodxu.core.ui.theme.LocalIsDarkTheme
 import com.yichao.evilgodxu.core.ui.theme.SystemBarAppearance
-import com.yichao.evilgodxu.feature.home.compact.CompactAssembly
+import com.yichao.evilgodxu.feature.home.component.PlayerPagerContent
+import com.yichao.evilgodxu.feature.home.component.WidePlayerContent
 import com.yichao.evilgodxu.feature.home.component.panel.HomePage
 import com.yichao.evilgodxu.feature.home.component.panel.HomePanelState
 import com.yichao.evilgodxu.feature.home.component.panel.rememberHomePanelState
 import com.yichao.evilgodxu.feature.home.component.permission.StartupPermissionChain
 import com.yichao.evilgodxu.feature.home.component.search.SearchPageViewModel
 import com.yichao.evilgodxu.feature.home.component.search.homeSearchPageViewModel
-import com.yichao.evilgodxu.feature.home.expanded.ExpandedAssembly
 
-// 页面入口：依赖连接与副作用，布局交给组装器
+// 页面入口：连接状态、显式下传页面依赖与跨形态副作用
 @Composable
 fun HomeScreen(
     playbackState: MusicPlaybackState,
@@ -59,89 +59,99 @@ fun HomeScreen(
     // 扫描范围变化后重建曲库：应用级任务由宿主注入
     onRefreshLibrary: () -> Unit,
 ) {
-    CompositionLocalProvider(
-            LocalHomeDependencies provides HomeDependencies(
-                playbackState, playlistStore, artistOrderStore, albumOrderStore,
-                favoriteOrderStore, proxySourceStore, metadataEnricher, playlistRefresher, settingsRepository,
-            )
-        ) {
+    // 被覆盖层压住时让出返回键与系统栏写入
+    val isTopLayer = LocalIsTopLayer.current
+    val appContext = LocalContext.current.applicationContext
+    val viewModel: HomeViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer {
+                HomeViewModel(
+                    environment = AndroidHomeEnvironment(appContext),
+                    playbackState = playbackState,
+                    playlistRefresher = playlistRefresher,
+                    metadataEnricher = metadataEnricher,
+                    settingsRepository = settingsRepository,
+                    onRefreshLibrary = onRefreshLibrary,
+                )
+            }
+        },
+    )
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-        // 被覆盖层压住时让出返回键与系统栏写入
-        val isTopLayer = LocalIsTopLayer.current
-        val appContext = LocalContext.current.applicationContext
-        val viewModel: HomeViewModel = viewModel(
-            factory = viewModelFactory {
-                initializer {
-                    HomeViewModel(
-                        environment = AndroidHomeEnvironment(appContext),
-                        playbackState = playbackState,
-                        playlistRefresher = playlistRefresher,
-                        metadataEnricher = metadataEnricher,
-                        settingsRepository = settingsRepository,
-                        onRefreshLibrary = onRefreshLibrary,
-                    )
-                }
-            },
+    StartupPermissionChain(
+        mediaAudioGranted = uiState.mediaAudioGranted,
+        onAudioGranted = viewModel::refreshPermissions,
+        markRequested = viewModel::markPermissionRequested,
+    )
+    // 回前台复检授权，系统设置页授权没有弹窗回调
+    LifecycleResumeEffect(Unit) {
+        viewModel.refreshPermissions()
+        onPauseOrDispose { }
+    }
+
+    val windowMetrics = rememberAppWindowMetrics()
+    // 双栏舞台：横屏窗口或宽度达 840dp 展开断点（竖屏宽板同样进双栏）
+    val wideStage = windowMetrics.isLandscape ||
+        windowMetrics.widthClass >= AppWindowWidthClass.Expanded
+    // 共享状态：旋转不重建 Activity，需跨形态保持
+    val panelState = rememberHomePanelState()
+    val onToggleLandscape = landscapeToggleAction()
+    val onLandscapeModeChange = landscapeModeSwitchAction()
+
+    // 双栏舞台只留播放页，切入时复位分页与其他页状态
+    LaunchedEffect(wideStage) {
+        if (wideStage) panelState.resetToPlayer()
+    }
+
+    HomeSystemBarsEffect(panelState, isTopLayer)
+    // 搜索页的返回分流、离开清理与回播放器请求
+    val searchPageViewModel = homeSearchPageViewModel(playbackState = playbackState)
+    HomeBackHandlers(panelState, searchPageViewModel, enabled = isTopLayer && !wideStage)
+    SearchPageSyncEffects(panelState, searchPageViewModel)
+
+    if (wideStage) {
+        WidePlayerContent(
+            uiState = uiState,
+            panelState = panelState,
+            onOpenSettings = onOpenSettings,
+            onOpenSpectrum = onOpenSpectrum,
+            onOpenMetadata = onOpenMetadata,
+            onToggleLandscape = onToggleLandscape,
+            onLandscapeModeChange = onLandscapeModeChange,
+            onUsbExclusiveChange = viewModel::setUsbExclusiveOutput,
+            onScanVideosChange = viewModel::setScanVideos,
+            onVolumeGainChange = viewModel::setVolumeGain,
+            onSwipeToChangeTrackChange = viewModel::setSwipeToChangeTrack,
+            playbackState = playbackState,
+            playlistStore = playlistStore,
+            artistOrderStore = artistOrderStore,
+            albumOrderStore = albumOrderStore,
+            favoriteOrderStore = favoriteOrderStore,
+            proxySourceStore = proxySourceStore,
+            metadataEnricher = metadataEnricher,
+            playlistRefresher = playlistRefresher,
         )
-        val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-
-        StartupPermissionChain(
-            mediaAudioGranted = uiState.mediaAudioGranted,
-            onAudioGranted = viewModel::refreshPermissions,
-            markRequested = viewModel::markPermissionRequested,
+    } else {
+        PlayerPagerContent(
+            uiState = uiState,
+            panelState = panelState,
+            onOpenSettings = onOpenSettings,
+            onOpenSpectrum = onOpenSpectrum,
+            onOpenMetadata = onOpenMetadata,
+            onLandscapeModeChange = onLandscapeModeChange,
+            onUsbExclusiveChange = viewModel::setUsbExclusiveOutput,
+            onScanVideosChange = viewModel::setScanVideos,
+            onVolumeGainChange = viewModel::setVolumeGain,
+            onSwipeToChangeTrackChange = viewModel::setSwipeToChangeTrack,
+            playbackState = playbackState,
+            playlistStore = playlistStore,
+            artistOrderStore = artistOrderStore,
+            albumOrderStore = albumOrderStore,
+            favoriteOrderStore = favoriteOrderStore,
+            proxySourceStore = proxySourceStore,
+            metadataEnricher = metadataEnricher,
+            playlistRefresher = playlistRefresher,
         )
-        // 回前台复检授权，系统设置页授权没有弹窗回调
-        LifecycleResumeEffect(Unit) {
-            viewModel.refreshPermissions()
-            onPauseOrDispose { }
-        }
-
-        val expandedForm = rememberExpandedForm()
-        // 共享状态：旋转不重建 Activity，需跨形态保持
-        val panelState = rememberHomePanelState()
-        val onToggleLandscape = landscapeToggleAction()
-        val onLandscapeModeChange = landscapeModeSwitchAction()
-
-        // 宽屏只留播放页，切入时复位分页与其他页状态
-        LaunchedEffect(expandedForm) {
-            if (expandedForm) panelState.resetToPlayer()
-        }
-
-        HomeSystemBarsEffect(panelState, isTopLayer)
-        // 搜索页的返回分流、离开清理与回播放器请求
-        val searchPageViewModel = homeSearchPageViewModel()
-        HomeBackHandlers(panelState, searchPageViewModel, enabled = isTopLayer && !expandedForm)
-        SearchPageSyncEffects(panelState, searchPageViewModel)
-
-        if (expandedForm) {
-            ExpandedAssembly(
-                uiState = uiState,
-                panelState = panelState,
-                onOpenSettings = onOpenSettings,
-                onOpenSpectrum = onOpenSpectrum,
-                onOpenMetadata = onOpenMetadata,
-                onToggleLandscape = onToggleLandscape,
-                onLandscapeModeChange = onLandscapeModeChange,
-                onUsbExclusiveChange = viewModel::setUsbExclusiveOutput,
-                onScanVideosChange = viewModel::setScanVideos,
-                onVolumeGainChange = viewModel::setVolumeGain,
-                onSwipeToChangeTrackChange = viewModel::setSwipeToChangeTrack,
-            )
-        } else {
-            CompactAssembly(
-                uiState = uiState,
-                panelState = panelState,
-                onOpenSettings = onOpenSettings,
-                onOpenSpectrum = onOpenSpectrum,
-                onOpenMetadata = onOpenMetadata,
-                onLandscapeModeChange = onLandscapeModeChange,
-                onUsbExclusiveChange = viewModel::setUsbExclusiveOutput,
-                onScanVideosChange = viewModel::setScanVideos,
-                onVolumeGainChange = viewModel::setVolumeGain,
-                onSwipeToChangeTrackChange = viewModel::setSwipeToChangeTrack,
-            )
-        }
-
     }
 }
 

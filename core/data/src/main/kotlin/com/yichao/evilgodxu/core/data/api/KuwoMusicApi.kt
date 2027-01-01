@@ -219,7 +219,7 @@ object KuwoMusicApi : OnlineMusicSource {
     private fun get(url: String, userAgent: String = MusicHttpClient.MUSIC_USER_AGENT): String {
         val request = Request.Builder().url(url).header("User-Agent", userAgent).build()
         return MusicHttpClient.client.newCall(request).execute().use { resp ->
-            val body = resp.body.string().orEmpty()
+            val body = resp.body.string()
             if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
             body
         }

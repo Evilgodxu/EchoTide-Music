@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yichao.evilgodxu.core.data.proxy.ProxySourceStore
 import com.yichao.evilgodxu.core.model.MusicSearchSource
 import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.core.ui.AppIcons
@@ -40,7 +41,7 @@ import com.yichao.evilgodxu.core.ui.ExpandDirection
 import com.yichao.evilgodxu.core.ui.ExpandPicker
 import com.yichao.evilgodxu.core.ui.RemoteCover
 import com.yichao.evilgodxu.feature.home.R
-import com.yichao.evilgodxu.feature.home.rememberOnlinePlatformOptions
+import com.yichao.evilgodxu.feature.home.component.rememberOnlinePlatformOptions
 
 // 无损升级：按来源搜原曲，确认后下载无损版替换本地文件。
 // 升级中不可关闭，失败保留供重试；状态来自 ViewModel，本组件只负责渲染
@@ -48,6 +49,7 @@ import com.yichao.evilgodxu.feature.home.rememberOnlinePlatformOptions
 internal fun LosslessUpgradeDialog(
     visible: Boolean,
     uiState: LosslessUpgradeUiState,
+    proxySourceStore: ProxySourceStore,
     onSourceSelect: (MusicSearchSource) -> Unit,
     onRefresh: () -> Unit,
     onCandidateSelect: (NeteaseSongSearchResult) -> Unit,
@@ -66,7 +68,7 @@ internal fun LosslessUpgradeDialog(
         ) {
             // 标题行：居中来源名可展开平台，右侧刷新
             Box(Modifier.fillMaxWidth()) {
-                val platformOptions = rememberOnlinePlatformOptions()
+                val platformOptions = rememberOnlinePlatformOptions(proxySourceStore = proxySourceStore)
                 // 当前平台不在候选时回退平台键
                 val currentPlatformName = platformOptions.firstOrNull { it.source == uiState.source }?.name
                     ?: uiState.source.key

@@ -44,7 +44,7 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private companion object {
-        // 系统栏被外部显示后压回隐藏的最大延迟
+        // 系统栏被外部显示后延迟压回的时间
         const val SYSTEM_BARS_AUTO_HIDE_DELAY_MS = 2000L
         // 外部文本导入上限 8MB，超限按读取失败
         const val MAX_PROXY_SOURCE_BYTES = 8 * 1024 * 1024
@@ -53,13 +53,12 @@ class MainActivity : ComponentActivity() {
     // 同一帧内的多次系统栏请求合并为一次下发
     private var systemBarsScheduled = false
 
-    // 系统栏被外部显示后 2 秒压回，部分 ROM 收不到事件
+    // 外部触发显示系统栏后延时压回一次，后续由 insets 事件重新计时，不自续轮询
     private val autoHideSystemBars = object : Runnable {
         override fun run() {
             val controller = window.insetsController ?: return
             if (systemBarTarget() == SystemBarTarget.VISIBLE) return
             applySystemBarsVisibility(controller)
-            window.decorView.postDelayed(this, SYSTEM_BARS_AUTO_HIDE_DELAY_MS)
         }
     }
 

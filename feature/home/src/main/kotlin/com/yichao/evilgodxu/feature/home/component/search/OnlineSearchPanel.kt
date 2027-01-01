@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.core.data.api.MusicQuality
+import com.yichao.evilgodxu.core.data.proxy.ProxySourceStore
 import com.yichao.evilgodxu.core.model.MusicSearchSource
 import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.core.ui.AppDialog
@@ -73,9 +74,8 @@ import com.yichao.evilgodxu.core.ui.rememberSyncedTextFieldState
 import com.yichao.evilgodxu.core.ui.theme.AppShape
 import com.yichao.evilgodxu.feature.home.R
 import com.yichao.evilgodxu.feature.home.component.dialog.SearchResultsLazyList
-import com.yichao.evilgodxu.feature.home.component.player.rememberVirtualNavigationBarEnabled
 import com.yichao.evilgodxu.feature.home.component.qualityLabelRes
-import com.yichao.evilgodxu.feature.home.rememberOnlinePlatformOptions
+import com.yichao.evilgodxu.feature.home.component.rememberOnlinePlatformOptions
 
 // 搜索条 44dp 圆角矩形，白填充与描边不依赖封面
 private val SearchBarHeight = 44.dp
@@ -99,6 +99,7 @@ internal fun OnlineSearchPanel(
     onQualitySelect: (MusicQuality) -> Unit,
     onQualityDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    proxySourceStore: ProxySourceStore,
 ) {
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -132,10 +133,9 @@ internal fun OnlineSearchPanel(
         }
         // 键盘只压缩上方结果区，把底部历史与搜索框抬到键盘上方；底部导航留白与播放页同规则
         val density = LocalDensity.current
-        val hasVirtualNavigationBar = rememberVirtualNavigationBarEnabled()
         val navigationBarBottom = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
         val imeBottom = with(density) { WindowInsets.ime.getBottom(this).toDp() }
-        val bottomClearance = searchBottomClearance(hasVirtualNavigationBar, navigationBarBottom, imeBottom)
+        val bottomClearance = searchBottomClearance(navigationBarBottom, imeBottom)
         // 键盘由展开变为收起时释放输入焦点，避免搜索框光标继续闪烁
         val keyboardVisible = imeBottom > 0.dp
         var keyboardShown by remember { mutableStateOf(false) }
@@ -189,6 +189,7 @@ internal fun OnlineSearchPanel(
                 onSearch = onSearch,
                 onSourceSelect = onSourceSelect,
                 onFocusChanged = { searchInputFocused = it },
+                proxySourceStore = proxySourceStore,
             )
             Spacer(modifier = Modifier.height(bottomClearance))
             // 音质选择对话框（独立窗口，不参与面板布局）
@@ -227,6 +228,7 @@ private fun PanelHeader() {
 @Composable
 private fun SearchInput(
     uiState: OnlineSearchUiState,
+    proxySourceStore: ProxySourceStore,
     onQueryChange: (String) -> Unit,
     onClearQuery: () -> Unit,
     onSearch: () -> Unit,
@@ -234,7 +236,7 @@ private fun SearchInput(
     onFocusChanged: (Boolean) -> Unit,
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
-    val platformOptions = rememberOnlinePlatformOptions()
+    val platformOptions = rememberOnlinePlatformOptions(proxySourceStore = proxySourceStore)
     // 当前平台不在候选时回退平台键
     val currentPlatformName = platformOptions.firstOrNull { it.source == uiState.source }?.name
         ?: uiState.source.key

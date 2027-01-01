@@ -6,6 +6,7 @@ import com.yichao.evilgodxu.core.common.CrashLogManager
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.serialization.KSerializer
@@ -50,3 +51,18 @@ fun <T> Flow<T>.catchPersistenceIo(tag: String, fallback: () -> T): Flow<T> =
             throw throwable
         }
     }
+
+/** 串行消费写入队列：单次 IO 失败记日志后继续消费后续写入，协程取消照常退出 */
+suspend fun <T> consumePersistenceWrites(
+    queue: Channel<T>,
+    tag: String,
+    write: suspend (T) -> Unit,
+) {
+    for (value in queue) {
+        try {
+            write(value)
+        } catch (e: IOException) {
+            CrashLogManager.logException(tag, "写入持久化数据失败", e)
+        }
+    }
+}

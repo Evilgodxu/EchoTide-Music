@@ -7,7 +7,11 @@ import androidx.javascriptengine.JavaScriptSandbox
 import com.yichao.evilgodxu.core.data.api.MusicHttpClient
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -42,6 +46,8 @@ class LxJsRuntime private constructor(
             // 大脚本不重复塞进 currentScriptInfo，避免桥脚本超过 Binder 事务上限
             val rawScript = if (script.length <= RAW_SCRIPT_LIMIT_CHARS) script else ""
             evaluate(LxHostBootstrap.bootstrap(meta, rawScript), BOOTSTRAP_TIMEOUT_MS)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             return@withContext LxSourceInit.Failed(e.message ?: "宿主桥初始化失败")
         }
@@ -49,6 +55,8 @@ class LxJsRuntime private constructor(
             evaluate("__lxRunScript(${JSONObject.quote(script)})", SCRIPT_TIMEOUT_MS)
             val loadError = evaluate("__lxTakeLoadError()", BOOTSTRAP_TIMEOUT_MS)
             if (loadError.isNotBlank()) return@withContext LxSourceInit.Failed(loadError)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             return@withContext LxSourceInit.Failed(e.message ?: "脚本执行失败")
         }
@@ -59,6 +67,8 @@ class LxJsRuntime private constructor(
             } else {
                 LxSourceInit.Failed(outcome.optString("error").ifBlank { "脚本未发送 inited" })
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             LxSourceInit.Failed(e.message ?: "脚本初始化失败")
         }
@@ -80,17 +90,20 @@ class LxJsRuntime private constructor(
                 } else {
                     Result.failure(IllegalStateException(outcome.optString("error").ifBlank { "取链失败" }))
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Result.failure(e)
             }
         }
 
     // 驱动一次完整阶段：处理请求回填与定时器等待，直到脚本给出终态结果
-    private fun drive(initialJs: String, timeoutMs: Long, maxSteps: Int): JSONObject {
+    private suspend fun drive(initialJs: String, timeoutMs: Long, maxSteps: Int): JSONObject {
         val deadline = System.currentTimeMillis() + timeoutMs
         var js = initialJs
         var steps = 0
         while (true) {
+            currentCoroutineContext().ensureActive()
             if (steps++ > maxSteps) throw IllegalStateException("脚本回调次数过多")
             val outcome = JSONObject(evaluate(js, STEP_TIMEOUT_MS))
             when (outcome.optString("type")) {
@@ -103,7 +116,7 @@ class LxJsRuntime private constructor(
                     val remaining = deadline - System.currentTimeMillis()
                     if (remaining <= 0) throw IllegalStateException("取链超时")
                     val waitMs = outcome.optLong("ms", 0L).coerceIn(0L, minOf(remaining, MAX_TIMER_SLEEP_MS))
-                    if (waitMs > 0) Thread.sleep(waitMs)
+                    if (waitMs > 0) delay(waitMs)
                     evaluate("__lxFireTimers()", STEP_TIMEOUT_MS)
                     js = "__lxStep()"
                 }
@@ -128,12 +141,15 @@ class LxJsRuntime private constructor(
         isolate.evaluateJavaScriptAsync(js).get(timeoutMs, TimeUnit.MILLISECONDS)
 
     // 执行脚本挂起的请求并回填结果，回填后由调用方再拉一次 __lxStep
-    private fun dispatch(outcome: JSONObject) {
+    private suspend fun dispatch(outcome: JSONObject) {
         val id = outcome.getInt("id")
         var responseJson = ""
         var error: String? = null
         try {
+            currentCoroutineContext().ensureActive()
             responseJson = executeHttp(outcome.getString("url"), outcome.optJSONObject("options") ?: JSONObject()).toString()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             error = e.message ?: "网络请求失败"
         }
@@ -263,6 +279,12 @@ class LxJsRuntime private constructor(
                     return Result.failure(IllegalStateException("JavaScriptEngine 不支持 Promise 返回"))
                 }
                 Result.success(newRuntime(connected, ownsSandbox = true))
+            } catch (e: CancellationException) {
+                try {
+                    sandbox?.close()
+                } catch (_: Exception) {
+                }
+                throw e
             } catch (e: Exception) {
                 try {
                     sandbox?.close()
@@ -279,6 +301,8 @@ class LxJsRuntime private constructor(
             }
             return try {
                 Result.success(newRuntime(sandbox, ownsSandbox = false))
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Result.failure(e)
             }

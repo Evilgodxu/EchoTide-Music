@@ -621,7 +621,14 @@ private const val DETAIL_WAIT_MS = 5_000L
 
 /** 等待歌词并取增强 LRC；超时或失败只放弃内嵌 */
 private suspend fun Deferred<String?>?.awaitLyrics(): String? =
-    this?.let { runCatching { withTimeoutOrNull(LYRIC_EMBED_WAIT_MS) { it.await() } }.getOrNull() }
+    this?.let { job ->
+        try {
+            withTimeoutOrNull(LYRIC_EMBED_WAIT_MS) { job.await() }
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            null
+        }
+    }
 
 // 封面内嵌等待上限，超时或任务失败改由补取兜底
 private const val COVER_EMBED_WAIT_MS = 8_000L
@@ -817,6 +824,8 @@ private suspend fun embedUpgradeMetadata(
         }
         val coverUpdate = coverBytes?.let { CoverUpdate.Set(it) } ?: CoverUpdate.Keep
         MusicMetadataWriter.writeFields(context, updated, fields, coverUpdate)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (e: Exception) {
         CrashLogManager.logException("MusicDownloader", "内嵌无损升级元数据失败: 歌曲=${candidate.title}", e)
     }

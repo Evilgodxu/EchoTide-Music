@@ -1,6 +1,5 @@
 package com.yichao.evilgodxu.feature.home.component.queue
 
-import com.yichao.evilgodxu.core.ui.QueueCoverPreload
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -41,17 +40,20 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yichao.evilgodxu.core.data.playback.queue.PlaylistSortField
+import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.core.data.playlist.PlaylistSource
+import com.yichao.evilgodxu.core.data.playlist.PlaylistStore
 import com.yichao.evilgodxu.core.data.sharing.RingtoneUsage
 import com.yichao.evilgodxu.core.data.sharing.shareTrack
 import com.yichao.evilgodxu.core.model.MusicTrack
 import com.yichao.evilgodxu.core.permission.ensureTrackFileWritable
-import com.yichao.evilgodxu.core.permission.rememberAllFilesAccessRequest
+import com.yichao.evilgodxu.core.ui.QueueCoverPreload
 import com.yichao.evilgodxu.core.ui.immersiveBackdrop
 import com.yichao.evilgodxu.core.ui.rememberWindowLandscape
 import com.yichao.evilgodxu.core.ui.theme.AppShape
 import com.yichao.evilgodxu.feature.home.R
 import com.yichao.evilgodxu.feature.home.component.RemoveTrackDialog
+import com.yichao.evilgodxu.feature.home.component.permission.rememberAllFilesAccessRequest
 import com.yichao.evilgodxu.feature.home.component.player.libraryEmptyHint
 import com.yichao.evilgodxu.feature.home.component.player.textRes
 import kotlinx.coroutines.delay
@@ -70,6 +72,8 @@ internal fun PlaylistSheet(
     uiState: PlaylistSheetUiState,
     // 授权状态，用于区分空列表成因
     mediaAudioGranted: Boolean,
+    playbackState: MusicPlaybackState,
+    playlistStore: PlaylistStore,
     onDismiss: () -> Unit,
     // 「查看频谱」：跳转频谱页
     onViewSpectrum: (Long) -> Unit,
@@ -250,6 +254,8 @@ internal fun PlaylistSheet(
         TrackPlaylistDialogHost(
             track = playlistTarget,
             onDismiss = { playlistTarget = null },
+            playbackState = playbackState,
+            playlistStore = playlistStore,
         )
         TrackAdvancedMenuDialog(
             visible = advancedTrack != null,

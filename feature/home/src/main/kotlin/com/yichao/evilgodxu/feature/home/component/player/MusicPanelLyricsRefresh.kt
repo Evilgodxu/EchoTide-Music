@@ -36,6 +36,7 @@ import com.yichao.evilgodxu.core.data.panel.LyricsCandidateFeatures
 import com.yichao.evilgodxu.core.data.panel.candidateLyricsKey
 import com.yichao.evilgodxu.core.data.proxy.OnlinePlatformRegistry
 import com.yichao.evilgodxu.core.data.proxy.ProxySourceSpec
+import com.yichao.evilgodxu.core.data.proxy.ProxySourceStore
 import com.yichao.evilgodxu.core.model.MusicSearchSource
 import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
 import com.yichao.evilgodxu.core.ui.RefreshCandidateDialog
@@ -43,7 +44,6 @@ import com.yichao.evilgodxu.core.ui.RemoteCover
 import com.yichao.evilgodxu.core.ui.theme.AppAlpha
 import com.yichao.evilgodxu.core.ui.theme.AppShape
 import com.yichao.evilgodxu.core.ui.theme.AppSpacing
-import com.yichao.evilgodxu.feature.home.LocalHomeDependencies
 import com.yichao.evilgodxu.feature.home.R
 
 // 歌词刷新候选对话框：状态由调用方（ViewModel）提供，本组件只负责渲染
@@ -56,6 +56,7 @@ internal fun LyricsRefreshDialog(
     source: MusicSearchSource,
     selectedId: Long?,
     error: String?,
+    proxySourceStore: ProxySourceStore,
     onCandidateSelected: (NeteaseSongSearchResult) -> Unit,
     onSourceSelected: (MusicSearchSource) -> Unit,
     onRefresh: () -> Unit,
@@ -63,7 +64,7 @@ internal fun LyricsRefreshDialog(
     onCancel: () -> Unit,
 ) {
     val context = LocalContext.current
-    val proxySources by LocalHomeDependencies.current.proxySourceStore.sources.collectAsStateWithLifecycle()
+    val proxySources by proxySourceStore.sources.collectAsStateWithLifecycle()
     RefreshCandidateDialog(
         visible = visible,
         searching = searching,

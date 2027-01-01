@@ -59,6 +59,8 @@ suspend fun downloadAndPlay(
             }
             // 与缓存同一份增强 LRC，内嵌后可解析回来
             MusicMetadataCache.encodeLyrics(lines)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             CrashLogManager.logException("OnlineSearchPlayback", "获取在线歌词失败", e)
             null
@@ -76,6 +78,8 @@ suspend fun downloadAndPlay(
                 }
             if (bytes != null) publishOnlineCover(context, playbackState, trackId, bytes)
             bytes
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             CrashLogManager.logException("OnlineSearchPlayback", "下载在线封面失败: 歌曲=${result.title}", e)
             null
@@ -250,6 +254,8 @@ suspend fun enrichOnlineMetadata(
                 )
             )
         }
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         CrashLogManager.logException("OnlineSearchPlayback", "获取在线元数据失败", e)
     }

@@ -19,8 +19,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.core.data.settings.swipeToChangeTrackFlow
-import com.yichao.evilgodxu.feature.home.LocalHomeDependencies
 import com.yichao.evilgodxu.feature.home.R
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
@@ -148,13 +148,12 @@ internal class HomeTrackSwipeGesture(
     }
 }
 
-// 播放状态在这里取自 CompositionLocal，调用方不必经手
 @Composable
 internal fun rememberHomeTrackSwipeGesture(
     // 底部弹层可见时让出手势
     sheetVisible: Boolean,
+    playbackState: MusicPlaybackState,
 ): HomeTrackSwipeGesture {
-    val playbackState = LocalHomeDependencies.current.playbackState
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // 滑切歌开关，手势协程读实时值

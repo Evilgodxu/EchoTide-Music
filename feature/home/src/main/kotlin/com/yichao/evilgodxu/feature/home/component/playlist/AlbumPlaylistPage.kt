@@ -32,16 +32,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
+import com.yichao.evilgodxu.core.data.proxy.ProxySourceStore
 import com.yichao.evilgodxu.core.model.MusicTrack
 import com.yichao.evilgodxu.core.permission.ensureTrackFileWritable
-import com.yichao.evilgodxu.core.permission.rememberAllFilesAccessRequest
 import com.yichao.evilgodxu.core.ui.DialogCard
-import com.yichao.evilgodxu.core.ui.autoFocusOnShow
 import com.yichao.evilgodxu.core.ui.R as UiR
+import com.yichao.evilgodxu.core.ui.autoFocusOnShow
 import com.yichao.evilgodxu.core.ui.swipeBack
 import com.yichao.evilgodxu.core.ui.theme.AppShape
 import com.yichao.evilgodxu.feature.home.R
 import com.yichao.evilgodxu.feature.home.component.SongImmersiveBackground
+import com.yichao.evilgodxu.feature.home.component.permission.rememberAllFilesAccessRequest
 import com.yichao.evilgodxu.feature.home.component.playlist.info.AlbumInfoHost
 import kotlinx.coroutines.launch
 
@@ -69,6 +71,8 @@ internal fun AlbumPlaylistPage(
     onEditAlbumConfirm: (MusicTrack, String) -> Unit,
     onEditAlbumDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    playbackState: MusicPlaybackState,
+    proxySourceStore: ProxySourceStore,
 ) {
     val scope = rememberCoroutineScope()
     // 标签分页由系统结算拖动与吸附
@@ -122,6 +126,8 @@ internal fun AlbumPlaylistPage(
                         track = uiState.displayTrack,
                         // 不可见时不读文件；两页常驻合成树
                         visible = tabPagerState.currentPage == AlbumTab.INFO.ordinal,
+                        playbackState = playbackState,
+                        proxySourceStore = proxySourceStore,
                     )
                 }
             }
