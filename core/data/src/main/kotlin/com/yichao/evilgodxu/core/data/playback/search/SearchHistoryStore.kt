@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 
 val SEARCH_HISTORY_STORE = PersistedData("search_history", PersistedFileKind.DATA_STORE_JSON)
@@ -100,7 +102,28 @@ suspend fun clearSearchHistory(context: Context) {
     context.applicationContext.persistSearchHistory(emptyList())
 }
 
-// DataStore 单写者约束：清空只写空档案，不外部删除活动存储文件
+// 串行化写入与删除，避免清空删文件时被并发写入的旧值覆盖或被删新值
+private val searchHistoryWriteLock = Mutex()
+
 private suspend fun Context.persistSearchHistory(entries: List<String>) {
-    searchHistoryDataStore.updateData { SearchHistoryArchive(entries) }
+    val appContext = applicationContext
+    writeSearchHistoryEntries(
+        entries = entries,
+        lock = searchHistoryWriteLock,
+        writeArchive = { value -> appContext.searchHistoryDataStore.updateData { SearchHistoryArchive(value) } },
+        deleteArchiveFile = { SEARCH_HISTORY_STORE.locate(appContext).delete() },
+    )
+}
+
+// DataStore 写空档案会留下 {"entries":[]} 容器文件，锁内清空后删掉文件，内存副本由数据流同步
+internal suspend fun writeSearchHistoryEntries(
+    entries: List<String>,
+    lock: Mutex,
+    writeArchive: suspend (List<String>) -> Unit,
+    deleteArchiveFile: () -> Unit,
+) {
+    lock.withLock {
+        writeArchive(entries)
+        if (entries.isEmpty()) deleteArchiveFile()
+    }
 }
