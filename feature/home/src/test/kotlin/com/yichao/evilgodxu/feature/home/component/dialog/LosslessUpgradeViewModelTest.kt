@@ -21,7 +21,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** 无损升级对话框状态持有者：候选搜索生命周期、选择与升级流转 */
+/** 无损升级对话框状态持有者：候选搜索生命周期、选择与确认后关闭流转 */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LosslessUpgradeViewModelTest {
 
@@ -122,32 +122,7 @@ class LosslessUpgradeViewModelTest {
     }
 
     @Test
-    fun `升级进行中忽略候选选择与关闭请求`() = runTest(dispatcher) {
-        val gate = CompletableDeferred<Unit>()
-        val source = FakeLosslessUpgradeSource().apply {
-            replaceCandidates(listOf(candidate(1L), candidate(2L)))
-            upgradeGate = gate
-        }
-        val viewModel = LosslessUpgradeViewModel(source)
-        runCurrent()
-        viewModel.onCandidateSelect(candidate(1L))
-
-        viewModel.onConfirm()
-        runCurrent()
-        assertTrue(viewModel.uiState.value.busy)
-
-        viewModel.onCandidateSelect(candidate(2L))
-        viewModel.onDismissRequest()
-        runCurrent()
-
-        assertEquals(1L, viewModel.uiState.value.selectedCandidateId)
-        assertFalse(viewModel.uiState.value.dismissRequested)
-        gate.complete(Unit)
-        advanceUntilIdle()
-    }
-
-    @Test
-    fun `升级成功清空候选并请求关闭`() = runTest(dispatcher) {
+    fun `确认升级启动后台任务后立即清空选中并请求关闭`() = runTest(dispatcher) {
         val source = FakeLosslessUpgradeSource().apply {
             replaceCandidates(listOf(candidate(1L), candidate(2L)))
         }
@@ -156,11 +131,9 @@ class LosslessUpgradeViewModelTest {
         viewModel.onCandidateSelect(candidate(2L))
 
         viewModel.onConfirm()
-        advanceUntilIdle()
+        runCurrent()
 
         assertEquals(listOf(2L), source.upgradeCalls)
-        assertFalse(source.snapshot().busy)
-        assertTrue(source.snapshot().candidates.isEmpty())
         assertTrue(viewModel.uiState.value.dismissRequested)
         assertNull(viewModel.uiState.value.selectedCandidateId)
 
@@ -170,22 +143,19 @@ class LosslessUpgradeViewModelTest {
     }
 
     @Test
-    fun `升级失败保留候选并显示提示`() = runTest(dispatcher) {
-        val candidates = listOf(candidate(1L))
+    fun `后台升级启动失败时不关闭弹窗并保留选中`() = runTest(dispatcher) {
         val source = FakeLosslessUpgradeSource().apply {
-            replaceCandidates(candidates)
-            upgradeResult = false
+            replaceCandidates(listOf(candidate(1L)))
+            startUpgradeResult = false
         }
         val viewModel = LosslessUpgradeViewModel(source)
         runCurrent()
         viewModel.onCandidateSelect(candidate(1L))
 
         viewModel.onConfirm()
-        advanceUntilIdle()
+        runCurrent()
 
-        assertFalse(source.snapshot().busy)
-        assertEquals(source.upgradeFailedMessage, source.snapshot().error)
-        assertEquals(candidates, source.snapshot().candidates)
+        assertEquals(listOf(1L), source.upgradeCalls)
         assertFalse(viewModel.uiState.value.dismissRequested)
         assertEquals(1L, viewModel.uiState.value.selectedCandidateId)
     }
@@ -200,11 +170,11 @@ class LosslessUpgradeViewModelTest {
         advanceUntilIdle()
 
         assertTrue(source.upgradeCalls.isEmpty())
-        assertFalse(viewModel.uiState.value.busy)
+        assertFalse(viewModel.uiState.value.dismissRequested)
     }
 
     @Test
-    fun `空闲时关闭请求可发出并在消费后复位`() = runTest(dispatcher) {
+    fun `关闭请求可发出并在消费后复位`() = runTest(dispatcher) {
         val source = FakeLosslessUpgradeSource()
         val viewModel = LosslessUpgradeViewModel(source)
         runCurrent()
@@ -223,10 +193,9 @@ private class FakeLosslessUpgradeSource : LosslessUpgradeSource {
     private val _state = MutableStateFlow(LosslessUpgradeUiState(trackId = 1L))
     var searchCalls = 0
     var setSourceCalls = 0
-    var upgradeResult = true
+    var startUpgradeResult = true
     val upgradeCalls = mutableListOf<Long>()
     var searchGate: CompletableDeferred<Unit>? = null
-    var upgradeGate: CompletableDeferred<Unit>? = null
 
     override fun snapshot(): LosslessUpgradeUiState = _state.value
 
@@ -251,23 +220,8 @@ private class FakeLosslessUpgradeSource : LosslessUpgradeSource {
         }
     }
 
-    override suspend fun upgrade(candidateId: Long): Boolean {
+    override fun startUpgrade(candidateId: Long): Boolean {
         upgradeCalls += candidateId
-        upgradeGate?.await()
-        return upgradeResult
+        return startUpgradeResult
     }
-
-    override fun beginUpgrade() {
-        _state.value = _state.value.copy(busy = true, error = null)
-    }
-
-    override fun finishUpgradeSuccess() {
-        _state.value = _state.value.copy(busy = false, error = null, candidates = emptyList())
-    }
-
-    override fun finishUpgradeFailure(message: String) {
-        _state.value = _state.value.copy(busy = false, error = message)
-    }
-
-    override val upgradeFailedMessage: String = "升级失败"
 }

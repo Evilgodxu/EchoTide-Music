@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -41,6 +42,9 @@ import com.yichao.evilgodxu.core.model.AudioOutputDevice
 import com.yichao.evilgodxu.core.model.AudioSignalPathFormat
 import com.yichao.evilgodxu.core.ui.rememberVisibleSession
 import com.yichao.evilgodxu.core.ui.theme.AppAlpha
+import com.yichao.evilgodxu.feature.home.R
+import com.yichao.evilgodxu.feature.home.component.progress.TrackFormatTaskKind
+import com.yichao.evilgodxu.feature.home.component.progress.TrackFormatTaskProgress
 import kotlin.math.abs
 
 // 无状态进度区：时间读数与格式由调用方（ViewModel 接线层）传入，拖动跳转经回调下发
@@ -60,6 +64,8 @@ internal fun ProgressSection(
     onSeek: (Float) -> Unit,
     modifier: Modifier = Modifier,
     contentColor: Color? = null,
+    formatTask: TrackFormatTaskProgress? = null,
+    upgradeFailed: Boolean = false,
     onFormatClick: (() -> Unit)? = null,
 ) {
     // 进度与时间颜色，可被 contentColor 覆盖
@@ -76,6 +82,8 @@ internal fun ProgressSection(
             format = format,
             outputDevice = outputDevice,
             contentColor = contentColor,
+            formatTask = formatTask,
+            upgradeFailed = upgradeFailed,
             onClick = onFormatClick,
             modifier = Modifier
                 .fillMaxWidth()
@@ -183,7 +191,7 @@ internal fun ProgressSection(
     }
 }
 
-// 无状态音频信息条：格式、位深/采样率、比特率与输出设备，可点
+// 无状态音频信息条：默认显示格式、位深/采样率、比特率与输出设备；后台升级/缓存或失败时改显对应提示
 @Composable
 internal fun TrackFormatInfoSection(
     // 归属当前曲目与音源的源格式，null 表示未读到
@@ -191,17 +199,41 @@ internal fun TrackFormatInfoSection(
     outputDevice: AudioOutputDevice,
     modifier: Modifier = Modifier,
     contentColor: Color? = null,
+    formatTask: TrackFormatTaskProgress? = null,
+    upgradeFailed: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
-    val text = format?.let { formatDisplayLabel(it, outputDevice) }
-    // 未就绪留空，保持单行高度
+    val text = when {
+        formatTask != null -> {
+            val percent = formatTask.progress?.let { (it * 100).toInt() }
+            when (formatTask.kind) {
+                TrackFormatTaskKind.LosslessUpgrade -> if (percent != null) {
+                    stringResource(R.string.home_upgrade_progress_percent, percent)
+                } else {
+                    stringResource(R.string.home_upgrade_progress_unknown)
+                }
+                TrackFormatTaskKind.OnlineCache -> if (percent != null) {
+                    stringResource(R.string.home_cache_progress_percent, percent)
+                } else {
+                    stringResource(R.string.home_cache_progress_unknown)
+                }
+            }
+        }
+        upgradeFailed -> stringResource(R.string.home_upgrade_lossless_failed)
+        // 未就绪留空，保持单行高度
+        else -> format?.let { formatDisplayLabel(it, outputDevice) }.orEmpty()
+    }
     Text(
-        text = text.orEmpty(),
-        color = contentColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
+        text = text,
+        color = if (upgradeFailed && formatTask == null) {
+            MaterialTheme.colorScheme.error
+        } else {
+            contentColor ?: MaterialTheme.colorScheme.onSurfaceVariant
+        },
         fontSize = 10.sp,
         maxLines = 1,
         textAlign = TextAlign.Center,
-        modifier = modifier.clickable(enabled = onClick != null) { onClick?.invoke() },
+        modifier = modifier.clickable(enabled = onClick != null && formatTask == null) { onClick?.invoke() },
     )
 }
 

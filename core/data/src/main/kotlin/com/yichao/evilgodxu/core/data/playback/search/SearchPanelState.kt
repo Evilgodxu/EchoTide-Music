@@ -86,12 +86,6 @@ class SearchPanelState {
     var qualityLyricsJob: Deferred<String?>? = null
     // 续档协程句柄，重复的失败回调不再触发换档
     var qualityRetryJob: Job? = null
-    // 无损升级进行中，阻止重复触发
-    private val losslessUpgradeBusyValue = observed(false)
-    var losslessUpgradeBusy: Boolean by losslessUpgradeBusyValue
-    // 最近一次无损升级失败提示
-    private val losslessUpgradeErrorValue = observed<String?>(null)
-    var losslessUpgradeError: String? by losslessUpgradeErrorValue
     // 无损升级候选（在线原曲）
     private val losslessUpgradeCandidatesValue = observed<List<NeteaseSongSearchResult>>(emptyList())
     var losslessUpgradeCandidates: List<NeteaseSongSearchResult> by losslessUpgradeCandidatesValue

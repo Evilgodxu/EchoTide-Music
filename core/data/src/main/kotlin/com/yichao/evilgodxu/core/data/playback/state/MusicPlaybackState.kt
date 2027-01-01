@@ -235,8 +235,6 @@ class MusicPlaybackState(
     var qualityBusy by searchPanel::qualityBusy
     var qualityError by searchPanel::qualityError
     var pendingQualityPlayTrackId by searchPanel::pendingQualityPlayTrackId
-    var losslessUpgradeBusy by searchPanel::losslessUpgradeBusy
-    var losslessUpgradeError by searchPanel::losslessUpgradeError
     var losslessUpgradeCandidates by searchPanel::losslessUpgradeCandidates
     var isLosslessUpgradeSearching by searchPanel::isLosslessUpgradeSearching
     var losslessUpgradeSource by searchPanel::losslessUpgradeSource
@@ -262,6 +260,9 @@ class MusicPlaybackState(
     // 缓存下载中的曲目，切歌清理时保留
     val cacheInProgressIds: MutableSet<Long> =
         java.util.Collections.synchronizedSet(mutableSetOf())
+
+    // 无损升级与在线缓存的进度，供音频信息条订阅
+    val downloadProgress = DownloadProgressState()
 
     // 在线缓存入库会把当前曲目迁到新的本地条目，引擎时间线仍持旧 mediaId，
     // 留旧→新映射供增益参数读取时仍能定位到已写标签的本地文件
@@ -605,6 +606,10 @@ class MusicPlaybackState(
     // 缓存完成后以本地文件补齐格式信息
     fun refreshTrackFormatInfoFromLocal(context: Context) =
         audioSignal.refreshTrackFormatInfoFromLocal(context)
+
+    // 无损升级替换音源文件：作废旧源缓存与仍占用链路的旧读数
+    fun onTrackSourceReplaced(track: MusicTrack) =
+        audioSignal.onTrackSourceReplaced(track)
 
     // 回前台校正音频信息，错配则重读
     fun reconcileTrackFormatInfo(context: Context) =

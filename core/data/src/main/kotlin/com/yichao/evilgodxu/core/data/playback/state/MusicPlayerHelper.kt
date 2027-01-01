@@ -277,6 +277,24 @@ suspend fun replaceLoadedTrackSource(state: MusicPlaybackState, track: MusicTrac
         !currentStillOld
     }
 
+// 无损升级换源：仅当前仍是目标曲时按实时进度换当前项；未切走但换源失败或本已切走时，只替换预加载队列的非当前项
+// 当前曲 id 由引擎 mediaId 经迁移映射解析，缓存在线曲换源后 engine 仍持旧 id
+internal suspend fun swapUpgradedTrackSource(
+    playlistIndex: Int,
+    trackId: Long,
+    currentTrackId: Long?,
+    currentPositionMs: () -> Long,
+    swapCurrent: suspend (index: Int, positionMs: Long) -> Boolean,
+    replaceQueued: suspend () -> Boolean,
+): Boolean {
+    val swapped = if (playlistIndex >= 0 && currentTrackId == trackId) {
+        swapCurrent(playlistIndex, currentPositionMs().coerceAtLeast(0L))
+    } else {
+        false
+    }
+    return if (swapped) true else replaceQueued()
+}
+
 /** 元数据变更后刷新队列同名项，只换元数据不重建 */
 suspend fun refreshLoadedTrackMetadata(state: MusicPlaybackState, track: MusicTrack) =
     withContext(Dispatchers.Main) {
@@ -303,8 +321,9 @@ suspend fun swapCurrentSourceToUri(state: MusicPlaybackState, index: Int, positi
         val playerIndex = engine.loadedIndex
         if (playerIndex < 0) return@withContext false
         val current = engine.loadedItems.getOrNull(playerIndex) ?: return@withContext false
-        // 播放器已离开目标曲，替换会落错项
-        if (engine.currentMediaId != track.id.toString()) return@withContext false
+        // 播放器已离开目标曲，替换会落错项；当前曲 id 经迁移映射解析
+        val engineTrackId = engine.currentMediaId?.let { state.trackForMediaId(it)?.id }
+        if (engineTrackId != track.id) return@withContext false
         val newItem = toQueueItem(track)
         if (current.uri == newItem.uri) {
             return@withContext false
@@ -316,12 +335,15 @@ suspend fun swapCurrentSourceToUri(state: MusicPlaybackState, index: Int, positi
         state.resumeAnchorPosition = if (resumePosition > 0L) resumePosition else -1L
         state.resumeAnchorTrackId = if (resumePosition > 0L) track.id else -1L
         // 在播放作用域执行，调用方取消不中断
+        var replaced = false
         state.playbackScope.launch {
             val updated = engine.loadedItems.toMutableList()
             if (playerIndex in updated.indices) updated[playerIndex] = newItem
-            engine.replaceEntries(updated)
-            if (resumePosition > 0L) engine.seekToMs(resumePosition)
+            if (!engine.replaceEntries(updated)) return@launch
+            replaced = true
+            // 暂停在起点时也走一次定位，确保新条目真正打开并回报链路读数
+            if (resumePosition > 0L || !wasPlaying) engine.seekToMs(resumePosition)
             if (wasPlaying) engine.setPlayWhenReady(true) else engine.pause()
         }.join()
-        true
+        replaced
     }

@@ -39,6 +39,8 @@ internal fun TrackFormatInfoSectionHost(
     TrackFormatInfoSection(
         format = uiState.format,
         outputDevice = uiState.outputDevice,
+        formatTask = uiState.formatTask,
+        upgradeFailed = uiState.losslessUpgradeFailed,
         modifier = modifier,
         contentColor = contentColor,
         onClick = viewModel::onFormatClick,

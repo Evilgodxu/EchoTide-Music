@@ -378,6 +378,48 @@ class CorePlaybackEngineTest {
     }
 
     @Test
+    fun `替换当前项音源后重开条目并回报新来源`() = runTest {
+        val sink = FakeSink().apply { blockAfterWrites = 1 }
+        val table = mapOf("a" to TrackModel(packetCount = 3, gain = 0.5f))
+        val core = PlaybackCore(TransitionPlanner(OutputParametersLoader { OutputParameters(gainOf(it.mediaId, table)) }))
+        val opens = mutableListOf<String>()
+        val opener = TrackOpener { item ->
+            opens += item.entryKey
+            val model = table.getValue(item.mediaId)
+            OpenedTrack(
+                demuxer = FakeDemuxer(model),
+                decoder = FakeDecoder(model.pcmSize),
+                outputEncoding = PcmEncoding.INT16,
+                packetCapacity = 64,
+                decoderFactory = { DecoderAssembly(FakeDecoder(model.pcmSize), PcmEncoding.INT16) },
+            )
+        }
+        val events = EventLog()
+        val opened = mutableListOf<OpenedTrackSnapshot>()
+        val engine = CorePlaybackEngine(
+            core,
+            opener,
+            sink,
+            backgroundScope,
+            trackOpenedListener = { snapshot -> if (snapshot != null) opened += snapshot },
+        )
+        engine.addListener(events)
+
+        assertTrue(engine.load(listOf(entry("a"))))
+        engine.play()
+        advanceTimeBy(5)
+        assertEquals(1, opens.size)
+
+        val upgraded = TimelineEntry(mediaId = "a", sourceKey = "file:///music/a-lossless.flac")
+        assertTrue(engine.replaceEntries(listOf(upgraded)))
+        advanceTimeBy(10)
+
+        assertEquals(upgraded.entryKey, opens.last())
+        assertEquals(upgraded, events.entries.last().second)
+        assertEquals(upgraded.entryKey, opened.last().entryKey)
+    }
+
+    @Test
     fun `替换队列当前项未变时继续播放不重新配置`() = runTest {
         val sink = FakeSink().apply { blockAfterWrites = 1 }
         val harness = harness(sink, "a" to TrackModel(packetCount = 3, gain = 0.5f), "x" to TrackModel(gain = 0.25f))

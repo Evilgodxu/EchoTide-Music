@@ -220,9 +220,13 @@ private fun startOnlineCaching(
             cacheToDownloads(
                 context, result, url, trackId, playbackState,
                 playbackState.metadataEnricher, playbackState.playlistRefresher, coverJob, lyricsJob,
+                onProgress = { progress ->
+                    playbackState.downloadProgress.updateOnlineCacheProgress(trackId, progress)
+                },
             )
         } finally {
             playbackState.cacheInProgressIds.remove(trackId)
+            playbackState.downloadProgress.removeOnlineCacheProgress(trackId)
         }
     }
 }

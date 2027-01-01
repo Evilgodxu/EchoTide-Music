@@ -267,13 +267,15 @@ fun handleTracksChanged(
                 state.audioSignalPathTrackId == currentTrack?.id &&
                     state.audioSignalPathSourceUri == currentTrack?.audioUri
             }
-        val bitDepth = sourceFormat?.bitDepth ?: container?.bitDepth
+        // 容器头为当前源文件的权威值，缺失时才回退链路已记的源位深/声道
+        val bitDepth = container?.bitDepth ?: sourceFormat?.bitDepth
+        val channels = container?.channels ?: sourceFormat?.channels ?: format.channelCount.takeIf { it > 0 }
         state.audioSignalPathFormat = AudioSignalPathFormat(
             format = fileFormat,
             sampleRate = decodedSampleRate,
             outputRate = decodedSampleRate,
             bitDepth = bitDepth,
-            channels = sourceFormat?.channels ?: format.channelCount.takeIf { it > 0 },
+            channels = channels,
             // bitrate 单位 bps；VBR 取均值
             bitrate = maxOf(format.bitrate, format.averageBitrate)
                 .takeIf { it > 0 }

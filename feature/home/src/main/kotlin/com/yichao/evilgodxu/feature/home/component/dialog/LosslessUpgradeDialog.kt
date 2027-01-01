@@ -26,9 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,8 +41,8 @@ import com.yichao.evilgodxu.core.ui.RemoteCover
 import com.yichao.evilgodxu.feature.home.R
 import com.yichao.evilgodxu.feature.home.component.rememberOnlinePlatformOptions
 
-// 无损升级：按来源搜原曲，确认后下载无损版替换本地文件。
-// 升级中不可关闭，失败保留供重试；状态来自 ViewModel，本组件只负责渲染
+// 无损升级：按来源搜原曲，确认后关闭弹窗在后台下载无损版替换本地文件，进度显示在音频信息条。
+// 状态来自 ViewModel，本组件只负责渲染
 @Composable
 internal fun LosslessUpgradeDialog(
     visible: Boolean,
@@ -57,7 +55,7 @@ internal fun LosslessUpgradeDialog(
     onDismiss: () -> Unit,
 ) {
     if (!visible || uiState.trackId == null) return
-    val actionsEnabled = !uiState.isSearching && !uiState.busy
+    val actionsEnabled = !uiState.isSearching
     DialogCard(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
@@ -185,17 +183,6 @@ internal fun LosslessUpgradeDialog(
                     }
                 }
             }
-            // 最近一次升级失败提示
-            uiState.error?.let { error ->
-                Text(
-                    text = error,
-                    color = MaterialTheme.colorScheme.error,
-                    fontSize = 12.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            // 按钮升级中禁用并显示进度
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
@@ -210,35 +197,22 @@ internal fun LosslessUpgradeDialog(
                 }
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = if (uiState.selectedCandidateId != null && !uiState.busy) {
+                    color = if (uiState.selectedCandidateId != null) {
                         MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.surfaceVariant
                     },
                     onClick = onConfirm,
                 ) {
-                    Box(
+                    Text(
+                        stringResource(R.string.home_upgrade_lossless_confirm),
+                        color = if (uiState.selectedCandidateId != null) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                         modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            stringResource(R.string.home_upgrade_lossless_confirm),
-                            color = if (uiState.busy) {
-                                Color.Transparent
-                            } else if (uiState.selectedCandidateId != null) {
-                                MaterialTheme.colorScheme.onPrimary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                        if (uiState.busy) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                            )
-                        }
-                    }
+                    )
                 }
             }
         }

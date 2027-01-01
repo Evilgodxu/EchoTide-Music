@@ -1,27 +1,22 @@
 package com.yichao.evilgodxu.feature.home.component.dialog
 
-import android.content.Context
-import com.yichao.evilgodxu.core.data.download.upgradeTrackToLossless
+import com.yichao.evilgodxu.core.data.download.startLosslessUpgrade
 import com.yichao.evilgodxu.core.data.panel.searchLosslessUpgradeCandidates
 import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.core.model.MusicSearchSource
 import com.yichao.evilgodxu.core.ui.observeSnapshot
-import com.yichao.evilgodxu.feature.home.R
 import kotlinx.coroutines.flow.Flow
 
-// 当前曲仍是 Compose 快照态，升级字段已改 StateFlow，由 observeSnapshot 合并两种来源
+// 合并曲目快照与搜索面板状态流，向无损升级对话框供数
 internal class PlaybackLosslessUpgradeSource(
     private val playbackState: MusicPlaybackState,
-    private val context: Context,
 ) : LosslessUpgradeSource {
 
     override fun snapshot(): LosslessUpgradeUiState = LosslessUpgradeUiState(
         trackId = playbackState.currentTrack?.id,
         source = playbackState.losslessUpgradeSource,
         isSearching = playbackState.isLosslessUpgradeSearching,
-        busy = playbackState.losslessUpgradeBusy,
         candidates = playbackState.losslessUpgradeCandidates,
-        error = playbackState.losslessUpgradeError,
     )
 
     override fun observe(): Flow<LosslessUpgradeUiState> =
@@ -36,28 +31,9 @@ internal class PlaybackLosslessUpgradeSource(
         searchLosslessUpgradeCandidates(playbackState, track, playbackState.losslessUpgradeSource)
     }
 
-    override suspend fun upgrade(candidateId: Long): Boolean {
+    override fun startUpgrade(candidateId: Long): Boolean {
         val track = playbackState.currentTrack ?: return false
         val candidate = playbackState.losslessUpgradeCandidates.firstOrNull { it.id == candidateId } ?: return false
-        return upgradeTrackToLossless(context, playbackState, track, candidate)
+        return startLosslessUpgrade(playbackState, track, candidate)
     }
-
-    override fun beginUpgrade() {
-        playbackState.losslessUpgradeBusy = true
-        playbackState.losslessUpgradeError = null
-    }
-
-    override fun finishUpgradeSuccess() {
-        playbackState.losslessUpgradeBusy = false
-        playbackState.losslessUpgradeError = null
-        playbackState.losslessUpgradeCandidates = emptyList()
-    }
-
-    override fun finishUpgradeFailure(message: String) {
-        playbackState.losslessUpgradeBusy = false
-        playbackState.losslessUpgradeError = message
-    }
-
-    override val upgradeFailedMessage: String
-        get() = context.getString(R.string.home_upgrade_lossless_failed)
 }

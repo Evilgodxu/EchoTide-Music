@@ -39,6 +39,7 @@ import com.yichao.evilgodxu.core.data.playback.format.formatDisplayName
 import com.yichao.evilgodxu.core.data.playback.state.MusicPlaybackState
 import com.yichao.evilgodxu.core.data.playback.state.replaceLoadedTrackSource
 import com.yichao.evilgodxu.core.data.playback.state.swapCurrentSourceToUri
+import com.yichao.evilgodxu.core.data.playback.state.swapUpgradedTrackSource
 import com.yichao.evilgodxu.core.data.proxy.ProxySourceEngine
 import com.yichao.evilgodxu.core.model.MusicTrack
 import com.yichao.evilgodxu.core.model.NeteaseSongSearchResult
@@ -53,6 +54,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -70,6 +72,7 @@ suspend fun cacheToDownloads(
     playlistRefresher: PlaylistRefresher,
     coverDeferred: Deferred<ByteArray?>? = null,
     lyricDeferred: Deferred<String?>? = null,
+    onProgress: (Float?) -> Unit = {},
 ) {
     // 切歌后缓存仍继续，完成后把索引指向本地文件
     try {
@@ -106,12 +109,20 @@ suspend fun cacheToDownloads(
         cleanupStaleTempFiles(context)
         val tempFile = File.createTempFile("download", ".$extension", context.cacheDir)
         var audioUri: String? = null
+        var contentLength = -1L
+        var totalWork = -1L
+        val reportProgress = percentProgressReporter(onProgress)
         try {
             val request = Request.Builder().url(url).build()
             MusicHttpClient.client.newCall(request).execute().use { resp ->
                 if (!resp.isSuccessful) return
+                // 下载与落盘两段等量计权，服务器未给长度时进度为 null
+                contentLength = resp.body.contentLength()
+                totalWork = if (contentLength > 0L) contentLength * 2 else -1L
                 resp.body.byteStream().use { input ->
-                    tempFile.outputStream().use { output -> input.copyTo(output, STREAM_BUFFER_SIZE) }
+                    tempFile.outputStream().use { output ->
+                        copyWithProgress(input, output, offsetBytes = 0L, totalBytes = totalWork, onProgress = reportProgress)
+                    }
                 }
             }
 
@@ -130,7 +141,15 @@ suspend fun cacheToDownloads(
             if (uri != null) {
                 try {
                     context.contentResolver.openOutputStream(uri)?.use { os ->
-                        tempFile.inputStream().use { input -> input.copyTo(os, STREAM_BUFFER_SIZE) }
+                        tempFile.inputStream().use { input ->
+                            copyWithProgress(
+                                input,
+                                os,
+                                offsetBytes = if (totalWork > 0L) contentLength else 0L,
+                                totalBytes = totalWork,
+                                onProgress = reportProgress,
+                            )
+                        }
                     } ?: throw IllegalStateException("无法打开下载条目输出流: $uri")
                     // 完整写入后才发布，失败不留空缓存
                     context.contentResolver.update(
@@ -293,14 +312,7 @@ suspend fun cacheOpenedAudioToDownloads(
         // 源与落盘两段复制等量计权，大小已知时整段进度可算
         val sourceBytes = resolveAudioSize(context, sourceUri).takeIf { it > 0L }
         val totalWork = sourceBytes?.times(2) ?: -1L
-        var lastPercent = Int.MIN_VALUE
-        val reportProgress: (Float?) -> Unit = { progress ->
-            val percent = progress?.let { (it * 100).toInt() } ?: -1
-            if (percent != lastPercent) {
-                lastPercent = percent
-                onProgress(progress)
-            }
-        }
+        val reportProgress = percentProgressReporter(onProgress)
         val audioUri = try {
             val copied = context.contentResolver.openInputStream(sourceUri)?.use { input ->
                 tempFile.outputStream().use { output ->
@@ -360,6 +372,18 @@ suspend fun cacheOpenedAudioToDownloads(
     } catch (e: Exception) {
         CrashLogManager.logException("MusicDownloader", "外部打开音频复制缓存失败: $sourceUri", e)
         null
+    }
+}
+
+// 按整数百分比去重回调，null 映射为独立档位，避免按块读取时高频刷新界面
+internal fun percentProgressReporter(onProgress: (Float?) -> Unit): (Float?) -> Unit {
+    var lastPercent = Int.MIN_VALUE
+    return { progress ->
+        val percent = progress?.let { (it * 100).toInt() } ?: -1
+        if (percent != lastPercent) {
+            lastPercent = percent
+            onProgress(progress)
+        }
     }
 }
 
@@ -699,19 +723,54 @@ private suspend fun embedCachedMetadata(
     return ok && coverBytes != null
 }
 
+// 后台无损升级：立即占用升级位并返回，进度写入 playbackState.downloadProgress，失败累加 failureSeq 供播放页提示。
+// 协程挂在播放状态作用域，弹窗关闭或页面销毁不中断下载与换源。
+fun startLosslessUpgrade(
+    playbackState: MusicPlaybackState,
+    track: MusicTrack,
+    candidate: NeteaseSongSearchResult,
+): Boolean {
+    if (!track.isLocalAudioSource) return false
+    if (!playbackState.downloadProgress.tryStartLosslessUpgrade(track.id)) return false
+    playbackState.playbackScope.launch(Dispatchers.IO) {
+        var reportFailure = false
+        try {
+            val success = upgradeTrackToLossless(playbackState.appContext, playbackState, track, candidate) { progress ->
+                playbackState.downloadProgress.updateLosslessUpgradeProgress(track.id, progress)
+            }
+            if (success) {
+                withContext(Dispatchers.Main) {
+                    playbackState.losslessUpgradeCandidates = emptyList()
+                }
+            } else {
+                reportFailure = true
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            CrashLogManager.logException("MusicDownloader", "无损升级异常: 歌曲=${track.title}", e)
+            reportFailure = true
+        } finally {
+            playbackState.downloadProgress.finishLosslessUpgrade(track.id, reportFailure)
+        }
+    }
+    return true
+}
+
 // 升级无损：下载→改索引→写标签→续播→删旧文件
 suspend fun upgradeTrackToLossless(
     context: Context,
     playbackState: MusicPlaybackState,
     track: MusicTrack,
     candidate: NeteaseSongSearchResult,
+    onProgress: (Float?) -> Unit = {},
 ): Boolean {
     if (!track.isLocalAudioSource) return false
     // 先 Hi-Res 后普通无损，按下载验证结果回退
     var newUri: String? = null
     for (tier in LOSSLESS_TIERS) {
         val candidateUrl = resolvePlayUrlByQuality(playbackState.proxySourceStore, candidate, tier) ?: continue
-        newUri = downloadLosslessToDownloads(context, candidate, candidateUrl)
+        newUri = downloadLosslessToDownloads(context, candidate, candidateUrl, onProgress)
         if (newUri != null) break
     }
     val downloadedUri = newUri ?: return false
@@ -719,10 +778,6 @@ suspend fun upgradeTrackToLossless(
     remapCoverCaches(context, track.audioUri, downloadedUri)
     playbackState.backgroundColors.remapUri(track.audioUri, downloadedUri)
     val newPath = queryMediaPath(context, downloadedUri.toUri()).orEmpty()
-    // 记录进度，新文件起播时还原
-    val resumePosition = withContext(Dispatchers.Main) {
-        playbackState.nativeEngine?.currentPositionMs()?.coerceAtLeast(0L) ?: 0L
-    }
     // 索引指向新文件，同时更新本地路径
     val upgradedIndex = withContext(Dispatchers.Main) {
         val idx = playbackState.playlist.indexOfFirst { it.id == track.id }
@@ -750,14 +805,19 @@ suspend fun upgradeTrackToLossless(
         playbackState.playlist.firstOrNull { it.id == track.id }
     }
     val sourceReplaced = withContext(Dispatchers.Main) {
-        val currentMediaId = playbackState.nativeEngine?.currentMediaId
         val target = updatedTrack ?: track.copy(audioUri = downloadedUri, path = newPath)
-        when {
-            upgradedIndex >= 0 && currentMediaId == track.id.toString() ->
-                swapCurrentSourceToUri(playbackState, upgradedIndex, resumePosition)
-            // 状态层无此曲时仍替换队列项，失败则保留旧文件
-            else -> replaceLoadedTrackSource(playbackState, target)
-        }
+        // 换源前作废旧源格式缓存；当前曲旧链路读数一并清掉，待新源打开后重填
+        playbackState.onTrackSourceReplaced(target)
+        // 续播进度在换源当下读取，避免写标签或切歌期间位置过期；切歌/换源途中切歌只替换非当前预加载项
+        swapUpgradedTrackSource(
+            playlistIndex = upgradedIndex,
+            trackId = track.id,
+            currentTrackId = playbackState.nativeEngine?.currentMediaId
+                ?.let { playbackState.trackForMediaId(it)?.id },
+            currentPositionMs = { playbackState.nativeEngine?.currentPositionMs() ?: 0L },
+            swapCurrent = { index, positionMs -> swapCurrentSourceToUri(playbackState, index, positionMs) },
+            replaceQueued = { replaceLoadedTrackSource(playbackState, target) },
+        )
     }
     // 立即持久化新 URI，否则窗口内退出会落盘旧值
     playbackState.persistState()
@@ -836,6 +896,7 @@ private suspend fun downloadLosslessToDownloads(
     context: Context,
     result: NeteaseSongSearchResult,
     url: String,
+    onProgress: (Float?) -> Unit = {},
 ): String? = withContext(Dispatchers.IO) {
     try {
         if (!url.isHttpUrl()) return@withContext null
@@ -847,12 +908,20 @@ private suspend fun downloadLosslessToDownloads(
         val fileName = audioFileName(result, extension)
         cleanupStaleTempFiles(context)
         val tempFile = File.createTempFile("upgrade", ".$extension", context.cacheDir)
+        var contentLength = -1L
+        var totalWork = -1L
+        val reportProgress = percentProgressReporter(onProgress)
         try {
             val request = Request.Builder().url(url).build()
             MusicHttpClient.client.newCall(request).execute().use { resp ->
                 if (!resp.isSuccessful) return@withContext null
+                // 下载与落盘两段等量计权，服务器未给长度时进度为 null
+                contentLength = resp.body.contentLength()
+                totalWork = if (contentLength > 0L) contentLength * 2 else -1L
                 resp.body.byteStream().use { input ->
-                    tempFile.outputStream().use { output -> input.copyTo(output, STREAM_BUFFER_SIZE) }
+                    tempFile.outputStream().use { output ->
+                        copyWithProgress(input, output, offsetBytes = 0L, totalBytes = totalWork, onProgress = reportProgress)
+                    }
                 }
             }
             // 试听片段不入库不升级
@@ -870,7 +939,15 @@ private suspend fun downloadLosslessToDownloads(
                 ?: return@withContext null
             try {
                 context.contentResolver.openOutputStream(uri)?.use { os ->
-                    tempFile.inputStream().use { input -> input.copyTo(os, STREAM_BUFFER_SIZE) }
+                    tempFile.inputStream().use { input ->
+                        copyWithProgress(
+                            input,
+                            os,
+                            offsetBytes = if (totalWork > 0L) contentLength else 0L,
+                            totalBytes = totalWork,
+                            onProgress = reportProgress,
+                        )
+                    }
                 } ?: throw IllegalStateException("无法打开无损下载条目输出流: $uri")
                 // 完整写入才发布，失败回收新条目
                 context.contentResolver.update(

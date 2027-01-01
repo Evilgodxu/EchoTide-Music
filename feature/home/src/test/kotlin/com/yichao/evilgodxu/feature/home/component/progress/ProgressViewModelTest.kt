@@ -7,6 +7,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -122,6 +123,64 @@ class ProgressViewModelTest {
         viewModel.onSeek(0.5f)
 
         assertTrue(source.seeks.isEmpty())
+    }
+
+    @Test
+    fun `初始已存在的失败序号不触发失败提示`() = runTest(dispatcher) {
+        val source = FakeProgressSource().apply {
+            replace(state.value.copy(losslessUpgradeFailureSeq = 3L))
+        }
+        val viewModel = ProgressViewModel(source)
+        runCurrent()
+
+        assertFalse(viewModel.uiState.value.losslessUpgradeFailed)
+    }
+
+    @Test
+    fun `升级失败后在音频信息条展示提示并在超时后恢复`() = runTest(dispatcher) {
+        val source = FakeProgressSource()
+        val viewModel = ProgressViewModel(source)
+        runCurrent()
+
+        source.replace(source.state.value.copy(losslessUpgradeFailureSeq = 1L))
+        runCurrent()
+        assertTrue(viewModel.uiState.value.losslessUpgradeFailed)
+
+        advanceTimeBy(UPGRADE_FAILURE_DURATION_MS - 1)
+        runCurrent()
+        assertTrue(viewModel.uiState.value.losslessUpgradeFailed)
+
+        advanceTimeBy(1)
+        runCurrent()
+        assertFalse(viewModel.uiState.value.losslessUpgradeFailed)
+    }
+
+    @Test
+    fun `失败提示期内再次失败重新计时且普通进度刷新不中断提示`() = runTest(dispatcher) {
+        val source = FakeProgressSource()
+        val viewModel = ProgressViewModel(source)
+        runCurrent()
+
+        source.replace(source.state.value.copy(losslessUpgradeFailureSeq = 1L))
+        runCurrent()
+        advanceTimeBy(UPGRADE_FAILURE_DURATION_MS - 500)
+        runCurrent()
+
+        // 进度变化但失败序号未变：提示保持且原计时结束点仍有效
+        source.replace(source.state.value.copy(positionMs = 60_000L))
+        runCurrent()
+        assertTrue(viewModel.uiState.value.losslessUpgradeFailed)
+
+        // 再次失败：重新计满时长
+        source.replace(source.state.value.copy(losslessUpgradeFailureSeq = 2L))
+        runCurrent()
+        advanceTimeBy(UPGRADE_FAILURE_DURATION_MS - 1)
+        runCurrent()
+        assertTrue(viewModel.uiState.value.losslessUpgradeFailed)
+
+        advanceTimeBy(1)
+        runCurrent()
+        assertFalse(viewModel.uiState.value.losslessUpgradeFailed)
     }
 
     private companion object {

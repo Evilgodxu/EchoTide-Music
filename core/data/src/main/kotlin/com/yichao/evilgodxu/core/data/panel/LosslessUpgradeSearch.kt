@@ -15,7 +15,6 @@ suspend fun searchLosslessUpgradeCandidates(
 ) {
     playbackState.isLosslessUpgradeSearching = true
     playbackState.losslessUpgradeCandidates = emptyList()
-    playbackState.losslessUpgradeError = null
     try {
         val keyword = listOf(track.title, track.artist).filter { it.isNotBlank() }.joinToString(" ")
         val proxyResults = try {

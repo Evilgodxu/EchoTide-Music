@@ -42,6 +42,8 @@ internal fun ProgressSectionHost(
         positionMs = uiState.positionMs,
         format = uiState.format,
         outputDevice = uiState.outputDevice,
+        formatTask = uiState.formatTask,
+        upgradeFailed = uiState.losslessUpgradeFailed,
         onSeek = viewModel::onSeek,
         onFormatClick = viewModel::onFormatClick,
         modifier = modifier,

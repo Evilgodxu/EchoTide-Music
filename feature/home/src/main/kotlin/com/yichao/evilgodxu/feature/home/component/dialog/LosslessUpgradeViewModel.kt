@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** 无损升级对话框的数据出口：候选搜索、升级执行与状态写入，生产实现桥接播放状态，测试可替换为 fake */
+/** 无损升级对话框的数据出口：候选搜索、后台升级启动与状态读取，生产实现桥接播放状态，测试可替换为 fake */
 internal interface LosslessUpgradeSource {
     fun snapshot(): LosslessUpgradeUiState
 
@@ -23,19 +23,11 @@ internal interface LosslessUpgradeSource {
 
     suspend fun searchCandidates()
 
-    suspend fun upgrade(candidateId: Long): Boolean
-
-    fun beginUpgrade()
-
-    fun finishUpgradeSuccess()
-
-    fun finishUpgradeFailure(message: String)
-
-    // 升级失败的提示文案
-    val upgradeFailedMessage: String
+    // 启动后台升级并立即返回；已在升级中或曲目不可升级时返回 false
+    fun startUpgrade(candidateId: Long): Boolean
 }
 
-/** 无损升级对话框状态持有者：候选搜索随打开/曲目/来源触发，升级中锁定关闭与选择 */
+/** 无损升级对话框状态持有者：候选搜索随打开/曲目/来源触发，确认升级后关闭弹窗转入后台 */
 internal class LosslessUpgradeViewModel(
     private val source: LosslessUpgradeSource,
 ) : ViewModel() {
@@ -64,8 +56,7 @@ internal class LosslessUpgradeViewModel(
     }
 
     fun onRefresh() {
-        val current = source.snapshot()
-        if (current.isSearching || current.busy) return
+        if (source.snapshot().isSearching) return
         searchJob?.cancel()
         selectedCandidateId.value = null
         searchJob = viewModelScope.launch { source.searchCandidates() }
@@ -77,29 +68,18 @@ internal class LosslessUpgradeViewModel(
     }
 
     fun onCandidateSelect(candidate: NeteaseSongSearchResult) {
-        if (source.snapshot().busy) return
         selectedCandidateId.value = candidate.id
     }
 
     fun onConfirm() {
         val candidateId = selectedCandidateId.value ?: return
-        if (source.snapshot().busy) return
-        source.beginUpgrade()
-        viewModelScope.launch {
-            val success = source.upgrade(candidateId)
-            if (success) {
-                selectedCandidateId.value = null
-                source.finishUpgradeSuccess()
-                dismissRequested.value = true
-            } else {
-                source.finishUpgradeFailure(source.upgradeFailedMessage)
-            }
-        }
+        // 后台升级启动成功后立即关闭弹窗，进度由音频信息条展示；失败不关闭供重选
+        if (!source.startUpgrade(candidateId)) return
+        selectedCandidateId.value = null
+        dismissRequested.value = true
     }
 
-    // 升级中不可关闭，失败保留供重试
     fun onDismissRequest() {
-        if (source.snapshot().busy) return
         dismissRequested.value = true
     }
 

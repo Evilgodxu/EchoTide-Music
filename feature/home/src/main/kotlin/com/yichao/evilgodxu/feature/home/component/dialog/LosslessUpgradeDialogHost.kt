@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -20,11 +19,10 @@ internal fun LosslessUpgradeDialogHost(
     proxySourceStore: ProxySourceStore,
     onDismiss: () -> Unit,
 ) {
-    val appContext = LocalContext.current.applicationContext
     val viewModel: LosslessUpgradeViewModel = viewModel(
         factory = viewModelFactory {
             initializer {
-                LosslessUpgradeViewModel(PlaybackLosslessUpgradeSource(playbackState, appContext))
+                LosslessUpgradeViewModel(PlaybackLosslessUpgradeSource(playbackState))
             }
         },
     )

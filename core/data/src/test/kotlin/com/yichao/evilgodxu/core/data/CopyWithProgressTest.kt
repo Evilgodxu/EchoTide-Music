@@ -1,6 +1,7 @@
 package com.yichao.evilgodxu.core.data
 
 import com.yichao.evilgodxu.core.data.download.copyWithProgress
+import com.yichao.evilgodxu.core.data.download.percentProgressReporter
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertArrayEquals
@@ -103,5 +104,36 @@ class CopyWithProgressTest {
         ) { reported.add(it) }
         assertEquals(1, reported.size)
         assertNull(reported.single())
+    }
+
+    @Test
+    fun `百分比去重只在整数百分比变化时回调`() {
+        val reported = mutableListOf<Float?>()
+        val reporter = percentProgressReporter { reported.add(it) }
+
+        reporter(0.001f)
+        reporter(0.009f)
+        reporter(0.01f)
+        reporter(0.019f)
+        reporter(0.5f)
+        reporter(1f)
+        reporter(1f)
+
+        assertEquals(listOf(0.001f, 0.01f, 0.5f, 1f), reported)
+    }
+
+    @Test
+    fun `null 进度连续只报一次且与数值切换互不去重`() {
+        val reported = mutableListOf<Float?>()
+        val reporter = percentProgressReporter { reported.add(it) }
+
+        reporter(null)
+        reporter(null)
+        reporter(0f)
+        reporter(null)
+        reporter(null)
+        reporter(0f)
+
+        assertEquals(listOf(null, 0f, null, 0f), reported)
     }
 }

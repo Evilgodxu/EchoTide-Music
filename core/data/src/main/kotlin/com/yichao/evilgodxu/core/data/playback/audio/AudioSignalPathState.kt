@@ -269,13 +269,26 @@ class AudioSignalPathState(
         if (isCompleteFor(track)) return
         scope().launch(Dispatchers.IO) {
             val info = TrackAudioInfoReader.readIdleFormat(context, track) ?: return@launch
-            // 读盘期间已切歌或已补全则不覆盖
-            if (currentTrack()?.id != track.id || isCompleteFor(track)) return@launch
+            // 读盘期间换曲或换源即丢弃结果，避免旧源覆盖新链路
+            val current = currentTrack() ?: return@launch
+            if (current.id != track.id || current.audioUri != track.audioUri || isCompleteFor(track)) return@launch
             rememberSourceFormat(track.id, info.bitDepth, info.channels)
             audioSignalPathFormat = info
             audioSignalPathTrackId = track.id
             audioSignalPathSourceUri = track.audioUri
         }
+    }
+
+    /** 音源文件被替换：作废按 id 缓存的源位深；旧源仍占用当前链路时清掉旧读数，待新源打开后重填 */
+    fun onTrackSourceReplaced(track: MusicTrack) {
+        knownSourceFormats.remove(track.id)
+        if (currentTrack()?.id != track.id) return
+        // 链路已归属新源则不打断新读数
+        if (audioSignalPathTrackId == track.id && audioSignalPathSourceUri == track.audioUri) return
+        audioSignalPathFormat = null
+        audioSignalPathTrackId = null
+        audioSignalPathSourceUri = null
+        clearChainReadings()
     }
 
     // 缓存完成后以本地文件补齐格式信息
