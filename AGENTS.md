@@ -97,7 +97,7 @@
 
 ### 交付前构建与 GitHub Release
 
-- 交付双发布包跑一条指令 `./gradlew :app:assembleReleaseAll`（也可用本地 `tools/build-release.ps1`）。它同时构建两个变体、各自校验原生库体积预算（`libechotide_codec` 标准 64 KB / Full 784 KB，其余两库 21 KB / 60 KB，见 `app/build.gradle.kts`）并核对解码库大小差异。产物为：
+- 交付双发布包跑一条指令 `./gradlew :app:assembleReleaseAll`。它同时构建两个变体、各自校验原生库体积预算（`libechotide_codec` 标准 64 KB / Full 784 KB，其余两库 21 KB / 60 KB，见 `app/build.gradle.kts`）并核对解码库大小差异。产物为：
   - 标准版：`app/build/outputs/apk/release/EchoTideMusic-<versionName>-arm64-v8a.apk`
   - Full 版：`app/build/outputs/apk/fullRelease/EchoTideMusic-<versionName>-full-arm64-v8a.apk`
 - 交付前确认两包修改时间晚于最后一次代码改动。调整原生体积预算须与对应功能同一笔提交并在提交说明中写明增量。

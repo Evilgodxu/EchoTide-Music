@@ -158,8 +158,6 @@ cd EchoTide-Music
 
 # 一条指令同时产出标准版 + Full 版发布包（需先配置签名，见下文）
 ./gradlew :app:assembleReleaseAll
-# Windows 也可直接运行包装脚本（额外检查两包时间戳晚于源码改动）
-pwsh tools/build-release.ps1
 
 # 或单独构建其中一个发布包
 ./gradlew :app:assembleRelease
