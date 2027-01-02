@@ -325,7 +325,7 @@ private fun AudioInfoSectionLabel(text: String) {
 private fun AudioInfoRows(uiState: AudioInfoUiState) {
     val missing = stringResource(R.string.audio_info_value_missing)
     val bitPerfect = uiState.bitPerfect
-    val bitPerfectValue = bitPerfectLabel(bitPerfect)
+    val bitPerfectValue = bitPerfectLabel(bitPerfect, uiState.volumeGainApplied)
     val rows = buildList {
         add(
             stringResource(R.string.audio_info_decoder) to
@@ -394,13 +394,21 @@ internal fun bitPerfectEvidenceRows(status: BitPerfectStatus): BitPerfectEvidenc
         transportLoss = !status.transportLoss.lossless || status.reason == BitPerfectReason.TRANSPORT_LOSS,
     )
 
-// 位完美结论与阻断原因合成一句，未通过且无原因时只报状态
+// 位完美未成立时的末尾字段：各生效状态独立成项，不合并成固定文案；响度均衡按实际生效追加在末尾
+internal fun bitPerfectFieldRes(status: BitPerfectStatus, volumeGainApplied: Boolean): List<Int> = buildList {
+    reasonRes(status.reason)?.let(::add)
+    if (volumeGainApplied && status.reason != BitPerfectReason.GAIN_APPLIED) {
+        add(R.string.audio_info_reason_loudness)
+    }
+}
+
+// 位完美结论与末尾字段合成一句，字段之间以分隔号并列
 @Composable
-private fun bitPerfectLabel(status: BitPerfectStatus): String {
+private fun bitPerfectLabel(status: BitPerfectStatus, volumeGainApplied: Boolean): String {
     if (status.verified) return stringResource(R.string.audio_info_bit_perfect_verified)
-    val reason = reasonRes(status.reason)
-    return if (reason != null) {
-        stringResource(R.string.audio_info_bit_perfect_unverified_reason, stringResource(reason))
+    val fields = bitPerfectFieldRes(status, volumeGainApplied).map { stringResource(it) }
+    return if (fields.isNotEmpty()) {
+        stringResource(R.string.audio_info_bit_perfect_unverified_reason, fields.joinToString(" · "))
     } else {
         stringResource(R.string.audio_info_bit_perfect_unverified)
     }
@@ -475,7 +483,7 @@ private fun reasonRes(reason: BitPerfectReason): Int? = when (reason) {
     BitPerfectReason.CLOCK_UNVERIFIED -> R.string.audio_info_reason_clock
     BitPerfectReason.RESAMPLED -> R.string.audio_info_reason_resampled
     BitPerfectReason.SOFTWARE_VOLUME -> R.string.audio_info_reason_software_volume
-    BitPerfectReason.GAIN_APPLIED -> R.string.audio_info_reason_gain
+    BitPerfectReason.GAIN_APPLIED -> R.string.audio_info_reason_loudness
     BitPerfectReason.TRANSPORT_LOSS -> R.string.audio_info_reason_transport_loss
     BitPerfectReason.PAYLOAD_AUDIT -> R.string.audio_info_reason_payload_audit
 }

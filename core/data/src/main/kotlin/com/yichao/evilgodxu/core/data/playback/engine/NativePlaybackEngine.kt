@@ -65,6 +65,8 @@ class NativePlaybackEngine(
     private val onAppResamplingChanged: (Boolean) -> Unit = {},
     /** 独占直通的位完美核验结论变化 */
     private val onBitPerfectStatusChanged: (BitPerfectStatus) -> Unit = {},
+    /** 响度均衡增益是否施加到当前输出块 */
+    private val onVolumeGainAppliedChanged: (Boolean) -> Unit = {},
     /** 独占试配失败（档位接不下、会话不在），已退回共享 */
     private val onExclusiveUnsupported: (Throwable) -> Unit,
     /** 独占写出途中失败，已退回共享 */
@@ -136,6 +138,7 @@ class NativePlaybackEngine(
         onTrackOpened = ::onCoreTrackOpened,
         // 共享输出默认启用淡入淡出；USB 独占路由由选路层跳过
         fadeEnabled = { true },
+        onVolumeGainAppliedChanged = { applied -> postToMain { onVolumeGainAppliedChanged(applied) } },
     ).also { wakeTarget.set(it.wake) }
 
     /** 主线程维护的队列镜像：与引擎时间线一一对应，供应用侧一致性比较与就地替换 */

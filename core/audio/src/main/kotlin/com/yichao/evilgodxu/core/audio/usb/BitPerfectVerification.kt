@@ -25,7 +25,7 @@ enum class BitPerfectReason {
     /** 软件数字音量在衰减或静音 */
     SOFTWARE_VOLUME,
 
-    /** 响度均衡或转场增益改写过样本 */
+    /** 响度均衡改写过样本 */
     GAIN_APPLIED,
 
     /** 本条流出现过等时传输丢失 */
@@ -103,7 +103,7 @@ data class BitPerfectStatus(
  * 按当前独占链路的输入条件给出核验结果。
  *
  * 位深向上零填充不丢样本，不列为阻断；会改写样本或改变时基的环节（重采样、软件数字音量、
- * 增益与转场斜坡）以及失去核验的时钟、传输、负载，都会让结论落为未成立。
+ * 响度均衡）以及失去核验的时钟、传输、负载，都会让结论落为未成立。
  */
 fun evaluateBitPerfect(
     streamActive: Boolean,

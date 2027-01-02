@@ -33,6 +33,8 @@ class PlaybackCoreRuntime(
     onTrackOpened: (OpenedTrackSnapshot?) -> Unit = {},
     /** 是否启用切歌/暂停/恢复的淡入淡出 */
     fadeEnabled: () -> Boolean = { false },
+    /** 响度均衡增益是否施加到当前输出块，在引擎线程触发 */
+    onVolumeGainAppliedChanged: (Boolean) -> Unit = {},
 ) : AutoCloseable {
 
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { task ->
@@ -53,6 +55,7 @@ class PlaybackCoreRuntime(
         scope = scope,
         trackOpenedListener = onTrackOpened,
         fadeEnabled = fadeEnabled,
+        volumeGainAppliedListener = onVolumeGainAppliedChanged,
     )
 
     /** 写出端缓冲腾空时的唤醒入口，任意线程可调 */

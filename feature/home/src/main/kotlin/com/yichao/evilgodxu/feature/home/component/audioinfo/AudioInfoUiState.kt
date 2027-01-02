@@ -20,6 +20,8 @@ internal data class AudioInfoUiState(
     // 独占是否已接管设备，变更后音量刻度须重读
     val usbExclusiveClaimed: Boolean = false,
     val bitPerfect: BitPerfectStatus = BitPerfectStatus.INACTIVE,
+    // 当前输出块是否已施加响度均衡增益
+    val volumeGainApplied: Boolean = false,
     val isPlaying: Boolean = false,
     val isPrepared: Boolean = false,
     val fault: AudioFault = AudioFault.NONE,

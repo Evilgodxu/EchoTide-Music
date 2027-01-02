@@ -624,7 +624,7 @@ class UsbExclusivePcmSinkTest {
     }
 
     @Test
-    fun `响度均衡或转场增益写入后位完美转为增益阻断`() {
+    fun `响度均衡写入后位完美转为增益阻断`() {
         val (statusSink, statuses) = statusSink(connect = { session, _ ->
             session.clock = verifiedClock()
         })

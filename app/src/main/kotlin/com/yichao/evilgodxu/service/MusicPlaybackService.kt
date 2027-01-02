@@ -97,6 +97,9 @@ class MusicPlaybackService : Service() {
             onBitPerfectStatusChanged = { status ->
                 serviceScope.launch { playbackState.recordBitPerfectStatus(status) }
             },
+            onVolumeGainAppliedChanged = { applied ->
+                serviceScope.launch { playbackState.recordVolumeGainApplied(applied) }
+            },
             // 独占接不下本曲就交还设备，让共享输出能重新找到它
             onExclusiveUnsupported = {
                 serviceScope.launch {

@@ -5,6 +5,7 @@ import com.yichao.evilgodxu.core.audio.usb.BitPerfectStatus
 import com.yichao.evilgodxu.core.audio.usb.ClockVerification
 import com.yichao.evilgodxu.core.audio.usb.PayloadAudit
 import com.yichao.evilgodxu.core.audio.usb.TransportLoss
+import com.yichao.evilgodxu.feature.home.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -84,6 +85,55 @@ class AudioInfoSheetTest {
             )
         )
         assertEquals(BitPerfectEvidenceRows(clock = false, payloadAudit = false, transportLoss = true), rows)
+    }
+
+    @Test
+    fun `共享输出与响度均衡分别成项且响度均衡列在末尾`() {
+        val status = BitPerfectStatus(
+            verified = false,
+            reason = BitPerfectReason.SHARED_OUTPUT,
+            clock = clockVerified,
+            payloadAudit = payloadVerified,
+            transportLoss = TransportLoss.NONE,
+        )
+        assertEquals(
+            listOf(R.string.audio_info_reason_shared),
+            bitPerfectFieldRes(status, volumeGainApplied = false),
+        )
+        assertEquals(
+            listOf(R.string.audio_info_reason_shared, R.string.audio_info_reason_loudness),
+            bitPerfectFieldRes(status, volumeGainApplied = true),
+        )
+    }
+
+    @Test
+    fun `响度均衡阻断时只列响度均衡且不重复追加`() {
+        val status = BitPerfectStatus(
+            verified = false,
+            reason = BitPerfectReason.GAIN_APPLIED,
+            clock = clockVerified,
+            payloadAudit = payloadVerified,
+            transportLoss = TransportLoss.NONE,
+        )
+        assertEquals(
+            listOf(R.string.audio_info_reason_loudness),
+            bitPerfectFieldRes(status, volumeGainApplied = true),
+        )
+    }
+
+    @Test
+    fun `其他阻断下响度均衡生效仍追加在末尾`() {
+        val status = BitPerfectStatus(
+            verified = false,
+            reason = BitPerfectReason.CLOCK_UNVERIFIED,
+            clock = ClockVerification(verified = false),
+            payloadAudit = payloadVerified,
+            transportLoss = TransportLoss.NONE,
+        )
+        assertEquals(
+            listOf(R.string.audio_info_reason_clock, R.string.audio_info_reason_loudness),
+            bitPerfectFieldRes(status, volumeGainApplied = true),
+        )
     }
 
     @Test

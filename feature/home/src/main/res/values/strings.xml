@@ -91,7 +91,7 @@
     <string name="audio_info_reason_clock">时钟未核验</string>
     <string name="audio_info_reason_resampled">设备档位重采样</string>
     <string name="audio_info_reason_software_volume">软件数字音量</string>
-    <string name="audio_info_reason_gain">响度均衡或转场增益</string>
+    <string name="audio_info_reason_loudness">响度均衡</string>
     <string name="audio_info_reason_transport_loss">等时传输丢失</string>
     <string name="audio_info_reason_payload_audit">负载审计未通过</string>
     <string name="audio_info_clock_verify">时钟核验</string>

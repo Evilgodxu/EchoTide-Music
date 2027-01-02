@@ -330,6 +330,12 @@ class MusicPlaybackState(
     fun recordBitPerfectStatus(status: BitPerfectStatus) =
         audioSignal.recordBitPerfectStatus(status)
 
+    /** 当前输出块是否已施加响度均衡增益 */
+    val volumeGainApplied: Boolean
+        get() = audioSignal.volumeGainApplied
+
+    fun recordVolumeGainApplied(applied: Boolean) = audioSignal.recordVolumeGainApplied(applied)
+
     var audioFault by audioSignal::audioFault
 
     /** 链路读数变化流，供观察方订阅 */

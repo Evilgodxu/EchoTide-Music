@@ -134,7 +134,7 @@ class UsbExclusivePcmSink(
     var outputSpec: AudioStreamSpec? = null
         private set
 
-    /** 当前流内是否写入过非满幅增益或增益斜坡：改写过样本，位完美不再成立 */
+    /** 当前流内是否写入过非满幅响度均衡增益或增益斜坡：改写过样本，位完美不再成立 */
     private var gainApplied = false
 
     /** 当前流内是否由软件数字音量做过衰减或静音 */

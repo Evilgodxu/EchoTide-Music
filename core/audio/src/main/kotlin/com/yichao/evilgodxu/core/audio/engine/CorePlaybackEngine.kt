@@ -78,6 +78,8 @@ class CorePlaybackEngine(
     private val trackOpenedListener: (OpenedTrackSnapshot?) -> Unit = {},
     /** 是否启用切歌/暂停/恢复的淡入淡出；独占路由由写出端自行跳过 */
     private val fadeEnabled: () -> Boolean = { false },
+    /** 响度均衡增益是否施加到当前输出块，引擎线程触发 */
+    private val volumeGainAppliedListener: (Boolean) -> Unit = {},
 ) : AutoCloseable {
 
     private val commands = Channel<suspend () -> Unit>(Channel.UNLIMITED)
@@ -131,6 +133,7 @@ class CorePlaybackEngine(
         scope = scope,
         onTrackOpened = ::publishTrackOpened,
         fadeInDurationMs = { if (fadeEnabled()) PlaybackFade.IN_MS else 0 },
+        onVolumeGainAppliedChanged = volumeGainAppliedListener,
     )
 
     private val loopJob: Job = scope.launch { runLoop() }

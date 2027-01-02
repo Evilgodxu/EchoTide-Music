@@ -279,6 +279,56 @@ class PlaybackPumpTest {
         assertEquals(1, spec.rebuildCount)
     }
 
+    @Test
+    fun `响度均衡增益施加与关闭按变化回报`() = runTest {
+        var gain = 0.5f
+        val planner = TransitionPlanner(OutputParametersLoader { OutputParameters(gain) })
+        val core = PlaybackCore(planner)
+        val sink = FakeSink()
+        val spec = trackSpec(decoded = listOf(byteArrayOf(1, 2, 3, 4), byteArrayOf(5, 6, 7, 8)))
+        val applied = mutableListOf<Boolean>()
+        val pump = PlaybackPump(
+            core,
+            openerWith("a" to spec),
+            sink,
+            this,
+            onVolumeGainAppliedChanged = { applied += it },
+        )
+        core.load(this, entries("a"))
+        advanceUntilIdle()
+
+        assertEquals(PumpResult.PROGRESS, pump.pump())
+        assertEquals(listOf(true), applied)
+
+        // 关闭响度均衡：参数失效后按满幅重新落定
+        gain = 1f
+        planner.invalidateAll()
+        assertEquals(PumpResult.PROGRESS, pump.pump())
+        assertEquals(listOf(true, false), applied)
+    }
+
+    @Test
+    fun `条目播完关闭时复位响度均衡生效状态`() = runTest {
+        val planner = plannerWith("a" to 0.5f)
+        val core = PlaybackCore(planner)
+        val sink = FakeSink()
+        val spec = trackSpec(decoded = listOf(byteArrayOf(1, 2, 3, 4)))
+        val applied = mutableListOf<Boolean>()
+        val pump = PlaybackPump(
+            core,
+            openerWith("a" to spec),
+            sink,
+            this,
+            onVolumeGainAppliedChanged = { applied += it },
+        )
+        core.load(this, entries("a"))
+        advanceUntilIdle()
+
+        assertEquals(PumpResult.PROGRESS, pump.pump())
+        assertEquals(PumpResult.ENDED, pump.pump())
+        assertEquals(listOf(true, false), applied)
+    }
+
     private class TrackSpec(
         val demuxer: FakeDemuxer,
         val decoder: FakeDecoder,

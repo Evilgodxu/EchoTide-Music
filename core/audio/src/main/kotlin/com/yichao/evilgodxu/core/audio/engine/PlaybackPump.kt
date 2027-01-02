@@ -163,6 +163,8 @@ class PlaybackPump(
     private val onTrackOpened: (OpenedTrackSnapshot?) -> Unit = {},
     /** 新曲起播前的淡入时长（毫秒），0 表示关闭 */
     private val fadeInDurationMs: () -> Int = { 0 },
+    /** 当前输出块是否施加了非满幅响度均衡增益；状态变化才回调，在引擎线程触发 */
+    private val onVolumeGainAppliedChanged: (Boolean) -> Unit = {},
 ) : AutoCloseable {
 
     private var opened: OpenedTrack? = null
@@ -181,6 +183,9 @@ class PlaybackPump(
     /** 写出端当前生效的解码输出规格，解码器重建后据此决定是否重配 */
     private var sinkSpec: SinkSpec? = null
 
+    /** 当前条目最近一次写出是否带非满幅响度均衡增益 */
+    private var volumeGainApplied = false
+
     suspend fun pump(): PumpResult {
         while (true) {
             val entry = core.current ?: return PumpResult.ENDED
@@ -194,6 +199,7 @@ class PlaybackPump(
             val pending = pendingPcm
             if (pending != null && pending.hasRemaining()) {
                 val accepted = sink.write(pending, parameters.linearGain)
+                if (accepted > 0) publishVolumeGainApplied(parameters.linearGain != 1f)
                 if (accepted <= 0) return PumpResult.WOULD_BLOCK
                 if (!pending.hasRemaining()) pendingPcm = null
                 return PumpResult.PROGRESS
@@ -234,6 +240,7 @@ class PlaybackPump(
 
         val router = sink as? OutputSinkRouter
         if (router != null) router.dropPendingOutput() else sink.flush()
+        publishVolumeGainApplied(false)
         pendingPcm = null
         track.demuxer.seek(target)
         val before = sinkSpecOf(track)
@@ -304,6 +311,7 @@ class PlaybackPump(
         val hadTrack = renderedEntryKey != null
         opened?.let { track -> ignoreFailure { track.close() } }
         if (hadTrack) onTrackOpened(null)
+        publishVolumeGainApplied(false)
         opened = null
         renderedEntryKey = null
         packetBuffer = null
@@ -311,6 +319,12 @@ class PlaybackPump(
         pendingPcm = null
         skipUntilUs = null
         sinkSpec = null
+    }
+
+    private fun publishVolumeGainApplied(applied: Boolean) {
+        if (volumeGainApplied == applied) return
+        volumeGainApplied = applied
+        onVolumeGainAppliedChanged(applied)
     }
 
     private fun trimmerFor(track: OpenedTrack): PcmTrimmer {

@@ -29,6 +29,7 @@ internal class PlaybackAudioInfoSource(
         usbExclusiveRoute = playbackState.usbExclusiveRoute,
         usbExclusiveClaimed = playbackState.usbExclusiveClaimed,
         bitPerfect = playbackState.bitPerfectStatus,
+        volumeGainApplied = playbackState.volumeGainApplied,
         isPlaying = playbackState.isPlaying,
         isPrepared = playbackState.isPrepared,
         fault = playbackState.audioFault,

@@ -82,6 +82,17 @@ class AudioSignalPathStateTest {
     }
 
     @Test
+    fun `响度均衡生效读数随上报更新且拆流清空`() {
+        val state = newState { null }
+
+        state.recordVolumeGainApplied(true)
+        assertEquals(true, state.volumeGainApplied)
+
+        state.clearChainReadings()
+        assertFalse(state.volumeGainApplied)
+    }
+
+    @Test
     fun `非当前曲换源不影响当前链路读数`() {
         val current = track(2L, "content://current.flac")
         val queuedOld = track(1L, "content://queued.mp3")
