@@ -17,7 +17,7 @@ internal data class AudioInfoUiState(
     // 共享输出下源率与主输出率不同、由应用重采样核搬到主输出率
     val appResamplingActive: Boolean = false,
     val usbExclusiveRoute: Boolean = false,
-    // 独占是否已接管设备，变更后音量刻度须重读
+    // 独占是否已接管设备
     val usbExclusiveClaimed: Boolean = false,
     val bitPerfect: BitPerfectStatus = BitPerfectStatus.INACTIVE,
     // 当前输出块是否已施加响度均衡增益
@@ -26,6 +26,6 @@ internal data class AudioInfoUiState(
     val isPrepared: Boolean = false,
     val fault: AudioFault = AudioFault.NONE,
     val timerRemainingMinutes: Int = 0,
-    // 音量滑条刻度，创建时与打开面板时读取
+    // 音量滑条刻度，创建时与面板可见期间随音量变化读取
     val volumeScale: VolumeScale? = null,
 )

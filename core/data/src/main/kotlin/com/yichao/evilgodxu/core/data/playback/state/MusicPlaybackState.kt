@@ -354,6 +354,8 @@ class MusicPlaybackState(
     var exclusiveVolumeMaxStep by audioSignal::exclusiveVolumeMaxStep
     var exclusiveVolumeScale by audioSignal::exclusiveVolumeScale
 
+    fun recordExclusiveVolumeChanged() = audioSignal.recordExclusiveVolumeChanged()
+
     private val likedIdsValue = observed<Set<Long>>(emptySet())
     var likedIds: Set<Long> by likedIdsValue
 

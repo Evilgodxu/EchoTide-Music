@@ -252,10 +252,10 @@ class MusicPlaybackService : Service() {
         // 起播前恢复数字与硬件音量设置；两者独立，互斥由当前输出模式决定
         serviceScope.launch {
             applicationContext.exclusiveDigitalVolumeUnitsFlow().first()?.let {
-                exclusiveVolume.restoreDigitalVolume(it)
+                if (exclusiveVolume.restoreDigitalVolume(it)) playbackState.recordExclusiveVolumeChanged()
             }
             applicationContext.exclusiveHardwareVolumeUnitsFlow().first()?.let {
-                exclusiveVolume.restoreHardwareVolumeSetting(it)
+                if (exclusiveVolume.restoreHardwareVolumeSetting(it)) playbackState.recordExclusiveVolumeChanged()
             }
             syncRemoteVolume()
             pushExclusiveVolume()
@@ -384,6 +384,7 @@ class MusicPlaybackService : Service() {
     /** 独占音量步进：界面手势与音量键同路，改档即写设备并按当前生效模式落盘 */
     private fun applyExclusiveStep(step: Int) {
         if (!exclusiveVolume.setStep(step)) return
+        playbackState.recordExclusiveVolumeChanged()
         persistActiveExclusiveVolume()
         pushExclusiveVolume()
         syncRemoteVolume()
@@ -424,6 +425,7 @@ class MusicPlaybackService : Service() {
         if (dac == null) {
             // 已无会话可写：软件立刻接回自己的数字音量，设备留在原档也只多不少
             exclusiveVolume.setHardwareRange(null)
+            playbackState.recordExclusiveVolumeChanged()
             serviceScope.launch { syncRemoteVolume() }
             return
         }
@@ -444,12 +446,14 @@ class MusicPlaybackService : Service() {
                 applicationContext.saveUsbExclusiveHardwareVolumeTouched(true)
                 // 设备已衰减到位，此刻才把区间交给硬件：中间只会重复衰减，不会突然变响
                 exclusiveVolume.setHardwareRange(range)
+                playbackState.recordExclusiveVolumeChanged()
                 serviceScope.launch { syncRemoteVolume() }
                 return
             }
             // 硬件不可控制：直接回退数字音量，不执行额外写入
         }
         exclusiveVolume.setHardwareRange(null)
+        playbackState.recordExclusiveVolumeChanged()
         serviceScope.launch { syncRemoteVolume() }
     }
 
@@ -470,6 +474,7 @@ class MusicPlaybackService : Service() {
                 // 写失败就改回全数字衰减：宁可多衰减，也不能让设备停在旧的高音量上
                 if (!dac.setHardwareVolume(value)) {
                     exclusiveVolume.setHardwareRange(null)
+                    playbackState.recordExclusiveVolumeChanged()
                     serviceScope.launch { syncRemoteVolume() }
                 }
             }

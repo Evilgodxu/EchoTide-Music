@@ -93,6 +93,16 @@ class AudioSignalPathStateTest {
     }
 
     @Test
+    fun `独占音量变化推进序号供界面重读`() {
+        val state = newState { null }
+        val before = state.state.value.exclusiveVolumeRevision
+
+        state.recordExclusiveVolumeChanged()
+
+        assertEquals(before + 1, state.state.value.exclusiveVolumeRevision)
+    }
+
+    @Test
     fun `非当前曲换源不影响当前链路读数`() {
         val current = track(2L, "content://current.flac")
         val queuedOld = track(1L, "content://queued.mp3")

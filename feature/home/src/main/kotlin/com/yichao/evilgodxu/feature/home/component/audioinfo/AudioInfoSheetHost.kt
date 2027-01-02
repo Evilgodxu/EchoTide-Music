@@ -1,7 +1,7 @@
 package com.yichao.evilgodxu.feature.home.component.audioinfo
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -36,9 +36,10 @@ internal fun AudioInfoSheetHost(
         },
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    // 重新打开面板或独占刚接管后按当前链路重读刻度
-    LaunchedEffect(visible, uiState.usbExclusiveClaimed) {
-        if (visible) viewModel.refreshVolume()
+    // 面板显隐驱动音量刻度读取与外部变化订阅，离场时停止监听
+    DisposableEffect(visible) {
+        viewModel.onPanelVisibleChanged(visible)
+        onDispose { viewModel.onPanelVisibleChanged(false) }
     }
     AudioInfoSheet(
         visible = visible,

@@ -5,6 +5,7 @@ import com.yichao.evilgodxu.feature.home.component.player.VolumeScale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -50,11 +51,45 @@ class AudioInfoViewModelTest {
         runCurrent()
 
         source.scale = LevelScale(level = 10, min = 0, max = 15)
-        viewModel.refreshVolume()
+        viewModel.onPanelVisibleChanged(true)
         runCurrent()
 
         assertEquals(2, source.readCount)
         assertEquals(10, viewModel.uiState.value.volumeScale?.level)
+    }
+
+    @Test
+    fun `面板可见时外部音量变化实时刷新刻度`() = runTest(dispatcher) {
+        val source = FakeAudioInfoSource()
+        val viewModel = AudioInfoViewModel(source)
+        runCurrent()
+        viewModel.onPanelVisibleChanged(true)
+        runCurrent()
+        val readsBeforeChange = source.readCount
+
+        source.scale = LevelScale(level = 8, min = 0, max = 15)
+        source.emitVolumeChange()
+        runCurrent()
+
+        assertEquals(readsBeforeChange + 1, source.readCount)
+        assertEquals(8, viewModel.uiState.value.volumeScale?.level)
+    }
+
+    @Test
+    fun `面板隐藏后不再响应外部音量变化`() = runTest(dispatcher) {
+        val source = FakeAudioInfoSource()
+        val viewModel = AudioInfoViewModel(source)
+        runCurrent()
+        viewModel.onPanelVisibleChanged(true)
+        runCurrent()
+        viewModel.onPanelVisibleChanged(false)
+        runCurrent()
+
+        source.scale = LevelScale(level = 2, min = 0, max = 15)
+        source.emitVolumeChange()
+        runCurrent()
+
+        assertEquals(4, viewModel.uiState.value.volumeScale?.level)
     }
 
     @Test
@@ -113,6 +148,7 @@ class AudioInfoViewModelTest {
 
 private class FakeAudioInfoSource : AudioInfoSource {
     private val _state = MutableStateFlow(AudioInfoUiState())
+    private val _volumeChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
     var scale: VolumeScale = LevelScale(level = 4, min = 0, max = 15)
     var readCount = 0
     val writes = mutableListOf<Int>()
@@ -121,8 +157,14 @@ private class FakeAudioInfoSource : AudioInfoSource {
 
     override fun observe(): Flow<AudioInfoUiState> = _state
 
+    override fun observeVolumeChanges(): Flow<Unit> = _volumeChanges
+
     fun replaceState(state: AudioInfoUiState) {
         _state.value = state
+    }
+
+    fun emitVolumeChange() {
+        _volumeChanges.tryEmit(Unit)
     }
 
     override fun readVolumeScale(): VolumeScale {

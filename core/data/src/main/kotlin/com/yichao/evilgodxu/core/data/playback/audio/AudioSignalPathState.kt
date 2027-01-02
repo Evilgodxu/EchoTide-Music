@@ -43,6 +43,8 @@ data class AudioSignalState(
     val volumeGainApplied: Boolean = false,
     val bluetoothOutputConnected: Boolean = false,
     val platformOutputSampleRate: Int? = null,
+    /** 独占自持音量档位或刻度区间变化序号，供界面重读刻度 */
+    val exclusiveVolumeRevision: Long = 0,
 )
 
 /**
@@ -223,6 +225,11 @@ class AudioSignalPathState(
 
     /** 独占音量当前刻度快照入口，由播放服务装配；与档位读写同生命周期 */
     var exclusiveVolumeScale: (() -> ExclusiveVolumeScale)? = null
+
+    /** 独占音量档位或刻度区间变化后推进序号，通知观察方重读 */
+    fun recordExclusiveVolumeChanged() {
+        mutableState.update { it.copy(exclusiveVolumeRevision = it.exclusiveVolumeRevision + 1) }
+    }
 
     /** 格式信息是否对应当前曲目与音源 */
     val isCurrentForCurrentTrack: Boolean
