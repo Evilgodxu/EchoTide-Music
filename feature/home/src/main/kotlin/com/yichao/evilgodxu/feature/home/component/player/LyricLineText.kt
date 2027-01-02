@@ -63,9 +63,13 @@ internal const val LYRIC_ROW_SCALE_BASE = 0.98f
 internal const val LYRIC_ROW_SCALE_AMPLITUDE = 0.16f
 internal const val LYRIC_ROW_SCALE_MAX = LYRIC_ROW_SCALE_BASE + LYRIC_ROW_SCALE_AMPLITUDE
 
-// 折行宽度按当前行放大上限预留；所有行同口径折行，放大后仍不越出内容区
-internal fun lyricWrapWidthPx(contentWidthPx: Int): Int =
-    if (contentWidthPx <= 0) 0 else (contentWidthPx / LYRIC_ROW_SCALE_MAX).toInt().coerceAtLeast(1)
+// 折行宽度扣除右侧安全边距后按当前行放大上限预留；所有行同口径折行，放大后右侧仍有余量
+internal fun lyricWrapWidthPx(contentWidthPx: Int, rightSafetyPx: Int): Int =
+    if (contentWidthPx <= 0) 0 else {
+        ((contentWidthPx - rightSafetyPx).coerceAtLeast(0) / LYRIC_ROW_SCALE_MAX)
+            .toInt()
+            .coerceAtLeast(1)
+    }
 
 // 折行用固定字重，避免高亮时折行点跳变
 internal val LYRIC_WRAP_FONT_WEIGHT = FontWeight.Normal

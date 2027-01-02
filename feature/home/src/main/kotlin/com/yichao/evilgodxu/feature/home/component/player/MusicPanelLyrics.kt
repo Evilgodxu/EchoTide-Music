@@ -216,8 +216,8 @@ internal fun LyricsPanel(
     val density = LocalDensity.current
     // 行距像素，三处共用
     val lineSpacingPx = with(density) { lineSpacing.roundToPx() }
-    // 靠左版式与标题左缘对齐，左右留白同宽
-    val rowInset = if (alignment == LyricAlignment.START) LYRIC_ALIGNED_START_INSET else LYRIC_ROW_INSET
+    // 靠左与居中共用左右留白，靠左版式与标题左缘对齐
+    val rowInset = LYRIC_ALIGNED_START_INSET
     // 标准行高，与渲染同口径
     val lyricTextStyle = LocalTextStyle.current
     val lyricLineHeightPx = remember(fontSize, density, lyricTextStyle) {
@@ -763,9 +763,11 @@ internal fun LyricText(
     val effectivePositionMs =
         if (isCurrent && livePositionMs != null) livePositionMs() else positionMs
     var contentWidthPx by remember { mutableIntStateOf(0) }
-    // 折行宽度按当前行放大上限预留，所有行统一折行，高亮放大后仍不越出内容区
-    val wrapWidthPx = lyricWrapWidthPx(contentWidthPx)
-    val wrapWidth = with(LocalDensity.current) { wrapWidthPx.toDp() }
+    // 折行宽度扣除右侧安全边距并按放大上限预留，避免临界行宽撑满后右侧无留白
+    val density = LocalDensity.current
+    val wrapRightSafetyPx = with(density) { LYRIC_WRAP_RIGHT_SAFETY.roundToPx() }
+    val wrapWidthPx = lyricWrapWidthPx(contentWidthPx, wrapRightSafetyPx)
+    val wrapWidth = with(density) { wrapWidthPx.toDp() }
     // 词块读音（方案 D）优先；词块超宽时退回整行读音
     val readingChunks = remember(line.text, line.readings, showReading) {
         if (showReading) readingDisplayChunks(line) else emptyList()
@@ -986,11 +988,11 @@ private const val LYRIC_PAUSED_POLL_MS = 200L
 // 可见行数，奇数使当前行居中
 internal const val DEFAULT_VISIBLE_LINES = 5
 
-// 靠左版式与标题左缘对齐，左右留白同宽；居中版式两侧等距
+// 靠左与居中共用的左右留白，靠左版式与标题左缘对齐
 private val LYRIC_ALIGNED_START_INSET = 32.dp
 
-// 居中版式两侧留白
-private val LYRIC_ROW_INSET = 6.dp
+// 折行额外预留的右侧安全边距，吸收临界行宽放大与高亮加宽、行尾标点的余量
+private val LYRIC_WRAP_RIGHT_SAFETY = 16.dp
 
 // 换曲歌词淡入 260ms，短于封面
 private const val LYRIC_SWITCH_FADE_MS = 260
